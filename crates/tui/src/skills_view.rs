@@ -13,7 +13,6 @@ use crate::configure::{SkillsDisabled, SwitchScope};
 use crate::format::{cut, wrap};
 use crate::keys::{Edit, Key};
 use crate::scope_switches::ScopeSwitches;
-
 use crate::settings_view::{Act, Ctx, applies_text};
 use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
 use crate::text;

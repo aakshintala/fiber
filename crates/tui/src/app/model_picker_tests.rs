@@ -2166,6 +2166,46 @@ fn ctrl_s_with_the_quit_question_up_sends_nothing_without_row_focus() {
     assert!(app.model_picker.start_model.is_none());
 }
 
+#[test]
+fn ctrl_s_with_the_quit_question_up_does_not_choose_a_focused_row() {
+    let (mut app, _) = choosing_app();
+    open(&mut app);
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert!(app.quit_open());
+    assert_eq!(selected(&app).as_deref(), Some("acme/m1"));
+    assert_eq!(ctrl_s(&mut app), Effect::Quit);
+    assert!(app.quit_open());
+    assert!(app.model_picker_open());
+    assert_eq!(selected(&app).as_deref(), Some("acme/m1"));
+    assert!(app.model_picker.start_model.is_none());
+}
+
+#[test]
+fn space_query_change_resets_unfocused_picker_top() {
+    let (mut app, _) = choosing_app();
+    open_unfocused(&mut app);
+    app.model_picker.open.as_mut().unwrap().top = 5;
+    assert_eq!(app.model_picker_view().unwrap().focused, None);
+    assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
+    assert_eq!(app.model_picker.query(), " ");
+    assert_eq!(app.model_picker.open.as_ref().unwrap().top, 0);
+}
+
+#[test]
+fn clicking_a_scoped_model_row_toggles_its_focused_mark() {
+    let mut app = scoped_home(&["acme/m1"]);
+    app.on_models(Ok(three()));
+    assert_eq!(app.scoped_models_command(), Effect::None);
+    let row = app.model_picker_view().unwrap().sections[0].models[0].at;
+    assert_eq!(
+        app.model_picker_click(crate::swapped::Spot::Row(row)),
+        Effect::None
+    );
+    assert!(app.model_picker.is_scope());
+    assert!(!app.model_picker.open.as_ref().unwrap().marks[0]);
+}
+
 /// Types one letter into the open picker.
 fn type_letter(app: &mut App, c: char) {
     let stroke = Stroke::parse(&c.to_string()).unwrap();

@@ -1308,7 +1308,7 @@ install still running.
   the description is cut first, then the name, then the skill's own source,
   keeping room for " · shadows …"; the clause is left out only when the
   fixed fields and both switches leave less than that minimum. The last row
-  is "Enter shows the text · Ctrl+G opens its file", dim.
+  is "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file", dim.
 - **`/rewind`** ("Rewind").
 - **`/fork`:** rewinds to the end of the conversation ("Rewind").
 - **A repository's offer**, before a new session's first request ("Approving

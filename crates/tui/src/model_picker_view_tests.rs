@@ -651,6 +651,14 @@ fn matched_id_runs_draw_bold_and_underlined_on_and_off_the_selection() {
                 .modifier
                 .contains(Modifier::UNDERLINED)
         );
+        if id == "m2" {
+            assert!(
+                !buf[(x.saturating_add(1), y)]
+                    .modifier
+                    .contains(Modifier::BOLD),
+                "the unmatched m2 suffix is not bold"
+            );
+        }
     }
     // A role-less id matched whole underlines every letter.
     type_filter(&mut app, "2");
