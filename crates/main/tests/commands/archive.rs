@@ -628,11 +628,10 @@ fn reap_served(served: hub_start::Served) {
 /// `docs/permissions.md`, “Sessions on the sockets”, detects session callers
 /// through their process ancestors. The helper shell must be reaped before
 /// Fiber reaches the hub, so the child is reparented outside that tree; the
-/// stdin EOF gate enforces that order. `env_clear()` and `current_dir(a.workspace())`
-/// preserve the pairing setup settled by RULING-5043-3 (comment 7237158653).
-/// Pairing stays before `seed_hub_sessions` so it does not consume the
-/// deadline needed by session seeding, as RULING-5043-15 (comment 7238442647)
-/// requires.
+/// stdin EOF gate enforces that order. `env_clear()` and
+/// `current_dir(a.workspace())` preserve the pairing setup. Pairing stays
+/// before `seed_hub_sessions` so it does not consume the deadline needed by
+/// session seeding.
 fn paired_client(a: &Setup, served: &hub_start::Served) -> Setup {
     let b = Setup::new();
     let root = a.root.path();
