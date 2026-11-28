@@ -524,6 +524,36 @@ fn settings_folder_browser_missing_and_file_entries_start_at_nearest_directory()
 }
 
 #[test]
+fn settings_folder_browser_missing_entry_starts_at_existing_extension_directory() {
+    let tree = fakes::TempDir::new("settings-missing-extension");
+    let root = tree.path().join("root");
+    let extensions = root.join("extensions");
+    std::fs::create_dir_all(&extensions)
+        .unwrap_or_else(|error| panic!("create extensions: {error}"));
+    let missing = extensions.join("missing");
+    let fake = Fake::new(vec![on(
+        SettingsTab::Permissions,
+        "Sandbox writable paths",
+        "sandbox.allow_write",
+        value(&serde_json::json!([missing.to_string_lossy()]).to_string()),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    )]);
+    let ctx = rooted(&fake, Some(root), None);
+    let mut settings = Settings::open_on(&ctx, Vec::new(), "sandbox.allow_write");
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    assert_eq!(
+        settings
+            .browser
+            .as_ref()
+            .map(|browser| browser.path.as_path()),
+        Some(extensions.as_path())
+    );
+}
+
+#[test]
 fn settings_folder_browser_missing_roots_keep_list_operations_available() {
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
@@ -678,6 +708,18 @@ fn origin_validation_rejects_values_just_outside_port_and_ipv4_boundaries() {
     ] {
         assert!(!super::valid_origin(origin), "should refuse {origin:?}");
     }
+}
+
+#[test]
+fn existing_origin_row_uses_space_to_open_its_edit_field() {
+    let fake = Fake::new(origin_rows(
+        value(r#"["https://fiber.example.ts.net"]"#),
+        "global",
+    ));
+    let mut settings = page(&fake, "hub.allowed_origins");
+    one(&mut settings, &fake, Key::Char(' '));
+    assert!(settings.page.as_ref().unwrap().field.is_some());
+    assert!(writes(&fake).is_empty());
 }
 
 #[test]

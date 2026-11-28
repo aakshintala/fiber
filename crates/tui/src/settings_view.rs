@@ -2902,10 +2902,9 @@ fn valid_origin(text: &str) -> bool {
         "https" => 443,
         _ => return false,
     };
-    if authority.is_empty()
-        || !authority
-            .bytes()
-            .all(|byte| !matches!(byte, b'/' | b'?' | b'#' | b'@'))
+    if !authority
+        .bytes()
+        .all(|byte| !matches!(byte, b'/' | b'?' | b'#' | b'@'))
     {
         return false;
     }
@@ -2937,9 +2936,6 @@ fn valid_origin(text: &str) -> bool {
     match port {
         None => true,
         Some(port_text) => {
-            if port_text.is_empty() || !port_text.bytes().all(|byte| byte.is_ascii_digit()) {
-                return false;
-            }
             let Ok(port) = port_text.parse::<u16>() else {
                 return false;
             };
@@ -2981,12 +2977,7 @@ fn ipv6_serialized(address: Ipv6Addr) -> String {
     let mut best_start = 8;
     let mut best_len = 0;
     for (start, segment) in segments.iter().enumerate() {
-        if *segment != 0
-            || (start > 0
-                && segments
-                    .get(start - 1)
-                    .is_some_and(|previous| *previous == 0))
-        {
+        if *segment != 0 {
             continue;
         }
         let len = segments
