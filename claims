@@ -419,3 +419,7 @@ docs/workflow.md	fiber-4856	plan	2026-11-28T19:19:20Z	roundhouse-7010-plus-1:/ho
 docs/testing.md	fiber-4856	plan	2026-11-28T19:19:20Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/testing/running.md	fiber-4856	plan	2026-11-28T19:19:20Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/tui.md	fiber-5042	plan	2026-11-28T19:36:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/tools/src/shell/detached.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/tools/src/shell/detached_tests.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/support/src/group.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/support/src/group_tests.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
