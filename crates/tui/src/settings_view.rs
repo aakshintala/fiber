@@ -2070,6 +2070,9 @@ impl Settings {
             return;
         };
         let entry = page.entries.get(at).map(entry_path);
+        let entry = entry
+            .as_deref()
+            .map(|entry| expand_home(entry, ctx.home.as_deref()));
         let start = entry
             .as_deref()
             .map(|entry| nearest_directory(entry, &root, repository))
@@ -2077,7 +2080,7 @@ impl Settings {
         self.browser = Some(Browser {
             path: start,
             root: repository.then_some(root),
-            at: (at < page.entries.len()).then_some(at),
+            at: page.entries.get(at).map(|_| at),
             list: List::gutter(),
         });
         self.said.clear();
@@ -2099,10 +2102,24 @@ impl Settings {
             let Some(page) = self.page.as_ref() else {
                 return;
             };
+            let picked = if page.key == "repository_extensions" {
+                browser
+                    .root
+                    .as_deref()
+                    .and_then(|root| path.strip_prefix(root).ok())
+                    .unwrap_or(&path)
+            } else {
+                &path
+            };
+            let picked = picked.to_string_lossy();
             let mut candidate = page.entries.clone();
+            if browser.at.is_none() && candidate.iter().any(|entry| entry_path(entry) == picked) {
+                self.said = vec![format!("Already in the list: {picked}")];
+                return;
+            }
             match browser.at.and_then(|at| candidate.get_mut(at)) {
-                Some(entry) => set_path(entry, &path.to_string_lossy()),
-                None => candidate.push(new_entry(page.objects, &path.to_string_lossy())),
+                Some(entry) => set_path(entry, &picked),
+                None => candidate.push(new_entry(page.objects, &picked)),
             }
             let focus = browser.at.unwrap_or(candidate.len().saturating_sub(1));
             if self.page_commit(candidate, ctx) {
@@ -2131,20 +2148,15 @@ impl Settings {
                 browser.list = List::gutter();
             }
         } else if edit == Edit::Left {
-            if browser.root.as_deref() == Some(browser.path.as_path()) {
-                return;
-            }
-            if let Some(parent) = browser.path.parent() {
-                let parent = fs_canonical(parent);
-                if let Some(parent) = parent.filter(|path| {
-                    browser
-                        .root
-                        .as_deref()
-                        .is_none_or(|root| path.starts_with(root))
-                }) {
-                    browser.path = parent;
-                    browser.list = List::gutter();
-                }
+            if let Some(parent) = browser.path.parent()
+                && let Some(parent) = fs_canonical(parent)
+                && browser
+                    .root
+                    .as_deref()
+                    .is_none_or(|root| parent.starts_with(root))
+            {
+                browser.path = parent;
+                browser.list = List::gutter();
             }
         }
     }
@@ -2215,11 +2227,7 @@ impl Settings {
             return;
         }
         if self.page.as_ref().is_some_and(|page| {
-            matches!(
-                page.key.as_str(),
-                "sandbox.allow_write" | "sandbox.deny_read" | "repository_extensions"
-            ) && page.field.is_none()
-                && *key == Key::Enter
+            is_path_list(&page.key) && page.field.is_none() && *key == Key::Enter
         }) {
             let at = self.page.as_ref().map(|page| page.list.selected());
             if let Some(at) = at {
@@ -2250,10 +2258,7 @@ impl Settings {
             self.page = None;
             self.said.clear();
         } else if key.is_enter_or_space()
-            && (!matches!(
-                page.key.as_str(),
-                "sandbox.allow_write" | "sandbox.deny_read" | "repository_extensions"
-            ) || *key == Key::Enter)
+            && (!is_path_list(&page.key) || *key == Key::Enter)
             && (!page.objects || *key == Key::Enter || at == page.entries.len())
         {
             let entry = page.entries.get(at);
@@ -2316,6 +2321,10 @@ impl Settings {
         let at = field.at;
         if page.origins && !valid_origin(&typed) {
             self.said = crate::format::wrap(ORIGIN_GUIDANCE, ctx.width);
+            return;
+        }
+        if at.is_none() && candidate.iter().any(|entry| entry_path(entry) == typed) {
+            self.said = vec![format!("Already in the list: {typed}")];
             return;
         }
         match at.and_then(|at| candidate.get_mut(at)) {
@@ -2381,6 +2390,20 @@ impl Settings {
         if self.page_commit(candidate, ctx) {
             self.page_select(to, ctx);
         }
+    }
+}
+
+fn is_path_list(key: &str) -> bool {
+    matches!(
+        key,
+        "sandbox.allow_write" | "sandbox.deny_read" | "repository_extensions"
+    )
+}
+
+fn expand_home(entry: &str, home: Option<&Path>) -> String {
+    match (entry.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+        _ => entry.to_owned(),
     }
 }
 
@@ -2818,10 +2841,10 @@ impl Settings {
 }
 
 fn fs_canonical(path: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(path)
-        .ok()
-        .filter(|path| path.is_absolute())
+    std::fs::canonicalize(path).ok()
 }
+
+// debt: at most these two helper families stay in this file; extract them when the settings view crosses a real module boundary.
 
 fn nearest_directory(entry: &str, root: &Path, bounded: bool) -> PathBuf {
     let root = fs_canonical(root).unwrap_or_else(|| root.to_path_buf());
@@ -2834,7 +2857,11 @@ fn nearest_directory(entry: &str, root: &Path, bounded: bool) -> PathBuf {
     loop {
         if let Some(canonical) = fs_canonical(&current)
             && canonical.is_dir()
-            && (!bounded || canonical.starts_with(&root))
+            && (if bounded {
+                canonical.starts_with(&root)
+            } else {
+                true
+            })
         {
             return canonical;
         }
@@ -2877,14 +2904,14 @@ fn valid_origin(text: &str) -> bool {
         _ => return false,
     };
     if authority.is_empty()
-        || authority
+        || !authority
             .bytes()
-            .any(|byte| matches!(byte, b'/' | b'?' | b'#' | b'@'))
+            .all(|byte| !matches!(byte, b'/' | b'?' | b'#' | b'@'))
     {
         return false;
     }
 
-    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+    let port = if let Some(rest) = authority.strip_prefix('[') {
         let Some((literal, suffix)) = rest.split_once(']') else {
             return false;
         };
@@ -2892,9 +2919,9 @@ fn valid_origin(text: &str) -> bool {
             return false;
         }
         if suffix.is_empty() {
-            (None, None)
+            None
         } else if let Some(port) = suffix.strip_prefix(':') {
-            (None, Some(port))
+            Some(port)
         } else {
             return false;
         }
@@ -2906,30 +2933,23 @@ fn valid_origin(text: &str) -> bool {
         if !valid_origin_host(host) {
             return false;
         }
-        (Some(host), port)
+        port
     };
-    let _ = host;
     match port {
         None => true,
-        Some(port) => {
-            if port.is_empty()
-                || (port.len() > 1 && port.starts_with('0'))
-                || !port.bytes().all(|byte| byte.is_ascii_digit())
-            {
+        Some(port_text) => {
+            if port_text.is_empty() || !port_text.bytes().all(|byte| byte.is_ascii_digit()) {
                 return false;
             }
-            let Ok(port) = port.parse::<u16>() else {
+            let Ok(port) = port_text.parse::<u16>() else {
                 return false;
             };
-            port != 0 && u32::from(port) != default_port
+            port != 0 && u32::from(port) != default_port && port.to_string() == port_text
         }
     }
 }
 
 fn valid_origin_host(host: &str) -> bool {
-    if host.is_empty() || !host.is_ascii() || host.ends_with('.') {
-        return false;
-    }
     let labels: Vec<&str> = host.split('.').collect();
     if labels.iter().any(|label| {
         label.is_empty()
@@ -2946,22 +2966,9 @@ fn valid_origin_host(host: &str) -> bool {
         || last.starts_with("0x")
         || last.starts_with("0X")
     {
-        return canonical_ipv4(host);
+        return host.parse::<std::net::Ipv4Addr>().is_ok();
     }
     true
-}
-
-fn canonical_ipv4(host: &str) -> bool {
-    let octets: Vec<&str> = host.split('.').collect();
-    octets.len() == 4
-        && octets.iter().all(|octet| {
-            !octet.is_empty()
-                && !(octet.len() > 1 && octet.starts_with('0'))
-                && octet.bytes().all(|byte| byte.is_ascii_digit())
-                && octet
-                    .parse::<u8>()
-                    .is_ok_and(|value| value.to_string() == *octet)
-        })
 }
 
 fn valid_ipv6_literal(literal: &str) -> bool {
@@ -2971,40 +2978,7 @@ fn valid_ipv6_literal(literal: &str) -> bool {
 }
 
 fn ipv6_serialized(address: Ipv6Addr) -> String {
-    let segments = address.segments();
-    let mut best_start = 8;
-    let mut best_len = 0;
-    let mut at = 0;
-    while let Some(segment) = segments.get(at).copied() {
-        if segment != 0 {
-            at += 1;
-            continue;
-        }
-        let start = at;
-        while segments.get(at).is_some_and(|segment| *segment == 0) {
-            at += 1;
-        }
-        let len = at - start;
-        if len >= 2 && len > best_len {
-            best_start = start;
-            best_len = len;
-        }
-    }
-    let mut out = String::new();
-    let mut index = 0;
-    while let Some(segment) = segments.get(index).copied() {
-        if index == best_start {
-            out.push_str("::");
-            index += best_len;
-            continue;
-        }
-        if !out.is_empty() && !out.ends_with(':') {
-            out.push(':');
-        }
-        out.push_str(&format!("{segment:x}"));
-        index += 1;
-    }
-    out
+    address.to_string()
 }
 
 /// A JSON number as a count, or `None` when the text is no number.

@@ -1228,8 +1228,8 @@ install still running.
         list shows only "+ Add".
       - For a list of paths, Enter on "+ Add" opens a folder browser:
         the sandbox lists start in the home directory but are not bounded
-        by it; `repository_extensions` starts in the repository and cannot
-        leave it. ↑↓ move, → opens the focused folder, ← goes up, and Enter
+        by it; `repository_extensions` starts in the workspace, where the
+        repository's `.fiber/config.json` is read, and cannot leave it. ↑↓ move, → opens the focused folder, ← goes up, and Enter
         picks the focused folder. Only folders that exist are shown. Enter on
         an entry opens the browser at that entry. With no home folder, the
         sandbox lists' browser doesn't open, and with no repository the

@@ -579,7 +579,7 @@ impl App {
         let canonical_workspace = self
             .workspace()
             .and_then(|workspace| std::fs::canonicalize(workspace).ok());
-        let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+        let home = self.workspace().and(self.home_path.clone());
         Ctx {
             seam,
             workspace,

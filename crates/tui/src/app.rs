@@ -278,6 +278,8 @@ pub(crate) struct App {
     /// Home's state: `App::new` seeds it and `set_home` replaces it with
     /// the launch's.
     home: home::Home,
+    /// The validated client home directory used by configuration views.
+    home_path: Option<PathBuf>,
     draft: Draft,
     /// The one clipboard image read at a time, and its ticket.
     paste: paste::Paste,
@@ -463,6 +465,14 @@ impl App {
     /// `None` means a remote home with no local workspace; an empty path
     /// maps to none at the boundary, so no empty-path sentinel remains.
     pub(crate) fn new(workspace: impl Into<Option<PathBuf>>) -> Self {
+        Self::new_with_home(workspace, None)
+    }
+
+    /// Builds an app with the client home path validated at construction.
+    pub(crate) fn new_with_home(
+        workspace: impl Into<Option<PathBuf>>,
+        home_path: Option<PathBuf>,
+    ) -> Self {
         // An empty launch directory is no workspace: the default launch
         // carries an empty `Local` path, and a remote home carries none.
         let workspace = workspace.into().filter(|path| !path.as_os_str().is_empty());
@@ -481,6 +491,7 @@ impl App {
             count: None,
             installed_floor: None,
             home: home::Home::new(seed),
+            home_path,
             draft: Draft::default(),
             paste: paste::Paste::default(),
             phase: Phase::Starting,

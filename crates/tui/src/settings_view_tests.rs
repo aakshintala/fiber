@@ -322,18 +322,6 @@ fn settings_folder_browser_shows_sorted_existing_directories() {
     settings.key(&Key::Enter, &ctx);
     assert!(settings.browser.is_some());
     let screen = screen(&settings);
-    let names: Vec<_> = screen
-        .lines()
-        .filter(|line| {
-            [".hidden", "alpha", "zeta", "note.txt"]
-                .iter()
-                .any(|name| line.contains(name))
-        })
-        .collect();
-    assert_eq!(names.len(), 3, "{screen}");
-    assert!(names[0].contains(".hidden"), "{names:?}");
-    assert!(names[1].contains("alpha"), "{names:?}");
-    assert!(names[2].contains("zeta"), "{names:?}");
     insta::assert_snapshot!("settings_folder_browser", screen);
 }
 
@@ -398,6 +386,79 @@ fn settings_folder_browser_starts_at_existing_entry_or_repository_root() {
             .map(|browser| browser.path.as_path()),
         Some(repository.as_path())
     );
+}
+
+#[test]
+fn repository_browser_pick_saves_a_workspace_relative_path() {
+    let tree = fakes::TempDir::new("settings-relative-pick");
+    let repository = tree.path().join("repo");
+    std::fs::create_dir_all(repository.join("extensions"))
+        .unwrap_or_else(|error| panic!("create extension: {error}"));
+    let fake = Fake::new(vec![on(
+        SettingsTab::Sessions,
+        "Repository extensions",
+        "repository_extensions",
+        value("[]"),
+        "repository",
+        ANY,
+        SettingControl::RepositoryExtensions,
+    )]);
+    let repository = std::fs::canonicalize(repository)
+        .unwrap_or_else(|error| panic!("canonicalize repo: {error}"));
+    let ctx = rooted(&fake, None, Some(repository));
+    let mut settings = Settings::open_on(&ctx, Vec::new(), "repository_extensions");
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    assert!(writes(&fake).last().unwrap().2.contains("extensions"));
+    assert!(!writes(&fake).last().unwrap().2.contains('/'));
+}
+
+#[test]
+fn path_browser_pick_refuses_a_duplicate() {
+    let tree = fakes::TempDir::new("settings-duplicate-pick");
+    let home = tree.path().join("home");
+    std::fs::create_dir_all(home.join("already"))
+        .unwrap_or_else(|error| panic!("create folder: {error}"));
+    let fake = Fake::new(vec![on(
+        SettingsTab::Permissions,
+        "Sandbox writable paths",
+        "sandbox.allow_write",
+        value(&serde_json::json!([home.join("already").to_string_lossy()]).to_string()),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    )]);
+    let ctx = rooted(&fake, Some(home), None);
+    let mut settings = Settings::open_on(&ctx, Vec::new(), "sandbox.allow_write");
+    settings.key(&Key::Down, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    assert!(writes(&fake).is_empty());
+    assert!(settings.said.iter().any(|line| line.contains("already")));
+}
+
+#[test]
+fn tilde_entry_opens_under_the_supplied_home() {
+    let tree = fakes::TempDir::new("settings-tilde-entry");
+    let home = tree.path().join("home");
+    let docs = home.join("docs");
+    std::fs::create_dir_all(&docs).unwrap_or_else(|error| panic!("create docs: {error}"));
+    let fake = Fake::new(vec![on(
+        SettingsTab::Permissions,
+        "Sandbox writable paths",
+        "sandbox.allow_write",
+        value(r#"["~/docs"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    )]);
+    let ctx = rooted(&fake, Some(home), None);
+    let mut settings = Settings::open_on(&ctx, Vec::new(), "sandbox.allow_write");
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    assert_eq!(settings.browser.as_ref().unwrap().path, docs);
 }
 
 #[test]

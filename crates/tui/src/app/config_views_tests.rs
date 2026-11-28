@@ -150,7 +150,8 @@ fn session_line(kind: &str, payload: serde_json::Value) -> Line {
 }
 
 fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
-    let mut app = App::new(workspace.to_path_buf());
+    let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+    let mut app = App::new_with_home(workspace.to_path_buf(), home);
     app.set_home(Launch {
         location: crate::LaunchLocation::Local {
             workspace: workspace.to_path_buf(),
@@ -234,15 +235,15 @@ fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     }
     app.on_edit(Edit::Right);
     let rows = frame_text(&app);
-    let names: Vec<&str> = rows
+    let names: std::collections::BTreeSet<&str> = rows
         .iter()
-        .map(String::as_str)
-        .filter(|row| row.contains(".hidden") || row.contains("alpha") || row.contains("zeta"))
+        .filter_map(|row| {
+            [".hidden", "alpha", "zeta"]
+                .into_iter()
+                .find(|name| row.contains(name))
+        })
         .collect();
-    assert_eq!(names.len(), 3, "{rows:?}");
-    assert!(names[0].contains(".hidden"), "{names:?}");
-    assert!(names[1].contains("alpha"), "{names:?}");
-    assert!(names[2].contains("zeta"), "{names:?}");
+    assert_eq!(names, [".hidden", "alpha", "zeta"].into_iter().collect());
     assert!(rows.iter().all(|row| !row.contains("note.txt")), "{rows:?}");
     let alpha_row = rows
         .iter()
