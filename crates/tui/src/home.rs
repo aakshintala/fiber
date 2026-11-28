@@ -469,7 +469,8 @@ impl HomeScreen {
             }
             Value::Object(value)
         });
-        let foot_spans = crate::ext::spans::from_ratatui(&self.foot.spans);
+        let foot = self.foot.line();
+        let foot_spans = crate::ext::spans::from_ratatui(&foot.spans);
         let foot_spans: Vec<Value> = foot_spans.iter().map(home_span_value).collect();
         let mut value = Map::new();
         value.insert("version".into(), json!(self.version));
@@ -482,7 +483,7 @@ impl HomeScreen {
         value.insert("blocker_keys".into(), json!(self.blocker_keys));
         value.insert(
             "foot".into(),
-            json!({"text": self.foot.to_string(), "spans": foot_spans}),
+            json!({"text": foot.to_string(), "spans": foot_spans}),
         );
         value.insert("placeholder".into(), json!(self.placeholder));
         value.insert("flat".into(), json!(flat));
