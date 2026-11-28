@@ -2578,8 +2578,7 @@ fn a_repository_only_key_saves_to_the_repository_never_global() {
         [w(
             Layer::Repository,
             "repository_extensions",
-            &serde_json::json!([{"path": extension.to_string_lossy(), "required": false}])
-                .to_string()
+            &serde_json::json!([{"path": "ext", "required": false}]).to_string()
         )]
     );
 }
@@ -3364,7 +3363,7 @@ fn a_new_repository_extension_starts_with_required_off() {
     let saved: serde_json::Value = serde_json::from_str(&writes(&fake)[0].2).unwrap();
     assert_eq!(
         saved,
-        serde_json::json!([{"path":repository.join("ext/b").to_string_lossy(),"required":false}])
+        serde_json::json!([{"path":"ext/b","required":false}])
     );
 }
 
@@ -3409,7 +3408,7 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
     let saved: serde_json::Value = serde_json::from_str(&writes(&fake)[0].2).unwrap();
     assert_eq!(
         saved,
-        serde_json::json!([{"path":replacement.to_string_lossy(),"required":true,"note":"keep"}])
+        serde_json::json!([{"path":"ext/a2","required":true,"note":"keep"}])
     );
 
     // Space on a string list does nothing.
@@ -3419,6 +3418,7 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
     assert!(fake.writes().is_empty());
 }
 
+// debt: at most nine Hook order Fake literals remain in this test file; consolidate them when a shared fixture can preserve each test's explicit row setup.
 #[test]
 fn each_kind_of_change_saves_the_whole_list_once() {
     for (label, keys, edit_, want) in [
