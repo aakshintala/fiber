@@ -3694,8 +3694,6 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
             .into_iter()
             .flatten()
             .flatten()
-            .filter_map(|project| fs::read_dir(project.path().join("sessions")).ok())
-            .flat_map(fs::ReadDir::flatten)
             .find(|entry| entry.path().is_dir())
             .map(|entry| entry.path().join("events.jsonl"));
         let event_report = match session.and_then(|path| fs::read(path).ok()) {
