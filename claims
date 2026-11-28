@@ -423,3 +423,8 @@ crates/tools/src/shell/detached.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-M
 crates/tools/src/shell/detached_tests.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/support/src/group.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/support/src/group_tests.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+docs/workflow.md	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+docs/testing.md	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/tools/src/shell.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/jobs/src/registry.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/jobs/src/delegate/run.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
