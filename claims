@@ -416,3 +416,6 @@ crates/tui/src/snapshots/tui__settings_view__tests__settings_origin_validation_e
 crates/tui/src/tools_view_tests.rs:93-94	fiber-4584	plan	2026-11-28T19:15:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4584-settings-folder-browser	
 docs/tui.md:1230-1234	fiber-4584	plan	2026-11-28T19:15:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4584-settings-folder-browser	
 docs/tui.md:1237-1239	fiber-4584	plan	2026-11-28T19:15:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4584-settings-folder-browser	
+docs/workflow.md	fiber-4856	plan	2026-11-28T19:19:20Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+docs/testing.md	fiber-4856	plan	2026-11-28T19:19:20Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+docs/testing/running.md	fiber-4856	plan	2026-11-28T19:19:20Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
