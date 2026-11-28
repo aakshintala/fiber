@@ -131,8 +131,8 @@ impl<'de> Visitor<'de> for ProviderVisitor<'_> {
         Ok(empty_object())
     }
 }
-// removed: serde_json's from_reader deserializer dispatches strings to visit_str, never visit_string.
-// removed: serde_json deserializes JSON null through visit_unit, never visit_none for deserialize_any.
+// serde_json dispatches strings to visit_str, so no visit_string arm is needed.
+// It dispatches JSON null to visit_unit for deserialize_any, so no visit_none arm is needed.
 
 fn retained_rows(
     reader: impl Read,
