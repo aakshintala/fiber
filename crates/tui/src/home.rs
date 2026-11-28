@@ -330,30 +330,19 @@ pub(crate) fn home_foot(parts: &[HomeFootPart]) -> Line<'static> {
 
 /// The home foot is either the trim-able key hint or a standalone prompt.
 pub(crate) enum Foot {
-    Parts {
-        line: Line<'static>,
-        parts: Vec<HomeFootPart>,
-    },
+    Parts { parts: Vec<HomeFootPart> },
     Text(Line<'static>),
 }
 
 impl Foot {
     pub(crate) fn line(&self) -> Line<'static> {
         match self {
-            Self::Parts { line, .. } | Self::Text(line) => line.clone(),
+            Self::Parts { parts } => home_foot(parts),
+            Self::Text(line) => line.clone(),
         }
     }
 }
 
-impl std::ops::Deref for Foot {
-    type Target = Line<'static>;
-
-    fn deref(&self) -> &Self::Target {
-        match self {
-            Self::Parts { line, .. } | Self::Text(line) => line,
-        }
-    }
-}
 /// What home draws, built by [`crate::app::App::home_screen`].
 pub(crate) struct HomeScreen {
     /// Fiber's version, for the logo.

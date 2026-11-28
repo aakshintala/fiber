@@ -291,6 +291,7 @@ fn home_quit_hint() {
     assert!(app.home_screen().is_some_and(|screen| {
         screen
             .foot
+            .line()
             .spans
             .iter()
             .map(|span| span.content.as_ref())

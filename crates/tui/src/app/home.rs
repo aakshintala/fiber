@@ -600,8 +600,7 @@ impl App {
             ))
         };
         let foot = if let Some(parts) = foot_parts {
-            let line = crate::home::home_foot(&parts);
-            Foot::Parts { line, parts }
+            Foot::Parts { parts }
         } else {
             Foot::Text(ratatui::text::Line::from(self.hint_text()))
         };
