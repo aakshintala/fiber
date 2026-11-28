@@ -177,15 +177,11 @@ fn picker_open(screen: &Grid) -> bool {
     screen.rows.iter().any(|row| row.contains("Type to search"))
 }
 
-/// Whether the grid shows the picker's catalogue read asked: the refreshing
-/// mark once the cached lists arrived or the reading line while they have
-/// not. The asked mark proves the catalogue read was asked, so the
-/// credential command runs and writes its ready line.
+/// Whether the grid shows a picker refresh asked: the refreshing mark.
+/// The startup cached read's reading line is not evidence that the queued
+/// refresh was asked.
 fn picker_read_asked(screen: &Grid) -> bool {
-    screen
-        .rows
-        .iter()
-        .any(|row| row.contains("refreshing") || row.contains("Reading the model lists"))
+    screen.rows.iter().any(|row| row.contains("refreshing"))
 }
 
 /// Whether the grid shows the picker's filter query `query`: the filter
@@ -734,18 +730,16 @@ fn sighup_to_the_terminal_while_a_picker_read_runs_exits_129_and_kills_its_group
     matching.stand_down(setup.deadline.cleanup_phase());
 }
 
-/// Deterministic repro for #2738: a queued catalogue read restarts
-/// without its asked mark, so the picker's asked wait reaches its
-/// deadline on every run. The first read hangs in its credential command
-/// (its ready line proves it runs instead of queuing behind the startup
-/// cached read); a refresh while it hangs queues a wider read behind it,
-/// and killing the first read's group answers it with an error, which
-/// clears the mark and starts the queued read markless. The store that
-/// clears the mark on an older read's answer, and the queued start
-/// without one, live in the picker's rendering (`crates/tui`), not in
-/// this file.
+/// Regression coverage for #2738: a queued catalogue read restarts with its
+/// asked mark, so the picker's asked wait succeeds. The first read hangs in
+/// its credential command (its ready line proves it runs instead of queuing
+/// behind the startup cached read); a refresh while it hangs queues a wider
+/// read behind it, and killing the first read's group answers it with an
+/// error. The queued read keeps its asked mark while the read is owed, as
+/// `ModelPicker::store` and `ModelPicker::take_read` specify
+/// (`crates/tui/src/model_picker.rs`).
 #[test]
-fn queued_picker_read_restarts_without_its_asked_mark_2738() {
+fn queued_picker_read_restarts_with_its_asked_mark_2738() {
     warm_built_fiber();
     let setup = support::Setup::new();
     let ready = Ready::new(setup.root.path());
@@ -770,15 +764,13 @@ fn queued_picker_read_restarts_without_its_asked_mark_2738() {
     run.wait_screen("the picker's filter query", |screen| {
         picker_query_shown(screen, "x")
     });
+    run.wait_screen("the picker's queued refresh mark", picker_read_asked);
     // Killing the first read's group answers it with an error and starts
     // the queued read: the second ready line proves the queued read runs
-    // its credential command.
+    // its credential command, not just that it was asked.
     fakes::kill_group(first, "KILL").unwrap();
     let second = ready.wait(setup.deadline)[0];
     let second_group = Watchdog::group(second);
-    // The restarted read hangs in its credential command with no mark:
-    // this wait reaches its deadline while the bug stands.
-    run.wait_screen("the picker's asked catalogue read", picker_read_asked);
     fakes::kill_pid(run.id(), "HUP").unwrap();
     let exited = run.wait();
     assert_eq!(exited.status.code(), Some(129));
