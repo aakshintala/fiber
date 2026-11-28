@@ -28,6 +28,32 @@ use support::{
     read_kinds, spawn_watched, stream, subscribe_as, text_reply, tool_names, until,
 };
 
+fn timeout_message(args: &[&str], report: Option<&str>) -> String {
+    match report {
+        Some(report) => format!(
+            "`fiber {}` to exit; timeout report:\n{report}",
+            args.join(" ")
+        ),
+        None => format!("`fiber {}` to exit", args.join(" ")),
+    }
+}
+
+#[test]
+fn timeout_message_keeps_the_original_text_without_a_report() {
+    assert_eq!(
+        timeout_message(&["ask", "hello"], None),
+        "`fiber ask hello` to exit"
+    );
+}
+
+#[test]
+fn timeout_message_appends_the_report_when_present() {
+    assert_eq!(
+        timeout_message(&["ask", "hello"], Some("diagnostics")),
+        "`fiber ask hello` to exit; timeout report:\ndiagnostics"
+    );
+}
+
 impl Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {
@@ -197,15 +223,12 @@ impl Setup {
         let output = match self.deadline.recv(&finished) {
             Ok(output) => output.unwrap(),
             Err(_) => {
-                let report = report.map(|report| report()).unwrap_or_default();
+                let report = report.map(|report| report());
                 support::expired(
                     self.deadline,
                     group,
                     &finished,
-                    &format!(
-                        "`fiber {}` to exit; timeout report:\n{report}",
-                        args.join(" ")
-                    ),
+                    &timeout_message(args, report.as_deref()),
                 )
             }
         };
@@ -3653,15 +3676,19 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
                     .as_array()
                     .map_or_else(|| "unavailable".to_owned(), |tools| tools.len().to_string());
                 let reply = if index < 4 {
-                    format!("scripted reply {}", index + 1)
+                    format!("inferred scripted reply {}", index + 1)
                 } else {
-                    "no scripted reply".to_owned()
+                    "inferred: no scripted reply".to_owned()
                 };
                 format!("  request {}: tools={tools}, reply={reply}", index + 1)
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let sessions = setup.home().join("projects");
+        let sessions = setup
+            .home()
+            .join("projects")
+            .join(log::project_key(&worktree::project(&setup.workspace())))
+            .join("sessions");
         let session = fs::read_dir(sessions)
             .ok()
             .into_iter()
@@ -3686,8 +3713,8 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
                             "  {} turn={} tool_call={} job={}",
                             event["kind"].as_str().unwrap_or("?"),
                             event["turn_id"].as_str().unwrap_or("-"),
-                            event["tool_call_id"].as_str().unwrap_or("-"),
-                            event["job_id"].as_str().unwrap_or("-")
+                            event["action_id"].as_str().unwrap_or("-"),
+                            event["payload"]["job_id"].as_str().unwrap_or("-")
                         )
                     })
                     .collect::<Vec<_>>()
