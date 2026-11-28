@@ -148,6 +148,7 @@ fn spawn_ask(setup: &Setup, args: &[&str]) -> Ask {
         .args(args)
         .current_dir(setup.workspace())
         .env_clear()
+        .envs(fakes::nextest_identity())
         .envs(fakes::check_run())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.home().parent().unwrap())
