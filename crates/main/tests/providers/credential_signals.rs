@@ -270,6 +270,161 @@ fn await_refresh_exit(deadline: Deadline, pattern: &str) {
     });
 }
 
+/// A process row captured by `ps`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+struct ProcessRow {
+    pid: u32,
+    pgid: u32,
+    ppid: u32,
+    state: String,
+    command: String,
+}
+
+/// Parses `pid pgid ppid stat command` rows. The command is the remainder
+/// because commands may contain spaces; malformed observations are not empty.
+fn parse_process_rows(output: &str) -> Result<Vec<ProcessRow>, String> {
+    let mut rows = Vec::new();
+    for (index, line) in output.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let trimmed = line.trim();
+        let mut fields = trimmed.split_whitespace();
+        let (pid, pgid, ppid, state) =
+            match (fields.next(), fields.next(), fields.next(), fields.next()) {
+                (Some(pid), Some(pgid), Some(ppid), Some(state)) => (pid, pgid, ppid, state),
+                _ => return Err(format!("ps line {} is malformed: {line:?}", index + 1)),
+            };
+        let mut command_start = 0;
+        for _ in 0..4 {
+            let remaining = &trimmed[command_start..];
+            let field_end = remaining
+                .find(char::is_whitespace)
+                .unwrap_or(remaining.len());
+            command_start += field_end;
+            command_start += trimmed[command_start..]
+                .chars()
+                .take_while(|character| character.is_whitespace())
+                .map(char::len_utf8)
+                .sum::<usize>();
+        }
+        let command = trimmed[command_start..].trim_end();
+        if command.is_empty() {
+            return Err(format!("ps line {} has no command: {line:?}", index + 1));
+        }
+        let number = |value: &str, name: &str| {
+            value
+                .parse::<u32>()
+                .map_err(|_| format!("ps {name} is not a number: {value:?}"))
+        };
+        rows.push(ProcessRow {
+            pid: number(pid, "pid")?,
+            pgid: number(pgid, "pgid")?,
+            ppid: number(ppid, "ppid")?,
+            state: state.to_owned(),
+            command: command.to_owned(),
+        });
+    }
+    if rows.is_empty() {
+        return Err("ps listed no processes".to_owned());
+    }
+    Ok(rows)
+}
+
+fn descendants(rows: &[ProcessRow], root: u32) -> Vec<ProcessRow> {
+    let mut parents = vec![root];
+    let mut selected = Vec::new();
+    loop {
+        let mut added = false;
+        for row in rows {
+            if parents.contains(&row.ppid) && !parents.contains(&row.pid) {
+                parents.push(row.pid);
+                selected.push(row.clone());
+                added = true;
+            }
+        }
+        if !added {
+            return selected;
+        }
+    }
+}
+
+fn process_snapshot(deadline: Deadline, root: u32, first: u32) -> String {
+    let mut command = Command::new("ps");
+    command
+        .args([
+            "-ax", "-o", "pid=", "-o", "pgid=", "-o", "ppid=", "-o", "stat=", "-o", "command=",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env_clear()
+        .envs(fakes::check_run())
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    let (child, watchdog) = support::spawn_watched(&mut command);
+    let ps_group = child.id();
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+    let within = deadline.left().min(MUST_SUCCEED_WITHIN);
+    let output = match Deadline::after(within).recv(&finished) {
+        Ok(Ok(output)) if output.status.success() => output,
+        Ok(Ok(output)) => {
+            watchdog.stand_down(deadline.cleanup_phase());
+            return format!(
+                "unavailable (ps exited {}: {})",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(Err(error)) => {
+            watchdog.stand_down(deadline.cleanup_phase());
+            return format!("unavailable (ps wait failed: {error})");
+        }
+        Err(_) => {
+            drop(fakes::kill_group(ps_group, "KILL"));
+            watchdog.stand_down(deadline.cleanup_phase());
+            return format!("unavailable (ps did not exit within {within:?})");
+        }
+    };
+    watchdog.stand_down(deadline.cleanup_phase());
+    let text = match String::from_utf8(output.stdout) {
+        Ok(text) => text,
+        Err(error) => return format!("unavailable (ps output is not text: {error})"),
+    };
+    match parse_process_rows(&text) {
+        Err(error) => format!("unavailable ({error})"),
+        Ok(rows) => format!(
+            "first process group empty: {}; descendants of Fiber pid {root}: {:#?}",
+            !rows.iter().any(|row| row.pgid == first),
+            descendants(&rows, root)
+        ),
+    }
+}
+
+#[test]
+fn ps_process_rows_parse_command_remainder_and_reject_malformed_input() {
+    let parsed = parse_process_rows("  10    10   1   S   sh -c sleep 3\n").unwrap();
+    assert_eq!(parsed[0].command, "sh -c sleep 3");
+    assert!(parse_process_rows("").is_err());
+    assert!(parse_process_rows("10 10 1 S\n").is_err());
+    assert!(parse_process_rows("x 10 1 S command\n").is_err());
+}
+
+#[test]
+fn process_descendants_are_transitive_and_exclude_unrelated_rows() {
+    let rows = parse_process_rows(
+        "1 1 0 S root\n2 2 1 S direct child\n3 3 2 R grandchild\n4 4 9 S unrelated\n",
+    )
+    .unwrap();
+    assert_eq!(
+        descendants(&rows, 1)
+            .iter()
+            .map(|row| row.pid)
+            .collect::<Vec<_>>(),
+        vec![2, 3]
+    );
+}
+
 /// One live member of a process group seen by `ps`: its pid and state.
 #[derive(Debug, PartialEq, Eq)]
 struct GroupMember {
@@ -774,7 +929,23 @@ fn queued_picker_read_restarts_without_its_asked_mark_2738() {
     // the queued read: the second ready line proves the queued read runs
     // its credential command.
     fakes::kill_group(first, "KILL").unwrap();
-    let second = ready.wait(setup.deadline)[0];
+    let second =
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ready.wait(setup.deadline)))
+        {
+            Ok(second) => second,
+            Err(payload) => {
+                let detail = payload
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied())
+                    .unwrap_or("ready wait panicked");
+                let snapshot = process_snapshot(setup.deadline, run.id(), first);
+                panic!(
+                    "{detail}\nprocess snapshot at ready-FIFO timeout: {snapshot}\nscreen:\n{}",
+                    run.screen().contents
+                );
+            }
+        }[0];
     let second_group = Watchdog::group(second);
     // The restarted read hangs in its credential command with no mark:
     // this wait reaches its deadline while the bug stands.
