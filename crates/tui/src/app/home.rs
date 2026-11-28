@@ -531,9 +531,7 @@ impl App {
                     id: row.id.0.clone(),
                     turns: row.status.as_ref().and_then(|status| status.turns),
                     spend: crate::format::money(row.spend),
-                    age: row.status.as_ref().map(|status| {
-                        format!("{} ago", crate::view::rail::elapsed(status.since, wall))
-                    }),
+                    since: row.status.as_ref().map(|status| status.since),
                 });
             }
             // `More` draws total-minus-shown when a total is held,
@@ -565,9 +563,7 @@ impl App {
                     id: row.id.0.clone(),
                     turns: row.status.as_ref().and_then(|status| status.turns),
                     spend: crate::format::money(row.spend),
-                    age: row.status.as_ref().map(|status| {
-                        format!("{} ago", crate::view::rail::elapsed(status.since, wall))
-                    }),
+                    since: row.status.as_ref().map(|status| status.since),
                 });
             }
         }
@@ -1537,6 +1533,7 @@ impl App {
             Spot::Model => self.open_model_picker(crate::model_picker::Mode::Choose),
             Spot::Thinking => self.open_thinking(),
             Spot::Pick(at) => self.pick(at),
+            Spot::PickCompletion(identity) => self.pick_completion(identity),
             Spot::Blocker(index) => {
                 if self.home.blocker_keys.get(index).copied().unwrap_or(false) {
                     self.open_config_view(super::ConfigView::Login)
@@ -1747,6 +1744,7 @@ impl App {
             | Spot::Model
             | Spot::Thinking
             | Spot::Pick(_)
+            | Spot::PickCompletion(_)
             | Spot::Blocker(_)
             | Spot::Keep
             | Spot::Question
