@@ -420,16 +420,23 @@ docs/testing/running.md	fiber-4856	plan	2026-11-28T19:19:20Z	roundhouse-7010-plu
 docs/tui.md	fiber-5042	plan	2026-11-28T19:36:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/tools/src/shell/detached.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/tools/src/shell/detached_tests.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/support/src/group.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/support/src/group_tests.rs	fiber-5047	plan	2026-11-28T20:07:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 docs/workflow.md	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 docs/testing.md	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 crates/tools/src/shell.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 crates/jobs/src/registry.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 crates/jobs/src/delegate/run.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 scripts/check	fiber-5047	plan	2026-11-28T20:39:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
-docs/code-quality.md	fiber-5047	grant	2026-11-28T20:51:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 crates/tui/src/home.rs	fiber-5042	plan	2026-11-28T20:59:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
 crates/main/tests/providers/credential_signals.rs	fiber-5001	plan	2026-11-28T21:51:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5051
 crates/tui/src/app/home.rs	fiber-5042	plan	2026-11-28T22:24:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
 crates/tui/src/app/home/prompt/exit_tests.rs	fiber-5042	plan	2026-11-28T22:24:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
+crates/support/src/group.rs:113-113	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/support/src/group.rs:117-120	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/support/src/group.rs:122-124	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/support/src/group.rs:126-127	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/support/src/group.rs:130-130	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/support/src/group.rs:133-134	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/support/src/group.rs:136-137	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+crates/support/src/group_tests.rs:73-74	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+docs/code-quality.md:120-120	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+docs/dependencies.md:152-152	fiber-5047	plan	2026-11-28T23:02:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
