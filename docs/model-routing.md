@@ -948,7 +948,8 @@ before its first refresh or without a credential, shows its generated list
 Fiber also fetches models.dev's catalog (`https://models.dev/api.json`), one
 GET with no key, under the same rule as a provider's list: at start or when the
 picker opens, only when the cached copy is older than
-`model_lists.refresh_after`, and on the picker's refresh. Setting
+`model_lists.refresh_after`, and on the picker's refresh. `FIBER_MODELS_DEV_URL`
+overrides the catalog endpoint; Fiber reads it on every refresh. Setting
 `model_lists.models_dev = false` stops the fetch, and the generated values stand
 in for it. A failed fetch keeps the cached copy.
 
