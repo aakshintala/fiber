@@ -1504,6 +1504,10 @@ fn home_foot_keeps_mandatory_parts_when_the_optional_part_fits_exactly() {
         },
     ];
     assert_eq!(super::fit_home_foot(&parts, 12).to_string(), "b · c · d");
+    assert_eq!(
+        super::fit_home_foot(&parts, 13).to_string(),
+        "a · b · c · d"
+    );
 }
 
 #[test]
