@@ -1479,7 +1479,31 @@ fn home_foot_fits_parts_at_the_exact_separator_boundary() {
         },
     ];
     assert_eq!(super::fit_home_foot(&parts, 5).to_string(), "b · c");
+    assert_eq!(super::fit_home_foot(&parts, 8).to_string(), "b · c");
     assert_eq!(super::fit_home_foot(&parts, 9).to_string(), "a · b · c");
+}
+
+#[test]
+fn home_foot_keeps_mandatory_parts_when_the_optional_part_fits_exactly() {
+    let parts = vec![
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("a"),
+            mandatory: false,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("b"),
+            mandatory: true,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("c"),
+            mandatory: true,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("d"),
+            mandatory: true,
+        },
+    ];
+    assert_eq!(super::fit_home_foot(&parts, 12).to_string(), "b · c · d");
 }
 
 #[test]
