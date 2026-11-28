@@ -25,7 +25,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -134,10 +134,117 @@ fn finish(hub: Arc<Mutex<Option<HubProc>>>, guard: SessionGuard, run: Run) {
     hub.wait();
 }
 
-/// Tears the hub down from the home screen, which prints no resume line:
-/// quits and waits for a clean exit, then reaps whatever remains. The
-/// first Ctrl+C clears the restored draft, so quitting takes three: the
-/// quit arm only starts from an empty draft.
+/// Assembles a stage-specific wait report without moving the original
+/// timeout line or allowing a long capture to hide it.
+fn wait_failure_report(first_line: &str, stage: &str, sections: &[&str]) -> String {
+    let mut message = format!("{first_line}\n{stage}");
+    for section in sections {
+        message.push('\n');
+        message.push_str(&hub_start::truncate_section(section));
+    }
+    message
+}
+
+/// Reports only stored session ids and event kinds; event payloads can hold
+/// prompt, provider or tool content and are deliberately not captured.
+fn sessions_evidence(setup: &support::Setup) -> String {
+    let dir = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return "stored sessions: none".to_owned();
+        }
+        Err(error) => return format!("stored sessions unavailable ({error})"),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) => ids.push(entry.file_name().to_string_lossy().into_owned()),
+            Err(error) => return format!("stored session entry unavailable ({error})"),
+        }
+    }
+    ids.sort();
+    if ids.is_empty() {
+        return "stored sessions: none".to_owned();
+    }
+    let sessions = ids
+        .iter()
+        .map(|id| {
+            let path = dir.join(id).join("events.jsonl");
+            match fs::read_to_string(&path) {
+                Ok(events) => {
+                    let kinds = events
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .filter_map(|event| {
+                            event.get("kind").and_then(Value::as_str).map(str::to_owned)
+                        })
+                        .collect::<Vec<_>>();
+                    format!("session {id}: event kinds {:?}", kinds)
+                }
+                Err(error) => format!("session {id}: events unavailable ({error})"),
+            }
+        })
+        .collect::<Vec<_>>();
+    format!("stored sessions:\n{}", sessions.join("\n"))
+}
+
+fn hub_process_status(
+    result: std::io::Result<Option<ExitStatus>>,
+) -> (Option<ExitStatus>, Option<String>) {
+    match result {
+        Ok(status) => (status, None),
+        Err(error) => (
+            None,
+            Some(format!("hub process status unavailable ({error})")),
+        ),
+    }
+}
+
+/// Captures the hub state without waiting for or changing the child.
+fn hub_wait_diagnostics(setup: &support::Setup, hub: &Arc<Mutex<Option<HubProc>>>) -> String {
+    let (pid, status, status_capture, threads) = match hub.lock() {
+        Ok(mut slot) => match slot.as_mut() {
+            Some(process) => {
+                let pid = process.child.id();
+                let (status, status_capture) = hub_process_status(process.child.try_wait());
+                (
+                    format!("hub pid: {pid}"),
+                    status,
+                    status_capture,
+                    hub_start::hub_threads(pid),
+                )
+            }
+            None => (
+                "hub pid: unavailable (the starter never recorded one)".to_owned(),
+                None,
+                None,
+                "hub threads: unavailable (no hub process under the handle)".to_owned(),
+            ),
+        },
+        Err(_) => (
+            "hub pid: unavailable (the hub handle lock is poisoned)".to_owned(),
+            None,
+            None,
+            "hub threads: unavailable (the hub handle lock is poisoned)".to_owned(),
+        ),
+    };
+    let report = hub_start::report(setup, status, "", &threads);
+    match status_capture {
+        Some(capture) => format!("{pid}\n{capture}\n{report}"),
+        None => format!("{pid}\n{report}"),
+    }
+}
+
+/// Turns a string panic into its original first line; callers resume a
+/// non-string payload unchanged.
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> Option<String> {
+    payload
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+}
+
 /// Assembles an exit-wait expiry report: the expiring wait's first line
 /// verbatim, then each capture section in order. Every section truncates
 /// with `...`, so a long capture never pushes the report's head out.
@@ -150,6 +257,10 @@ fn exit_wait_report(first_line: &str, sections: &[&str]) -> String {
     message
 }
 
+/// Tears the hub down from the home screen, which prints no resume line:
+/// quits and waits for a clean exit, then reaps whatever remains. The
+/// first Ctrl+C clears the restored draft, so quitting takes three: the
+/// quit arm only starts from an empty draft.
 fn finish_home(
     setup: &support::Setup,
     hub: Arc<Mutex<Option<HubProc>>>,
@@ -193,6 +304,54 @@ fn finish_home(
     guard.wait_gone();
     let hub = hub.lock().unwrap().take().expect("the starter ran");
     hub.wait();
+}
+
+#[test]
+fn wait_failure_report_keeps_the_wait_line_and_names_each_stage() {
+    let first = "waited 40s for the hook marker";
+    let marker = "hook marker /tmp/fh/h/workspace/marker.log: missing";
+    let capture = "hub pid: 4242\nhub.log empty (0 bytes)";
+    let report = wait_failure_report(first, "stage: hook marker wait", &[marker, capture]);
+    assert!(
+        report.starts_with(first),
+        "original wait line stays first: {report}"
+    );
+    assert!(report.contains("stage: hook marker wait"));
+    assert!(report.contains("hook marker /tmp/fh/h/workspace/marker.log: missing"));
+    assert!(report.contains("hub pid: 4242"));
+    assert!(report.contains("hub.log empty (0 bytes)"));
+
+    let marker_present = "hook marker /tmp/fh/h/workspace/marker.log: present";
+    let present = wait_failure_report(first, "stage: hook marker wait", &[marker_present]);
+    assert!(present.contains(marker_present));
+
+    let missing = wait_failure_report(first, "stage: session reply", &["hub.log missing"]);
+    assert!(missing.contains("hub.log missing"));
+    assert!(!missing.contains("hub.log empty"));
+    let empty = wait_failure_report(first, "stage: session reply", &["hub.log empty (0 bytes)"]);
+    assert!(empty.contains("hub.log empty (0 bytes)"));
+    assert!(!empty.contains("hub.log missing"));
+
+    for (len, truncated) in [
+        (hub_start::CAPTURE_CHARS - 1, false),
+        (hub_start::CAPTURE_CHARS, false),
+        (hub_start::CAPTURE_CHARS + 1, true),
+    ] {
+        let long = "x".repeat(len);
+        let report = wait_failure_report(first, "stage: session reply", &[&long]);
+        assert!(report.starts_with(first), "long capture hides no wait line");
+        assert_eq!(report.ends_with("..."), truncated, "len {len}");
+    }
+}
+
+#[test]
+fn hub_status_capture_reports_a_try_wait_error() {
+    let (status, marker) = hub_process_status(Err(std::io::Error::other("read status")));
+    assert!(status.is_none());
+    assert_eq!(
+        marker.as_deref(),
+        Some("hub process status unavailable (read status)")
+    );
 }
 
 /// The exit-wait expiry report keeps the expiring wait's first line and
@@ -408,9 +567,42 @@ fn removed_hooks_with_a_blocking_entry_offers_then_installs_and_starts() {
     });
     run.write(b"\r");
     let marked = marker.clone();
-    fakes::wait_until("the hook marker", setup.deadline, move || marked.is_file());
+    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fakes::wait_until("the hook marker", setup.deadline, move || marked.is_file());
+    })) {
+        let Some(text) = panic_text(payload.as_ref()) else {
+            std::panic::resume_unwind(payload);
+        };
+        let first_line = text.lines().next().unwrap_or("");
+        let marker_state = if marker.is_file() {
+            format!("hook marker {}: present", marker.display())
+        } else {
+            format!("hook marker {}: missing", marker.display())
+        };
+        let capture = hub_wait_diagnostics(&setup, &hub);
+        let sessions = sessions_evidence(&setup);
+        panic!(
+            "{}",
+            wait_failure_report(
+                first_line,
+                "stage: hook marker wait",
+                &[&marker_state, &sessions, &capture]
+            )
+        );
+    }
     let id = wait_stored(&setup, 1).into_iter().next().unwrap();
-    run.wait_screen("the session reply", |grid| grid.contents.contains("done"));
+    run.wait_screen_reporting(
+        "the session reply",
+        |grid| grid.contents.contains("done"),
+        || {
+            let stored = format!(
+                "stage: session reply; session start stored for {id}: {}",
+                has_started(&session_dir(&setup, &id), &id)
+            );
+            let capture = hub_wait_diagnostics(&setup, &hub);
+            format!("{stored}\n{capture}")
+        },
+    );
     assert_installed(&setup);
     let started = started_payload(&setup, &id);
     // The hub stores the canonical workspace: on macOS that resolves
