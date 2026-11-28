@@ -773,6 +773,29 @@ fn request_tags_hub_overrides_are_session_local() {
     let second = r#"providers.databricks.request_tags={"run":"r2","source":"mine"}"#;
     let mut invalid = Vec::new();
     invalid.extend(hub_turn(&client, &workspace, "c_one", &[first]));
+    struct FailureDump {
+        cache: String,
+        models: String,
+    }
+    impl Drop for FailureDump {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                eprintln!(
+                    "ISSUE4901_DIAGNOSTIC cache_before_c_two={} c_one_models={}",
+                    self.cache, self.models
+                );
+            }
+        }
+    }
+    let cache_path = setup.home().join("cache/models/databricks.json");
+    let _failure_dump = FailureDump {
+        cache: std::fs::read_to_string(cache_path)
+            .unwrap_or_else(|error| format!("<cache read failed: {error}>")),
+        models: format!(
+            "{:?}",
+            config::read_model_cache(&setup.home(), "databricks")
+        ),
+    };
     invalid.extend(hub_turn(&client, &workspace, "c_two", &[second]));
     invalid.extend(hub_turn(&client, &workspace, "c_none", &[]));
     assert!(invalid.is_empty(), "{invalid:?}");
