@@ -341,3 +341,4 @@ crates/main/tests/tool_calls/main.rs	fiber-5038	grant	2026-11-28T10:12:51Z	round
 crates/main/tests/extension_host/main.rs	fiber-5038	grant	2026-11-28T10:12:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5038-detached-hub-tidy	
 crates/main/tests/screen_looks/main.rs	fiber-5038	grant	2026-11-28T10:12:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5038-detached-hub-tidy	
 docs/workflow.md	fiber-5038	grant	2026-11-28T10:12:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5038-detached-hub-tidy	
+crates/tui/src/home_view_tests.rs	fiber-5042	plan	2026-11-28T19:14:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
