@@ -162,6 +162,16 @@ impl Setup {
 
     #[track_caller]
     fn tools_run_with_session_env(&self, args: &[&str], session_env: Option<&str>) -> StdoutRun {
+        self.tools_run_with_report(args, session_env, None)
+    }
+
+    #[track_caller]
+    fn tools_run_with_report(
+        &self,
+        args: &[&str],
+        session_env: Option<&str>,
+        report: Option<&dyn Fn() -> String>,
+    ) -> StdoutRun {
         let home = self.home();
         let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
         command
@@ -186,12 +196,18 @@ impl Setup {
         thread::spawn(move || done.send(child.wait_with_output()).unwrap());
         let output = match self.deadline.recv(&finished) {
             Ok(output) => output.unwrap(),
-            Err(_) => support::expired(
-                self.deadline,
-                group,
-                &finished,
-                &format!("`fiber {}` to exit", args.join(" ")),
-            ),
+            Err(_) => {
+                let report = report.map(|report| report()).unwrap_or_default();
+                support::expired(
+                    self.deadline,
+                    group,
+                    &finished,
+                    &format!(
+                        "`fiber {}` to exit; timeout report:\n{report}",
+                        args.join(" ")
+                    ),
+                )
+            }
         };
         assert!(
             fakes::group_empties(group, self.deadline),
@@ -3626,7 +3642,69 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
         ),
     )
     .unwrap();
-    let run = setup.tools_run(&["ask", "measure the flood"]);
+    let report = || {
+        let requests = server
+            .requests()
+            .iter()
+            .enumerate()
+            .map(|(index, request)| {
+                let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+                let tools = body["tools"]
+                    .as_array()
+                    .map_or_else(|| "unavailable".to_owned(), |tools| tools.len().to_string());
+                let reply = if index < 4 {
+                    format!("scripted reply {}", index + 1)
+                } else {
+                    "no scripted reply".to_owned()
+                };
+                format!("  request {}: tools={tools}, reply={reply}", index + 1)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let sessions = setup.home().join("projects");
+        let session = fs::read_dir(sessions)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|project| fs::read_dir(project.path().join("sessions")).ok())
+            .flat_map(fs::ReadDir::flatten)
+            .find(|entry| entry.path().is_dir())
+            .map(|entry| entry.path().join("events.jsonl"));
+        let event_report = match session.and_then(|path| fs::read(path).ok()) {
+            Some(bytes) => {
+                let lines: Vec<Value> = bytes
+                    .split(|byte| *byte == b'\n')
+                    .filter(|line| !line.is_empty())
+                    .filter_map(|line| serde_json::from_slice(line).ok())
+                    .collect();
+                let start = lines.len().saturating_sub(50);
+                let events = lines[start..]
+                    .iter()
+                    .map(|event| {
+                        format!(
+                            "  {} turn={} tool_call={} job={}",
+                            event["kind"].as_str().unwrap_or("?"),
+                            event["turn_id"].as_str().unwrap_or("-"),
+                            event["tool_call_id"].as_str().unwrap_or("-"),
+                            event["job_id"].as_str().unwrap_or("-")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                format!(
+                    "events.jsonl: bytes={}, events={}, omitted={}\n{}",
+                    bytes.len(),
+                    lines.len(),
+                    start,
+                    events
+                )
+            }
+            None => "events.jsonl: unavailable".to_owned(),
+        };
+        format!("provider requests:\n{requests}\n{event_report}")
+    };
+    let run = setup.tools_run_with_report(&["ask", "measure the flood"], None, Some(&report));
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // `tool_call_delta` is ephemeral, and how many the flood fills depends
     // on when it writes, so the comparison leaves them out; every other
