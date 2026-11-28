@@ -429,3 +429,4 @@ crates/tools/src/shell.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pr
 crates/jobs/src/registry.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 crates/jobs/src/delegate/run.rs	fiber-5047	plan	2026-11-28T20:20:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 scripts/check	fiber-5047	plan	2026-11-28T20:39:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
+docs/code-quality.md	fiber-5047	grant	2026-11-28T20:51:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
