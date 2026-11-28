@@ -2147,17 +2147,16 @@ impl Settings {
                 browser.path = path.clone();
                 browser.list = List::gutter();
             }
-        } else if edit == Edit::Left {
-            if let Some(parent) = browser.path.parent()
-                && let Some(parent) = fs_canonical(parent)
-                && browser
-                    .root
-                    .as_deref()
-                    .is_none_or(|root| parent.starts_with(root))
-            {
-                browser.path = parent;
-                browser.list = List::gutter();
-            }
+        } else if edit == Edit::Left
+            && let Some(parent) = browser.path.parent()
+            && let Some(parent) = fs_canonical(parent)
+            && browser
+                .root
+                .as_deref()
+                .is_none_or(|root| parent.starts_with(root))
+        {
+            browser.path = parent;
+            browser.list = List::gutter();
         }
     }
 
@@ -2978,7 +2977,43 @@ fn valid_ipv6_literal(literal: &str) -> bool {
 }
 
 fn ipv6_serialized(address: Ipv6Addr) -> String {
-    address.to_string()
+    let segments = address.segments();
+    let mut best_start = 8;
+    let mut best_len = 0;
+    for (start, segment) in segments.iter().enumerate() {
+        if *segment != 0
+            || (start > 0
+                && segments
+                    .get(start - 1)
+                    .is_some_and(|previous| *previous == 0))
+        {
+            continue;
+        }
+        let len = segments
+            .iter()
+            .skip(start)
+            .take_while(|segment| **segment == 0)
+            .count();
+        if len >= 2 && len > best_len {
+            best_start = start;
+            best_len = len;
+        }
+    }
+    let mut out = String::new();
+    for (index, segment) in segments.iter().enumerate() {
+        if index == best_start {
+            out.push_str("::");
+            continue;
+        }
+        if best_start != 8 && (best_start..best_start + best_len).contains(&index) {
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with(':') {
+            out.push(':');
+        }
+        out.push_str(&format!("{segment:x}"));
+    }
+    out
 }
 
 /// A JSON number as a count, or `None` when the text is no number.

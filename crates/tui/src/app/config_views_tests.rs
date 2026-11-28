@@ -344,6 +344,15 @@ fn hub_global_settings_context_has_no_repository_browser_root() {
 }
 
 #[test]
+fn remote_settings_context_has_no_browser_roots_even_with_a_home_argument() {
+    let seam = browser_fake("[]", "[]");
+    let app = App::new_with_home(None::<PathBuf>, Some(PathBuf::from("/client-home")));
+    let ctx = app.config_ctx(seam.as_ref(), std::path::Path::new("/hub-global"));
+    assert!(ctx.home.is_none());
+    assert!(ctx.canonical_workspace.is_none());
+}
+
+#[test]
 fn slash_settings_opens_the_view_attached_and_on_home() {
     let seam = fake();
     let mut app = home(Arc::clone(&seam));

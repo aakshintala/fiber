@@ -431,8 +431,8 @@ fn path_browser_pick_refuses_a_duplicate() {
     )]);
     let ctx = rooted(&fake, Some(home), None);
     let mut settings = Settings::open_on(&ctx, Vec::new(), "sandbox.allow_write");
-    settings.key(&Key::Down, &ctx);
     settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Down, &ctx);
     settings.key(&Key::Enter, &ctx);
     settings.key(&Key::Enter, &ctx);
     assert!(writes(&fake).is_empty());
