@@ -350,3 +350,4 @@ crates/main/tests/tool_calls/tools.rs:189-194	fiber-4856	plan	2026-11-28T23:16:3
 crates/main/tests/tool_calls/tools.rs:3629-3629	fiber-4856	plan	2026-11-28T23:16:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4856-flood-rss-flake	
 crates/extensions/src/models_dev.rs	fiber-4957	plan	2026-11-28T23:23:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 docs/model-routing.md	fiber-4957	plan	2026-11-28T23:23:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+docs/configuration.md	fiber-4957	plan	2026-11-28T23:32:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
