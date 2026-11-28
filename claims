@@ -431,3 +431,5 @@ scripts/check	fiber-5047	plan	2026-11-28T20:39:07Z	Amoghs-MacBook-Pro:/Users/aak
 docs/code-quality.md	fiber-5047	grant	2026-11-28T20:51:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5047-detached-exited-leader	
 crates/tui/src/home.rs	fiber-5042	plan	2026-11-28T20:59:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
 crates/main/tests/providers/credential_signals.rs	fiber-5001	plan	2026-11-28T21:51:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5051
+crates/tui/src/app/home.rs	fiber-5042	plan	2026-11-28T22:24:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
+crates/tui/src/app/home/prompt/exit_tests.rs	fiber-5042	plan	2026-11-28T22:24:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
