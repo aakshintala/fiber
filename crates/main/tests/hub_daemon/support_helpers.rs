@@ -3016,8 +3016,21 @@ fn stop_leaves_no_live_process_in_the_group() {
     let mut hub = DetachedHub::spawn_command(deadline, &mut serve);
     let group = hub.group;
     let hub_pid = hub.hub_pid;
-    let target = walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true)
-        .expect("the detached hub ancestry is complete");
+    let target =
+        walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true).unwrap_or_else(|incomplete| {
+            let state = support::detached_hub_pid_state(incomplete.pid.0);
+            let hub_alive =
+                support::detached_hub_pid_state(hub_pid).is_ok_and(|state| state != 'Z');
+            panic!(
+                "{}",
+                support::format_detached_hub_ancestry_failure(
+                    incomplete.pid,
+                    incomplete.pid.0 == hub_pid,
+                    state,
+                    hub_alive,
+                )
+            );
+        });
     let caller_pid = Pid(std::process::id());
     assert!(
         !target.matched_pids.contains(&caller_pid),
@@ -3030,4 +3043,76 @@ fn stop_leaves_no_live_process_in_the_group() {
         !group_has_live_members(group),
         "the hub group still has a live process ({group})"
     );
+}
+
+#[derive(Default)]
+struct UnreadableAncestry;
+
+impl ::support::peer::ProcessRead for UnreadableAncestry {
+    fn current_euid(&self) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
+        Ok(::support::peer::EffectiveUid(1000))
+    }
+
+    fn euid(
+        &self,
+        _pid: ::support::peer::Pid,
+    ) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
+        Ok(::support::peer::EffectiveUid(1000))
+    }
+
+    fn parent(
+        &self,
+        pid: ::support::peer::Pid,
+    ) -> Result<::support::peer::Pid, ::support::peer::ReadError> {
+        Err(::support::peer::ReadError::Unreadable {
+            pid,
+            what: "parent",
+        })
+    }
+
+    fn argv(&self, _pid: ::support::peer::Pid) -> Result<Vec<Vec<u8>>, ::support::peer::ReadError> {
+        Ok(vec![b"process".to_vec()])
+    }
+}
+
+#[test]
+fn incomplete_detached_hub_diagnostic_survives_unwind_cleanup() {
+    use ::support::peer::{Pid, walk_ancestors};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let failure = catch_unwind(AssertUnwindSafe(|| {
+        let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+        let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub");
+        let marker = root.path().join("hub-process-marker");
+        fs::write(&marker, "").unwrap();
+        let marker_text = marker.to_string_lossy().into_owned();
+        let mut serve = Command::new("/usr/bin/tail");
+        serve.args(["-f", &marker_text]);
+        let _hub = DetachedHub::spawn_command(deadline, &mut serve);
+        let incomplete = walk_ancestors(Pid(10), &UnreadableAncestry, |_| true)
+            .expect_err("the scripted parent read remains unreadable");
+        let state = support::detached_hub_pid_state(incomplete.pid.0);
+        let hub_alive =
+            support::detached_hub_pid_state(_hub.hub_pid).is_ok_and(|state| state != 'Z');
+        panic!(
+            "{}",
+            support::format_detached_hub_ancestry_failure(
+                incomplete.pid,
+                incomplete.pid.0 == _hub.hub_pid,
+                state,
+                hub_alive,
+            )
+        );
+    }))
+    .expect_err("the scripted incomplete ancestry must remain the reported panic");
+
+    let message = failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| failure.downcast_ref::<&str>().copied())
+        .expect("the panic payload is a string");
+    assert!(message.contains("incomplete_pid=10"), "{message}");
+    assert!(message.contains("is_hub_pid=false"), "{message}");
+    assert!(message.contains("pid_state="), "{message}");
+    assert!(message.contains("hub_pid_alive=true"), "{message}");
 }

@@ -990,6 +990,38 @@ pub(crate) struct DetachedHub {
     stopped: bool,
 }
 
+/// State from `/proc/<pid>/stat`, or the reason the read failed.
+pub(crate) fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
+    let stat =
+        fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|error| error.to_string())?;
+    let fields = stat
+        .rsplit_once(')')
+        .map(|(_, fields)| fields)
+        .ok_or_else(|| "stat has no command terminator".to_owned())?;
+    fields
+        .split_whitespace()
+        .next()
+        .and_then(|state| state.chars().next())
+        .ok_or_else(|| "stat has no process state".to_owned())
+}
+
+/// Formats the state that identifies an incomplete detached-hub ancestry.
+pub(crate) fn format_detached_hub_ancestry_failure(
+    incomplete_pid: ::support::peer::Pid,
+    is_hub_pid: bool,
+    pid_state: Result<char, String>,
+    hub_pid_alive: bool,
+) -> String {
+    let state = match pid_state {
+        Ok(state) => format!("{state}"),
+        Err(error) => format!("read_failed({error})"),
+    };
+    format!(
+        "the detached hub ancestry is incomplete: incomplete_pid={} is_hub_pid={is_hub_pid} pid_state={state} hub_pid_alive={hub_pid_alive}",
+        incomplete_pid.0,
+    )
+}
+
 impl DetachedHub {
     /// Starts `serve` in a new process group through a shell that exits after
     /// recording the hub pid. The shell backgrounds the command without job
@@ -1073,6 +1105,11 @@ impl DetachedHub {
     #[track_caller]
     pub(crate) fn stop(&mut self) {
         if self.stopped {
+            return;
+        }
+        if std::thread::panicking() {
+            let _ = fakes::kill_group(self.group, "KILL");
+            self.stopped = true;
             return;
         }
         let cleanup = self.deadline.cleanup_phase();
