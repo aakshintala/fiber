@@ -25,7 +25,7 @@ fn terminal(setup: &support::Setup, server: &ProviderServer) -> DetachedRun {
     setup.provider(server);
     support::write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
+        &json!({"model": "fake/m"}),
     );
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_detached_hub(setup, &hub);
