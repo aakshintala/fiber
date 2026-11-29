@@ -464,7 +464,7 @@ fn path_browser_pick_refuses_a_symlinked_duplicate() {
     settings.key(&Key::Enter, &ctx);
     settings.key(&Key::Enter, &ctx);
     assert!(writes(&fake).is_empty());
-    assert!(settings.said.iter().any(|line| line.contains("already")));
+    assert!(settings.browser.is_some());
 }
 
 #[test]
