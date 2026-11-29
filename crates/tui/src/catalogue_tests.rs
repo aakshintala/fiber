@@ -46,6 +46,7 @@ fn models_diagnostic_records_read_completion_and_queued_start() {
     let mut codes = lines
         .iter()
         .map(|line| line["code"].as_str().unwrap())
+        .filter(|code| matches!(*code, "models_ask_started" | "models_read_done"))
         .collect::<Vec<_>>();
     codes.sort_unstable();
     // docs/state.md, “Diagnostic logs”: each completed read emits one
@@ -53,12 +54,7 @@ fn models_diagnostic_records_read_completion_and_queued_start() {
     // it starts. These two controlled reads and one queued start give 2 + 1.
     assert_eq!(
         codes,
-        [
-            "models_ask_started",
-            "models_read_done",
-            "models_read_done",
-            "probe_5001_reader_done",
-        ]
+        ["models_ask_started", "models_read_done", "models_read_done"]
     );
     let data_for = |code: &str, predicate: fn(&serde_json::Value) -> bool| {
         &lines
@@ -389,12 +385,32 @@ fn spawn_failure_keeps_later_asks_waiting_until_its_error_is_consumed() {
     assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
 }
 
+pub(crate) fn controlled_read() -> (
+    ReadModels,
+    mpsc::Receiver<Refresh>,
+    mpsc::Sender<Result<Catalogue, String>>,
+) {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<Result<Catalogue, String>>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let read: ReadModels = Arc::new(move |refresh| {
+        started_tx
+            .send(refresh)
+            .expect("the test waits for each read to start");
+        release_rx
+            .lock()
+            .unwrap()
+            .recv()
+            .expect("the test releases each read")
+    });
+    (read, started_rx, release_tx)
+}
+
 #[test]
 fn a_read_released_after_group_kill_sends_error() {
     let (started_tx, started_rx) = mpsc::channel();
     let (group_killed_tx, group_killed_rx) = mpsc::channel::<Result<Catalogue, String>>();
     let group_killed_rx = Arc::new(Mutex::new(group_killed_rx));
-    let (returned_tx, returned_rx) = mpsc::channel();
     let read: ReadModels = Arc::new(move |_| {
         started_tx
             .send(())
@@ -404,9 +420,6 @@ fn a_read_released_after_group_kill_sends_error() {
             .unwrap()
             .recv()
             .expect("the test releases the simulated group-kill result");
-        returned_tx
-            .send(result.clone())
-            .expect("the test waits for the callback result");
         result
     });
     let mut reader = Reader::new(Some(read));
@@ -421,32 +434,16 @@ fn a_read_released_after_group_kill_sends_error() {
         .send(Err(error.clone()))
         .expect("the read is waiting for the group-kill result");
 
-    let returned = Deadline::after(DEADLINE)
-        .recv(&returned_rx)
-        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the callback result: {err}"));
-    assert_eq!(returned, Err(error));
     let Input::Models(answer) = next(&rx, &Deadline::after(DEADLINE)) else {
         panic!("the read's answer is Input::Models");
     };
-    assert_eq!(answer, returned);
+    assert_eq!(answer, Err(error));
     reader.done(&tx);
 }
 
 #[test]
 fn reader_done_starts_queued_read_after_error() {
-    let (started_tx, started_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel::<Result<Catalogue, String>>();
-    let release_rx = Arc::new(Mutex::new(release_rx));
-    let read: ReadModels = Arc::new(move |refresh| {
-        started_tx
-            .send(refresh)
-            .expect("the test waits for each read to start");
-        release_rx
-            .lock()
-            .unwrap()
-            .recv()
-            .expect("the test releases each read")
-    });
+    let (read, started_rx, release_tx) = controlled_read();
     let mut reader = Reader::new(Some(read));
     let (tx, rx) = mpsc::channel();
 

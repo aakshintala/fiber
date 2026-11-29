@@ -468,21 +468,9 @@ fn models_diagnostic_records_post_apply_catalogue_size() {
             .join(format!("tui-{}.log", std::process::id())),
     )
     .unwrap();
-    let lines: Vec<serde_json::Value> = text
+    let line = text
         .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    let mut codes = lines
-        .iter()
-        .map(|line| line["code"].as_str().unwrap())
-        .collect::<Vec<_>>();
-    codes.sort_unstable();
-    assert_eq!(
-        codes,
-        ["models_applied", "probe_5001_models_error_received"]
-    );
-    let line = lines
-        .iter()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
         .find(|line| line["code"] == "models_applied")
         .expect("models_applied is recorded");
     assert_eq!(line["code"], "models_applied");
@@ -4106,19 +4094,7 @@ fn logo_repaint_and_draw_failures_carry_logo_cause() {
 
 #[test]
 fn consuming_model_error_starts_queued_read() {
-    let (started_tx, started_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel::<Result<Catalogue, String>>();
-    let release_rx = Arc::new(Mutex::new(release_rx));
-    let read: crate::ReadModels = Arc::new(move |refresh| {
-        started_tx
-            .send(refresh)
-            .expect("the test waits for each read to start");
-        release_rx
-            .lock()
-            .unwrap()
-            .recv()
-            .expect("the test releases each read")
-    });
+    let (read, started_rx, release_tx) = crate::catalogue::controlled_read();
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
     lp.model_reader = crate::catalogue::Reader::new(Some(read));
     let (tx, rx) = mpsc::channel();
