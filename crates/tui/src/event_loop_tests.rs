@@ -468,7 +468,23 @@ fn models_diagnostic_records_post_apply_catalogue_size() {
             .join(format!("tui-{}.log", std::process::id())),
     )
     .unwrap();
-    let line: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let mut codes = lines
+        .iter()
+        .map(|line| line["code"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    codes.sort_unstable();
+    assert_eq!(
+        codes,
+        ["models_applied", "probe_5001_models_error_received"]
+    );
+    let line = lines
+        .iter()
+        .find(|line| line["code"] == "models_applied")
+        .expect("models_applied is recorded");
     assert_eq!(line["code"], "models_applied");
     // docs/state.md, “Diagnostic logs”: the applied catalogue size is its
     // current length; the failed read leaves this controlled catalogue empty.

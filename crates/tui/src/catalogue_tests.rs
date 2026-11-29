@@ -53,7 +53,12 @@ fn models_diagnostic_records_read_completion_and_queued_start() {
     // it starts. These two controlled reads and one queued start give 2 + 1.
     assert_eq!(
         codes,
-        ["models_ask_started", "models_read_done", "models_read_done"]
+        [
+            "models_ask_started",
+            "models_read_done",
+            "models_read_done",
+            "probe_5001_reader_done",
+        ]
     );
     let data_for = |code: &str, predicate: fn(&serde_json::Value) -> bool| {
         &lines
