@@ -41,7 +41,7 @@ fn shutdown_stops_every_process_without_holding_the_log() {
 }
 
 #[test]
-fn crash_holds_before_stopping_only_tool_calls() {
+fn crash_stops_tool_calls_before_holding_the_log() {
     let mut sup = mixed();
     // `docs/events.md`, "Writing": one writer at a time, enforced by a lock file: acquire before writing.
     assert_eq!(

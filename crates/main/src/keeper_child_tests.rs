@@ -1851,6 +1851,7 @@ fn tool_call_stops_before_lock_wait() {
 
     crash(&mut keeper);
     Deadline::after(Duration::from_secs(10)).recv_or_fail(&open_rx, "takeover before lock open");
+    // RULING-4984-1 requires tool-call stops before takeover's lock wait; see `docs/tools.md`, "The keeper".
     let tool_call_stopped =
         fakes::group_empties(tool_call_pgid, Deadline::after(Duration::from_secs(10)));
     release_tx.send(()).expect("release lock-open pause");
