@@ -376,7 +376,6 @@ crates/support/tests/framing_jig.rs	fiber-4843	plan	2026-11-29T01:32:36Z	roundho
 crates/tui/tests/paging_open.rs	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/fakes/tests/child_env_scan.rs	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/workflow.md	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/lib.rs	fiber-5044	plan	2026-11-29T01:53:16Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/loop/src/util.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/loop/src/lib.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/loop/src/rewind.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
