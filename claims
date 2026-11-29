@@ -318,3 +318,7 @@ crates/support/src/peer.rs	fiber-4954	plan	2026-11-29T10:26:50Z	roundhouse-7010-
 crates/contract/src/session_process.rs	fiber-4954	plan	2026-11-29T10:26:50Z	roundhouse-7010-plus-1:/home/aakshintala	
 Cargo.toml	fiber-5065	plan	2026-11-29T10:32:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/fakes/src/finished.rs	fiber-5065	plan	2026-11-29T10:32:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+research/site-prototype/fiber-tui.png	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
+research/site-prototype/index.html	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
+research/site-prototype/style.css	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
+research/site-prototype/README.md	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
