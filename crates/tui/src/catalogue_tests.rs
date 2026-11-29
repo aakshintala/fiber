@@ -415,12 +415,11 @@ fn a_read_released_after_group_kill_sends_error() {
         started_tx
             .send(())
             .expect("the test waits for the read to start");
-        let result = group_killed_rx
+        group_killed_rx
             .lock()
             .unwrap()
             .recv()
-            .expect("the test releases the simulated group-kill result");
-        result
+            .expect("the test releases the simulated group-kill result")
     });
     let mut reader = Reader::new(Some(read));
     let (tx, rx) = mpsc::channel();

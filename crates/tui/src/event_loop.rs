@@ -1068,13 +1068,6 @@ impl<B: Backend> Loop<B> {
             Input::WriteFailed(unsent) => self.app.write_failed_inner(&unsent),
             Input::Files { generation, result } => self.app.on_files_inner(generation, result),
             Input::Models(result) => {
-                if result.is_err() {
-                    self.diag.debug_event(
-                        "probe_5001_models_error_received",
-                        "The event loop received a model-list read error.",
-                        &serde_json::json!({}),
-                    );
-                }
                 self.app.on_models_inner(result);
                 self.diag.debug_event(
                     "models_applied",
