@@ -1121,10 +1121,6 @@ impl DetachedHub {
     }
 
     /// Terminates the group's members and proves no live member remains.
-    #[allow(
-        clippy::print_stderr,
-        reason = "preserve cleanup failure without replacing the active panic"
-    )]
     #[track_caller]
     pub(crate) fn stop(&mut self) {
         if self.stopped {
@@ -1136,7 +1132,11 @@ impl DetachedHub {
                     "could not send KILL to detached hub group {} during panic cleanup: {error}\n",
                     self.group
                 );
-                eprint!("{message}");
+                if let Err(error) = writeln!(std::io::stderr(), "{message}") {
+                    // There is no safe fallback during unwinding: preserve the
+                    // active panic even when stderr cannot report the cleanup failure.
+                    let _ = error;
+                }
             }
             self.stopped = true;
             return;
