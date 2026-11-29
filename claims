@@ -323,3 +323,14 @@ research/site-prototype/index.html	fiber-3082	plan	2026-11-29T10:44:20Z	roundhou
 research/site-prototype/style.css	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
 research/site-prototype/README.md	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/support/mod.rs	fiber-4954	plan	2026-11-29T11:01:40Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/commands/change_workspace.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/commands/stdout_errors.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/commands/changed_files_editor.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/commands/delete.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/commands/exit_alias.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/commands/pwd.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/commands/slash_aliases.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/commands/clear.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+docs/workflow.md	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+docs/permissions.md	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/delegation/delegates.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
