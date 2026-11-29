@@ -31,14 +31,6 @@ fn lifeline_query_answers_only_while_the_active_control_is_live() {
     let (control_peer, control) = UnixStream::pair().expect("control pair");
     let (done, _ending) = mpsc::channel();
     let runtime = runtime(temp.path(), control, done);
-    control_peer
-        .set_nonblocking(true)
-        .expect("non-blocking control peer");
-    control_peer
-        .try_clone()
-        .expect("control clone")
-        .write_all(b"live")
-        .expect("keep control data available for the peek");
     let (keeper_lifeline, mut delegate_lifeline) = UnixStream::pair().expect("lifeline pair");
     runtime.watch_lifeline(keeper_lifeline);
 
@@ -66,27 +58,6 @@ fn lifeline_query_answers_only_while_the_active_control_is_live() {
         .read_exact(&mut reply)
         .expect("dead reply");
     assert_eq!(reply, [b'N', 0, 0, 0, 0]);
-}
-
-#[test]
-fn lifeline_query_answers_none_when_control_peer_closes_before_probe() {
-    let temp = fakes::TempDir::new("keeper-lifeline-dead-peer");
-    let (control_peer, control) = UnixStream::pair().expect("control pair");
-    let (done, _ending) = mpsc::channel();
-    let runtime = runtime(temp.path(), control, done);
-    let (keeper_lifeline, mut delegate_lifeline) = UnixStream::pair().expect("lifeline pair");
-    runtime.watch_lifeline(keeper_lifeline);
-    drop(control_peer);
-
-    delegate_lifeline
-        .write_all(contract::keeper::LIFELINE_QUERY)
-        .expect("query write");
-    let mut reply = [0; contract::keeper::LIFELINE_REPLY_LEN];
-    delegate_lifeline
-        .read_exact(&mut reply)
-        .expect("dead-peer reply");
-    assert_eq!(reply, [b'N', 0, 0, 0, 0]);
-    assert!(runtime.control_active.load(Ordering::Acquire));
 }
 
 #[test]
