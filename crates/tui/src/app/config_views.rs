@@ -576,10 +576,15 @@ impl App {
             .as_ref()
             .filter(|(session, _)| self.session() == Some(session))
             .map(|(_, tokens)| *tokens);
-        let canonical_workspace = self
-            .workspace()
+        let local_launch = matches!(
+            &self.home.launch.location,
+            crate::LaunchLocation::Local { .. }
+        );
+        let workspace_here = local_launch.then(|| self.workspace()).flatten();
+        let canonical_workspace = workspace_here
+            .as_ref()
             .and_then(|workspace| std::fs::canonicalize(workspace).ok());
-        let home = self.workspace().and(self.home_path.clone());
+        let home = workspace_here.and(self.home_path.clone());
         Ctx {
             seam,
             workspace,
