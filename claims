@@ -310,9 +310,6 @@ crates/main/tests/extension_host/main.rs	fiber-5038	grant	2026-11-28T10:12:51Z	r
 crates/main/tests/screen_looks/main.rs	fiber-5038	grant	2026-11-28T10:12:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5038-detached-hub-tidy	
 docs/workflow.md	fiber-5038	grant	2026-11-28T10:12:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5038-detached-hub-tidy	
 crates/main/tests/providers/credential_signals.rs	fiber-5001	plan	2026-11-28T21:51:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5051
-crates/extensions/src/models_dev.rs	fiber-4957	plan	2026-11-28T23:23:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
-docs/model-routing.md	fiber-4957	plan	2026-11-28T23:23:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
-docs/configuration.md	fiber-4957	plan	2026-11-28T23:32:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 crates/extensions/src/models_dev.rs,docs/model-routing.md	fiber-4957	grant	2026-11-28T23:35:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
 crates/main/tests/extension_host/repository_offer.rs:34-35	fiber-5038	plan	2026-11-29T00:10:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5038-detached-hub-tidy	
 crates/main/tests/extension_host/repository_offer.rs:841-841	fiber-5038	plan	2026-11-29T00:10:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5038-detached-hub-tidy	
@@ -467,3 +464,6 @@ crates/main/src/resume_tests.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacB
 crates/main/src/delegates.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/src/main.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/src/workspace_match.rs	fiber-4966	grant	2026-11-29T01:20:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/extensions/src/models_dev.rs:134-135	fiber-4957	plan	2026-11-29T01:25:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
+docs/configuration.md:74-75	fiber-4957	plan	2026-11-29T01:25:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
+docs/model-routing.md:948-953	fiber-4957	plan	2026-11-29T01:25:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
