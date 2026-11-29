@@ -23,35 +23,5 @@ pub fn models_dev_url() -> io::Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, reason = "test code; a failure is the test's")]
-
-    use super::models_dev_url;
-    use std::io::{Read, Write};
-    use std::net::{SocketAddr, TcpStream};
-    use std::time::Duration;
-
-    #[test]
-    fn returns_api_url_and_fallback_response() {
-        let url = models_dev_url().unwrap();
-        let base = url.strip_suffix("/api.json").unwrap();
-        let address = base.strip_prefix("http://").unwrap();
-        let address = address.parse::<SocketAddr>().unwrap();
-        let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(10)).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        write!(
-            stream,
-            "GET /api.json HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
-        let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
-        assert!(response.starts_with("HTTP/1.1 200"), "{response:?}");
-        assert!(response.ends_with("\r\n\r\n{}"), "{response:?}");
-    }
-}
+#[path = "models_dev_tests.rs"]
+mod tests;
