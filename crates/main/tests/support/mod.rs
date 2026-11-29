@@ -435,6 +435,26 @@ impl Setup {
         command
     }
 
+    /// One invocation of an explicitly supplied Fiber executable, with the
+    /// same environment and process-group boundary as [`Self::fiber`].
+    pub(crate) fn fiber_at(&self, executable: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(executable);
+        command
+            .args(args)
+            .current_dir(self.root.path())
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", self.root.path())
+            .env("FIBER_HOME", self.home())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        command
+    }
+
     pub(crate) fn hub_socket(&self) -> PathBuf {
         self.home().join("run").join("hub")
     }

@@ -37,6 +37,7 @@ mod keeper;
 mod keeper_version;
 mod shutdown;
 mod socket;
+mod stop_cross_version;
 mod stream_closed_notice;
 mod subscribe_read_error;
 mod support_helpers;

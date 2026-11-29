@@ -350,6 +350,37 @@ jobs:
       - name: Install fish
         if: runner.os == 'macOS'
         run: brew install fish
+      - name: Key the Part 1 binary cache
+        id: older-key
+        if: runner.os == 'Linux' && contains(format(' {0} ', needs.select.outputs.packages), ' main ')
+        run: |
+          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | sha256sum | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+      - name: Restore the Part 1 binary
+        id: older-cache
+        if: steps.older-key.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Build Part 1 binary for cross-version test
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/older-source" ad0aa27eff8521eed48565b298ad7d1db611fdf9
+          time FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          mkdir -p "$RUNNER_TEMP/older-bin"
+          cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
+          git worktree remove "$RUNNER_TEMP/older-source"
+      - name: Save the Part 1 binary
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Export the Part 1 binary
+        if: steps.older-key.outcome == 'success'
+        run: |
+          test -x "$RUNNER_TEMP/older-bin/fiber"
+          echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
       - name: Build the whole workspace
         id: build
         if: github.event_name == 'push'
