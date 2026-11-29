@@ -990,40 +990,6 @@ pub(crate) struct DetachedHub {
     stopped: bool,
 }
 
-/// Waits for a transiently incomplete hub ancestry to become readable.
-pub(crate) fn settled_ancestry_with(
-    deadline: Deadline,
-    pid: ::support::peer::Pid,
-    read: &impl ::support::peer::ProcessRead,
-) -> Result<::support::peer::ProcessWalk, ::support::peer::IncompleteWalk> {
-    use ::support::peer::walk_ancestors;
-
-    const POLL_INTERVAL: Duration = Duration::from_millis(5);
-    loop {
-        match walk_ancestors(pid, read, |_| true) {
-            Ok(walk) => return Ok(walk),
-            Err(incomplete) => {
-                if deadline.left() < POLL_INTERVAL {
-                    return Err(incomplete);
-                }
-                SystemClock.sleep(POLL_INTERVAL);
-            }
-        }
-    }
-}
-
-/// Waits for a detached hub's process ancestry to become complete.
-pub(crate) fn settled_ancestry(
-    deadline: Deadline,
-    hub_pid: u32,
-) -> Result<::support::peer::ProcessWalk, ::support::peer::IncompleteWalk> {
-    settled_ancestry_with(
-        deadline,
-        ::support::peer::Pid(hub_pid),
-        &::support::peer::KernelProcessRead,
-    )
-}
-
 impl DetachedHub {
     /// Starts `serve` in a new process group through a shell that exits after
     /// recording the hub pid. The shell backgrounds the command without job

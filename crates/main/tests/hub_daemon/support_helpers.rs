@@ -3004,7 +3004,7 @@ fn recv_answer_skips_a_leading_status_and_keeps_it_for_the_next_recv() {
 
 #[test]
 fn stop_leaves_no_live_process_in_the_group() {
-    use ::support::peer::Pid;
+    use ::support::peer::{KernelProcessRead, Pid, walk_ancestors};
 
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub");
@@ -3016,8 +3016,8 @@ fn stop_leaves_no_live_process_in_the_group() {
     let mut hub = DetachedHub::spawn_command(deadline, &mut serve);
     let group = hub.group;
     let hub_pid = hub.hub_pid;
-    let target = support::settled_ancestry(deadline, hub_pid)
-        .unwrap_or_else(|_| panic!("the detached hub ancestry is complete for hub pid {hub_pid}"));
+    let target = walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true)
+        .expect("the detached hub ancestry is complete");
     let caller_pid = Pid(std::process::id());
     assert!(
         !target.matched_pids.contains(&caller_pid),
@@ -3030,163 +3030,4 @@ fn stop_leaves_no_live_process_in_the_group() {
         !group_has_live_members(group),
         "the hub group still has a live process ({group})"
     );
-}
-
-type ScriptedArgvReads = std::collections::HashMap<
-    ::support::peer::Pid,
-    std::collections::VecDeque<Result<Vec<Vec<u8>>, ()>>,
->;
-
-#[derive(Default)]
-struct ScriptedAncestryRead {
-    parents: std::cell::RefCell<
-        std::collections::HashMap<
-            ::support::peer::Pid,
-            std::collections::VecDeque<Result<::support::peer::Pid, ()>>,
-        >,
-    >,
-    argvs: std::cell::RefCell<ScriptedArgvReads>,
-}
-
-impl ScriptedAncestryRead {
-    fn parents(
-        &self,
-        pid: ::support::peer::Pid,
-        reads: impl IntoIterator<Item = Result<::support::peer::Pid, ()>>,
-    ) {
-        self.parents
-            .borrow_mut()
-            .insert(pid, reads.into_iter().collect());
-    }
-
-    fn argvs(
-        &self,
-        pid: ::support::peer::Pid,
-        reads: impl IntoIterator<Item = Result<Vec<Vec<u8>>, ()>>,
-    ) {
-        self.argvs
-            .borrow_mut()
-            .insert(pid, reads.into_iter().collect());
-    }
-}
-
-impl ::support::peer::ProcessRead for ScriptedAncestryRead {
-    fn current_euid(&self) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
-        Ok(::support::peer::EffectiveUid(1000))
-    }
-
-    fn euid(
-        &self,
-        _pid: ::support::peer::Pid,
-    ) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
-        Ok(::support::peer::EffectiveUid(1000))
-    }
-
-    fn parent(
-        &self,
-        pid: ::support::peer::Pid,
-    ) -> Result<::support::peer::Pid, ::support::peer::ReadError> {
-        self.parents
-            .borrow_mut()
-            .get_mut(&pid)
-            .and_then(std::collections::VecDeque::pop_front)
-            .unwrap_or(Ok(::support::peer::Pid(0)))
-            .map_err(|()| ::support::peer::ReadError::Unreadable {
-                pid,
-                what: "parent",
-            })
-    }
-
-    fn argv(&self, pid: ::support::peer::Pid) -> Result<Vec<Vec<u8>>, ::support::peer::ReadError> {
-        self.argvs
-            .borrow_mut()
-            .get_mut(&pid)
-            .and_then(std::collections::VecDeque::pop_front)
-            .unwrap_or_else(|| Ok(vec![b"process".to_vec()]))
-            .map_err(|()| ::support::peer::ReadError::Unreadable {
-                pid,
-                what: "cmdline",
-            })
-    }
-}
-
-fn assert_scripted_ancestry_completes(read: &impl ::support::peer::ProcessRead) {
-    support::settled_ancestry_with(
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-        ::support::peer::Pid(10),
-        read,
-    )
-    .expect("the detached hub ancestry is complete");
-}
-
-#[test]
-fn detached_hub_ancestry_settles_after_a_vanished_ancestor() {
-    use ::support::peer::Pid;
-
-    let read = ScriptedAncestryRead::default();
-    read.parents(Pid(10), [Err(()), Err(()), Ok(Pid(20))]);
-    read.parents(Pid(20), [Ok(Pid(0))]);
-
-    assert_scripted_ancestry_completes(&read);
-}
-
-#[test]
-fn detached_hub_ancestry_settles_after_a_reparented_ancestor() {
-    use ::support::peer::Pid;
-
-    let read = ScriptedAncestryRead::default();
-    read.parents(Pid(10), [Ok(Pid(20)), Ok(Pid(20))]);
-    read.parents(Pid(20), [Ok(Pid(30)), Err(()), Err(()), Ok(Pid(40))]);
-    read.parents(Pid(30), [Err(())]);
-    read.parents(Pid(40), [Ok(Pid(0))]);
-
-    assert_scripted_ancestry_completes(&read);
-}
-
-#[test]
-fn detached_hub_ancestry_settles_after_a_zombie_ancestor() {
-    use ::support::peer::Pid;
-
-    let read = ScriptedAncestryRead::default();
-    read.parents(Pid(10), [Ok(Pid(20)), Ok(Pid(20))]);
-    read.parents(Pid(20), [Ok(Pid(0)), Ok(Pid(0))]);
-    read.argvs(Pid(20), [Err(()), Err(()), Ok(vec![b"process".to_vec()])]);
-
-    assert_scripted_ancestry_completes(&read);
-}
-
-#[test]
-fn settled_ancestry_returns_the_last_error_when_walk_never_recovers_before_deadline() {
-    use ::support::peer::Pid;
-
-    let read = ScriptedAncestryRead::default();
-    read.parents(Pid(10), std::iter::repeat_n(Err(()), 100));
-    let deadline = Deadline::after(Duration::from_millis(100));
-
-    let incomplete = support::settled_ancestry_with(deadline, Pid(10), &read)
-        .expect_err("an ancestry that never recovers must fail at its deadline");
-    assert_eq!(incomplete.pid, Pid(10));
-    // Each poll reads the hub's parent once, so two consumed reads prove the
-    // helper retried instead of failing the first incomplete walk at once.
-    // A 100 ms deadline holds dozens of 5 ms polls, so a second poll is not
-    // at the mercy of scheduling slop the way an exact drain count would be.
-    let remaining = read.parents.borrow().get(&Pid(10)).unwrap().len();
-    assert!(
-        remaining <= 98,
-        "the helper polled more than once: {remaining} left"
-    );
-}
-
-#[test]
-fn settled_ancestry_returns_the_last_error_when_the_deadline_cannot_cover_a_poll() {
-    use ::support::peer::Pid;
-
-    let read = ScriptedAncestryRead::default();
-    read.parents(Pid(10), [Err(()), Err(()), Ok(Pid(20))]);
-    read.parents(Pid(20), [Ok(Pid(0))]);
-    let deadline = Deadline::after(Duration::ZERO);
-
-    let incomplete = support::settled_ancestry_with(deadline, Pid(10), &read)
-        .expect_err("an incomplete walk must remain incomplete when the deadline is spent");
-    assert_eq!(incomplete.pid, Pid(10));
 }
