@@ -16,40 +16,8 @@ use fakes::ProviderServer;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use support::hello;
-use support::{DetachedHub, Socket};
 
-/// A terminal attached to the per-home detached hub.
-struct DetachedRun {
-    run: support::pty::Run,
-    hub: Arc<Mutex<Option<DetachedHub>>>,
-    client: Option<Socket>,
-}
-
-impl DetachedRun {
-    fn stop_hub(&mut self) {
-        drop(self.client.take());
-        self.hub
-            .lock()
-            .unwrap()
-            .take()
-            .expect("the detached hub started")
-            .stop();
-    }
-}
-
-impl std::ops::Deref for DetachedRun {
-    type Target = support::pty::Run;
-
-    fn deref(&self) -> &Self::Target {
-        &self.run
-    }
-}
-
-impl std::ops::DerefMut for DetachedRun {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.run
-    }
-}
+type DetachedRun = support::DetachedTerminal;
 
 /// Spawns the terminal at 120 by 32 with the fake provider installed,
 /// so `say hi` starts a session in the setup workspace.
@@ -71,11 +39,7 @@ fn terminal(setup: &support::Setup, server: &ProviderServer) -> DetachedRun {
             ("TERM", "xterm-256color"),
         ],
     );
-    DetachedRun {
-        run,
-        hub,
-        client: Some(client),
-    }
+    support::DetachedTerminal::new(run, hub, client)
 }
 
 /// Starts a session with `say hi` and waits for the reply's first

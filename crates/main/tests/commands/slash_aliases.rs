@@ -15,57 +15,15 @@ use crate::support;
 
 use serde_json::json;
 use std::fs;
-use std::sync::{Arc, Mutex};
 use support::hold::Hold;
 use support::pty::Run;
-use support::{Deadline, DetachedHub, Setup, Socket, write_json};
+use support::{Deadline, Setup, write_json};
 
 /// The terminal emits this synchronized-output marker after each frame
 /// (`docs/tui.md`, "Performance").
 const FRAME_END: &[u8] = b"\x1b[?2026l";
 
-/// A terminal attached to the test's per-home detached hub.
-struct DetachedRun {
-    run: Run,
-    hub: Arc<Mutex<Option<DetachedHub>>>,
-    client: Option<Socket>,
-}
-
-impl DetachedRun {
-    fn spawn(setup: &Setup, args: &[&str], env: &[(&str, &str)]) -> Self {
-        let hub = Arc::new(Mutex::new(None));
-        let (client, _) = support::connect_detached_hub(setup, &hub);
-        let run = Run::spawn(setup, 120, 32, args, env);
-        Self {
-            run,
-            hub,
-            client: Some(client),
-        }
-    }
-
-    fn stop_hub(&mut self) {
-        drop(self.client.take());
-        self.hub
-            .lock()
-            .unwrap()
-            .take()
-            .expect("the detached hub started")
-            .stop();
-    }
-}
-
-impl std::ops::Deref for DetachedRun {
-    type Target = Run;
-    fn deref(&self) -> &Self::Target {
-        &self.run
-    }
-}
-
-impl std::ops::DerefMut for DetachedRun {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.run
-    }
-}
+type DetachedRun = support::DetachedTerminal;
 
 /// The terminal on home: an offline model keeps boot free of the
 /// network, and the hub exits at once after its last client leaves, so
@@ -77,6 +35,8 @@ fn terminal(setup: &Setup) -> DetachedRun {
     );
     DetachedRun::spawn(
         setup,
+        120,
+        32,
         &[],
         &[
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
@@ -334,6 +294,8 @@ fn until_no_sessions(deadline: Deadline, setup: &Setup, what: &str) {
 fn scripted(setup: &Setup) -> DetachedRun {
     DetachedRun::spawn(
         setup,
+        120,
+        32,
         &[],
         &[
             ("FIBER_TEST_FAKE_KEY", "sk-test"),

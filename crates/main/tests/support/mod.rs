@@ -981,6 +981,71 @@ impl HubProc {
     }
 }
 
+/// A pty run attached to the test's per-home detached hub.
+pub(crate) struct DetachedTerminal {
+    pub(crate) run: pty::Run,
+    hub: Arc<Mutex<Option<DetachedHub>>>,
+    client: Option<Socket>,
+}
+
+impl DetachedTerminal {
+    pub(crate) fn new(run: pty::Run, hub: Arc<Mutex<Option<DetachedHub>>>, client: Socket) -> Self {
+        Self {
+            run,
+            hub,
+            client: Some(client),
+        }
+    }
+
+    pub(crate) fn spawn(
+        setup: &Setup,
+        cols: u16,
+        rows: u16,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Self {
+        let hub = Arc::new(Mutex::new(None));
+        let (client, _) = connect_detached_hub(setup, &hub);
+        let run = pty::Run::spawn(setup, cols, rows, args, env);
+        Self::new(run, hub, client)
+    }
+
+    pub(crate) fn stop_hub(&mut self) {
+        drop(self.client.take());
+        self.hub
+            .lock()
+            .unwrap()
+            .take()
+            .expect("the detached hub started")
+            .stop();
+    }
+
+    pub(crate) fn wait_and_stop(self) -> pty::Exited {
+        let Self { run, hub, client } = self;
+        let output = run.wait();
+        drop(client);
+        hub.lock()
+            .unwrap()
+            .take()
+            .expect("the detached hub started")
+            .stop();
+        output
+    }
+}
+
+impl std::ops::Deref for DetachedTerminal {
+    type Target = pty::Run;
+    fn deref(&self) -> &Self::Target {
+        &self.run
+    }
+}
+
+impl std::ops::DerefMut for DetachedTerminal {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.run
+    }
+}
+
 /// A hub started below a short-lived shell, so its process tree no longer
 /// shares the test process's session ancestry after the shell exits.
 pub(crate) struct DetachedHub {
