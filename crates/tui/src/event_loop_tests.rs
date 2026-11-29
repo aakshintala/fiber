@@ -998,14 +998,8 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
         .unwrap_or_else(|err| panic!("dup: {err}"));
     // The watcher starts before `run`, and is the only reader from the
     // first frame to end of file.
-    // The resized foot hint's pen, selected by the same depth production
-    // paints with: the dark page is the panel tint, the terminal default
-    // without colour (`docs/tui.md`, "Themes").
-    let foot_marker: &'static [u8] = match crate::look::depth(&|name| std::env::var(name).ok()) {
-        crate::look::Depth::NoColour => b"\x1b[10;1H\x1b[1m\x1b[39;49mEnter",
-        crate::look::Depth::Ansi256 => b"\x1b[10;1H\x1b[1m\x1b[39;48;5;233mEnter",
-        crate::look::Depth::True => b"\x1b[10;1H\x1b[1m\x1b[39;48;2;12;12;17mEnter",
-    };
+    // The ruled one-row footer ends with the key-map legend.
+    let foot_marker: &'static [u8] = b"keys";
     let frames = watch(&pair.main, vec![b"refused" as &[u8], foot_marker]);
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
@@ -1045,13 +1039,12 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
     // test's `run`.
     signal_hook::low_level::raise(signal_hook::consts::SIGWINCH)
         .unwrap_or_else(|err| panic!("raise: {err}"));
-    // The resized foot hint starts at column 1 of the new last row; wait
-    // for its cursor move, bold, colour reset and first word together.
+    // The resized one-row footer keeps the ruled key-map hint and drops move.
     let wait = Deadline::after(DEADLINE);
-    let foot = watched(&frames, "the foot hint on row 10", &wait);
+    let foot = watched(&frames, "the ruled footer at 40x10", &wait);
     assert!(
-        foot.ends_with(foot_marker),
-        "the foot starts with its cursor move, bold and first word: {foot:?}"
+        foot.ends_with(foot_marker) && !foot.windows(b"move".len()).any(|word| word == b"move"),
+        "the resized footer fits without its move part: {foot:?}"
     );
     pair.main
         .write_all(&[0x03, 0x03])
@@ -2713,7 +2706,7 @@ fn run_home_names_the_key_maps_bound_key() {
     // blank cells, so the foot's words arrive apart, in order.
     let text = String::from_utf8_lossy(&first);
     let mut rest = &*text;
-    for word in ["F2", "the", "key", "map", "Ctrl+C"] {
+    for word in ["F2", "keys", "Ctrl+C"] {
         let Some(at) = rest.find(word) else {
             panic!("home names the rebound key: {word:?} missing in {first:?}");
         };
