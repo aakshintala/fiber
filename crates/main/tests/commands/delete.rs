@@ -704,12 +704,101 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
             && line["payload"]["session_id"] == leaving.as_str()
             && line["payload"]["how"] == "exited"
     });
-    // Home only shows after the delete answers, and the hub removes the
-    // directories before answering, so by the time home is empty the
-    // exact set is gone: no polling, no race with a loaded machine.
-    run.wait_screen("home after delete", |grid| {
-        grid.contents.contains("No sessions yet.")
-    });
+    let expected = [a.clone(), b.to_owned(), c.to_owned()];
+    let mut feed_lines = Vec::new();
+    let mut recent_answers = Vec::new();
+    let mut recent_count = 0;
+    until(
+        &feed_watch,
+        "the parent and both forks to be deleted",
+        |line| {
+            feed_lines.push(line.clone());
+            if line["kind"] == "session_deleted" {
+                recent_count += 1;
+                let id = format!("c_recent_{recent_count}");
+                feed_watch.send(
+                    &json!({"id": id, "command": "recent",
+                    "args": {"project": project(&setup).to_string_lossy()}})
+                    .to_string(),
+                );
+                let answer = recv_answer(
+                    &feed_watch,
+                    &id,
+                    "the test's recent answer after session_deleted",
+                );
+                assert_eq!(answer["kind"], "command_accepted", "{answer}");
+                assert_eq!(answer["payload"]["command_id"], id);
+                let rows = answer["payload"]["result"]["sessions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|row| {
+                        Some(format!(
+                            "{}@{}",
+                            row["session_id"].as_str()?,
+                            row["ts"].as_u64()?
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                recent_answers.push((line["ts"].clone(), rows));
+            }
+            line["kind"] == "session_deleted"
+                && expected
+                    .iter()
+                    .any(|id| line["payload"]["session_id"] == id.as_str())
+                && expected.iter().all(|id| {
+                    feed_lines.iter().any(|seen| {
+                        seen["kind"] == "session_deleted"
+                            && seen["payload"]["session_id"] == id.as_str()
+                    })
+                })
+        },
+    );
+    // The screen remains the done condition: the feed is diagnostic, not a
+    // substitute for the terminal refreshing its home list.
+    run.wait_screen_leading(
+        "home after delete",
+        |grid| grid.contents.contains("No sessions yet."),
+        || {
+            let id = "c_recent_timeout";
+            feed_watch.send(
+                &json!({"id": id, "command": "recent",
+                "args": {"project": project(&setup).to_string_lossy()}})
+                .to_string(),
+            );
+            let answer = recv_answer(
+                &feed_watch,
+                id,
+                "the test's recent answer when the home wait expires",
+            );
+            assert_eq!(answer["kind"], "command_accepted", "{answer}");
+            assert_eq!(answer["payload"]["command_id"], id);
+            let rows = answer["payload"]["result"]["sessions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| {
+                    Some(format!(
+                        "{}@{}",
+                        row["session_id"].as_str()?,
+                        row["ts"].as_u64()?
+                    ))
+                })
+                .collect::<Vec<_>>();
+            recent_answers.push((Value::String("home timeout".to_owned()), rows));
+            let feed = feed_lines
+                .iter()
+                .map(|line| format!("ts={} {line}", line["ts"]))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let recents = recent_answers
+                .iter()
+                .map(|(at, rows)| format!("at {at}: {rows:?}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            format!("delete diagnostics; feed after delete:\n{feed}\nrecent answers: {recents}\n")
+        },
+    );
     assert!(
         !session_dir(&setup, &a).exists()
             && !session_dir(&setup, b).exists()
