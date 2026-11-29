@@ -401,3 +401,10 @@ crates/jobs/src/keeper.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pr
 crates/jobs/src/keeper_tests.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/src/keeper_child.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/src/keeper_child_tests.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/tests/delegation/ask.rs	fiber-4958	plan	2026-11-29T06:01:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/tests/providers/credential_signals.rs	fiber-4958	plan	2026-11-29T06:01:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/tests/providers/login.rs	fiber-4958	plan	2026-11-29T06:01:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/tests/providers/models.rs	fiber-4958	plan	2026-11-29T06:01:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/tests/providers/placeholders.rs	fiber-4958	plan	2026-11-29T06:01:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/fakes/src/lib.rs	fiber-4958	plan	2026-11-29T06:01:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/fakes/src/provider_server.rs	fiber-4958	plan	2026-11-29T06:01:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
