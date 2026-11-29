@@ -104,7 +104,7 @@ pub(super) fn valid_origin(text: &str) -> bool {
     }
 }
 
-pub(super) fn valid_origin_host(host: &str) -> bool {
+fn valid_origin_host(host: &str) -> bool {
     let labels: Vec<&str> = host.split('.').collect();
     if labels.iter().any(|label| {
         label.is_empty()
@@ -126,13 +126,13 @@ pub(super) fn valid_origin_host(host: &str) -> bool {
     true
 }
 
-pub(super) fn valid_ipv6_literal(literal: &str) -> bool {
+fn valid_ipv6_literal(literal: &str) -> bool {
     literal
         .parse::<Ipv6Addr>()
         .is_ok_and(|address| ipv6_serialized(address) == literal)
 }
 
-pub(super) fn ipv6_serialized(address: Ipv6Addr) -> String {
+fn ipv6_serialized(address: Ipv6Addr) -> String {
     let segments = address.segments();
     let mut best_start = 8;
     let mut best_len = 0;
