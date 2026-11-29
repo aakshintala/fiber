@@ -333,6 +333,9 @@ fn settings_folder_browser_starts_at_existing_entry_or_repository_root() {
     let outside = tree.path().join("outside");
     std::fs::create_dir_all(existing.join("nested"))
         .unwrap_or_else(|error| panic!("create repo entry: {error}"));
+    let repository = std::fs::canonicalize(repository)
+        .unwrap_or_else(|error| panic!("canonicalize repo: {error}"));
+    let existing = repository.join("extensions");
     std::fs::create_dir_all(&outside)
         .unwrap_or_else(|error| panic!("create outside folder: {error}"));
     let fake = Fake::new(vec![on(
@@ -420,6 +423,8 @@ fn path_browser_pick_refuses_a_duplicate() {
     let home = tree.path().join("home");
     std::fs::create_dir_all(home.join("already"))
         .unwrap_or_else(|error| panic!("create folder: {error}"));
+    let home =
+        std::fs::canonicalize(home).unwrap_or_else(|error| panic!("canonicalize home: {error}"));
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
         "Sandbox writable paths",
@@ -440,11 +445,42 @@ fn path_browser_pick_refuses_a_duplicate() {
 }
 
 #[test]
+fn path_browser_pick_refuses_a_symlinked_duplicate() {
+    let tree = fakes::TempDir::new("settings-symlink-duplicate-pick");
+    let home = tree.path().join("home");
+    let actual = home.join("actual");
+    let alias = home.join("alias");
+    std::fs::create_dir_all(&actual).unwrap_or_else(|error| panic!("create folder: {error}"));
+    std::os::unix::fs::symlink(&actual, &alias)
+        .unwrap_or_else(|error| panic!("create folder alias: {error}"));
+    let fake = Fake::new(vec![on(
+        SettingsTab::Permissions,
+        "Sandbox writable paths",
+        "sandbox.allow_write",
+        value(&serde_json::json!([alias.to_string_lossy()]).to_string()),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    )]);
+    let ctx = rooted(&fake, Some(home), None);
+    let mut settings = Settings::open_on(&ctx, Vec::new(), "sandbox.allow_write");
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Down, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    assert!(writes(&fake).is_empty());
+    assert!(settings.browser.is_some());
+}
+
+#[test]
 fn tilde_entry_opens_under_the_supplied_home() {
     let tree = fakes::TempDir::new("settings-tilde-entry");
     let home = tree.path().join("home");
     let docs = home.join("docs");
     std::fs::create_dir_all(&docs).unwrap_or_else(|error| panic!("create docs: {error}"));
+    let home =
+        std::fs::canonicalize(home).unwrap_or_else(|error| panic!("canonicalize home: {error}"));
+    let docs = home.join("docs");
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
         "Sandbox writable paths",
@@ -497,6 +533,8 @@ fn settings_folder_browser_missing_and_file_entries_start_at_nearest_directory()
     let tree = fakes::TempDir::new("settings-nearest-folder");
     let home = tree.path().join("home");
     std::fs::create_dir_all(&home).unwrap_or_else(|error| panic!("create home: {error}"));
+    let home =
+        std::fs::canonicalize(home).unwrap_or_else(|error| panic!("canonicalize home: {error}"));
     let file = home.join("note.txt");
     std::fs::write(&file, "file").unwrap_or_else(|error| panic!("create file: {error}"));
     for entry in [home.join("missing/child"), file] {
@@ -530,6 +568,9 @@ fn settings_folder_browser_missing_entry_starts_at_existing_extension_directory(
     let extensions = root.join("extensions");
     std::fs::create_dir_all(&extensions)
         .unwrap_or_else(|error| panic!("create extensions: {error}"));
+    let root =
+        std::fs::canonicalize(root).unwrap_or_else(|error| panic!("canonicalize root: {error}"));
+    let extensions = root.join("extensions");
     let missing = extensions.join("missing");
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
@@ -650,7 +691,10 @@ fn origin_validation_accepts_only_browser_serialized_origins() {
         "https://[::ffff:102:304]",
         "https://1.2.3.4",
     ] {
-        assert!(super::valid_origin(origin), "should accept {origin:?}");
+        assert!(
+            super::paths_and_origins::valid_origin(origin),
+            "should accept {origin:?}"
+        );
     }
 }
 
@@ -678,7 +722,10 @@ fn origin_validation_refuses_non_serialized_origins() {
         "https://fiber.example.ts.net#fragment",
         "https://fiber.example.ts.net.",
     ] {
-        assert!(!super::valid_origin(origin), "should refuse {origin:?}");
+        assert!(
+            !super::paths_and_origins::valid_origin(origin),
+            "should refuse {origin:?}"
+        );
     }
 }
 
@@ -692,7 +739,10 @@ fn origin_validation_accepts_port_and_ipv4_boundaries() {
         "https://255.255.255.255",
         "https://[1::2:0:0:3:4]",
     ] {
-        assert!(super::valid_origin(origin), "should accept {origin:?}");
+        assert!(
+            super::paths_and_origins::valid_origin(origin),
+            "should accept {origin:?}"
+        );
     }
 }
 
@@ -706,7 +756,10 @@ fn origin_validation_rejects_values_just_outside_port_and_ipv4_boundaries() {
         "https://1:2:0:0:3:4",
         "https://x:８０８０",
     ] {
-        assert!(!super::valid_origin(origin), "should refuse {origin:?}");
+        assert!(
+            !super::paths_and_origins::valid_origin(origin),
+            "should refuse {origin:?}"
+        );
     }
 }
 
@@ -741,7 +794,7 @@ fn origin_validation_rejects_editing_an_invalid_existing_entry() {
 #[test]
 fn origin_validation_never_panics_on_arbitrary_utf8() {
     proptest!(|(origin in any::<String>())| {
-        let _ = super::valid_origin(&origin);
+        let _ = super::paths_and_origins::valid_origin(&origin);
     });
 }
 
@@ -3433,7 +3486,7 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
     )]);
     let repository = std::fs::canonicalize(repository)
         .unwrap_or_else(|error| panic!("canonicalize repo: {error}"));
-    let ctx = rooted(&fake, None, Some(repository));
+    let ctx = rooted(&fake, None, Some(repository.clone()));
     let mut settings = Settings::open_on(&ctx, Vec::new(), "repository_extensions");
     settings.key(&Key::Enter, &ctx);
     settings.key(&Key::Enter, &ctx);
@@ -3442,7 +3495,7 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
             .browser
             .as_ref()
             .map(|browser| browser.path.as_path()),
-        Some(current.as_path())
+        Some(repository.join("ext/a").as_path())
     );
     settings.edit_key(Edit::Left, &ctx);
     settings.key(&Key::Down, &ctx);

@@ -468,7 +468,11 @@ fn models_diagnostic_records_post_apply_catalogue_size() {
             .join(format!("tui-{}.log", std::process::id())),
     )
     .unwrap();
-    let line: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+    let line = text
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|line| line["code"] == "models_applied")
+        .expect("models_applied is recorded");
     assert_eq!(line["code"], "models_applied");
     // docs/state.md, “Diagnostic logs”: the applied catalogue size is its
     // current length; the failed read leaves this controlled catalogue empty.
@@ -4086,4 +4090,48 @@ fn logo_repaint_and_draw_failures_carry_logo_cause() {
             "terminal: could not draw the logo: injected screen failure"
         );
     }
+}
+
+#[test]
+fn consuming_model_error_starts_queued_read() {
+    let (read, started_rx, release_tx) = crate::catalogue::controlled_read();
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    lp.model_reader = crate::catalogue::Reader::new(Some(read));
+    let (tx, rx) = mpsc::channel();
+    lp.files_out = tx.clone();
+
+    lp.model_reader.ask(crate::Refresh::Cached, &tx);
+    let first = Deadline::after(DEADLINE)
+        .recv(&started_rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the first read to start: {err}"));
+    assert_eq!(first, crate::Refresh::Cached);
+    lp.model_reader.ask(crate::Refresh::Stale, &tx);
+
+    release_tx
+        .send(Err("the first read failed".to_owned()))
+        .expect("the first read is waiting for its error");
+    let answer = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the first error answer: {err}"));
+    let Input::Models(Err(error)) = &answer else {
+        panic!("the first read answers with Input::Models(Err)");
+    };
+    assert_eq!(error, "the first read failed");
+    assert_eq!(
+        lp.handle_inner(answer)
+            .expect("the loop consumes a failed model read"),
+        None
+    );
+
+    let queued = Deadline::after(DEADLINE)
+        .recv(&started_rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the queued read to start: {err}"));
+    assert_eq!(queued, crate::Refresh::Stale);
+    release_tx
+        .send(Ok(Catalogue::default()))
+        .expect("the queued read is waiting for its answer");
+    let queued_answer = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the queued read's answer: {err}"));
+    assert!(matches!(queued_answer, Input::Models(Ok(_))));
 }

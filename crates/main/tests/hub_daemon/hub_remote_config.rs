@@ -139,7 +139,7 @@ fn git_setup(setup: &Setup, workspace: &Path, args: &[&str]) {
         .args(args)
         .current_dir(workspace)
         .process_group(0)
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

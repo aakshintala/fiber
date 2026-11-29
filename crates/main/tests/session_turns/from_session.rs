@@ -148,7 +148,7 @@ fn spawn_ask(setup: &Setup, args: &[&str]) -> Ask {
         .args(args)
         .current_dir(setup.workspace())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.home().parent().unwrap())
         .env("FIBER_HOME", setup.home())

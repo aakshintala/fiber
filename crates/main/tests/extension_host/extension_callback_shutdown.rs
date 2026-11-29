@@ -39,7 +39,7 @@ impl Setup {
             .args(args)
             .current_dir(self.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -343,7 +343,7 @@ fn is_stopped(deadline: Deadline, pid: u32) -> bool {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default());
     let (child, watchdog) = support::spawn_watched(&mut command);
     let ps_group = child.id();
@@ -419,7 +419,7 @@ fn a_sigterm_landing_inside_the_blocking_read_still_runs_the_trap() {
         .stderr(Stdio::null())
         .process_group(0)
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default());
     let mut child = command.spawn().unwrap();
     let group = child.id();

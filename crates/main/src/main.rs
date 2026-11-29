@@ -48,6 +48,7 @@ mod startup_log;
 mod switch;
 mod theme_setting;
 mod tui_extensions;
+mod workspace_match;
 
 #[cfg(test)]
 #[path = "command_reference_tests.rs"]

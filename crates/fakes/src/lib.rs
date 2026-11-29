@@ -76,11 +76,9 @@ pub fn shell_quote(path: &Path) -> String {
 }
 
 /// The check run's nonce for a child process: `("FIBER_CHECK_RUN", value)`
-/// when the test process carries it, and nothing otherwise, so a test that
-/// clears a child's environment puts the nonce back and a leak of that
-/// child still carries it (`docs/testing.md`, "Running tests"). Use as
-/// `.env_clear()` then `.envs(fakes::check_run())`: it adds at most that
-/// one variable and never clears anything.
+/// when the test process carries it, and nothing otherwise. For a child whose
+/// environment is cleared, use `child_env()` to restore both the nonce and
+/// available nextest identity values (`docs/testing.md`, "Running tests").
 // Mutants run without FIBER_CHECK_RUN, and no test may set it, so a mutant
 // returns what the real function does; scripts/test-leak-probe tests it end to end.
 #[cfg_attr(false, mutants::skip)]
@@ -94,6 +92,13 @@ pub fn nextest_identity() -> impl Iterator<Item = (&'static str, std::ffi::OsStr
     ["NEXTEST_BINARY_ID", "NEXTEST_TEST_NAME"]
         .into_iter()
         .filter_map(|name| std::env::var_os(name).map(|value| (name, value)))
+}
+
+/// Environment values a test should restore for a child after `.env_clear()`.
+// The helper is a direct composition; its inputs are covered independently.
+#[cfg_attr(false, mutants::skip)]
+pub fn child_env() -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
+    check_run().into_iter().chain(nextest_identity())
 }
 
 #[cfg(test)]
