@@ -1,36 +1,3288 @@
-/// A terminal attached to a test-owned detached hub.
-pub(crate) struct DetachedRun {
-    pub(crate) run: pty::Run,
-    hub: std::sync::Arc<std::sync::Mutex<Option<DetachedHub>>>,
-    client: Option<Socket>,
+//! Helpers the binary-level tests share: the test's one deadline, Fiber
+//! home and a fake provider, `fiber` invocations in their own process
+//! group, the hub process, socket clients with deadlines, process signals
+//! bounded by the deadline, and the guard that kills every session a test
+//! started.
+
+#![allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "test helpers; a failure is the test's"
+)]
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
+
+use contract::clock::Clock;
+use fakes::{ProviderServer, Watchdog};
+use serde_json::{Value, json};
+
+pub(crate) mod hold;
+pub(crate) mod journey;
+pub(crate) mod lived_home;
+pub(crate) mod package;
+pub(crate) mod pty;
+pub(crate) mod repo_provider;
+pub(crate) mod review_sweep;
+
+#[allow(
+    unused_imports,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+pub(crate) use fakes::wire::{
+    function_call, hello, hello_inline_completed, hello_item_done, hello_single_delta, stream,
+    text_reply,
+};
+#[allow(
+    unused_imports,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+pub(crate) use fakes::write_record;
+
+/// The test's one deadline and its bounds, shared from `fakes`
+/// (`docs/testing.md`, "Waits and timeouts").
+pub(crate) use fakes::clock::SystemClock;
+pub(crate) use fakes::deadline::Deadline;
+#[allow(
+    unused_imports,
+    reason = "only the deadline test reads the bounds; each test binary compiles its own subset"
+)]
+pub(crate) use fakes::deadline::{BUDGET, CLEANUP, WAITS};
+
+/// A `TimedOut` error naming `what`.
+fn timed_out(what: &str) -> io::Error {
+    io::Error::new(
+        ErrorKind::TimedOut,
+        format!("waited until the deadline for {what}"),
+    )
 }
 
-impl DetachedRun {
-    pub(crate) fn spawn(
-        setup: &Setup,
-        cols: u16,
-        rows: u16,
-        args: &[&str],
-        env: &[(&str, &str)],
-    ) -> Self {
-        let hub = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let (client, _) = connect_detached_hub(setup, &hub);
-        let run = pty::Run::spawn(setup, cols, rows, args, env);
-        Self { run, hub, client: Some(client) }
+/// One line from `reader`, with its newline, bounded as a whole by one
+/// wait started at entry. A full line already buffered is returned without
+/// reading. Otherwise every read subdivides that wait, and at zero it
+/// returns a `TimedOut` error naming `what` without reading. `Ok(None)` is
+/// the end of the stream before any byte; a partial line at the end is a
+/// line.
+pub(crate) fn read_line(
+    reader: &mut BufReader<UnixStream>,
+    deadline: Deadline,
+    what: &str,
+) -> io::Result<Option<String>> {
+    let wait = deadline.start_wait();
+    read_line_through(reader, &wait, what)
+}
+
+/// One line from `reader` through one started wait's bound: a loop helper's
+/// socket reads subdivide the wait it started at entry.
+pub(crate) fn read_line_through(
+    reader: &mut BufReader<UnixStream>,
+    wait: &Deadline,
+    what: &str,
+) -> io::Result<Option<String>> {
+    let mut line = Vec::new();
+    loop {
+        let buffered = reader.buffer();
+        if let Some(end) = buffered.iter().position(|byte| *byte == b'\n') {
+            line.extend_from_slice(buffered.get(..=end).unwrap_or_default());
+            reader.consume(end + 1);
+            break;
+        }
+        let taken = buffered.len();
+        line.extend_from_slice(buffered);
+        reader.consume(taken);
+        let left = wait.left();
+        if left.is_zero() {
+            return Err(timed_out(what));
+        }
+        // macOS refuses a timeout with EINVAL once the peer has closed; a
+        // read of a closed socket does not block, so it goes ahead.
+        match reader.get_ref().set_read_timeout(Some(left)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::InvalidInput => {}
+            Err(error) => return Err(error),
+        }
+        match reader.fill_buf() {
+            Ok([]) if line.is_empty() => return Ok(None),
+            Ok([]) => break,
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error)
+                if error.kind() == ErrorKind::TimedOut || error.kind() == ErrorKind::WouldBlock =>
+            {
+                return Err(timed_out(what));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    String::from_utf8(line)
+        .map(Some)
+        .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+}
+
+/// Writes all of `bytes` to `stream` in chunks of at most 4 KiB, each
+/// bounded by one wait started at entry. At zero it returns a `TimedOut`
+/// error naming `what` without writing.
+#[track_caller]
+pub(crate) fn write_line(
+    stream: &mut UnixStream,
+    deadline: Deadline,
+    bytes: &[u8],
+    what: &str,
+) -> io::Result<()> {
+    let wait = deadline.start_wait();
+    write_line_through(stream, &wait, bytes, what)
+}
+
+/// Writes all of `bytes` through an already-started wait, without renewing
+/// its bound. At zero, it returns a `TimedOut` error naming `what` without
+/// writing.
+#[track_caller]
+pub(crate) fn write_line_through(
+    stream: &mut UnixStream,
+    wait: &Deadline,
+    bytes: &[u8],
+    what: &str,
+) -> io::Result<()> {
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let left = wait.left();
+        if left.is_zero() {
+            return Err(timed_out(what));
+        }
+        stream.set_write_timeout(Some(left))?;
+        let chunk = rest.get(..4096).unwrap_or(rest);
+        match stream.write(chunk) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(written) => rest = rest.get(written..).unwrap_or_default(),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error)
+                if error.kind() == ErrorKind::TimedOut || error.kind() == ErrorKind::WouldBlock =>
+            {
+                return Err(timed_out(what));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Runs the blocking call `work` (a connect, a terminal write) on a thread
+/// and returns its value, waiting `deadline.left()`: on expiry it panics
+/// naming `what`, and a panic in `work` is raised again naming `what`. It
+/// never joins the thread.
+#[track_caller]
+pub(crate) fn bounded<T: Send + 'static>(
+    deadline: Deadline,
+    what: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    fakes::within(what, deadline, work)
+}
+
+/// `fakes::kill_matching` bounded by `deadline.cleanup()`.
+#[track_caller]
+pub(crate) fn kill_matching(deadline: Deadline, text: &str) -> io::Result<()> {
+    let text = text.to_owned();
+    let outer = deadline.cleanup_phase();
+    // The listing step is half the enclosing cleanup wait's remaining, read
+    // at entry, so a stalled listing expires inside the wait and the failure
+    // names the `pgrep` step instead of the outer wait.
+    let step = outer.left() / 2;
+    fakes::within(
+        &format!("killing every process matching {text}"),
+        outer,
+        move || fakes::kill_matching(&text, step),
+    )
+}
+
+/// For `Drop` impls: kills every process whose command line holds
+/// `text`, and its process group, on a thread that returns at once,
+/// never waiting and never panicking. A thread that cannot start
+/// sends nothing; the group's watchdog still kills it when the test
+/// process exits.
+pub(crate) fn kill_matching_detached(text: &str) {
+    let text = text.to_owned();
+    let spawned = thread::Builder::new().spawn(move || {
+        match fakes::kill_matching(&text, fakes::MUST_SUCCEED_WITHIN / 2) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+    match spawned {
+        Ok(_) | Err(_) => {}
+    }
+}
+
+/// The timeout branch of a wait for a started process's exit: kills
+/// `group`, reaps through `reap` and checks the group empties, each within
+/// `deadline.cleanup()`, then panics naming `what`.
+#[track_caller]
+pub(crate) fn expired<T>(
+    deadline: Deadline,
+    group: u32,
+    reap: &mpsc::Receiver<T>,
+    what: &str,
+) -> ! {
+    // A kill that fails shows as the group not emptying below.
+    match fakes::kill_group(group, "KILL") {
+        Ok(_) | Err(_) => {}
+    }
+    let reaped = deadline.cleanup_phase().recv(reap).is_ok();
+    assert!(
+        fakes::group_empties(group, deadline.cleanup_phase()),
+        "waited until the deadline for {what}, and its group outlived the kill"
+    );
+    panic!("waited until the deadline for {what} (reaped after the kill: {reaped})")
+}
+
+/// A temporary root holding Fiber home and the workspace, removed on drop,
+/// and the test's deadline. Its name is short: a session's socket path must
+/// fit in 103 bytes on macOS.
+pub(crate) struct Setup {
+    pub(crate) root: fakes::TempDir,
+    pub(crate) deadline: Deadline,
+}
+
+/// Keeper argv has no workspace: reap only ids recorded in this test's home.
+/// Setup owns this fallback for invocations with no SessionGuard and for
+/// workspaces nested below the test root. Run before the home is removed.
+pub(crate) struct Keepers(pub(crate) PathBuf);
+
+impl Drop for Keepers {
+    fn drop(&mut self) {
+        for session in log::started_sessions(&self.0) {
+            kill_matching_detached(&format!("keeper --id {}", session.id.0));
+        }
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        drop(Keepers(self.home()));
+    }
+}
+
+impl Setup {
+    /// Starts the test's deadline before any setup work.
+    pub(crate) fn new() -> Self {
+        Self::new_under(&std::env::temp_dir())
     }
 
-    pub(crate) fn stop_hub(&mut self) {
-        drop(self.client.take());
-        self.hub.lock().unwrap().take().expect("the detached hub started").stop();
+    /// As [`Setup::new`], looking up the shared MCP fixture before the
+    /// deadline starts: the lookup warms the script past its first-exec
+    /// stall under its own bound, so the stall never eats the test's own
+    /// wait margin. Tests that never start the fixture keep [`Setup::new`].
+    pub(crate) fn new_with_mcp_fixture() -> Self {
+        fakes::mcp_fixture();
+        Self::new()
+    }
+
+    /// As [`Setup::new`], rooted under `parent` for a short socket path.
+    pub(crate) fn new_under(parent: &Path) -> Self {
+        let setup = Self::new_without_provider_under(parent);
+        setup.install_test_provider();
+        setup
+    }
+
+    /// A home with no provider credentials or configured model, for tests
+    /// that exercise first-run behavior.
+    pub(crate) fn without_provider() -> Self {
+        Self::new_without_provider_under(&std::env::temp_dir())
+    }
+
+    fn new_without_provider_under(parent: &Path) -> Self {
+        let deadline = Deadline::start();
+        let root = fakes::TempDir::under(parent, "fh");
+        fs::create_dir_all(root.path().join("h")).unwrap();
+        fs::create_dir_all(root.path().join("w")).unwrap();
+        Self { root, deadline }
+    }
+
+    fn install_test_provider(&self) {
+        let extension = self.home().join("extensions/fake");
+        write_json(
+            &extension.join("extension.json"),
+            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": ["http://127.0.0.1:1/v1"]}}),
+        );
+        write_json(
+            &extension.join("providers/fake.json"),
+            &json!({"name": "fake", "credential": {"env": "FIBER_TEST_FAKE_KEY"}, "models": [{"id": "m", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1", "context_window": 100000}]}),
+        );
+        // Updates revisit the recorded source, which must outlive the installed copy.
+        let source = self.root.path().join("test-provider");
+        fs::create_dir_all(source.join("providers")).unwrap();
+        fs::copy(
+            extension.join("extension.json"),
+            source.join("extension.json"),
+        )
+        .unwrap();
+        fs::copy(
+            extension.join("providers/fake.json"),
+            source.join("providers/fake.json"),
+        )
+        .unwrap();
+        write_json(
+            &extension.join(".fiber.json"),
+            &json!({"name": "fake", "version": "v0.0.0", "requested": true, "source": {"path": source}}),
+        );
+        write_json(
+            &self.home().join("config.json"),
+            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+        );
+    }
+
+    pub(crate) fn home(&self) -> PathBuf {
+        self.root.path().join("h")
+    }
+
+    pub(crate) fn workspace(&self) -> PathBuf {
+        self.root.path().join("w")
+    }
+
+    /// Installs a provider `fake` with model `m` on `openai-responses` at the
+    /// fake server, and makes `fake/m` the configured model.
+    pub(crate) fn provider(&self, server: &ProviderServer) {
+        let source = self.root.path().join("src");
+        write_json(
+            &source.join("extension.json"),
+            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
+        );
+        write_json(
+            &source.join("providers/fake.json"),
+            &json!({
+                "name": "fake",
+                "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+                "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000}]
+            }),
+        );
+        let request = extensions::Request::Path(source);
+        install_with_retry(
+            &self.home(),
+            self.deadline.start_wait(),
+            &request,
+            "0.0.0",
+            None,
+        );
+        write_json(
+            &self.home().join("config.json"),
+            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+        );
+    }
+
+    /// As [`Setup::provider`], with the model's data setting
+    /// `deferred_tools` as `deferred` says: the deferral tests run the
+    /// provider with deferral on, and the no-deferral case with it off.
+    /// Existing callers of [`Setup::provider`] are unchanged.
+    pub(crate) fn provider_with_deferral(&self, server: &ProviderServer, deferred: bool) {
+        let mut model = json!({"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000});
+        if deferred {
+            model["deferred_tools"] = json!(true);
+        }
+        let source = self.root.path().join("src");
+        write_json(
+            &source.join("extension.json"),
+            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
+        );
+        write_json(
+            &source.join("providers/fake.json"),
+            &json!({
+                "name": "fake",
+                "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+                "models": [model]
+            }),
+        );
+        let request = extensions::Request::Path(source);
+        install_with_retry(
+            &self.home(),
+            self.deadline.start_wait(),
+            &request,
+            "0.0.0",
+            None,
+        );
+        write_json(
+            &self.home().join("config.json"),
+            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+        );
+    }
+
+    /// One `fiber` invocation with `args`: the environment every test
+    /// runs under. Stdio is piped; the caller decides how to wait.
+    pub(crate) fn fiber(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        command
+            .args(args)
+            .current_dir(self.root.path())
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", self.root.path())
+            .env("FIBER_HOME", self.home())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        command
+    }
+
+    pub(crate) fn hub_socket(&self) -> PathBuf {
+        self.home().join("run").join("hub")
+    }
+
+    pub(crate) fn session_socket(&self, id: &str) -> PathBuf {
+        self.home().join("run").join(id)
+    }
+
+    pub(crate) fn hub_log(&self) -> String {
+        fs::read_to_string(self.home().join("logs").join("hub.log")).unwrap_or_default()
     }
 }
 
-impl std::ops::Deref for DetachedRun {
-    type Target = pty::Run;
-    fn deref(&self) -> &Self::Target { &self.run }
+/// Plans and commits `request` at `version` against `home`, retrying a
+/// transient [`extensions::Error::Busy`] on the test deadline instead
+/// of failing at once: under the fake clock's instant sleep a
+/// same-home process briefly holding the extensions lock fails `plan`
+/// at once, so the helper yields and retries while `wait` has time
+/// left. Each retried `Busy` sends on `probe` when one is given, so a
+/// test holding the lock knows its hold is what the retry waits out. A
+/// lock held past the deadline still fails naming it, keeping the
+/// helper-unwrap style. An uncontended install never waits.
+pub(crate) fn install_with_retry(
+    home: &Path,
+    wait: Deadline,
+    request: &extensions::Request,
+    version: &str,
+    probe: Option<mpsc::Sender<()>>,
+) {
+    loop {
+        let clock = fakes::clock::FakeClock::new();
+        match extensions::plan(
+            home,
+            request,
+            version,
+            &extensions::Origin::github(),
+            &*clock,
+        ) {
+            Err(extensions::Error::Busy) if !wait.left().is_zero() => {
+                if let Some(probe) = probe.as_ref() {
+                    let _ = probe.send(()).ok();
+                }
+                std::thread::yield_now();
+            }
+            Err(extensions::Error::Busy) => {
+                panic!("waited until the deadline for the extensions lock");
+            }
+            plan => {
+                plan.unwrap().commit().unwrap();
+                return;
+            }
+        }
+    }
 }
 
-impl std::ops::DerefMut for DetachedRun {
-    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.run }
+/// How the last park inside a wait ended. `NeverParked` means a reread
+/// satisfied `ready` before any park ran.
+// No `#[must_use]`: both existing callers drop this in statement position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParkExit {
+    NeverParked,
+    Event,
+    Expired,
 }
 
+/// A `hub.log` wait that wakes on a native file-change notification
+/// (Linux inotify, macOS kqueue, through `rustix`): registered before
+/// the event-producing command, it rereads the snapshot after
+/// registration and after each signal, so an append landing between
+/// registration and the first wait is never lost. It returns only after
+/// `ready` holds for a fresh reread, or the deadline expires: no polling
+/// interval or sleep is introduced.
+pub(crate) struct HubLogWatch {
+    log: PathBuf,
+    watch: PlatformWatch,
+}
+
+impl HubLogWatch {
+    /// Registers the native change watch on `log`: a reread after this
+    /// returns sees every line appended later.
+    pub(crate) fn register(log: &Path) -> io::Result<Self> {
+        Ok(Self {
+            log: log.to_path_buf(),
+            watch: PlatformWatch::register(log)?,
+        })
+    }
+
+    /// Blocks until `ready` holds for a reread of the log, or the wait
+    /// started at entry expires: each wake rereads and re-parks under the
+    /// wait's remainder, and expiry fails naming `what`. Reports how the
+    /// last park ended: a reread that satisfies `ready` before any park ran
+    /// reports `NeverParked`, and a park that ran to its bound without a
+    /// signal reports `Expired` even though the wait itself succeeded.
+    pub(crate) fn wait_until(
+        &self,
+        deadline: Deadline,
+        what: &str,
+        ready: impl Fn(&str) -> bool,
+    ) -> io::Result<ParkExit> {
+        let wait = deadline.start_wait();
+        let mut last = ParkExit::NeverParked;
+        loop {
+            let text = fs::read_to_string(&self.log).unwrap_or_default();
+            if ready(&text) {
+                return Ok(last);
+            }
+            let left = wait.left();
+            if left.is_zero() {
+                return Err(timed_out(what));
+            }
+            last = self.watch.wait_once(left)?;
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) struct PlatformWatch {
+    notify: rustix::fd::OwnedFd,
+}
+
+#[cfg(target_os = "linux")]
+impl PlatformWatch {
+    pub(crate) fn register(log: &Path) -> io::Result<Self> {
+        let notify = rustix::fs::inotify::init(
+            rustix::fs::inotify::CreateFlags::CLOEXEC | rustix::fs::inotify::CreateFlags::NONBLOCK,
+        )?;
+        rustix::fs::inotify::add_watch(&notify, log, rustix::fs::inotify::WatchFlags::MODIFY)?;
+        Ok(Self { notify })
+    }
+
+    pub(crate) fn wait_once(&self, timeout: Duration) -> io::Result<ParkExit> {
+        let mut fds = [rustix::event::PollFd::new(
+            &self.notify,
+            rustix::event::PollFlags::IN,
+        )];
+        let spec = rustix::event::Timespec {
+            tv_sec: timeout.as_secs().min(i64::MAX as u64).cast_signed(),
+            tv_nsec: timeout.subsec_nanos() as _,
+        };
+        // The park itself is the wait: a woken fd and an expired wait end
+        // it, and the reread decides correctness; the count only reports
+        // how this park ended. A park failure is the wait's error, never
+        // an expiry: only a zero count maps to `Expired`.
+        let fired = rustix::event::poll(&mut fds, Some(&spec))?;
+        // Drain the queued change reports so the next wait parks instead
+        // of spinning on a still-readable descriptor.
+        let mut buf = [std::mem::MaybeUninit::<u8>::uninit(); 512];
+        let mut reader = rustix::fs::inotify::Reader::new(&self.notify, &mut buf);
+        loop {
+            match reader.next() {
+                Ok(_) => {}
+                Err(error) if error == rustix::io::Errno::AGAIN => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(if fired > 0 {
+            ParkExit::Event
+        } else {
+            ParkExit::Expired
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) struct PlatformWatch {
+    queue: rustix::fd::OwnedFd,
+    file: rustix::fd::OwnedFd,
+}
+
+#[cfg(target_os = "macos")]
+impl PlatformWatch {
+    // Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+    #[cfg_attr(false, mutants::skip)]
+    #[allow(
+        unsafe_code,
+        reason = "kqueue registration for hub.log writes on macOS: the registered vnode fd is the watch's own open file, alive for every wait, and the event buffer is an empty stack array the kernel writes nothing into"
+    )]
+    pub(crate) fn register(log: &Path) -> io::Result<Self> {
+        use rustix::event::kqueue::{Event, EventFilter, EventFlags, VnodeEvents, kevent, kqueue};
+        let file = rustix::fs::open(
+            log,
+            rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )?;
+        let queue = kqueue()?;
+        // Registration adds the vnode `WRITE` kevent itself, so a write
+        // after this returns queues an event: a reread after registration
+        // plus a `wait_once` cannot miss it.
+        let change = Event::new(
+            EventFilter::Vnode {
+                vnode: std::os::unix::io::AsRawFd::as_raw_fd(&file),
+                flags: VnodeEvents::WRITE,
+            },
+            EventFlags::ADD | EventFlags::CLEAR,
+            std::ptr::null_mut(),
+        );
+        let mut registered: [std::mem::MaybeUninit<Event>; 0] = [];
+        // SAFETY: `file` stays open for the watch's lifetime, so the
+        // registered vnode fd is valid; `registered` is an empty stack
+        // array the kernel fills with no event, the zero timeout returns
+        // at once, and the null udata is never dereferenced.
+        unsafe {
+            kevent(
+                &queue,
+                std::slice::from_ref(&change),
+                &mut registered,
+                Some(Duration::ZERO),
+            )
+        }?;
+        Ok(Self { queue, file })
+    }
+
+    // Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+    #[cfg_attr(false, mutants::skip)]
+    #[allow(
+        unsafe_code,
+        reason = "kqueue waits for hub.log writes on macOS: the registered vnode fd is the watch's own open file, alive for every wait, and the event buffer is a stack array the kernel writes only within its length"
+    )]
+    pub(crate) fn wait_once(&self, timeout: Duration) -> io::Result<ParkExit> {
+        use rustix::event::kqueue::{Event, kevent};
+        let mut events = [std::mem::MaybeUninit::<Event>::uninit(); 1];
+        // SAFETY: registration added the vnode `WRITE` kevent in
+        // `register`, and `self.file` stays open for the watch's lifetime,
+        // so the knote is valid for every wait; the change list is empty,
+        // and `events` is a stack array the kernel fills with at most one
+        // event.
+        let fired = unsafe { kevent(&self.queue, &[], &mut events, Some(timeout)) }?;
+        // `kevent` reports through the buffer: the initialized prefix
+        // holds the events, so its length is the count.
+        Ok(if !fired.0.is_empty() {
+            ParkExit::Event
+        } else {
+            ParkExit::Expired
+        })
+    }
+}
+
+/// A finished `fiber` run whose stdout is one JSON line per line: every
+/// binary-level `ask` test reads the same shape, so the event kinds and
+/// the session id are shared here (`docs/testing.md`, "Levels").
+#[derive(Debug)]
+pub(crate) struct Run {
+    pub(crate) code: Option<i32>,
+    pub(crate) lines: Vec<Value>,
+    pub(crate) stderr: String,
+}
+
+impl Run {
+    pub(crate) fn session_id(&self) -> &str {
+        self.lines[0]["session_id"].as_str().unwrap()
+    }
+
+    pub(crate) fn kinds(&self) -> Vec<&str> {
+        kinds(&self.lines)
+    }
+
+    pub(crate) fn first(&self, kind: &str) -> &Value {
+        self.lines
+            .iter()
+            .find(|line| line["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} line"))
+    }
+
+    pub(crate) fn all(&self, kind: &str) -> Vec<&Value> {
+        self.lines
+            .iter()
+            .filter(|line| line["kind"] == kind)
+            .collect()
+    }
+}
+
+/// A finished `fiber` run that keeps stdout's text alongside its parsed
+/// lines: every binary-level test that pins stdout text while reading
+/// parsed events shares this shape (`docs/testing.md`, "Levels").
+/// `session_status` lines are dropped; file-specific readers live in local
+/// `impl` blocks.
+#[derive(Debug)]
+pub(crate) struct StdoutRun {
+    pub(crate) run: Run,
+    pub(crate) stdout: String,
+}
+
+impl std::ops::Deref for StdoutRun {
+    type Target = Run;
+
+    fn deref(&self) -> &Self::Target {
+        &self.run
+    }
+}
+
+impl From<std::process::Output> for StdoutRun {
+    fn from(output: std::process::Output) -> Self {
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let lines = stdout
+            .lines()
+            .filter(|l| !is_status(l))
+            .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
+            .collect();
+        Self {
+            run: Run {
+                code: output.status.code(),
+                lines,
+                stderr: String::from_utf8(output.stderr).unwrap(),
+            },
+            stdout,
+        }
+    }
+}
+
+/// A finished `fiber` run with stdout and stderr as text: every
+/// binary-level text test reads the same shape, so the exit code and the
+/// two streams are shared here (`docs/testing.md`, "Levels").
+pub(crate) struct Output {
+    pub(crate) code: Option<i32>,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+impl From<std::process::Output> for Output {
+    fn from(output: std::process::Output) -> Self {
+        Self {
+            code: output.status.code(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
+pub(crate) fn write_json(file: &Path, value: &Value) {
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, value.to_string()).unwrap();
+}
+
+/// Every regular file under `roots` holding `needle`, sorted: the
+/// secret-output invariant's probe (`import.rs`, `mcp_commands.rs`). A
+/// root that cannot be read holds nothing, and symlinked directories are
+/// not descended into, so a linked tree cannot loop the walk.
+pub(crate) fn files_holding(roots: &[PathBuf], needle: &[u8]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut dirs: Vec<PathBuf> = roots.to_vec();
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if !path.is_symlink() {
+                    dirs.push(path);
+                }
+            } else if path.is_file()
+                && fs::read(&path)
+                    .map(|bytes| {
+                        needle.is_empty()
+                            || bytes.windows(needle.len()).any(|window| window == needle)
+                    })
+                    .unwrap_or(false)
+            {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The hub stderr a [`HubProc::spawn_command_captured`] drain thread keeps:
+/// the live text plus the drain's EOF completion, so a teardown read waits
+/// for the drain instead of racing it. Rides beside `HubProc`, so no struct
+/// field is added and every existing construction and destructure stays
+/// unchanged.
+pub(crate) struct CapturedStderr {
+    pub(crate) snapshot: Arc<Mutex<String>>,
+    pub(crate) drained: mpsc::Receiver<()>,
+}
+
+impl CapturedStderr {
+    /// An already-drained capture holding `text`: for callers with no drain
+    /// thread, whose snapshot is complete by construction.
+    pub(crate) fn drained_text(text: String) -> Self {
+        let (done_tx, drained) = mpsc::channel();
+        done_tx.send(()).unwrap_or(());
+        Self {
+            snapshot: Arc::new(Mutex::new(text)),
+            drained,
+        }
+    }
+
+    /// The drained text: waits for the drain thread's EOF under `bound`,
+    /// then clones the complete snapshot, yielding what was captured even
+    /// when the lock is poisoned. On a missed bound clones what arrived
+    /// with an incompleteness marker instead of replacing the caller's
+    /// panic: EOF is already available (every write end is closed once the
+    /// child is reaped), so only thread scheduling is outstanding.
+    pub(crate) fn text(&self, bound: Deadline) -> String {
+        let complete = bound.recv(&self.drained).is_ok();
+        let mut text = self
+            .snapshot
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+        if !complete {
+            text.push_str("(stderr drain incomplete: showing what arrived)\n");
+        }
+        text
+    }
+}
+
+/// A hub the test started: killed on drop unless forgotten after a clean wait.
+pub(crate) struct HubProc {
+    pub(crate) child: Child,
+    pub(crate) watchdog: Watchdog,
+    pub(crate) group: u32,
+    pub(crate) deadline: Deadline,
+}
+
+impl HubProc {
+    /// Spawns `fiber hub serve` in its own process group.
+    pub(crate) fn spawn(setup: &Setup) -> Self {
+        Self::spawn_command(setup.deadline, &mut setup.fiber(&["hub", "serve"]))
+    }
+
+    /// Spawns the `hub serve` command `serve`, which runs in its own
+    /// process group.
+    pub(crate) fn spawn_command(deadline: Deadline, serve: &mut Command) -> Self {
+        let mut child = serve.spawn().unwrap();
+        let group = child.id();
+        let _ = child.stdout.take();
+        let _ = child.stderr.take();
+        let watchdog = Watchdog::group(group);
+        Self {
+            child,
+            watchdog,
+            group,
+            deadline,
+        }
+    }
+
+    /// Spawns the `hub serve` command `serve` like
+    /// [`spawn_command`](Self::spawn_command), keeping its piped stderr: a
+    /// drain thread appends every chunk to the returned capture as it
+    /// arrives, plus the first read error as its own trailing marker, then
+    /// signals EOF and exits with no join. The capture rides beside
+    /// `HubProc`, so no struct field is added and every existing
+    /// construction and destructure stays unchanged.
+    pub(crate) fn spawn_command_captured(
+        deadline: Deadline,
+        serve: &mut Command,
+    ) -> (Self, CapturedStderr) {
+        let mut child = serve.spawn().unwrap();
+        let group = child.id();
+        let _ = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let snapshot = Arc::new(Mutex::new(String::new()));
+        let (done_tx, drained) = mpsc::channel();
+        if let Some(mut pipe) = stderr_pipe {
+            let copy = Arc::clone(&snapshot);
+            thread::spawn(move || {
+                let (_, error) = drain_stderr_to_snapshot_reported(&mut pipe, &copy);
+                if let Some(error) = error {
+                    let marker = format!("hub stderr drain error: {error}\n");
+                    match copy.lock() {
+                        Ok(mut guard) => guard.push_str(&marker),
+                        Err(poisoned) => poisoned.into_inner().push_str(&marker),
+                    }
+                }
+                done_tx.send(()).unwrap_or(());
+            });
+        } else {
+            done_tx.send(()).unwrap_or(());
+        }
+        let watchdog = Watchdog::group(group);
+        (
+            Self {
+                child,
+                watchdog,
+                group,
+                deadline,
+            },
+            CapturedStderr { snapshot, drained },
+        )
+    }
+
+    #[track_caller]
+    pub(crate) fn kill(&self, signal: &'static str) {
+        fakes::kill_group(self.group, signal).unwrap();
+    }
+
+    /// Waits under the test's [`Deadline`] for a hub that exits on its own,
+    /// then asserts nothing remains in its group.
+    #[track_caller]
+    pub(crate) fn wait(self) -> ExitStatus {
+        let Self {
+            mut child,
+            watchdog,
+            group,
+            deadline,
+        } = self;
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait()).unwrap());
+        let status = match deadline.recv(&finished) {
+            Ok(status) => status.unwrap(),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                expired(deadline, group, &finished, "the hub to exit")
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("the hub's wait thread ended before the hub exited")
+            }
+        };
+        assert!(
+            !fakes::group_alive(group),
+            "the hub left a process in its group behind"
+        );
+        watchdog.stand_down(deadline.cleanup_phase());
+        status
+    }
+
+    /// Kills the hub's group, then waits under the test's [`Deadline`] for
+    /// the hub to exit. For a test-sent SIGKILL: the hub's exit is proved by
+    /// reaping it, and other members are not waited on.
+    #[track_caller]
+    pub(crate) fn kill_and_wait(self) -> ExitStatus {
+        let Self {
+            mut child,
+            watchdog,
+            group,
+            deadline,
+        } = self;
+        fakes::kill_group(group, "KILL").unwrap();
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait()).unwrap());
+        let status = match deadline.recv(&finished) {
+            Ok(status) => status.unwrap(),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                expired(deadline, group, &finished, "the killed hub to exit")
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("the hub's wait thread ended before the hub exited")
+            }
+        };
+        watchdog.stand_down(deadline.cleanup_phase());
+        status
+    }
+}
+
+/// A hub started below a short-lived shell, so its process tree no longer
+/// shares the test process's session ancestry after the shell exits.
+pub(crate) struct DetachedHub {
+    pub(crate) group: u32,
+    pub(crate) hub_pid: u32,
+    deadline: Deadline,
+    watchdog: Option<Watchdog>,
+    stopped: bool,
+}
+
+impl DetachedHub {
+    /// Starts `serve` in a new process group through a shell that exits after
+    /// recording the hub pid. The shell backgrounds the command without job
+    /// control, keeping it in the shell's group, then is reaped here.
+    pub(crate) fn spawn_command(deadline: Deadline, serve: &mut Command) -> Self {
+        let pidfile_dir = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub");
+        let pidfile = pidfile_dir.path().join("hub.pid");
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .arg("-c")
+            .arg("\"$@\" & echo $! > \"$0\"")
+            .arg(&pidfile)
+            .arg(serve.get_program())
+            .args(serve.get_args())
+            .process_group(0);
+        if let Some(dir) = serve.get_current_dir() {
+            shell.current_dir(dir);
+        }
+        for (key, value) in serve.get_envs() {
+            if let Some(value) = value {
+                shell.env(key, value);
+            } else {
+                shell.env_remove(key);
+            }
+        }
+        let mut child = shell
+            .spawn()
+            .unwrap_or_else(|error| panic!("could not start detached hub shell: {error}"));
+        let group = child.id();
+        let _ = child.stdout.take();
+        let _ = child.stderr.take();
+        let watchdog = Watchdog::group(group);
+        let (done, exited) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait()).unwrap_or(()));
+        match deadline.recv(&exited) {
+            Ok(Ok(status)) if status.success() => {}
+            Ok(Ok(status)) => panic!("detached hub shell exited with {status}"),
+            Ok(Err(error)) => panic!("could not reap detached hub shell {group}: {error}"),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                match fakes::kill_group(group, "KILL") {
+                    Ok(true) => {}
+                    Ok(false) if !fakes::group_alive(group) => {}
+                    Ok(false) => panic!("could not kill detached hub shell group {group}"),
+                    Err(error) => {
+                        panic!("could not kill detached hub shell group {group}: {error}")
+                    }
+                }
+                panic!("waited past the deadline for detached hub shell {group} to exit");
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("detached hub shell {group} wait ended without a result")
+            }
+        }
+        let hub_pid = fs::read_to_string(&pidfile)
+            .unwrap_or_else(|error| {
+                panic!("could not read detached hub pidfile {pidfile:?}: {error}")
+            })
+            .trim()
+            .parse::<u32>()
+            .unwrap_or_else(|error| panic!("invalid detached hub pidfile {pidfile:?}: {error}"));
+        assert!(hub_pid > 1, "detached hub pid {hub_pid} is not signalable");
+        assert_eq!(
+            process_group_id(hub_pid),
+            group,
+            "detached hub {hub_pid} did not remain in shell process group {group}"
+        );
+        Self {
+            group,
+            hub_pid,
+            deadline,
+            watchdog: Some(watchdog),
+            stopped: false,
+        }
+    }
+
+    /// Terminates the group's members and proves no live member remains.
+    #[track_caller]
+    pub(crate) fn stop(&mut self) {
+        if self.stopped {
+            return;
+        }
+        let cleanup = self.deadline.cleanup_phase();
+        // If TERM does not remove the group, the bounded exit wait below
+        // escalates to KILL and reports a group that remains alive.
+        fakes::kill_group(self.group, "TERM").unwrap_or_else(|error| {
+            panic!(
+                "could not send TERM to detached hub group {}: {error}",
+                self.group
+            )
+        });
+        let grace = cleanup.within(cleanup.left() / 4);
+        if !fakes::group_empties(self.group, grace) {
+            // If KILL does not remove the group, report the live members
+            // after the cleanup deadline.
+            fakes::kill_group(self.group, "KILL").unwrap_or_else(|error| {
+                panic!(
+                    "could not send KILL to detached hub group {}: {error}",
+                    self.group
+                )
+            });
+            assert!(
+                fakes::group_empties(self.group, cleanup),
+                "process group {} still has a live member at the cleanup deadline",
+                self.group
+            );
+        }
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(cleanup);
+        }
+        self.stopped = true;
+    }
+}
+
+impl Drop for DetachedHub {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Prints the test process ancestry and each session-hosting descendant of a
+/// detached hub. This diagnostic preserves the kernel ancestry used by the
+/// permission walk and is called only after the named refusal assertion fails.
+pub(crate) fn print_process_ancestry(test_pid: u32, hub_pid: u32) {
+    let _write_result = writeln!(std::io::stderr(), "process ancestry trace: test process");
+    print_ancestry(test_pid);
+
+    let descendants = process_descendants(hub_pid);
+    let mut session_processes = Vec::new();
+    for pid in descendants {
+        match process_info(pid) {
+            Ok((_, _, argv)) if contract::session_process::is_session_process(&argv) => {
+                session_processes.push(pid);
+            }
+            _ => {}
+        }
+    }
+    if session_processes.is_empty() {
+        let _write_result = writeln!(
+            std::io::stderr(),
+            "process ancestry trace: no session-hosting descendants of hub {hub_pid}"
+        );
+    }
+    for (index, pid) in session_processes.iter().enumerate() {
+        let _write_result = writeln!(
+            std::io::stderr(),
+            "process ancestry trace: hub {hub_pid} session-hosting descendant {}/{} pid {pid}",
+            index + 1,
+            session_processes.len()
+        );
+        print_ancestry(*pid);
+    }
+}
+
+fn print_ancestry(start_pid: u32) {
+    let mut current = start_pid;
+    let mut seen = BTreeSet::new();
+    loop {
+        if !seen.insert(current) {
+            let _write_result =
+                writeln!(std::io::stderr(), "  pid={current} ancestry loop detected");
+            return;
+        }
+        match process_info(current) {
+            Ok((ppid, command, argv)) => {
+                let session = contract::session_process::is_session_process(&argv);
+                let _write_result = writeln!(
+                    std::io::stderr(),
+                    "  pid={current} ppid={ppid} command={command:?} is_session_process={session}"
+                );
+                if ppid == 0 || ppid == current {
+                    return;
+                }
+                current = ppid;
+            }
+            Err(error) => {
+                let _write_result = writeln!(
+                    std::io::stderr(),
+                    "  pid={current} process metadata unavailable: {error}"
+                );
+                return;
+            }
+        }
+    }
+}
+
+fn process_descendants(root: u32) -> Vec<u32> {
+    let mut pending = vec![root];
+    let mut seen = BTreeSet::new();
+    let mut descendants = Vec::new();
+    while let Some(parent) = pending.pop() {
+        if !seen.insert(parent) {
+            continue;
+        }
+        let children = process_children(parent);
+        for child in children {
+            if seen.insert(child) {
+                descendants.push(child);
+                pending.push(child);
+            }
+        }
+    }
+    descendants
+}
+
+#[cfg(target_os = "linux")]
+fn process_children(pid: u32) -> Vec<u32> {
+    fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter_map(|child| child.parse().ok())
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn process_children(parent: u32) -> Vec<u32> {
+    process_table()
+        .into_iter()
+        .filter_map(|(pid, ppid, _, _)| (ppid == parent).then_some(pid))
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn process_info(pid: u32) -> io::Result<(u32, String, Vec<Vec<u8>>)> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+    let (command, fields) = stat
+        .split_once('(')
+        .and_then(|(_, rest)| rest.rsplit_once(')'))
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "invalid proc stat"))?;
+    let fields = fields.split_whitespace().collect::<Vec<_>>();
+    let ppid = fields
+        .get(1)
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "missing parent pid"))?
+        .parse::<u32>()
+        .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+    let argv = fs::read(format!("/proc/{pid}/cmdline"))?
+        .split(|byte| *byte == 0)
+        .filter(|arg| !arg.is_empty())
+        .map(<[u8]>::to_vec)
+        .collect();
+    Ok((ppid, command.to_owned(), argv))
+}
+
+#[cfg(target_os = "macos")]
+fn process_info(pid: u32) -> io::Result<(u32, String, Vec<Vec<u8>>)> {
+    process_table()
+        .into_iter()
+        .find(|(found, _, _, _)| *found == pid)
+        .map(|(_, ppid, command, argv)| (ppid, command, argv))
+        .ok_or_else(|| io::Error::new(ErrorKind::NotFound, format!("pid {pid} not listed by ps")))
+}
+
+#[cfg(target_os = "macos")]
+fn process_table() -> Vec<(u32, u32, String, Vec<Vec<u8>>)> {
+    let output = Command::new("ps")
+        .args(["-axo", "pid=,ppid=,comm=,args="])
+        .output();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid = fields.next()?.parse().ok()?;
+            let ppid = fields.next()?.parse().ok()?;
+            let command = fields.next()?.to_owned();
+            let args = fields.collect::<Vec<_>>().join(" ");
+            let argv = args
+                .split_whitespace()
+                .map(|arg| arg.as_bytes().to_vec())
+                .collect();
+            Some((pid, ppid, command, argv))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn group_has_live_members(group: u32) -> bool {
+    fs::read_dir("/proc")
+        .unwrap_or_else(|error| panic!("could not scan /proc for process group {group}: {error}"))
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
+        .any(|pid| {
+            fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|stat| {
+                    let fields = stat
+                        .rsplit_once(')')?
+                        .1
+                        .split_whitespace()
+                        .collect::<Vec<_>>();
+                    Some(fields.first()? != &"Z" && fields.get(2)?.parse::<u32>().ok()? == group)
+                })
+                .unwrap_or(false)
+        })
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn group_has_live_members(group: u32) -> bool {
+    fakes::group_alive(group)
+}
+
+fn process_group_id(pid: u32) -> u32 {
+    let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
+    u32::try_from(rustix::process::getpgid(Some(pid)).unwrap().as_raw_pid()).unwrap()
+}
+
+/// `fiber ask` with its stdout kept drained and its stderr kept for a failure.
+pub(crate) struct Running {
+    pub(crate) child: Child,
+    pub(crate) watchdog: Watchdog,
+    pub(crate) group: u32,
+    pub(crate) stdout: mpsc::Receiver<String>,
+    pub(crate) stderr: Arc<Mutex<String>>,
+    pub(crate) deadline: Deadline,
+}
+
+/// A client on the hub's socket or a session's. Every read and write takes
+/// what remains of the test's [`Deadline`]: expiry panics naming what was
+/// awaited, while the far end closing the socket ends [`until_close`] and
+/// panics from [`recv`] and [`until`] naming the wait the close cut short.
+pub(crate) struct Socket {
+    pub(crate) write: Mutex<UnixStream>,
+    pub(crate) read: Mutex<BufReader<UnixStream>>,
+    /// Lines [`recv_answer`] read past, returned by [`Socket::next`] first.
+    kept: Mutex<std::collections::VecDeque<Value>>,
+    /// Set by [`Socket::pumped`]: the lines a reader thread took off the
+    /// socket, `None` once the far end closed it.
+    pump: Option<Mutex<mpsc::Receiver<Option<Value>>>>,
+    /// Context for the timeout dump, set once after connect at the sites
+    /// that hold a session's stderr snapshot and log directory.
+    diag: Option<Diag>,
+    deadline: Deadline,
+}
+
+/// What a session-socket wait prints when the deadline expires: the live
+/// stderr snapshot the drain thread keeps, and the directory holding the
+/// session's `events.jsonl`. The snapshot rides an `Arc` so the drain
+/// thread appends while the wait reads.
+pub(crate) struct Diag {
+    stderr: Arc<Mutex<String>>,
+    log_dir: PathBuf,
+}
+
+impl Diag {
+    pub(crate) fn new(stderr: Arc<Mutex<String>>, log_dir: PathBuf) -> Self {
+        Self { stderr, log_dir }
+    }
+
+    /// The timeout message for `what` with the lines `got` so far: the old
+    /// first line, then the stderr snapshot, then the session-log tail. The
+    /// stderr lock is released before the log file is read, and a poisoned
+    /// lock yields what was captured, so the dump never replaces the
+    /// timeout panic with its own.
+    pub(crate) fn report(&self, what: &str, got: &[Value]) -> String {
+        let stderr = self
+            .stderr
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+        timeout_message(what, got, &stderr, &session_log_tail(&self.log_dir))
+    }
+
+    /// The closed-socket message for `what` with the lines `got` so far:
+    /// the old first line, then the stderr snapshot and the session-log
+    /// tail, with the received-lines dump last so a long dump cannot push
+    /// the diagnostics past the CI output cap. The stderr lock is released
+    /// before the log file is read, and a poisoned lock yields what was
+    /// captured, so the dump never replaces the closed panic with its own.
+    pub(crate) fn report_closed(&self, what: &str, got: &[Value]) -> String {
+        let stderr = self
+            .stderr
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+        closed_message(what, got, &stderr, &session_log_tail(&self.log_dir))
+    }
+}
+
+/// The session-log lines a timeout dump shows: the last 20 complete lines
+/// of `dir/events.jsonl`, mirroring the hub-start report's tail. A trailing
+/// fragment without its newline is still being written, so it is dropped;
+/// a missing log reads as empty.
+pub(crate) fn session_log_tail(dir: &Path) -> String {
+    const TAIL: usize = 20;
+    let text = fs::read_to_string(dir.join("events.jsonl")).unwrap_or_default();
+    let complete = text.rfind('\n').map_or("", |end| &text[..=end]);
+    let lines: Vec<&str> = complete.lines().collect();
+    let start = lines.len().saturating_sub(TAIL);
+    lines[start..].join("\n")
+}
+
+/// The session-log tails a failure report shows: one `session <name>:`
+/// block per session directory under `sessions`, sorted by name, each
+/// holding that session's [`session_log_tail`]. A missing or unreadable
+/// directory reads as empty, and a stray non-directory entry is skipped;
+/// an empty block means "unreadable or absent", never evidence of an
+/// absent job. It never panics, so it is safe on a failing run's path.
+pub(crate) fn session_logs_tail(sessions: &Path) -> String {
+    let Ok(entries) = fs::read_dir(sessions) else {
+        return String::new();
+    };
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        if entry.path().is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort();
+    names
+        .iter()
+        .map(|name| {
+            format!(
+                "session {name}:\n{}",
+                session_log_tail(&sessions.join(name))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Asserts a session-socket timeout dump: the received lines before the
+/// stderr section, the stderr snapshot section, then the session-log tail
+/// holding a `session_started` line. The three acceptance tests share it.
+#[track_caller]
+pub(crate) fn assert_timeout_dump(message: &str) {
+    let head = message.split("fiber stderr:").next().unwrap_or_default();
+    assert!(head.contains("command_accepted"), "{message}");
+    assert!(message.contains("fiber stderr:"), "{message}");
+    let tail_header = "session log tail (events.jsonl, last 20 lines):";
+    assert!(message.contains(tail_header), "{message}");
+    let tail = message.split(tail_header).nth(1).unwrap_or_default();
+    assert!(tail.contains("\"kind\":\"session_started\""), "{message}");
+}
+
+/// The timeout message: the old first line naming `what` and `got`, then
+/// the stderr snapshot (or the still-running marker when nothing was
+/// captured yet), then the session-log tail.
+pub(crate) fn timeout_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
+    let stderr = if stderr.is_empty() {
+        "(still running: no stderr captured yet)"
+    } else {
+        stderr
+    };
+    format!(
+        "waited until the deadline for {what}; got {got:?}\n\
+         fiber stderr:\n\
+         {stderr}\n\
+         session log tail (events.jsonl, last 20 lines):\n\
+         {log_tail}"
+    )
+}
+
+/// The closed-socket message: the old first line naming `what`, then the
+/// stderr snapshot (or the captured-nothing marker when it is empty),
+/// then the session-log tail, with the received-lines dump last so a long
+/// dump cannot push the diagnostics past the CI output cap. The empty
+/// marker never says the session is still running: the socket already
+/// closed.
+pub(crate) fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
+    let stderr = if stderr.is_empty() {
+        "(no stderr captured)"
+    } else {
+        stderr
+    };
+    format!(
+        "the socket closed while waiting for {what}\n\
+         fiber stderr:\n\
+         {stderr}\n\
+         session log tail (events.jsonl, last 20 lines):\n\
+         {log_tail}\n\
+         got {got:?}"
+    )
+}
+
+/// Reads `pipe` to its end like [`drain_stderr_to_snapshot`], also
+/// returning the first read error's text: the hub-hello capture prints it
+/// as its own section, while existing callers keep the wrapper that drops
+/// it. The text and the snapshot hold exactly what the wrapper would.
+pub(crate) fn drain_stderr_to_snapshot_reported(
+    pipe: &mut impl io::Read,
+    snapshot: &Arc<Mutex<String>>,
+) -> (String, Option<String>) {
+    let mut text = String::new();
+    let mut first_error: Option<String> = None;
+    let mut chunk = [0_u8; 4096];
+    let mut pending: Vec<u8> = Vec::new();
+    loop {
+        match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                pending.extend_from_slice(&chunk[..read]);
+                let piece = take_decoded_prefix(&mut pending);
+                text.push_str(&piece);
+                match snapshot.lock() {
+                    Ok(mut guard) => guard.push_str(&piece),
+                    Err(poisoned) => poisoned.into_inner().push_str(&piece),
+                }
+            }
+            Err(error) => {
+                if first_error.is_none() {
+                    first_error = Some(error.to_string());
+                }
+                break;
+            }
+        }
+    }
+    if !pending.is_empty() {
+        let piece = String::from_utf8_lossy(&pending);
+        text.push_str(&piece);
+        match snapshot.lock() {
+            Ok(mut guard) => guard.push_str(&piece),
+            Err(poisoned) => poisoned.into_inner().push_str(&piece),
+        }
+    }
+    (text, first_error)
+}
+
+/// Reads `pipe` to its end, appending every chunk to `snapshot` as it
+/// arrives while returning the full text: the timeout dump sees stderr
+/// written before the timeout, and the caller still gets the whole stream
+/// once at EOF. A multibyte character split across two reads is kept whole:
+/// trailing bytes that do not yet decode wait for the next read, so neither
+/// the text nor the snapshot ever holds a replacement character for one.
+/// An unreadable or empty stream snapshots as empty.
+pub(crate) fn drain_stderr_to_snapshot(
+    pipe: &mut impl io::Read,
+    snapshot: &Arc<Mutex<String>>,
+) -> String {
+    drain_stderr_to_snapshot_reported(pipe, snapshot).0
+}
+
+/// Moves every complete character out of `pending`, leaving only trailing
+/// bytes that may complete a character once more arrive: the valid prefix,
+/// with each invalid byte replaced. A trailing fragment with no error
+/// length is an incomplete character, so it stays for the next read.
+fn take_decoded_prefix(pending: &mut Vec<u8>) -> String {
+    let mut piece = String::new();
+    loop {
+        match str::from_utf8(pending) {
+            Ok(valid) => {
+                piece.push_str(valid);
+                pending.clear();
+                return piece;
+            }
+            Err(error) => {
+                let up_to = error.valid_up_to();
+                if up_to > 0 {
+                    // `valid_up_to` is always a character boundary.
+                    let valid = str::from_utf8(&pending[..up_to]).unwrap_or_default();
+                    piece.push_str(valid);
+                    pending.drain(..up_to);
+                    continue;
+                }
+                match error.error_len() {
+                    Some(len) => {
+                        piece.push('\u{FFFD}');
+                        pending.drain(..len);
+                    }
+                    None => return piece,
+                }
+            }
+        }
+    }
+}
+
+impl Socket {
+    /// Connects to `path` on a thread bounded by the deadline.
+    #[track_caller]
+    pub(crate) fn connect(deadline: Deadline, path: &Path) -> Self {
+        let target = path.to_owned();
+        let stream = bounded(
+            deadline,
+            &format!("a connection to {}", path.display()),
+            move || UnixStream::connect(target),
+        );
+        Self::from(
+            deadline,
+            stream.expect("the socket accepted before the deadline"),
+        )
+    }
+
+    #[track_caller]
+    pub(crate) fn send(&self, line: &str) {
+        let mut bytes = line.as_bytes().to_vec();
+        if !line.ends_with('\n') {
+            bytes.push(b'\n');
+        }
+        let mut write = self.write.lock().unwrap();
+        if let Err(error) = write_line(&mut write, self.deadline, &bytes, "sending a line") {
+            panic!("writing the socket: {error}");
+        }
+    }
+
+    /// Writes one socket line through an already-started wait without
+    /// renewing its bound.
+    #[track_caller]
+    pub(crate) fn send_through(&self, wait: &Deadline, line: &str) {
+        let mut bytes = line.as_bytes().to_vec();
+        if !line.ends_with('\n') {
+            bytes.push(b'\n');
+        }
+        let mut write = self.write.lock().unwrap();
+        if let Err(error) = write_line_through(&mut write, wait, &bytes, "sending a line") {
+            panic!("writing the socket: {error}");
+        }
+    }
+
+    /// One socket line: a line, or `None` when the far end closed the
+    /// socket. Neither by the deadline panics naming `what`, with the lines
+    /// before it.
+    pub(crate) fn next(&self, what: &str, got: &[Value]) -> Option<Value> {
+        self.next_through(&self.deadline, what, got)
+    }
+
+    /// Fixes one wait's bound now on this socket's deadline: a loop helper
+    /// takes every line of its wait through the result.
+    pub(crate) fn start_wait(&self) -> Deadline {
+        self.deadline.start_wait()
+    }
+
+    /// One socket line through one started wait's bound instead of the
+    /// root's: a loop helper takes every line of its wait through the wait
+    /// it started at entry.
+    pub(crate) fn next_through(&self, wait: &Deadline, what: &str, got: &[Value]) -> Option<Value> {
+        if let Some(line) = self.kept.lock().unwrap().pop_front() {
+            return Some(line);
+        }
+        if let Some(pump) = &self.pump {
+            return match wait.recv(&pump.lock().unwrap()) {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout) => match &self.diag {
+                    Some(diag) => panic!("{}", diag.report(what, got)),
+                    None => panic!("waited until the deadline for {what}; got {got:?}"),
+                },
+                Err(mpsc::RecvTimeoutError::Disconnected) => None,
+            };
+        }
+        match read_line_through(&mut self.read.lock().unwrap(), wait, what) {
+            Ok(None) => None,
+            Ok(Some(buf)) => {
+                let line = buf.trim_end_matches(&['\r', '\n'][..]).to_owned();
+                Some(serde_json::from_str(&line).unwrap_or(Value::String(line)))
+            }
+            Err(error) if error.kind() == ErrorKind::TimedOut => match &self.diag {
+                Some(diag) => panic!("{}", diag.report(what, got)),
+                None => panic!("waited until the deadline for {what}; got {got:?}"),
+            },
+            Err(error) => panic!("reading the socket while waiting for {what}: {error}"),
+        }
+    }
+}
+
+pub(crate) fn recv(client: &Socket, what: &str) -> Value {
+    match client.next(what, &[]) {
+        Some(line) => line,
+        None => panic!("the socket closed while waiting for {what}"),
+    }
+}
+
+/// The answer to command `id`: the line whose `payload.command_id` is `id`.
+/// `docs/invocation.md` orders no other line against it, so a feed line may
+/// come first: lines before it stay for the caller's next [`recv`] or
+/// [`until`], in order, except `attention` lines, which are dropped too.
+#[track_caller]
+pub(crate) fn recv_answer(client: &Socket, id: &str, what: &str) -> Value {
+    let wait = client.deadline.start_wait();
+    let mut passed = Vec::new();
+    let answer = loop {
+        match client.next_through(&wait, what, &passed) {
+            // A shell run's own lines carry its command id too, and none of
+            // them is its answer.
+            Some(line)
+                if matches!(
+                    line.get("kind").and_then(Value::as_str),
+                    Some("shell_command_started" | "shell_command_delta" | "shell_command")
+                ) =>
+            {
+                passed.push(line);
+            }
+            Some(line) if line["payload"]["command_id"] == id => break line,
+            Some(line) if line.get("kind").and_then(Value::as_str) == Some("attention") => {}
+            Some(line) => passed.push(line),
+            None => panic!("the socket closed while waiting for {what}; got {passed:?}"),
+        }
+    };
+    let mut kept = client.kept.lock().unwrap();
+    for line in passed.into_iter().rev() {
+        kept.push_front(line);
+    }
+    answer
+}
+
+/// Collects socket lines until `done`, every line through one wait
+/// started at entry: expiry panics naming `what`, and the socket closing
+/// first panics too. To wait for a live line written after a subscription,
+/// skipping the fold's replay, use [`until_after`]; [`until_replayed`]
+/// waits for a replayed line instead.
+pub(crate) fn until(
+    client: &Socket,
+    what: &str,
+    mut done: impl FnMut(&Value) -> bool,
+) -> Vec<Value> {
+    let wait = client.deadline.start_wait();
+    let mut lines = Vec::new();
+    loop {
+        let line = match client.next_through(&wait, what, &lines) {
+            Some(line) => line,
+            None => match &client.diag {
+                Some(diag) => panic!("{}", diag.report_closed(what, &lines)),
+                None => panic!("the socket closed while waiting for {what}; got {lines:?}"),
+            },
+        };
+        let stop = done(&line);
+        lines.push(line);
+        if stop {
+            return lines;
+        }
+    }
+}
+
+/// Collects socket lines until the far end closes the socket, every line
+/// through one wait started at entry.
+pub(crate) fn until_close(client: &Socket) -> Vec<Value> {
+    let wait = client.deadline.start_wait();
+    let mut lines = Vec::new();
+    while let Some(line) = client.next_through(&wait, "the socket to close", &lines) {
+        lines.push(line);
+    }
+    lines
+}
+
+/// A `full` subscription and the bound its acknowledgement carries: a wait
+/// for a live event starts after this `last_seq`, and an answer is matched
+/// by its command id (`docs/invocation.md`, "What each command does").
+pub(crate) struct Subscribed {
+    /// The `command_accepted` acknowledgement.
+    pub(crate) ack: Value,
+    /// `ack["payload"]["result"]["last_seq"]` as `u64`: the `seq` of the
+    /// last line the fold sends before the stream goes live, `None` when
+    /// `result` is absent on an empty log.
+    pub(crate) last_seq: Option<u64>,
+    /// The `session_id` the subscribe named, `None` on a direct socket.
+    pub(crate) session: Option<String>,
+}
+
+/// Subscribes `full` to `session` through the hub.
+#[track_caller]
+pub(crate) fn subscribe(client: &Socket, session: &str) -> Subscribed {
+    subscribe_as(client, "c_sub", session)
+}
+
+/// Subscribes `full` to `session` through the hub under the caller's
+/// command id.
+#[track_caller]
+pub(crate) fn subscribe_as(client: &Socket, id: &str, session: &str) -> Subscribed {
+    subscribe_through(client, id, Some(session))
+}
+
+/// Subscribes `full` on a session's own socket, which takes no
+/// `session_id`.
+#[track_caller]
+pub(crate) fn subscribe_direct(client: &Socket) -> Subscribed {
+    subscribe_through(client, "c_sub", None)
+}
+
+/// Sends the subscribe line with `id`, naming `session` through the hub
+/// and none on a direct socket, and takes the acknowledgement: lines
+/// before it stay for the caller's next [`recv`] or [`until`] in order
+/// ([`recv_answer`]'s contract).
+fn subscribe_through(client: &Socket, id: &str, session: Option<&str>) -> Subscribed {
+    match session {
+        Some(session) => client.send(&format!(
+            "{{\"id\":\"{id}\",\"session_id\":\"{session}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
+        )),
+        None => client.send(&format!(
+            "{{\"id\":\"{id}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
+        )),
+    }
+    let ack = recv_answer(client, id, "the subscribe acknowledgement");
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    accepted(ack, session.map(str::to_owned))
+}
+
+/// The subscription an accepted acknowledgement carries.
+pub(crate) fn accepted(ack: Value, session: Option<String>) -> Subscribed {
+    let last_seq = ack["payload"]["result"]["last_seq"].as_u64();
+    Subscribed {
+        ack,
+        last_seq,
+        session,
+    }
+}
+
+impl Subscribed {
+    /// The subscription a hand-sent subscribe's accepted acknowledgement
+    /// carries: the bound for waits after a subscribe the caller sent and
+    /// read itself instead of through [`subscribe`]. The caller checked
+    /// the acknowledgement; only its `result.last_seq` is read here.
+    pub(crate) fn from_ack(session: Option<&str>, ack: Value) -> Subscribed {
+        accepted(ack, session.map(str::to_owned))
+    }
+}
+
+/// Subscribes `full` on a fake session socket, waiting for the
+/// acknowledgement under the caller's deadline alone.
+#[track_caller]
+pub(crate) fn subscribe_client(deadline: Deadline, client: &fakes::Client) -> Subscribed {
+    if let Err(error) = client.send_by(
+        r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#,
+        &|| deadline.left(),
+    ) {
+        panic!("writing the socket: {error}");
+    }
+    let Some(ack) = client.recv_until(deadline, |line| {
+        line.get("kind").and_then(Value::as_str) == Some("command_accepted")
+            && line["payload"]["command_id"] == "c_sub"
+    }) else {
+        panic!("no subscribe acknowledgement arrived before the deadline");
+    };
+    accepted(ack, None)
+}
+
+/// Collects socket lines until `done`, every line through one wait started
+/// at entry, like [`until`]: expiry and the socket closing panic as
+/// [`until`] does. A line the fold replayed never reaches `done`: only a
+/// line written after the subscription's [`Subscribed::last_seq`] for the
+/// subscribed session does. Lines without `seq` reach `done` unchanged, as
+/// do lines of another session on a hub connection. Every line read is
+/// returned, replayed ones included.
+#[track_caller]
+pub(crate) fn until_after(
+    client: &Socket,
+    since: &Subscribed,
+    what: &str,
+    done: impl FnMut(&Value) -> bool,
+) -> Vec<Value> {
+    until_matching(client, since, what, done, false)
+}
+
+/// Collects socket lines until `done`, like [`until_after`], and follows a
+/// reopened stream by rebinding its replay bound to `stream_reopened`'s
+/// `payload.last_seq`. The reopen line itself does not reach `done`.
+#[track_caller]
+pub(crate) fn until_after_reopen(
+    client: &Socket,
+    since: &Subscribed,
+    what: &str,
+    mut done: impl FnMut(&Value) -> bool,
+) -> Vec<Value> {
+    let wait = client.start_wait();
+    let mut bound = since.last_seq;
+    let mut lines = Vec::new();
+    loop {
+        let line = match client.next_through(&wait, what, &lines) {
+            Some(line) => line,
+            None => match &client.diag {
+                Some(diag) => panic!("{}", diag.report_closed(what, &lines)),
+                None => panic!("the socket closed while waiting for {what}; got {lines:?}"),
+            },
+        };
+        let reopens_since = line["kind"] == "stream_reopened"
+            && since
+                .session
+                .as_deref()
+                .is_some_and(|session| line["payload"]["session_id"].as_str() == Some(session));
+        if reopens_since {
+            bound =
+                Some(line["payload"]["last_seq"].as_u64().unwrap_or_else(|| {
+                    panic!("stream_reopened line has no payload.last_seq: {line}")
+                }));
+        }
+        let replayed = !reopens_since
+            && bound.is_some_and(|bound| {
+                line.get("seq")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|seq| seq <= bound)
+                    && match &since.session {
+                        Some(session) => {
+                            line.get("session_id").and_then(Value::as_str) == Some(session)
+                        }
+                        None => true,
+                    }
+            });
+        let stop = !reopens_since && !replayed && done(&line);
+        lines.push(line);
+        if stop {
+            return lines;
+        }
+    }
+}
+
+/// Collects socket lines until `done`, every line through one wait started
+/// at entry, like [`until_after`], but only a line the fold replayed
+/// reaches `done`: a line carrying a `seq` at or below the subscription's
+/// [`Subscribed::last_seq`] for the subscribed session.
+#[track_caller]
+pub(crate) fn until_replayed(
+    client: &Socket,
+    since: &Subscribed,
+    what: &str,
+    done: impl FnMut(&Value) -> bool,
+) -> Vec<Value> {
+    until_matching(client, since, what, done, true)
+}
+
+/// Collects socket lines through one wait started at entry, like [`until`]:
+/// expiry and the socket closing panic as [`until`] does. When `replayed`
+/// only a replayed line reaches `done`, else only a live one; every line
+/// read is returned either way, ending on the first line `done` accepts.
+fn until_matching(
+    client: &Socket,
+    since: &Subscribed,
+    what: &str,
+    mut done: impl FnMut(&Value) -> bool,
+    replayed: bool,
+) -> Vec<Value> {
+    let wait = client.start_wait();
+    let mut lines = Vec::new();
+    loop {
+        let line = match client.next_through(&wait, what, &lines) {
+            Some(line) => line,
+            None => match &client.diag {
+                Some(diag) => panic!("{}", diag.report_closed(what, &lines)),
+                None => panic!("the socket closed while waiting for {what}; got {lines:?}"),
+            },
+        };
+        if is_reopened(&line, since) {
+            let session = since.session.as_deref().unwrap_or("the session");
+            panic!(
+                "read stream_reopened for {session} while waiting for {what}; \
+                 the new fold restarts seq, so take a new Subscribed"
+            );
+        }
+        let stop = if is_replayed(&line, since) == replayed {
+            done(&line)
+        } else {
+            false
+        };
+        lines.push(line);
+        if stop {
+            return lines;
+        }
+    }
+}
+
+/// Whether `line` is a line the fold replayed: it carries a `seq` at or
+/// below the subscription's bound, for the subscribed session. Without a
+/// bound nothing is replayed; a line without `seq` is ephemeral
+/// (`docs/events.md`, "Durable and ephemeral") and never replayed. A
+/// subscription naming no session matches every line.
+fn is_replayed(line: &Value, since: &Subscribed) -> bool {
+    let Some(bound) = since.last_seq else {
+        return false;
+    };
+    let Some(seq) = line.get("seq").and_then(Value::as_u64) else {
+        return false;
+    };
+    if seq > bound {
+        return false;
+    }
+    match &since.session {
+        None => true,
+        Some(session) => line.get("session_id").and_then(Value::as_str) == Some(session),
+    }
+}
+
+/// Whether `line` reopens the subscribed session with a new fold: a
+/// `stream_reopened` carries no `seq`, and its `payload` holds the
+/// `session_id` the new fold belongs to. A subscription naming no session
+/// matches every reopening.
+fn is_reopened(line: &Value, since: &Subscribed) -> bool {
+    line.get("kind").and_then(Value::as_str) == Some("stream_reopened")
+        && match &since.session {
+            None => true,
+            Some(session) => line["payload"]["session_id"].as_str() == Some(session.as_str()),
+        }
+}
+
+/// A peer that reads the subscribe line, reports it, then writes `lines`:
+/// every assertion on the reported line stays on the test thread, where a
+/// failure fails the test.
+pub(crate) fn subscribe_peer(lines: Vec<&'static str>) -> (Socket, mpsc::Receiver<String>) {
+    let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let (mine, peer) = UnixStream::pair().unwrap();
+    let (sent_tx, sent) = mpsc::channel();
+    thread::spawn(move || {
+        let mut peer = peer;
+        let mut reader = BufReader::new(peer.try_clone().unwrap());
+        let line = read_line(&mut reader, deadline, "the subscribe line")
+            .unwrap()
+            .unwrap();
+        sent_tx.send(line).unwrap_or(());
+        for line in lines {
+            write_line(&mut peer, deadline, line.as_bytes(), "the fixed lines").unwrap();
+        }
+    });
+    (Socket::from(deadline, mine), sent)
+}
+
+/// A peer that writes `lines` without reading: for waits, where the test
+/// sends nothing first.
+pub(crate) fn replay_peer(lines: Vec<&'static str>) -> Socket {
+    let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let (mine, peer) = UnixStream::pair().unwrap();
+    thread::spawn(move || {
+        let mut peer = peer;
+        for line in lines {
+            write_line(&mut peer, deadline, line.as_bytes(), "the fixed lines").unwrap();
+        }
+    });
+    Socket::from(deadline, mine)
+}
+
+pub(crate) fn subscribed_since(last_seq: Option<u64>, session: Option<&str>) -> Subscribed {
+    Subscribed {
+        ack: json!({}),
+        last_seq,
+        session: session.map(str::to_owned),
+    }
+}
+
+/// The `hub.log` lines a startup-failure report shows, matching the
+/// installed-hub start helper's tail.
+pub(crate) const HUB_LOG_TAIL: usize = 20;
+
+/// The tail of `log`: its last [`HUB_LOG_TAIL`] lines, or the whole log
+/// when shorter. An empty log stays empty.
+pub(crate) fn hub_log_tail(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().collect();
+    lines[lines.len().saturating_sub(HUB_LOG_TAIL)..].join("\n")
+}
+
+/// What a hub that did not start left behind: the child status a
+/// `try_wait` snapshots (`None` for a hub still running or never spawned)
+/// and the tail of `hub.log`. The snapshot neither waits on the child nor
+/// kills it; the watchdog `HubProc::spawn_command` arms stays the teardown
+/// owner.
+fn hub_start_report(setup: &Setup, hub: &Mutex<Option<HubProc>>) -> String {
+    let status = hub
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_mut()
+        .and_then(|process| process.child.try_wait().ok().flatten());
+    let state = match status {
+        Some(status) => format!("exited ({status})"),
+        None => "was still running".to_owned(),
+    };
+    format!(
+        "{state}; hub.log tail (last {HUB_LOG_TAIL} lines):\n{}",
+        hub_log_tail(&setup.hub_log())
+    )
+}
+
+/// Reports whether a detached hub's process group still has a live member.
+pub(crate) fn detached_hub_start_report(
+    _setup: &Setup,
+    hub: &Mutex<Option<DetachedHub>>,
+) -> String {
+    match hub
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
+        Some(hub) if group_has_live_members(hub.group) => {
+            format!("process group {} still has a live member", hub.group)
+        }
+        Some(hub) => format!("process group {} has no live members", hub.group),
+        None => "was not started".to_owned(),
+    }
+}
+
+/// Connects to the hub through `doors::hub::connect`, starting
+/// `fiber hub serve` when none runs. The starter records the hub for the
+/// caller to kill and wait. Returns the client and the `hub_hello`.
+#[track_caller]
+pub(crate) fn connect_hub(setup: &Setup, hub: &Arc<Mutex<Option<HubProc>>>) -> (Socket, Value) {
+    connect_hub_within(setup, hub, setup.deadline.left())
+}
+
+pub(crate) struct HubConnect<T, Start, Report> {
+    pub(crate) serve: Command,
+    pub(crate) wait: Duration,
+    pub(crate) bound: Deadline,
+    pub(crate) name: &'static str,
+    pub(crate) stretched: bool,
+    pub(crate) start: Start,
+    pub(crate) report: Report,
+    pub(crate) marker: std::marker::PhantomData<fn() -> T>,
+}
+
+/// Connects to a hub through `doors::hub::connect`, starting it when none
+/// runs. `start` owns the hub-specific spawn operation; `report` describes
+/// the hub if startup or the handshake fails.
+#[track_caller]
+pub(crate) fn connect_hub_started<T: Send + 'static, Start, Report>(
+    setup: &Setup,
+    hub: &Arc<Mutex<Option<T>>>,
+    config: HubConnect<T, Start, Report>,
+) -> (Socket, Value)
+where
+    Start: FnMut(Deadline, &mut Command) -> T + Send + 'static,
+    Report: Fn(&Setup, &Mutex<Option<T>>) -> String,
+{
+    let HubConnect {
+        mut serve,
+        wait,
+        bound,
+        name,
+        stretched,
+        mut start,
+        report,
+        ..
+    } = config;
+    let slot = Arc::clone(hub);
+    let deadline = setup.deadline;
+    let home = setup.home();
+    let (done, connected) = mpsc::channel();
+    thread::spawn(move || {
+        let mut spawn = move || {
+            *slot.lock().unwrap() = Some(start(deadline, &mut serve));
+            Ok(())
+        };
+        let result = if stretched {
+            let clock = StretchedClock {
+                anchor: SystemClock.now(),
+                scale: u32::try_from(wait.as_millis() / doors::hub::CONNECT_DEADLINE.as_millis())
+                    .unwrap_or(1)
+                    .max(1),
+            };
+            doors::hub::connect(&home, &mut spawn, &clock)
+        } else {
+            doors::hub::connect(&home, &mut spawn, &SystemClock)
+        };
+        done.send(result).unwrap();
+    });
+    let connected = match bound.recv(&connected) {
+        Ok(Ok(connected)) => connected,
+        Ok(Err(error)) => panic!(
+            "hub connect failed with {error} waiting for the {name} to start and say hub_hello: the hub {}",
+            report(setup, hub)
+        ),
+        Err(mpsc::RecvTimeoutError::Timeout) => panic!(
+            "waited {wait:?} for the {name} to start and say hub_hello: the hub {}",
+            report(setup, hub)
+        ),
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!(
+            "the {name} connect thread ended without a result: the hub {}",
+            report(setup, hub)
+        ),
+    };
+    let hello = serde_json::to_value(&connected.1).unwrap();
+    (Socket::from(deadline, connected.0), hello)
+}
+
+/// Connects to a hub whose parent shell is reaped as soon as it starts the hub.
+#[track_caller]
+pub(crate) fn connect_detached_hub(
+    setup: &Setup,
+    hub: &Arc<Mutex<Option<DetachedHub>>>,
+) -> (Socket, Value) {
+    let serve = setup.fiber(&["hub", "serve"]);
+    connect_detached_hub_started(setup, hub, serve, true)
+}
+
+/// Connects to a detached hub using a caller-configured `serve` command.
+#[track_caller]
+pub(crate) fn connect_detached_hub_with_serve(
+    setup: &Setup,
+    hub: &Arc<Mutex<Option<DetachedHub>>>,
+    serve: Command,
+    stretched: bool,
+) -> Socket {
+    let (client, hello) = connect_detached_hub_started(setup, hub, serve, stretched);
+    assert_eq!(hello["kind"], "hub_hello");
+    client
+}
+
+fn connect_detached_hub_started(
+    setup: &Setup,
+    hub: &Arc<Mutex<Option<DetachedHub>>>,
+    serve: Command,
+    stretched: bool,
+) -> (Socket, Value) {
+    connect_hub_started(
+        setup,
+        hub,
+        HubConnect {
+            serve,
+            wait: setup.deadline.left(),
+            bound: setup.deadline,
+            name: "detached hub",
+            stretched,
+            start: DetachedHub::spawn_command,
+            report: detached_hub_start_report,
+            marker: std::marker::PhantomData,
+        },
+    )
+}
+
+/// The process clock running `scale` times slower, so the product's 5 s
+/// connect deadline spans the test's own: a hub started from a freshly
+/// built executable can take longer than 5 s on a loaded machine.
+struct StretchedClock {
+    anchor: std::time::Instant,
+    scale: u32,
+}
+
+impl Clock for StretchedClock {
+    fn now(&self) -> std::time::Instant {
+        self.anchor + SystemClock.now().saturating_duration_since(self.anchor) / self.scale
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        SystemClock.wall()
+    }
+
+    fn sleep(&self, d: Duration) {
+        SystemClock.sleep(d);
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<Duration>),
+    ) {
+        let bound = until.map(|until| until.saturating_duration_since(self.now()) * self.scale);
+        wait(bound);
+    }
+
+    #[track_caller]
+    fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
+}
+
+/// [`connect_hub`] with the whole connect, the hub's start and the
+/// `hub_hello` read included, bounded by `wait` on the wall clock. `connect`
+/// blocks, so it runs on a thread whose result the test receives with the
+/// deadline. A zero `wait` keeps the clock's scale at 1.
+#[track_caller]
+pub(crate) fn connect_hub_within(
+    setup: &Setup,
+    hub: &Arc<Mutex<Option<HubProc>>>,
+    wait: Duration,
+) -> (Socket, Value) {
+    let serve = setup.fiber(&["hub", "serve"]);
+    connect_hub_started(
+        setup,
+        hub,
+        HubConnect {
+            serve,
+            wait,
+            bound: setup.deadline.within(wait),
+            name: "hub",
+            stretched: true,
+            start: HubProc::spawn_command,
+            report: hub_start_report,
+            marker: std::marker::PhantomData,
+        },
+    )
+}
+
+impl Socket {
+    pub(crate) fn from(deadline: Deadline, stream: UnixStream) -> Self {
+        let read = stream.try_clone().unwrap();
+        Self {
+            write: Mutex::new(stream),
+            read: Mutex::new(BufReader::new(read)),
+            kept: Mutex::default(),
+            pump: None,
+            diag: None,
+            deadline,
+        }
+    }
+
+    /// Registers the timeout dump's context: the stderr snapshot the drain
+    /// thread keeps and the session's log directory. Without it the timeout
+    /// branch keeps the old message, so other `Socket` users are unaffected.
+    pub(crate) fn set_diag(&mut self, diag: Diag) {
+        self.diag = Some(diag);
+    }
+
+    /// Replaces the socket's deadline: a test that proved one wait expires
+    /// proves it on a zero or short bound instead of spending what remains
+    /// of the test's own deadline (`docs/testing.md`, "Waits and timeouts").
+    pub(crate) fn set_deadline(&mut self, deadline: Deadline) {
+        self.deadline = deadline;
+    }
+
+    /// Reads the socket on a thread from now on, so a client the test holds
+    /// open and does not read never fills its socket buffer and wedges the
+    /// hub's relay (macOS buffers 8 KiB per Unix socket, Linux ~212 KiB).
+    /// [`Socket::next`] takes the lines from the thread, still bounded by
+    /// the deadline. Call it before the first line is read.
+    pub(crate) fn pumped(mut self) -> Self {
+        let stream = self.write.lock().unwrap().try_clone().unwrap();
+        let (lines, pump) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut buf = String::new();
+            loop {
+                buf.clear();
+                let line = match reader.read_line(&mut buf) {
+                    Ok(0) | Err(_) => None,
+                    Ok(_) => {
+                        let line = buf.trim_end_matches(&['\r', '\n'][..]).to_owned();
+                        Some(serde_json::from_str(&line).unwrap_or(Value::String(line)))
+                    }
+                };
+                let closed = line.is_none();
+                if lines.send(line).is_err() || closed {
+                    return;
+                }
+            }
+        });
+        self.pump = Some(Mutex::new(pump));
+        self
+    }
+}
+
+pub(crate) fn finish_detached<F>(guard: SessionGuard, stop: F)
+where
+    F: FnOnce(),
+{
+    stop();
+    guard.wait_gone();
+}
+
+/// Guards every session the hub starts in `workspace`: each carries the
+/// workspace path on its command line. Dropping it kills every process
+/// whose command line holds the path, and its process group; its watchdog
+/// does the same if the test process dies. Armed before `start` is sent,
+/// so a session stuck in setup, or a start that fails or times out, leaves
+/// nothing behind.
+pub(crate) struct SessionGuard {
+    pub(crate) workspace: String,
+    pub(crate) watchdog: Option<Watchdog>,
+    pub(crate) deadline: Deadline,
+}
+
+impl SessionGuard {
+    pub(crate) fn arm(deadline: Deadline, workspace: &str) -> Self {
+        Self {
+            workspace: workspace.to_owned(),
+            watchdog: Some(Watchdog::matching(workspace)),
+            deadline,
+        }
+    }
+
+    /// Stands the watchdog down, leaving the drop's kill as the only one.
+    #[track_caller]
+    pub(crate) fn stand_down_watchdog(&mut self) {
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(self.deadline.cleanup_phase());
+        }
+    }
+
+    /// Called after the signal that every session in the workspace is ending
+    /// (its socket closed, its session_left, or the guard's SIGKILL): waits
+    /// under the test's [`Deadline`] for every process holding the workspace
+    /// path to exit, then stands the guard down.
+    #[track_caller]
+    pub(crate) fn wait_gone(mut self) {
+        match fakes::try_matching_exits(&self.workspace, self.deadline) {
+            Ok(()) => {}
+            Err(err) => panic!(
+                "waited until the deadline for every process holding the workspace path to exit: {err}"
+            ),
+        }
+        self.stand_down_watchdog();
+    }
+}
+
+impl Drop for SessionGuard {
+    /// Kills on a thread and waits for it up to `cleanup()`, so the session
+    /// is dead when the drop returns; a drop never blocks past that or panics.
+    fn drop(&mut self) {
+        let text = self.workspace.clone();
+        // The drop owns no caller budget to halve; its deadline is the
+        // cleanup phase it receives on, halved for the listing step.
+        let wait = self.deadline.cleanup_phase();
+        let step = wait.left() / 2;
+        let (done, finished) = mpsc::channel();
+        let spawned = thread::Builder::new().spawn(move || {
+            let killed = fakes::kill_matching(&text, step);
+            match done.send(killed) {
+                Ok(()) | Err(_) => {}
+            }
+        });
+        if spawned.is_ok() {
+            match wait.recv(&finished) {
+                Ok(_) | Err(_) => {}
+            }
+        }
+        // Setup places ordinary workspaces beside h. Its own drop also
+        // covers nested/custom workspaces without changing arm's interface.
+        if let Some(root) = Path::new(&self.workspace).parent() {
+            drop(Keepers(root.join("h")));
+        }
+    }
+}
+
+/// Starts a session through the hub with `content`, and returns its id.
+/// The caller arms a [`SessionGuard`] first.
+#[track_caller]
+pub(crate) fn start_session(client: &Socket, workspace: &str, content: &str) -> String {
+    client.send(&format!(
+        "{{\"id\":\"c_start\",\"command\":\"start\",\"args\":{{\"workspace\":\"{workspace}\",\"content\":[{{\"type\":\"text\",\"text\":\"{content}\"}}]}}}}"
+    ));
+    let ack = recv_answer(client, "c_start", "the start acknowledgement");
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    ack["payload"]["result"]["session_id"]
+        .as_str()
+        .expect("the start answers with a session id")
+        .to_owned()
+}
+
+/// Waits for the fake provider's first model request under `deadline`:
+/// the session sends it only after the pre-send fsync, which is the
+/// fsync that makes the appended `session_started` first line durable.
+/// A stop after this point always leaves a record the resume finds.
+/// A subscribe ack proves only that the loop serves, not that the line
+/// reached the disk, so it cannot stand in for this wait.
+#[track_caller]
+pub(crate) fn await_first_request(server: &ProviderServer, deadline: Deadline) {
+    assert!(
+        server.await_requests(1, deadline),
+        "the session sends its first model request"
+    );
+}
+
+/// Closes the session on the direct socket, and waits for it to leave.
+#[track_caller]
+pub(crate) fn close_session(socket: &Socket) {
+    socket.send(r#"{"id":"c_close_sub","command":"subscribe","args":{"level":"full"}}"#);
+    let ack = recv_answer(socket, "c_close_sub", "the subscribe acknowledgement");
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    socket.send(r#"{"id":"c_close","command":"close"}"#);
+    until_close(socket);
+}
+
+/// Closes the session on a socket that already holds a `full` subscription,
+/// and waits for it to leave. The caller must already be subscribed at
+/// `full` on this socket: [`until_close`] needs the session's leaving event,
+/// which only a `full` subscription delivers. A socket that is not, or is
+/// subscribed lower, uses [`close_session`].
+#[track_caller]
+pub(crate) fn close_subscribed_session(socket: &Socket) {
+    socket.send(r#"{"id":"c_close","command":"close"}"#);
+    until_close(socket);
+}
+
+/// Runs `command`, which runs in its own process group, to its exit under
+/// the test's [`Deadline`], naming `what` on expiry, and checks it left no
+/// process in its group.
+#[track_caller]
+pub(crate) fn run_to_exit(
+    deadline: Deadline,
+    what: &str,
+    mut command: Command,
+) -> std::process::Output {
+    let child = command.spawn().unwrap();
+    let group = child.id();
+    let watchdog = Watchdog::group(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+    let output = match deadline.recv(&finished) {
+        Ok(output) => output.unwrap(),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            expired(deadline, group, &finished, &format!("{what} to exit"))
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the wait thread of {what} ended before it exited")
+        }
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "{what} left a process in its group behind"
+    );
+    watchdog.stand_down(deadline.cleanup_phase());
+    output
+}
+
+/// What the log holds of one writer at a time: one `session_started`,
+/// `fiber_started` lines of which only the first is not resumed, and
+/// `seq` carrying on without a gap.
+pub(crate) fn assert_one_continued_log(lines: &[Value], started: usize) {
+    let count = |kind: &str| lines.iter().filter(|line| line["kind"] == kind).count();
+    assert_eq!(count("session_started"), 1);
+    let fibers: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["kind"] == "fiber_started")
+        .collect();
+    assert_eq!(fibers.len(), started, "{lines:?}");
+    assert_eq!(fibers[0]["payload"]["resumed"], false);
+    assert!(
+        fibers[1..]
+            .iter()
+            .all(|line| line["payload"]["resumed"] == true)
+    );
+    let seqs: Vec<u64> = lines
+        .iter()
+        .map(|line| line["seq"].as_u64().unwrap())
+        .collect();
+    assert!(
+        seqs.windows(2).all(|pair| pair[1] == pair[0] + 1),
+        "{seqs:?}"
+    );
+}
+
+/// A `session_status` line: ephemeral, and written by an observer thread, so
+/// where it falls among the loop's own lines is not what these tests pin.
+/// `tests/hub_daemon/socket.rs` reads it.
+pub(crate) fn is_status(line: &str) -> bool {
+    line.contains(r#""kind":"session_status""#)
+}
+
+pub(crate) fn tool_names(body: &[u8]) -> Vec<String> {
+    let body: Value = serde_json::from_slice(body).unwrap();
+    body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The first stdout line, waited for under the test's [`Deadline`]. With a
+/// [`Diag`], expiry panics with the #3325 dump; without one it panics with
+/// the receive error rendered into the wait text.
+#[track_caller]
+pub(crate) fn first_line(
+    deadline: Deadline,
+    stdout: &mpsc::Receiver<String>,
+    diag: Option<&Diag>,
+) -> Value {
+    let line = match (deadline.recv(stdout), diag) {
+        (Ok(line), _) => line,
+        (Err(mpsc::RecvTimeoutError::Timeout), Some(diag)) => {
+            panic!("{}", diag.report("fiber_started", &[]))
+        }
+        (Err(error), _) => panic!("waited until the deadline for fiber_started: {error:?}"),
+    };
+    serde_json::from_str(&line).unwrap()
+}
+
+/// The event kinds of a turn answered by [`hello`].
+pub(crate) const HELLO_KINDS: [&str; 15] = [
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+/// A 1x1 PNG, 69 bytes: within every cap, so the image child stores it byte
+/// for byte (as in `tests/tool_calls/tools.rs`).
+pub(crate) const PIXEL: [u8; 69] = [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+    0x00, 0x03, 0x01, 0x01, 0x00, 0xc9, 0xfe, 0x92, 0xef, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+    0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+/// [`PIXEL`] as base64.
+pub(crate) const PIXEL_BASE64: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+
+/// The prompt a started session runs, and the marker the log must never hold.
+pub(crate) const PROMPT: &str = "the-volume-of-the-meeting-room";
+
+/// The query every test searches for.
+pub(crate) const QUERY: &str = "retry budget";
+
+pub(crate) const ROOT: &str = "s_00000000000000d1";
+
+/// The result of an `ask_user` call whose questions went to the driver.
+pub(crate) const SENT: &str =
+    "The questions went to the driver. The answers arrive as the next prompt.";
+
+pub(crate) const SESSION_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+/// Truecolour env for the layout runs.
+pub(crate) const TRUECOLOUR: [(&str, &str); 3] = [
+    ("TERM", "xterm-256color"),
+    ("COLORTERM", "truecolor"),
+    ("TERM_PROGRAM", "ghostty"),
+];
+
+pub(crate) fn answered<'a>(lines: &'a [Value], id: &str) -> &'a Value {
+    lines
+        .iter()
+        .find(|line| line["payload"]["command_id"] == id)
+        .unwrap_or_else(|| panic!("no answer for {id}"))
+}
+
+/// The tool outputs the second request carries, in order.
+pub(crate) fn outputs_sent(server: &ProviderServer) -> Vec<String> {
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    let second: Value = serde_json::from_slice(&requests[1].body).unwrap();
+    second["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["type"] == "function_call_output")
+        .map(|item| item["output"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Every file's bytes under `dir`, as text, joined.
+pub(crate) fn on_disk(dir: &Path) -> String {
+    let mut all = String::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.is_file() {
+                all.push_str(&String::from_utf8_lossy(&fs::read(&path).unwrap()));
+            }
+        }
+    }
+    all
+}
+
+/// Whether `bytes` holds `marker`.
+pub(crate) fn holds_marker(bytes: &[u8], marker: &str) -> bool {
+    let marker = marker.as_bytes();
+    bytes.windows(marker.len()).any(|window| window == marker)
+}
+
+/// The session's directory, from its id.
+pub(crate) fn session_dir(setup: &Setup, id: &str) -> PathBuf {
+    log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace())).join(id)
+}
+
+/// The newline-terminated lines of `text` as JSON: a trailing fragment
+/// without its `\n` is still being written, so it is dropped. A complete
+/// line that fails to parse still panics.
+pub(crate) fn complete_lines(text: &str) -> Vec<Value> {
+    let complete = text.rfind('\n').map_or("", |end| &text[..=end]);
+    complete
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// Runs the system `git` in `dir`, in its own process group, to its exit
+/// under the test's [`Deadline`].
+#[track_caller]
+pub(crate) fn git(deadline: Deadline, dir: &Path, args: &[&str]) -> String {
+    let mut command = Command::new("git");
+    command
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+        .args(["-c", "init.defaultBranch=main"])
+        .args(args)
+        .current_dir(dir)
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = run_to_exit(deadline, &format!("git {args:?}"), command);
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// Independently triggered lines have no position in an ordered projection
+/// (`docs/testing.md`, "Event streams"). Fixed counts use the raw lines.
+const UNORDERED_KINDS: &[&str] = &["clients", "session_status", "attention", "date_changed"];
+
+/// The ordered event kinds, setting aside independently triggered lines.
+pub(crate) fn kinds(lines: &[Value]) -> Vec<&str> {
+    lines
+        .iter()
+        .map(|line| line["kind"].as_str().unwrap())
+        .filter(|kind| !UNORDERED_KINDS.contains(kind))
+        .collect()
+}
+
+/// The relation a cited doc line promises between an exact kind pair. The
+/// relation is passed explicitly at each call site so its strength matches
+/// the wording of the cited line: "after" maps to [`Relation::After`],
+/// "just before" to [`Relation::JustBefore`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Relation {
+    /// The first kind appears before the second, with any lines between.
+    After,
+    /// The first kind sits immediately before the second: no line of the
+    /// same run falls between them.
+    JustBefore,
+}
+
+/// Asserts a whole stream as a multiset: every ordered kind in `expected`,
+/// plus each set-aside kind the test names in `counted_set_aside` because
+/// its count is fixed (such as one `clients` line per attach) or under
+/// test. Every other set-aside kind is ignored, as is `job_delta` when
+/// `ignore_job_delta` carries the combined citation for its documented
+/// exception and its ephemeral-progress definition. `count_doc` is the
+/// verbatim `docs/testing.md`, "Event streams" count rule, shown in each
+/// call. A set-aside kind in `expected` must be named in `counted_set_aside`,
+/// and `expected` must not hold `job_delta` while it is excluded: both are
+/// rejected as contradictory policies. A counted set-aside kind may be
+/// absent from `expected` to assert its expected count is zero. Only the
+/// documented `job_delta` is excludable; no other kind can be ignored.
+#[track_caller]
+pub(crate) fn assert_kinds_multiset(
+    lines: &[Value],
+    expected: &[&str],
+    counted_set_aside: &[&str],
+    ignore_job_delta: Option<&str>,
+    count_doc: &str,
+) {
+    for kind in expected {
+        if *kind == "job_delta" && ignore_job_delta.is_some() {
+            panic!(
+                "contradictory policy: `job_delta` is expected yet excluded ({})",
+                ignore_job_delta.unwrap_or_default()
+            );
+        }
+        if UNORDERED_KINDS.contains(kind) && !counted_set_aside.contains(kind) {
+            panic!(
+                "contradictory policy: set-aside kind `{kind}` is expected but not counted; \
+                 name it in `counted_set_aside` or drop it ({count_doc})"
+            );
+        }
+    }
+    let mut actual: Vec<&str> = Vec::with_capacity(lines.len());
+    for line in lines {
+        let kind = line["kind"].as_str().unwrap();
+        if kind == "job_delta" && ignore_job_delta.is_some() {
+            continue;
+        }
+        if UNORDERED_KINDS.contains(&kind) && !counted_set_aside.contains(&kind) {
+            continue;
+        }
+        actual.push(kind);
+    }
+    let mut actual_sorted = actual;
+    actual_sorted.sort_unstable();
+    let mut expected_sorted = expected.to_vec();
+    expected_sorted.sort_unstable();
+    assert_eq!(
+        actual_sorted, expected_sorted,
+        "event kinds as a set with counts ({count_doc})"
+    );
+}
+
+/// Asserts an exact kind pair in every run of one job: runs are delimited
+/// in the full stream from each `job_started` carrying `job_id` through its
+/// matching `job_completed` (or the end of the stream when the run never
+/// completed), and the pair must hold in each run. A later run cannot borrow
+/// the pair from an earlier one. `After` checks an ordered subsequence within
+/// the run, allowing other jobs to interleave. `JustBefore` checks adjacency
+/// in the full ordered stream after removing only kinds explicitly set aside
+/// by the testing contract (`clients`, `session_status`, `attention`,
+/// `date_changed`); other jobs or ordered kinds between the pair fail it.
+/// `doc` is the verbatim source line promising the order.
+#[track_caller]
+pub(crate) fn assert_promised_order(
+    lines: &[Value],
+    job_id: &str,
+    pair: (&str, &str),
+    relation: Relation,
+    doc: &str,
+) {
+    fn job_of(line: &Value) -> Option<&str> {
+        line.get("payload")
+            .and_then(|payload| payload.get("job_id"))
+            .and_then(Value::as_str)
+    }
+    fn kind_of(line: &Value) -> &str {
+        line["kind"].as_str().unwrap()
+    }
+    let (first, second) = pair;
+    let has_job = lines.iter().any(|line| job_of(line) == Some(job_id));
+    assert!(
+        !lines.is_empty() && has_job,
+        "no lines for job {job_id}: {doc}",
+    );
+    let starts: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| kind_of(line) == "job_started" && job_of(line) == Some(job_id))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(
+        !starts.is_empty(),
+        "no run for job {job_id}: no `job_started` for it ({doc})",
+    );
+    // Each run holds its start through its matching completion: the first
+    // `job_completed` for this job at or after the start. Runs of one job
+    // never overlap, so that completion closes the run that opened it.
+    let mut spans: Vec<(usize, usize)> = Vec::with_capacity(starts.len());
+    for start in &starts {
+        let end = lines[*start..]
+            .iter()
+            .position(|line| kind_of(line) == "job_completed" && job_of(line) == Some(job_id))
+            .map(|at| start + at + 1)
+            .unwrap_or(lines.len());
+        spans.push((*start, end));
+    }
+    for (n, (start, end)) in spans.iter().enumerate() {
+        let span = &lines[*start..*end];
+        let holds = match relation {
+            Relation::After => {
+                let mut seen_first = false;
+                let mut holds = false;
+                for line in span {
+                    if kind_of(line) == first && job_of(line) == Some(job_id) {
+                        seen_first = true;
+                    } else if seen_first && kind_of(line) == second && job_of(line) == Some(job_id)
+                    {
+                        holds = true;
+                        break;
+                    }
+                }
+                // A `first` at the very end with no later `second` fails;
+                // the loop above only sets `holds` on a later `second`.
+                holds
+            }
+            Relation::JustBefore => {
+                let mut previous: Option<&Value> = None;
+                let mut holds = false;
+                for line in span {
+                    if UNORDERED_KINDS.contains(&kind_of(line)) {
+                        continue;
+                    }
+                    if let Some(previous) = previous.take()
+                        && kind_of(previous) == first
+                        && job_of(previous) == Some(job_id)
+                        && kind_of(line) == second
+                        && job_of(line) == Some(job_id)
+                    {
+                        holds = true;
+                        break;
+                    }
+                    previous = Some(line);
+                }
+                holds
+            }
+        };
+        // The failure renders the run's set-aside-projected kinds: the full
+        // ordered stream decides adjacency, so the projection is what the
+        // `JustBefore` check saw.
+        let shown: Vec<&str> = span
+            .iter()
+            .map(kind_of)
+            .filter(|kind| !UNORDERED_KINDS.contains(kind))
+            .collect();
+        assert!(
+            holds,
+            "job {job_id} run {n}: `{first}` is not {relation:?} `{second}` in {shown:?} ({doc})",
+        );
+    }
+}
+
+/// Asserts a complete session log's lifecycle edges: the log is filtered to
+/// one `session_id`, its first ordered kind is `session_started`, every
+/// `fiber_started` opens a process run its `fiber_exited` closes, and the
+/// last ordered kind is `fiber_exited`. Tests whose socket or stdout capture
+/// holds only a resumed process pass that session's complete durable log
+/// here; a partial stream never claims an exit. The helper takes the three
+/// verbatim source lines it enforces. It does not model `rewound` or
+/// `moved` endings, which these sites do not exercise.
+#[track_caller]
+pub(crate) fn assert_session_process_boundaries(
+    lines: &[Value],
+    session_id: &str,
+    session_first_doc: &str,
+    process_start_doc: &str,
+    process_end_doc: &str,
+) {
+    let mine: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line.get("session_id").and_then(Value::as_str) == Some(session_id))
+        .collect();
+    assert!(
+        !mine.is_empty(),
+        "no lines for session {session_id}: {session_first_doc}",
+    );
+    let ordered: Vec<&str> = mine
+        .iter()
+        .map(|line| line["kind"].as_str().unwrap())
+        .filter(|kind| !UNORDERED_KINDS.contains(kind))
+        .collect();
+    assert_eq!(
+        ordered.first(),
+        Some(&"session_started"),
+        "session {session_id} log does not start with `session_started`: {session_first_doc}; got {ordered:?}",
+    );
+    assert!(
+        ordered.contains(&"fiber_started"),
+        "session {session_id} log holds no `fiber_started`: {process_start_doc}; got {ordered:?}",
+    );
+    let mut open = false;
+    for kind in &ordered[1..] {
+        match (*kind, open) {
+            ("fiber_started", false) => open = true,
+            ("fiber_started", true) => panic!(
+                "session {session_id}: `fiber_started` while a process run is still open \
+                 (missing `fiber_exited`): {process_end_doc}; got {ordered:?}",
+            ),
+            ("fiber_exited", true) => open = false,
+            ("fiber_exited", false) => panic!(
+                "session {session_id}: `fiber_exited` with no process run open \
+                 (missing `fiber_started`): {process_end_doc}; got {ordered:?}",
+            ),
+            _ => {}
+        }
+    }
+    assert!(
+        !open,
+        "session {session_id}: last process run never closed with `fiber_exited`: {process_end_doc}; got {ordered:?}",
+    );
+    assert_eq!(
+        ordered.last(),
+        Some(&"fiber_exited"),
+        "session {session_id} log does not end with the process exit: {process_end_doc}; got {ordered:?}",
+    );
+}
+
+/// Asserts exact multiset membership strictly between identity-selected
+/// anchors. Callers separately assert the anchors and any promised order.
+pub(crate) fn assert_set_between(lines: &[Value], lo: usize, hi: usize, expected: &[&str]) {
+    assert!(lo < hi, "anchors must increase: {lo}, {hi}");
+    assert!(
+        hi < lines.len(),
+        "anchor {hi} outside {} lines",
+        lines.len()
+    );
+    let mut actual = kinds(&lines[lo + 1..hi]);
+    let mut expected = expected.to_vec();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(
+        actual,
+        expected,
+        "event window {lo}..{hi}: {:?}",
+        kinds(lines)
+    );
+}
+
+pub(crate) fn spawn_watched(command: &mut Command) -> (Child, Watchdog) {
+    let child = command.process_group(0).spawn().unwrap();
+    let group = child.id();
+    let guard = KillGroup(group);
+    let watchdog = Watchdog::group(group);
+    std::mem::forget(guard);
+    (child, watchdog)
+}
+
+/// Kills process group `group` on drop. After the child is reaped and the
+/// group is empty, [`std::mem::forget`] skips that kill.
+// The group kill needs the id where the guard is armed, so the field is
+// visible to the tests sharing this guard.
+pub(crate) struct KillGroup(pub(crate) u32);
+
+impl Drop for KillGroup {
+    fn drop(&mut self) {
+        drop(fakes::kill_group(self.0, "KILL"));
+    }
+}
+
+pub(crate) fn expected(kinds: &[&str]) -> Vec<Value> {
+    kinds.iter().map(|kind| json!({"kind": kind})).collect()
+}
+
+/// The request's tool order: the loop keys tools by name, so this is name
+/// order, whatever order `main` pushes them in.
+pub(crate) const TOOL_NAMES: [&str; 18] = [
+    "ask_user",
+    "compact",
+    "delegate_fork",
+    "delegate_message",
+    "delegate_models",
+    "delegate_spawn",
+    "edit",
+    "jobs",
+    "name_session",
+    "read",
+    "reviewer_notes_save",
+    "session_list",
+    "session_message",
+    "session_search",
+    "shell",
+    "skill",
+    "web_fetch",
+    "write",
+];
+
+/// The event kinds of a turn whose first reply calls one reads-only tool
+/// and whose second is [`hello`]: no `permission_` line is written, as for
+/// a reads-only workspace call (`docs/permissions.md`, "Fast paths").
+pub(crate) fn read_kinds() -> Vec<&'static str> {
+    let mut kinds = vec![
+        "session_started",
+        "fiber_started",
+        "extensions_loaded",
+        "preamble_built",
+        "opening_message",
+        "turn_started",
+        "step_started",
+        "assistant_message_started",
+        "tool_call_requested",
+        "usage_recorded",
+        "assistant_message_completed",
+        "tool_call_started",
+        "tool_call_completed",
+        "step_started",
+        "assistant_message_started",
+    ];
+    kinds.extend(["assistant_message_delta"; 2]);
+    kinds.extend([
+        "text_completed",
+        "usage_recorded",
+        "assistant_message_completed",
+        "turn_completed",
+        "fiber_exited",
+    ]);
+    kinds
+}
+
+/// The Session card once its `cost` row shows a figure: the reserved row
+/// draws its label from the first frame with a dim dash, so a wait that
+/// supplies panel coordinates for a later write, or that snapshots the
+/// card, holds until the figure lands (`crates/tui/src/view/panel.rs`,
+/// `session_rows`). The `cost` label draws with the reserved row too:
+/// the row counts only once its value is not the dash. `cost on
+/// subscription` draws without it, so its `cost` prefix does not count.
+/// `left` is the panel's first column: a `cost` elsewhere (a
+/// conversation echo, another card) does not count.
+pub(crate) fn session_cost_drawn(grid: &pty::Grid, left: u16) -> bool {
+    let (width, _) = grid.size();
+    (0..grid.rows.len()).any(|row| {
+        let Some(y) = u16::try_from(row).ok() else {
+            return false;
+        };
+        // The reserved row ends in the dim dash; a figured row does not.
+        let figured = grid
+            .rows
+            .get(row)
+            .is_none_or(|line| !line.trim_end().ends_with('—'));
+        figured
+            && (left..width.saturating_sub(3)).any(|x| {
+                // Four cells spell `cost`: `x + 3` stays below `width`, so no
+                // cell read leaves the grid.
+                let spells = ["c", "o", "s", "t"]
+                    .iter()
+                    .zip(0..4u16)
+                    .all(|(want, dx)| grid.cell(x + dx, y).symbol == *want);
+                // A whole word: the cells around the match hold no word char.
+                let before_ok = x == 0
+                    || grid
+                        .cell(x - 1, y)
+                        .symbol
+                        .chars()
+                        .last()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                let after_ok = x + 4 >= width
+                    || grid
+                        .cell(x + 4, y)
+                        .symbol
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                // The label ends there: the subscription label continues
+                // ` on subscription`, with its value always after it, so
+                // sixteen cells fit while the row is the subscription one;
+                // `&&` short-circuits the cell reads otherwise.
+                let continued = width - x >= 20
+                    && " on subscription"
+                        .chars()
+                        .zip(4..20u16)
+                        .all(|(want, dx)| grid.cell(x + dx, y).symbol == want.to_string());
+                spells && before_ok && after_ok && !continued
+            })
+    })
+}
+
+/// Waits under `deadline` until `path` is gone from the filesystem, polling
+/// with no new process per pass (`docs/testing.md`, "Waits and timeouts"):
+/// a session's socket path after its process exits, or a record a revoke
+/// deletes. Expiry fails naming `what`.
+#[track_caller]
+pub(crate) fn wait_for_path_gone(deadline: Deadline, path: &Path, what: &str) {
+    let path = path.to_owned();
+    let what = what.to_owned();
+    fakes::wait_until(&what, deadline, move || {
+        fs::symlink_metadata(&path).is_err()
+    });
+}
+
+/// Waits under `deadline` until `dir`'s session lock is free: a probe
+/// `try_hold` succeeds, and the probe guard drops at once. A session
+/// unlinks its socket and releases its lock at exit (`docs/state.md`, "What each part holds"), and `fiber_exited` only proves the exit, so a test that
+/// deletes or resumes next waits here first. Expiry fails naming `what`.
+#[track_caller]
+pub(crate) fn wait_for_lock_released(deadline: Deadline, dir: &Path, what: &str) {
+    let dir = dir.to_owned();
+    let what = what.to_owned();
+    fakes::wait_until(&what, deadline, move || {
+        matches!(log::try_hold(&dir), Ok(log::Hold::Held(_)))
+    });
+}
+
+/// Collects socket lines through `next` until the command's effect after
+/// its `command_accepted`, matched by `id`: every line takes what remains
+/// of the test's deadline through the socket's own read, so expiry names
+/// the effect, not the acceptance. `next` is the socket's line reader, so
+/// every client type with a `next` fits. The acceptance only arms the wait;
+/// the completing line must carry the same command id and satisfy
+/// `is_effect`, so an unrelated event for another command never completes
+/// it. A test that stops at the acceptance and then asserts the effect
+/// races the command's run; this waits past the acceptance for the
+/// id-matched effect instead.
+#[track_caller]
+pub(crate) fn wait_for_effect_after_accept(
+    what: &str,
+    id: &str,
+    mut next: impl FnMut(&str, &[Value]) -> Option<Value>,
+    mut is_effect: impl FnMut(&Value) -> bool,
+) -> Vec<Value> {
+    let mut lines = Vec::new();
+    let mut accepted = false;
+    loop {
+        let line = match next(what, &lines) {
+            Some(line) => line,
+            None => panic!("the socket closed while waiting for {what}; got {lines:?}"),
+        };
+        if line["kind"] == "command_accepted" && line["payload"]["command_id"] == id {
+            accepted = true;
+        }
+        let done = accepted && line["payload"]["command_id"] == id && is_effect(&line);
+        lines.push(line);
+        if done {
+            return lines;
+        }
+    }
+}
+
+/// Registers the native change watch on the log at `log`: the session's
+/// diagnostic record of a detached fetch, or `hub.log` after a
+/// client-visible pairing event. The file may not exist yet when the
+/// emitter starts it: the registration first waits under `deadline` for
+/// the file to appear, then registers, so the watch always precedes the
+/// wait and the reread after registration never loses a line. Call this
+/// before starting the emitter whose line the test waits for. Each expiry
+/// fails naming `what`.
+#[track_caller]
+pub(crate) fn watch_log(log: &Path, deadline: Deadline, what: &str) -> HubLogWatch {
+    let pending = log.to_owned();
+    fakes::wait_until(&format!("{what}: the log to appear"), deadline, move || {
+        pending.exists()
+    });
+    HubLogWatch::register(log)
+        .unwrap_or_else(|error| panic!("watching {} for {what}: {error}", log.display()))
+}
+
+/// Blocks on a registered watch until `ready` holds for a reread of its
+/// log, or the wait started at entry expires: every wake rereads the whole
+/// file, so a line landing between registration and the first wait is never
+/// lost. Expiry fails naming `what`.
+#[track_caller]
+pub(crate) fn wait_for_watched_line(
+    watch: &HubLogWatch,
+    deadline: Deadline,
+    what: &str,
+    ready: impl Fn(&str) -> bool,
+) {
+    watch
+        .wait_until(deadline, what, ready)
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Waits under `deadline` for every process matching `pattern` to exit:
+/// the detached refresh child after `fiber models` returns, which rewrites
+/// the cache before it exits. On expiry kills each match and its group,
+/// checks they are gone, and fails naming the pattern.
+#[track_caller]
+pub(crate) fn wait_for_refresh_exit(deadline: Deadline, pattern: &str) {
+    if fakes::matching_exits(pattern, deadline) {
+        return;
+    }
+    match kill_matching(deadline, pattern) {
+        Ok(()) | Err(_) => {}
+    }
+    fakes::try_matching_exits(pattern, deadline.cleanup_phase()).unwrap_or_else(|err| {
+        panic!("the refresh child outlived SIGKILL past the cleanup deadline: {err}")
+    });
+    panic!("waited until the deadline for the refresh child to exit: {pattern}");
+}
+
+/// Runs a held-then-released wait once, for the six tests on the
+/// entered/release skeleton: the waiter signals `entered`, the test runs
+/// `release`, and the released wait's
+/// report arrives first, under `fakes::WHOLE_SUBSYSTEM_WITHIN`, so a stall
+/// fails naming `what`, the waiter's own step, with whether the waiter is
+/// still running. The inner deadline is made before the waiter spawns, so
+/// it expires first. A waiter panic is caught on the waiter thread and
+/// re-raised here, so the failure names `what`. The waiter is joined only
+/// after its report arrived, so no join is unbounded (`docs/testing.md`,
+/// "Waits and timeouts").
+#[track_caller]
+pub(crate) fn held_wait_passes_after_release<R: Send + 'static>(
+    what: &str,
+    inner: Duration,
+    waiter: impl FnOnce(Deadline) -> R + Send + 'static,
+    release: impl FnOnce(),
+) -> R {
+    let what = what.to_owned();
+    let (entered_tx, entered) = mpsc::channel::<()>();
+    let (done_tx, done) = mpsc::channel::<Result<R, String>>();
+    let deadline = Deadline::after(inner); // ruling: #4075
+    let thread_what = what.clone();
+    let waiter = thread::spawn(move || {
+        entered_tx.send(()).unwrap_or(());
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| waiter(deadline)));
+        done_tx
+            .send(outcome.map_err(|payload| {
+                if let Some(text) = payload.downcast_ref::<&str>() {
+                    (*text).to_owned()
+                } else if let Some(text) = payload.downcast_ref::<String>() {
+                    text.clone()
+                } else {
+                    format!("the waiter for {thread_what} panicked with a non-string payload")
+                }
+            }))
+            .unwrap_or(());
+    });
+    // The waiter signals it entered before the release goes out, so the wait
+    // below answers the release, never a thread that never ran.
+    Deadline::after(inner) // ruling: #4075
+        .recv(&entered)
+        .expect("the waiter entered its wait");
+    release();
+    // The released wait's report arrives first, under the outer bound, so a
+    // stall fails naming the inner step: the inner deadline expires first.
+    match Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN) // ruling: #4311
+        .recv(&done)
+    {
+        Ok(outcome) => {
+            // The report arrived, so the waiter ended and the join returns
+            // at once; a waiter panic re-raises with its own text.
+            match waiter.join() {
+                Ok(()) => {}
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+            outcome.unwrap_or_else(|text| panic!("the waiter for {what} panicked: {text}"))
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) if waiter.is_finished() => {
+            panic!(
+                "the waiter outlived twice its budget waiting for {what}: the waiter finished but sent no report"
+            );
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!(
+                "the waiter outlived twice its budget waiting for {what}: the waiter is still running at the outer timeout"
+            );
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the waiter thread ended without reporting {what}");
+        }
+    }
+}
