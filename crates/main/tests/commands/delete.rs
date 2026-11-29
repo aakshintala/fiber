@@ -519,8 +519,8 @@ fn launch_blocked(
 /// home; either way the run exits cleanly.
 fn quit_pty(mut run: DetachedPty, guard: SessionGuard) {
     run.write(b"\x03\x03\r");
-    run.stop_hub();
     let output = run.run.wait();
+    run.stop_hub();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
 }

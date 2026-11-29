@@ -68,8 +68,13 @@ impl std::ops::DerefMut for DetachedRun {
 }
 
 /// The terminal on home: an offline model keeps boot free of the
-/// network.
+/// network, and the hub exits at once after its last client leaves, so
+/// `wait` never outlasts the test's deadline.
 fn terminal(setup: &Setup) -> DetachedRun {
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 0}}),
+    );
     DetachedRun::spawn(
         setup,
         &[],
@@ -325,7 +330,7 @@ fn until_no_sessions(deadline: Deadline, setup: &Setup, what: &str) {
 }
 
 /// The scripted run: spawns after the scripted `config.json` lands,
-/// since `terminal()` would rewrite it.
+/// since `terminal()` also writes its offline-model configuration.
 fn scripted(setup: &Setup) -> DetachedRun {
     DetachedRun::spawn(
         setup,
