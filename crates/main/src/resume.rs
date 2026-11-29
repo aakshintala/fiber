@@ -356,11 +356,6 @@ fn recorded_session_matches(
     dir.path().is_dir() && in_launch_project(dir.path(), in_project)
 }
 
-/// Whether two recorded workspace strings name the same workspace.
-fn recorded_workspace_matches(recorded: &str, expected: &str) -> bool {
-    recorded == expected
-}
-
 /// Whether the session in `dir` runs in the launch project: its recorded
 /// workspace passes the predicate the lookup applied, so both share one
 /// memo. A missing log, or a first line that fails to read or parse as
@@ -459,7 +454,10 @@ pub(crate) fn session_resume(
         }
         log::find_logged_session_matching(&home, &id, &|started| {
             started.workspace.as_deref().is_some_and(|recorded| {
-                recorded_workspace_matches(recorded, &workspace.to_string_lossy())
+                crate::workspace_match::recorded_workspace_matches(
+                    recorded,
+                    &workspace.to_string_lossy(),
+                )
             })
         })
         .and_then(|(_, dir)| dir.parent().map(Path::to_path_buf))

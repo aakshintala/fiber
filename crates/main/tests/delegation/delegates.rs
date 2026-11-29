@@ -1810,6 +1810,99 @@ fn depth_responder(request: &Request) -> Response {
 }
 
 #[test]
+fn a_delegate_tool_child_receives_the_delegates_own_session_id() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let parent = ProviderServer::start_responding(|request| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        if body["tools"]
+            .as_array()
+            .is_none_or(|tools| tools.is_empty())
+        {
+            return text_reply("allow");
+        }
+        if body["input"].as_array().is_some_and(|input| {
+            input.iter().any(|item| {
+                item["type"] == "function_call_output"
+                    && item["output"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("Started delegate"))
+            })
+        }) {
+            support::hello()
+        } else {
+            support::stream(&[spawn_call("fiber:pb/m")])
+        }
+    })
+    .unwrap();
+    let child = ProviderServer::start_responding(|request| {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        if body["tools"]
+            .as_array()
+            .is_none_or(|tools| tools.is_empty())
+        {
+            return text_reply("allow");
+        }
+        if body["input"].as_array().is_some_and(|input| {
+            input
+                .iter()
+                .any(|item| item["type"] == "function_call_output")
+        }) {
+            support::hello()
+        } else {
+            support::stream(&[function_call(
+                "session_id",
+                "shell",
+                &json!({"command": "printf '%s\\n' \"$FIBER_SESSION_ID\""}),
+            )])
+        }
+    })
+    .unwrap();
+    providers(&setup, &parent, &child);
+    standing_allow(&setup);
+    let id = doors::mint("s_");
+    let parent_id = doors::mint("s_");
+    let job = doors::mint("j_");
+    let (mut running, lifeline) = Running::spawn_stdin(
+        &setup,
+        &[
+            "session",
+            "--id",
+            &id,
+            "--workspace",
+            setup.root.path().to_str().unwrap(),
+            "--model",
+            "pa/m",
+            "--prompt",
+            "delegate",
+            "--parent",
+            &parent_id,
+            "--delegate-id",
+            &job,
+            "--depth",
+            "1",
+        ],
+        Stdio::piped(),
+    );
+    running.wait_line("the parent session exits", |line| {
+        line["kind"] == "fiber_exited"
+    });
+    drop(lifeline);
+    let (status, lines, stderr) = running.wait();
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    let started = one(&lines, "delegate_started");
+    let child_id = started["delegate_session_id"].as_str().unwrap();
+    let child_lines = read_lines(&ask_sessions(&setup).join(child_id).join("events.jsonl"));
+    let completed = completed_for(&child_lines, "shell");
+    assert_eq!(completed["payload"]["status"], "completed");
+    assert_eq!(
+        completed["payload"]["content"][0]["text"],
+        format!("{child_id}\nExit code 0.\n")
+    );
+    assert_ne!(child_id, id);
+}
+
+#[test]
 fn a_depth_one_delegate_starts_depth_two_with_the_same_tools_but_no_grandchild() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
@@ -7637,6 +7730,17 @@ fn a_depth_two_session_refuses_delegate_message() {
 /// and the session to exit, and returns the parent's lines with the child's
 /// `preamble_built` payload.
 fn delegate_child_preamble(model: &str, roles: &Value, stored: &[&str]) -> (Vec<Value>, Value) {
+    delegate_child_preamble_layers(model, roles, None, None, false, stored)
+}
+
+fn delegate_child_preamble_layers(
+    model: &str,
+    roles: &Value,
+    repository_roles: Option<&Value>,
+    project_model: Option<&str>,
+    run_model: bool,
+    stored: &[&str],
+) -> (Vec<Value>, Value) {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
     let parent = ProviderServer::start([
@@ -7664,8 +7768,27 @@ fn delegate_child_preamble(model: &str, roles: &Value, stored: &[&str]) -> (Vec<
     let mut config: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     config["roles"] = roles.clone();
     support::write_json(&path, &config);
+    if let Some(repository_roles) = repository_roles {
+        let repository = setup.root.path().join(".fiber/config.json");
+        fs::create_dir_all(repository.parent().unwrap()).unwrap();
+        support::write_json(&repository, &json!({"roles": repository_roles}));
+    }
+    if let Some(project_model) = project_model {
+        let workspace = fs::canonicalize(setup.root.path()).unwrap();
+        let key = log::project_key(&workspace);
+        let project = setup.home().join("projects").join(key).join("config.json");
+        support::write_json(
+            &project,
+            &json!({"roles": {"fast": {"model": project_model}}}),
+        );
+    }
 
-    let mut running = Running::spawn(&setup, &["ask", "scan the tree"]);
+    let mut args = vec!["ask"];
+    if run_model {
+        args.extend(["-c", "roles.fast.model=fiber:pb/m"]);
+    }
+    args.push("scan the tree");
+    let mut running = Running::spawn(&setup, &args);
     running.wait_line("the delegate to finish", |line| {
         line["kind"] == "delegate_finished"
     });
@@ -7696,6 +7819,72 @@ fn a_delegate_started_with_a_role_runs_on_the_role_label() {
     assert_eq!(preamble["credential"], "default");
     let completed = completed_for(&lines, "delegate_spawn");
     assert_eq!(completed["payload"]["status"], "completed");
+}
+
+fn credential_notice(lines: &[Value]) {
+    let notice = lines
+        .iter()
+        .find(|line| line["kind"] == "notice" && line["payload"]["code"] == "config_key_ignored")
+        .expect("repository credential notice");
+    assert!(
+        notice["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("roles.\"fast\".credential")
+    );
+}
+
+#[test]
+fn repository_role_credential_does_not_reach_launch_over_project_model() {
+    let (lines, preamble) = delegate_child_preamble_layers(
+        "fast",
+        &json!({}),
+        Some(&json!({"fast": {"model": "fiber:pb/m", "credential": "work"}})),
+        Some("fiber:pb/m"),
+        false,
+        &["work"],
+    );
+    // `docs/delegates.md`, "Events": `delegate_started` is written after
+    // `job_started`, for each run.
+    one(&lines, "delegate_started");
+    assert_eq!(preamble["credential"], "default");
+    credential_notice(&lines);
+}
+
+#[test]
+fn repository_role_credential_does_not_reach_launch_over_run_model() {
+    let (lines, preamble) = delegate_child_preamble_layers(
+        "fast",
+        &json!({}),
+        Some(&json!({"fast": {"model": "fiber:pb/m", "credential": "work"}})),
+        None,
+        true,
+        &["work"],
+    );
+    // `docs/delegates.md`, "Events": `delegate_started` is written after
+    // `job_started`, for each run.
+    one(&lines, "delegate_started");
+    assert_eq!(preamble["credential"], "default");
+    credential_notice(&lines);
+}
+
+#[test]
+fn person_role_credential_survives_repository_object_model() {
+    let (lines, preamble) = delegate_child_preamble_layers(
+        "fast",
+        &json!({"fast": {"model": "fiber:pb/m", "credential": "personal"}}),
+        Some(&json!({"fast": {"model": "fiber:pb/m"}})),
+        None,
+        false,
+        &["personal"],
+    );
+    // `docs/delegates.md`, "Events": `delegate_started` is written after
+    // `job_started`, for each run.
+    one(&lines, "delegate_started");
+    assert_eq!(preamble["credential"], "personal");
+    assert!(lines.iter().all(|line| {
+        line["kind"] != "notice" || line["payload"]["code"] != "config_key_ignored"
+    }));
 }
 
 /// A spawn with the session's own bare `provider/model` string, the form
@@ -8536,11 +8725,13 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
         ])
     })
     .unwrap();
-    // The early pair answers once its gate drops; the late pair holds
-    // until its own gate drops, announcing each arrival first. The
-    // responder runs under its server's lock, so the first late arrival
-    // announces while the other late child still runs, queued behind that
-    // lock; the wait below reads the arrival as arrival, never as parked.
+    // Responders run one at a time in request order, without the server's
+    // state lock. The first late callback waits on gate.recv(); it has no
+    // separate deadline because this test owns release_late, which its
+    // WAITS-bounded flow drops explicitly or on unwind after child shutdown
+    // (bounded by SHUTDOWN_WITHIN). The other late child queues for its turn;
+    // RESPONDER_TURN_WAIT is derived as WAITS + SHUTDOWN_WITHIN + 8 seconds,
+    // not queued behind the state lock.
     let child_early = ProviderServer::start_responding(move |_: &Request| {
         // Held until the test drops the early sender: no deadline of
         // its own. The grid waits below bound the test, and the dropped

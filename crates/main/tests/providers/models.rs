@@ -23,7 +23,7 @@ use std::time::Duration;
 use support::repo_provider::{declare_repo_provider, git_init};
 use support::write_record;
 
-use fakes::Watchdog;
+use fakes::{Watchdog, models_dev_url};
 use serde_json::{Value, json};
 use support::{Deadline, KillGroup, Output, spawn_watched, wait_for_refresh_exit};
 
@@ -139,11 +139,12 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path().join("w"))
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
             .envs(env.iter().copied())
+            .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -899,10 +900,11 @@ fn fiber_in(setup: &Setup, dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.root.path())
         .env("FIBER_HOME", setup.home())
+        .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

@@ -27,8 +27,7 @@ use serde_json::{Value, json};
 
 use super::{
     chain_seed, enter, enter_worktree, finish, fork_seed, in_launch_project,
-    recorded_session_matches, recorded_workspace_matches, recorded_worktree, recreatable,
-    resume_refused,
+    recorded_session_matches, recorded_worktree, recreatable, resume_refused,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
@@ -473,12 +472,6 @@ fn recorded_session_matches_requires_an_existing_accepted_session() {
     assert!(recorded_session_matches(&sessions, &id, &|workspace| {
         workspace == "/nowhere"
     }));
-}
-
-#[test]
-fn recorded_workspace_matches_accepts_only_equal_strings() {
-    assert!(recorded_workspace_matches("/workspace", "/workspace"));
-    assert!(!recorded_workspace_matches("/workspace", "/other"));
 }
 
 #[test]

@@ -19,6 +19,7 @@ mod gated_http;
 mod hold;
 pub(crate) mod http_server;
 mod jig_start;
+mod models_dev;
 mod oauth_server;
 mod process_extension;
 mod process_group;
@@ -54,11 +55,12 @@ pub use hold::Hold;
 /// for integration tests, which reach only the public wrappers.
 #[doc(hidden)]
 pub use http_server::server::DropProbe;
+pub use models_dev::models_dev_url;
 pub use oauth_server::{OauthReply, OauthRequest, OauthServer, jwt};
 pub use process_extension::ProcessFixture;
 pub use process_group::{
-    POLL, WATCHDOG_SCRIPT, group_alive, group_empties, kill_group, kill_matching, kill_pid,
-    matching, matching_exits, pid_alive, pids_exit, try_matching_exits,
+    POLL, ProcessRow, WATCHDOG_SCRIPT, group_alive, group_empties, kill_group, kill_matching,
+    kill_pid, matching, matching_exits, pid_alive, pids_exit, process_row, try_matching_exits,
 };
 pub use provider_server::{ProviderServer, Request, Response, fingerprint};
 pub use raw_http_server::RawHttpServer;
@@ -76,11 +78,9 @@ pub fn shell_quote(path: &Path) -> String {
 }
 
 /// The check run's nonce for a child process: `("FIBER_CHECK_RUN", value)`
-/// when the test process carries it, and nothing otherwise, so a test that
-/// clears a child's environment puts the nonce back and a leak of that
-/// child still carries it (`docs/testing.md`, "Running tests"). Use as
-/// `.env_clear()` then `.envs(fakes::check_run())`: it adds at most that
-/// one variable and never clears anything.
+/// when the test process carries it, and nothing otherwise. For a child whose
+/// environment is cleared, use `child_env()` to restore both the nonce and
+/// available nextest identity values (`docs/testing.md`, "Running tests").
 // Mutants run without FIBER_CHECK_RUN, and no test may set it, so a mutant
 // returns what the real function does; scripts/test-leak-probe tests it end to end.
 #[cfg_attr(false, mutants::skip)]
@@ -94,6 +94,13 @@ pub fn nextest_identity() -> impl Iterator<Item = (&'static str, std::ffi::OsStr
     ["NEXTEST_BINARY_ID", "NEXTEST_TEST_NAME"]
         .into_iter()
         .filter_map(|name| std::env::var_os(name).map(|value| (name, value)))
+}
+
+/// Environment values a test should restore for a child after `.env_clear()`.
+// The helper is a direct composition; its inputs are covered independently.
+#[cfg_attr(false, mutants::skip)]
+pub fn child_env() -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
+    check_run().into_iter().chain(nextest_identity())
 }
 
 #[cfg(test)]

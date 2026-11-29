@@ -236,7 +236,9 @@ Measured on `claude-sonnet-5-5` against api.anthropic.com
   `tool_use`. Fiber continues a paused reply as `docs/loop.md`, "A reply paused
   by a hosted tool", says.
 - More than 20 tools with `strict: true` returned 400, "The maximum number of
-  strict tools supported is 20" (measured October 1, 2026).
+  strict tools supported is 20" (measured October 1, 2026). When Fiber has more
+  than 20 fitting tools, it sends only the first 20 in name order with
+  `strict: true`; later tools in that order have `strict: false`.
 - `thinking: {type: "enabled", budget_tokens: 1024}` with `max_tokens: 2048`
   returned 200 on `claude-haiku-4-5` through OpenRouter's native Messages
   endpoint (`research/reasoning-resume`, September 27, 2026), while `enabled`
@@ -923,7 +925,8 @@ Fiber drains each marked entry into one `model_omitted` notice naming the
 model and the reason, the way `model_invalid` names a defective declaration.
 Each omission is also named once in the diagnostic log. The mark applies to
 static provider data too: a static entry carrying `omit_reason` drains the
-same way.
+same way. When a catalog entry repeats a key, the last value wins, matching the
+whole-document parse the streaming projection replaces.
 
 The load reports each `model_invalid` once per reason and each
 `model_omitted` once per marked entry; a later admission on the same registry
@@ -942,12 +945,13 @@ otherwise. A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).
 
-Fiber also fetches models.dev's catalog (`https://models.dev/api.json`), one
-GET with no key, under the same rule as a provider's list: at start or when the
-picker opens, only when the cached copy is older than
-`model_lists.refresh_after`, and on the picker's refresh. Setting
-`model_lists.models_dev = false` stops the fetch, and the generated values stand
-in for it. A failed fetch keeps the cached copy.
+Fiber also fetches models.dev's catalog with `FIBER_MODELS_DEV_URL`
+(`https://models.dev/api.json`), one GET with no key, under the same rule as a
+provider's list: at start or when the picker opens, only when the cached copy is
+older than `model_lists.refresh_after`, and on the picker's refresh. The
+variable overrides the catalog endpoint; `live_fetch` reads it on every
+refresh. Setting `model_lists.models_dev = false` stops the fetch, and the
+generated values stand in for it. A failed fetch keeps the cached copy.
 
 Each field of a listed model takes the first of these that names it:
 

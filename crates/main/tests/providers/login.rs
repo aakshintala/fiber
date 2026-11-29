@@ -31,7 +31,8 @@ use std::thread;
 use support::repo_provider::{declare_repo_provider, git_init};
 use support::write_record;
 
-use fakes::{MUST_SUCCEED_WITHIN, ProviderServer, Response, Watchdog};
+use fakes::{MUST_SUCCEED_WITHIN, ProviderServer, Response, Watchdog, models_dev_url};
+
 use rustix::pty;
 use rustix::termios::{self, LocalModes};
 use serde_json::{Value, json};
@@ -139,10 +140,11 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path().join("w"))
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
-            .env("FIBER_HOME", self.home());
+            .env("FIBER_HOME", self.home())
+            .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap());
         command
     }
 

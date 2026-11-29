@@ -290,20 +290,20 @@ final message, any questions, usage totals and worktree state. Their keys are
   shutdown stops it (`docs/tools.md`, "The keeper"). A delegate on another
   harness carries on the same way, and the keeper records its end by the
   rule in `docs/tools.md`, "The keeper".
-- A resumed parent connects to each delegate still running, as after a
+- A resumed parent reconnects to each delegate still running, as after a
   dropped connection. For each parent-log `delegate_started` without a matching
-  `delegate_finished`, it reads the delegate's own log. If that run ended with
-  `fiber_exited`, the parent writes the `delegate_finished` from that log when
-  it delivers the result, and reads the delegate log for missing
-  `usage_recorded` lines. A second resume sees the finish and writes no
-  duplicate.
-- If the keeper already wrote `job_completed`, the resumed parent writes only
-  the missing `delegate_finished` after it. If the job is still unsettled, the
-  parent settles it from the delegate's exit: its exit code, outcome, final
-  message and, for an isolated delegate, worktree, with `delegate_finished`
-  immediately before `job_completed`. Only a delegate whose latest run has no
-  `fiber_exited` remains orphaned. Shell jobs and unfinished delegate runs are
-  unchanged.
+  `delegate_finished`, it reads the delegate's own log and matches the parent's
+  current `job_started` count against the delegate's `fiber_started` count. It
+  settles the result only when those counts match and that run has a
+  `fiber_exited`. It reads the delegate log for missing `usage_recorded` lines.
+- If the keeper already wrote `job_completed`, the resumed parent stages only
+  the missing `delegate_finished` after it. Otherwise, it settles the job from
+  the delegate's exit code and outcome, final message and isolated-worktree
+  state, with `delegate_finished` immediately before `job_completed`. The
+  resumed run writes these results on its first step, after hooks are installed.
+  A second resume sees the finish and writes no duplicate.
+  A missing matching start or exit leaves an unsettled job orphaned. Shell jobs
+  and unfinished delegate runs are unchanged.
 - A crash of any kind in a delegate, in Rust or in Lua's C code, ends that
   delegate `failed` and nothing else.
 

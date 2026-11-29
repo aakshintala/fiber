@@ -117,7 +117,7 @@ the code and the list disagree.
 
 | Crate | File | Why |
 |---|---|---|
-| `support` | `crates/support/src/group.rs` | `pre_exec` calls `setsid`, and for a `tty` command the `TIOCSCTTY` ioctl on fd 0, between fork and exec; on macOS, `proc_pidinfo` reads the leader start time into a caller-sized `proc_bsdinfo` |
+| `support` | `crates/support/src/group.rs` | `pre_exec` calls `setsid`, and for a `tty` command the `TIOCSCTTY` ioctl on fd 0, between fork and exec; on macOS, `sysctl` with `KERN_PROC_PID` reads the leader start time into a caller-sized buffer |
 | `tools` | `crates/tools/src/shell/command.rs` | on Linux, `pre_exec` clears close-on-exec on the inherited active hold with `fcntl` and installs the prepared Landlock and seccomp policy between fork and exec; success runs only syscalls and takes no lock, failure aborts spawn |
 | `support` | `crates/support/src/peer.rs` | on macOS, `getsockopt` with `LOCAL_PEERPID` reads the socket peer's pid from a borrowed fd, `proc_pidinfo` with `PROC_PIDT_SHORTBSDINFO` reads one process's parent pid and effective uid, and `sysctl` with `KERN_PROCARGS2` reads its argument vector into a caller-sized buffer |
 | `fakes` | `crates/fakes/src/crash_ports.rs` | on macOS, `pre_exec` calls `task_set_exception_ports` so a re-run child's deliberate `abort()` writes no ReportCrash report; its test reads the port back with `task_get_exception_ports` |
@@ -241,6 +241,10 @@ Only what no tool can:
 - every lint allow, `unsafe` block and mutation-test exemption gives a reason
   that holds
 - comments explain why, where the code would surprise a careful reader
+- a citation of a doc in code, a comment or a test names the file in
+  backticks and a quoted heading, as `` `docs/<file>.md`, "<heading>" ``,
+  never a line number, which goes stale on the next edit above it
+  (`docs/ci.md`, "The docs check")
 - a fix sits where the wrong value is made, not where it is noticed, and the
   same mistake elsewhere is fixed in the same pull request
 - no struct whose fields can contradict each other (see "Types")

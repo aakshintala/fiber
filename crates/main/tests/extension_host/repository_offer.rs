@@ -30,9 +30,9 @@ use fakes::Client;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{
-    Deadline, HubProc, SessionGuard, Setup, Socket, close_session, connect_hub, function_call,
-    hello, outputs_sent, run_to_exit, session_dir, start_session, stream, subscribe, until,
-    write_json,
+    Deadline, DetachedHub, HubProc, SessionGuard, Setup, Socket, close_session,
+    connect_detached_hub, function_call, hello, outputs_sent, run_to_exit, session_dir,
+    start_session, stream, subscribe, until, write_json,
 };
 
 /// Declares the MCP server `db` in the workspace's repository file: a
@@ -838,21 +838,21 @@ fn a_session_that_exits_on_its_first_offer_raises_it_again_on_resume() {
     );
 }
 
-/// Ends a session started through the hub: kills the hub, closes the
+/// Stops the detached hub, proving the process group is empty, closes the
 /// session on its own socket and waits for its processes to exit.
 #[track_caller]
 fn end_through_hub(
     setup: &Setup,
-    hub: &Arc<Mutex<Option<HubProc>>>,
+    hub: &Arc<Mutex<Option<DetachedHub>>>,
     id: &str,
     guard: SessionGuard,
 ) {
-    let hub = hub.lock().unwrap().take().expect("the starter ran");
-    assert!(!hub.kill_and_wait().success(), "SIGKILL ends the hub");
-    let direct = Socket::connect(setup.deadline, &setup.session_socket(id));
-    close_session(&direct);
-    drop(direct);
-    guard.wait_gone();
+    support::finish_detached(guard, || {
+        hub.lock().unwrap().take().expect("the starter ran").stop();
+        let direct = Socket::connect(setup.deadline, &setup.session_socket(id));
+        close_session(&direct);
+        drop(direct);
+    });
 }
 
 #[test]
@@ -862,7 +862,7 @@ fn a_client_that_starts_with_content_through_the_hub_is_offered_the_code() {
     setup.provider(&server);
     declare_db(&setup, &json!({}));
     let hub = Arc::new(Mutex::new(None));
-    let (client, _) = connect_hub(&setup, &hub);
+    let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let id = start_session(&client, &workspace, "hi");
@@ -897,8 +897,8 @@ fn a_start_with_content_that_never_subscribes_runs_unattended() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     declare_db(&setup, &json!({}));
-    let hub = Arc::new(Mutex::new(None));
-    let (client, _) = connect_hub(&setup, &hub);
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
+    let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let id = start_session(&client, &workspace, "hi");

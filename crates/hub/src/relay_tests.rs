@@ -9,15 +9,17 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use fakes::MUST_SUCCEED_WITHIN;
-use std::io::{BufRead, BufReader, Write};
+use fakes::{Deadline, MUST_SUCCEED_WITHIN};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 
 use serde_json::{Value, json};
 
 use super::ack::Verdict;
 use super::*;
-use fakes::Deadline;
+fn jsonl(lines: &[Value]) -> String {
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
 
 #[test]
 fn opening_a_keeper_socket_starts_one_resume_and_writes_nothing_to_it() {
@@ -819,6 +821,32 @@ fn start_relay_thread(
     relays: std::sync::Arc<std::sync::Mutex<Relays>>,
     kept: Kept,
 ) -> std::thread::JoinHandle<()> {
+    start_relay_thread_with_replayed(
+        session,
+        epoch,
+        reader,
+        hub,
+        writer,
+        relays,
+        kept,
+        Replayed::default(),
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the test stages the relay's independently owned state"
+)]
+fn start_relay_thread_with_replayed(
+    session: &'static str,
+    epoch: u64,
+    reader: UnixStream,
+    hub: std::sync::Arc<crate::connection::Hub>,
+    writer: std::sync::Arc<std::sync::Mutex<UnixStream>>,
+    relays: std::sync::Arc<std::sync::Mutex<Relays>>,
+    kept: Kept,
+    replayed: Replayed,
+) -> std::thread::JoinHandle<()> {
     let (order, gone) = {
         let held = crate::connection::lock(&relays);
         (held.order.clone(), held.rejoin.closed_flag())
@@ -830,7 +858,7 @@ fn start_relay_thread(
                 RelayThread {
                     reopen: None,
                     epoch,
-                    replayed: Replayed::default(),
+                    replayed,
                     kept,
                     order,
                     gone,
@@ -843,6 +871,471 @@ fn start_relay_thread(
             );
         })
         .unwrap()
+}
+
+#[test]
+fn exited_delegate_eof_replays_missing_suffix() {
+    use std::sync::{Arc, Mutex, mpsc};
+
+    const SID: &str = "s_aaaaaaaaaaaaaaaa";
+    const PARENT: &str = "s_bbbbbbbbbbbbbbbb";
+    const JOB: &str = "j_open";
+
+    #[derive(Clone, Copy)]
+    enum Exit {
+        Clean,
+        Crash,
+    }
+
+    #[derive(Clone, Copy)]
+    enum LogTail {
+        Complete,
+        Short,
+        Gap,
+        Unreadable,
+    }
+
+    fn event(kind: &str, seq: u64, session: &str, payload: Value) -> Value {
+        json!({
+            "kind": kind,
+            "seq": seq,
+            "session_id": session,
+            "ts": seq + 1,
+            "schema_version": contract::SCHEMA_VERSION,
+            "payload": payload,
+        })
+    }
+
+    struct Case<'a> {
+        name: &'a str,
+        level: &'a str,
+        boundary: Option<u64>,
+        prefix_through: Option<u64>,
+        log_tail: LogTail,
+        exit: Exit,
+        replayed_ack: bool,
+        connection_gone: bool,
+        expected_seqs: &'a [u64],
+        expect_stream_closed: bool,
+    }
+
+    fn run_case(case: Case<'_>) {
+        use std::io::Read;
+        use std::time::Duration;
+
+        let (held, home) = crate::testkit::with_run("relay-eof-tail");
+        let workspace = home.join("w");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let parent_dir = home.join("projects/-w/sessions").join(PARENT);
+        std::fs::create_dir_all(&parent_dir).unwrap();
+        let parent_events = [
+            event(
+                "session_started",
+                0,
+                PARENT,
+                json!({"workspace": workspace.to_string_lossy()}),
+            ),
+            event("job_started", 1, PARENT, json!({"job_id": JOB})),
+        ];
+        std::fs::write(parent_dir.join("events.jsonl"), jsonl(&parent_events)).unwrap();
+
+        let delegate_dir = home.join("projects/-w/sessions").join(SID);
+        std::fs::create_dir_all(&delegate_dir).unwrap();
+        let parent = json!({"session_id": PARENT, "delegate_id": JOB});
+        let mut fold = vec![event(
+            "session_started",
+            0,
+            SID,
+            json!({"workspace": workspace.to_string_lossy(), "parent": parent}),
+        )];
+        for seq in 1..=4 {
+            let kind = if seq == 4 && matches!(case.exit, Exit::Clean) {
+                "fiber_exited"
+            } else {
+                "text_completed"
+            };
+            fold.push(event(
+                kind,
+                seq,
+                SID,
+                json!({"text": format!("fold {seq}")}),
+            ));
+        }
+        let log_contents = match case.log_tail {
+            LogTail::Complete => jsonl(&fold),
+            LogTail::Short => jsonl(&fold.iter().take(3).cloned().collect::<Vec<_>>()),
+            LogTail::Gap => {
+                let mut lines: Vec<_> = fold.iter().take(2).cloned().collect();
+                lines.push(event("text_completed", 3, SID, json!({"text": "fold 3"})));
+                lines.push(event("text_completed", 4, SID, json!({"text": "fold 4"})));
+                jsonl(&lines)
+            }
+            LogTail::Unreadable => format!(
+                "{}{{not json}}\n",
+                jsonl(&fold.iter().take(3).cloned().collect::<Vec<_>>())
+            ),
+        };
+        std::fs::write(delegate_dir.join("events.jsonl"), log_contents).unwrap();
+        if matches!(case.exit, Exit::Crash) {
+            std::fs::write(home.join("run").join(SID), "not a socket").unwrap();
+        }
+
+        let hub = Arc::new(hub(&held));
+        let relays = Arc::new(Mutex::new(Relays::default()));
+        let subscribe = json!({
+            "id": "c_sub",
+            "command": "subscribe",
+            "args": {"level": case.level},
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let replayed = Replayed::default();
+        if case.replayed_ack {
+            crate::connection::lock(&replayed).push("c_sub".to_owned());
+            crate::connection::lock(&relays)
+                .subscribed
+                .push((SID.to_owned(), subscribe.clone()));
+        }
+        let kept: Kept = Arc::new(Mutex::new(if case.replayed_ack {
+            Vec::new()
+        } else {
+            vec![("c_sub".to_owned(), subscribe.clone(), CommandState::Written)]
+        }));
+        let (session, mut session_peer) = UnixStream::pair().unwrap();
+        let (session_writer, _session_writer_peer) = UnixStream::pair().unwrap();
+        let epoch = {
+            let mut held = crate::connection::lock(&relays);
+            let epoch = held.mint();
+            held.entries.push(Relay {
+                session: SID.to_owned(),
+                epoch,
+                writer: session_writer,
+                kept: Arc::clone(&kept),
+                replayed: Arc::clone(&replayed),
+                thread: None,
+                retiring: None,
+                target: RelayTarget::LiveUnreadable,
+            });
+            epoch
+        };
+        let order = crate::connection::lock(&relays).order.clone();
+        if !case.replayed_ack {
+            crate::retire::enqueue_new(
+                &order,
+                SID,
+                &CommandId("c_sub".to_owned()),
+                &json!({
+                    "id": "c_sub", "command": "subscribe", "args": {"level": case.level}
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            );
+            crate::retire::report(
+                &order,
+                &CommandId("c_sub".to_owned()),
+                CommandState::Written,
+            );
+        }
+
+        let (paused_tx, paused_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *crate::connection::lock(&order.before_read) = Some(Box::new(move || {
+            paused_tx.send(()).unwrap_or(());
+            Deadline::after(MUST_SUCCEED_WITHIN)
+                .recv_or_fail(&release_rx, "the EOF-tail test to release the relay");
+        }));
+        let (client_writer, client_peer) = UnixStream::pair().unwrap();
+        client_peer
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let client_writer = Arc::new(Mutex::new(client_writer));
+        if case.connection_gone {
+            crate::connection::lock(&relays).rejoin.close();
+        }
+        let thread = start_relay_thread_with_replayed(
+            SID,
+            epoch,
+            session,
+            Arc::clone(&hub),
+            Arc::clone(&client_writer),
+            Arc::clone(&relays),
+            kept,
+            replayed,
+        );
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&paused_rx, "the relay to park before its session read");
+
+        let mut accepted = json!({
+            "kind": "command_accepted",
+            "payload": {"command_id": "c_sub", "result": {}},
+        });
+        if let Some(boundary) = case.boundary {
+            accepted["payload"]["result"]["last_seq"] = json!(boundary);
+        }
+        session_peer
+            .write_all(format!("{accepted}\n").as_bytes())
+            .unwrap();
+        if let Some(last) = case.prefix_through {
+            for line in fold.iter().take_while(|line| {
+                line.get("seq")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|seq| seq <= last)
+            }) {
+                session_peer
+                    .write_all(format!("{line}\n").as_bytes())
+                    .unwrap();
+            }
+        }
+        session_peer.flush().unwrap();
+        drop(session_peer);
+        release_tx.send(()).unwrap();
+        join_within_deadline(thread);
+        drop(client_writer);
+
+        let mut read = BufReader::new(client_peer);
+        let mut output = String::new();
+        read.read_to_string(&mut output).unwrap();
+        let lines: Vec<Value> = output
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(
+            lines.iter().any(|line| line["kind"] == "command_accepted"),
+            !case.replayed_ack,
+            "{}: a replayed acknowledgement stays muted: {lines:?}",
+            case.name
+        );
+        let seqs: Vec<u64> = lines
+            .iter()
+            .filter_map(|line| line.get("seq").and_then(Value::as_u64))
+            .collect();
+        assert_eq!(
+            seqs, case.expected_seqs,
+            "{}: forward the prefix and only the missing suffix through last_seq",
+            case.name
+        );
+        assert_eq!(
+            lines.iter().any(|line| line["kind"] == "stream_closed"),
+            case.expect_stream_closed,
+            "{}: stream_closed follows only a failed required-range read: {lines:?}",
+            case.name
+        );
+        assert_eq!(
+            crate::connection::lock(&relays).subscription(SID).is_some(),
+            !case.expect_stream_closed,
+            "{}: only a failed required-range read drops the accepted subscription",
+            case.name
+        );
+    }
+
+    run_case(Case {
+        name: "clean exit",
+        level: "full",
+        boundary: Some(4),
+        prefix_through: Some(1),
+        log_tail: LogTail::Complete,
+        exit: Exit::Clean,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0, 1, 2, 3, 4],
+        expect_stream_closed: false,
+    });
+    run_case(Case {
+        name: "crash",
+        level: "full",
+        boundary: Some(4),
+        prefix_through: Some(1),
+        log_tail: LogTail::Complete,
+        exit: Exit::Crash,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0, 1, 2, 3, 4],
+        expect_stream_closed: false,
+    });
+    run_case(Case {
+        name: "replayed full-subscribe acknowledgement",
+        level: "full",
+        boundary: Some(4),
+        prefix_through: Some(1),
+        log_tail: LogTail::Complete,
+        exit: Exit::Crash,
+        replayed_ack: true,
+        connection_gone: false,
+        expected_seqs: &[0, 1, 2, 3, 4],
+        expect_stream_closed: false,
+    });
+    run_case(Case {
+        name: "unreadable log after a readable suffix",
+        level: "full",
+        boundary: Some(4),
+        prefix_through: Some(1),
+        log_tail: LogTail::Unreadable,
+        exit: Exit::Crash,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0, 1, 2],
+        expect_stream_closed: true,
+    });
+    run_case(Case {
+        name: "short log before the accepted boundary",
+        level: "full",
+        boundary: Some(4),
+        prefix_through: Some(1),
+        log_tail: LogTail::Short,
+        exit: Exit::Crash,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0, 1, 2],
+        expect_stream_closed: true,
+    });
+    run_case(Case {
+        name: "connection already closed",
+        level: "full",
+        boundary: Some(4),
+        prefix_through: Some(1),
+        log_tail: LogTail::Short,
+        exit: Exit::Crash,
+        replayed_ack: false,
+        connection_gone: true,
+        expected_seqs: &[0, 1],
+        expect_stream_closed: false,
+    });
+    run_case(Case {
+        name: "log skips a required sequence",
+        level: "full",
+        boundary: Some(4),
+        prefix_through: Some(1),
+        log_tail: LogTail::Gap,
+        exit: Exit::Crash,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0, 1],
+        expect_stream_closed: true,
+    });
+    run_case(Case {
+        name: "summary has no boundary",
+        level: "summary",
+        boundary: None,
+        prefix_through: None,
+        log_tail: LogTail::Complete,
+        exit: Exit::Clean,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[],
+        expect_stream_closed: false,
+    });
+    run_case(Case {
+        name: "full acknowledgement has no boundary",
+        level: "full",
+        boundary: None,
+        prefix_through: Some(0),
+        log_tail: LogTail::Complete,
+        exit: Exit::Clean,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0],
+        expect_stream_closed: false,
+    });
+    run_case(Case {
+        name: "boundary already forwarded",
+        level: "full",
+        boundary: Some(2),
+        prefix_through: Some(2),
+        log_tail: LogTail::Complete,
+        exit: Exit::Clean,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0, 1, 2],
+        expect_stream_closed: false,
+    });
+    run_case(Case {
+        name: "forwarded sequence is beyond the boundary",
+        level: "full",
+        boundary: Some(2),
+        prefix_through: Some(3),
+        log_tail: LogTail::Complete,
+        exit: Exit::Clean,
+        replayed_ack: false,
+        connection_gone: false,
+        expected_seqs: &[0, 1, 2, 3],
+        expect_stream_closed: false,
+    });
+}
+
+#[test]
+fn exited_fold_stops_a_corrupt_segment_at_its_to_boundary() {
+    const ROOT: &str = "s_cccccccccccccccc";
+    const CHILD: &str = "s_dddddddddddddddd";
+    const TO: u64 = 2;
+
+    let (_held, home) = crate::testkit::with_run("exited-fold-corrupt-to-boundary");
+    let workspace = home.join("w");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let root_dir = home.join("projects/-w/sessions").join(ROOT);
+    let child_dir = home.join("projects/-w/sessions").join(CHILD);
+    std::fs::create_dir_all(&root_dir).unwrap();
+    std::fs::create_dir_all(&child_dir).unwrap();
+
+    let root_lines: Vec<String> = (0..=4)
+        .map(|seq| {
+            if seq == 0 {
+                gone_line(
+                    ROOT,
+                    seq,
+                    "session_started",
+                    json!({"workspace": workspace.to_string_lossy()}),
+                )
+            } else {
+                gone_line(
+                    ROOT,
+                    seq,
+                    "text_completed",
+                    json!({"text": format!("root {seq}")}),
+                )
+            }
+        })
+        .collect();
+    let root_log = root_dir.join("events.jsonl");
+    std::fs::write(&root_log, format!("{}\n", root_lines[0])).unwrap();
+    let child_started = gone_line(
+        CHILD,
+        0,
+        "session_started",
+        json!({
+            "workspace": workspace.to_string_lossy(),
+            "forked_from": {"session_id": ROOT, "seq": TO},
+        }),
+    );
+    std::fs::write(child_dir.join("events.jsonl"), format!("{child_started}\n")).unwrap();
+
+    // Prime the per-segment offset cache while the ancestor is short of
+    // `to`; its cached read remains corrupt after the readable tail arrives.
+    let segments = log::history(&child_dir).unwrap();
+    let ancestor = segments.first().expect("the root segment is present");
+    assert_eq!(ancestor.to, Some(contract::Seq(TO)));
+    assert!(
+        ancestor.lines(0).is_err(),
+        "the ancestor is short of its boundary"
+    );
+
+    let mut append = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&root_log)
+        .unwrap();
+    for line in &root_lines[1..] {
+        writeln!(append, "{line}").unwrap();
+    }
+
+    let folded = exited_fold(&child_dir);
+    let expected: Vec<contract::Envelope> = root_lines
+        .iter()
+        .take(usize::try_from(TO + 1).unwrap())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(folded.lines, expected, "the fallback ends exactly at `to`");
+    assert_eq!(folded.error, Some(ErrorCode::LogCorrupt));
 }
 
 #[test]
@@ -961,7 +1454,150 @@ fn a_rejected_subscribe_settles_to_nothing() {
     assert!(kept.lock().unwrap().is_empty(), "the rejection is consumed");
 }
 
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+#[test]
+fn a_subscribe_that_fails_to_parse_keeps_the_level_and_clients_count() {
+    use std::sync::{Arc, Mutex, mpsc};
+
+    const SID: &str = "s_aaaaaaaaaaaaaaaa";
+    let held = fakes::TempDir::new("malformed-subscribe");
+    let hub = Arc::new(hub(&held));
+    let relays: Arc<Mutex<Relays>> = Arc::new(Mutex::new(Relays::default()));
+    let current = json!({"id":"c_1", "command":"subscribe", "args":{"level":"summary"}})
+        .as_object()
+        .unwrap()
+        .clone();
+    let malformed = json!({
+        "id":"c_2", "command":"subscribe", "args":{"level":"full", "extra":1}
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    assert_eq!(
+        subscribe_level(&malformed),
+        None,
+        "unknown args reject the level parse"
+    );
+
+    let (session, mut fake_session) = UnixStream::pair().unwrap();
+    fake_session
+        .set_read_timeout(Some(MUST_SUCCEED_WITHIN))
+        .unwrap();
+    let session_writer = session.try_clone().unwrap();
+    let (client_writer, client_reader) = UnixStream::pair().unwrap();
+    client_reader
+        .set_read_timeout(Some(MUST_SUCCEED_WITHIN))
+        .unwrap();
+    let client_writer = Arc::new(Mutex::new(client_writer));
+    let kept: Kept = Arc::new(Mutex::new(Vec::new()));
+    let replayed = Replayed::default();
+    let (release_live_tx, release_live_rx) = mpsc::channel();
+    let (live_done_tx, live_done_rx) = mpsc::channel();
+    let live_thread = std::thread::Builder::new()
+        .name("hub-relay-live-marker".to_owned())
+        .spawn(move || {
+            if release_live_rx.recv().is_ok() {
+                live_done_tx.send(()).unwrap_or(());
+            }
+        })
+        .unwrap();
+    let epoch = {
+        let mut held = crate::connection::lock(&relays);
+        let epoch = held.mint();
+        held.subscribed.push((SID.to_owned(), current.clone()));
+        held.entries.push(Relay {
+            session: SID.to_owned(),
+            epoch,
+            writer: session_writer,
+            kept: Arc::clone(&kept),
+            replayed: Arc::clone(&replayed),
+            thread: Some(live_thread),
+            retiring: None,
+            target: RelayTarget::LiveUnreadable,
+        });
+        epoch
+    };
+
+    let mut status = crate::fake::status("n", "/w", "idle", None);
+    status["clients"] = json!(0);
+    fake_session
+        .write_all(crate::fake::status_line(SID, &status).as_bytes())
+        .unwrap();
+    let id = CommandId("c_2".to_owned());
+    route(
+        &id,
+        SID,
+        malformed.clone(),
+        &hub,
+        &client_writer,
+        &relays,
+        None,
+        false,
+        None,
+    );
+    let mut sent = String::new();
+    BufReader::new(fake_session.try_clone().unwrap())
+        .read_line(&mut sent)
+        .unwrap();
+    let sent: Value = serde_json::from_str(sent.trim_end()).unwrap();
+    assert_eq!(sent["args"], json!({"level":"full", "extra":1}));
+
+    release_live_tx.send(()).unwrap();
+    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&live_done_rx, "the relay liveness marker");
+    let relay_thread = start_relay_thread(
+        SID,
+        epoch,
+        session,
+        Arc::clone(&hub),
+        Arc::clone(&client_writer),
+        Arc::clone(&relays),
+        kept,
+    );
+    let rejected = json!({
+        "kind":"command_rejected",
+        "payload":{"command_id":"c_2", "code":"invalid_arguments", "message":"m"}
+    });
+    fake_session
+        .write_all(format!("{rejected}\n").as_bytes())
+        .unwrap();
+    drop(fake_session);
+    join_within_deadline(relay_thread);
+    drop(client_writer);
+
+    let mut output = String::new();
+    BufReader::new(client_reader)
+        .read_to_string(&mut output)
+        .unwrap();
+    let lines: Vec<Value> = output
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let statuses: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["kind"] == "session_status")
+        .collect();
+    assert_eq!(statuses.len(), 1, "the existing status remains: {lines:?}");
+    assert_eq!(statuses[0]["payload"]["clients"], 0);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["kind"] == "clients")
+            .count(),
+        0,
+        "a rejected full subscribe adds no counted client: {lines:?}"
+    );
+    assert!(lines.iter().any(|line| {
+        line["kind"] == "command_rejected"
+            && line["payload"]["command_id"] == "c_2"
+            && line["payload"]["code"] == "invalid_arguments"
+    }));
+    assert_eq!(
+        crate::connection::lock(&relays).subscription(SID),
+        Some(current),
+        "the rejected subscribe leaves the summary level kept"
+    );
+}
+
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
 #[test]
 fn a_relay_without_a_thread_is_recovered_with_its_queue_first() {
     use std::io::{BufRead, BufReader};
@@ -1352,8 +1988,8 @@ fn a_failed_transfer_leaves_a_dead_relay_that_a_route_recovers() {
     assert_eq!(got[1], ("c_1".into(), "reply".into()));
 }
 
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
-/// `docs/invocation.md:1157`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting, at its end when dead.
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+/// `docs/invocation.md`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting, at its end when dead.
 #[test]
 fn a_recovered_command_never_queues_behind_an_older_relay() {
     use std::io::{BufRead, BufReader};
@@ -1846,8 +2482,8 @@ fn a_transfer_registers_before_the_session_can_answer() {
     );
 }
 
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
-/// `docs/invocation.md:1157`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting, at its end when dead.
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+/// `docs/invocation.md`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting, at its end when dead.
 #[test]
 fn the_acknowledgement_queue_orders_a_retiring_relays_handovers() {
     use std::sync::{Arc, mpsc};
@@ -2090,8 +2726,8 @@ fn forwarding_does_not_wait_for_a_different_epoch_to_retire() {
     assert!(timely, "a different epoch must not hold back this forward");
 }
 
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
-/// `docs/invocation.md:1157`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting, at its end when dead.
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+/// `docs/invocation.md`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting, at its end when dead.
 #[test]
 fn retiring_relays_pass_queues_only_for_their_session_and_epoch() {
     use std::io::Write;
@@ -2279,7 +2915,7 @@ fn passing_an_empty_queue_does_not_finish_its_retiring_relay() {
     let mut read = std::io::BufReader::new(client_peer);
     // Both lines arrive; their relative order is stream order, which no
     // contract row promises (the order promise in
-    // `docs/invocation.md:1106` covers acknowledgements), so the test
+    // `docs/invocation.md`, "What the hub speaks" covers acknowledgements), so the test
     // accepts either order.
     let mut first = String::new();
     read.read_line(&mut first).unwrap();
@@ -2357,7 +2993,7 @@ fn a_relay_end_drops_sent_commands_and_clears_only_unsent_commands() {
         .expect("the relay end drains and clears its queue");
     join_within_deadline(thread);
 
-    // `docs/invocation.md:1158`, "What the hub speaks": the relay ends with
+    // `docs/invocation.md`, "What the hub speaks": the relay ends with
     // no entry left, so its two queued commands drop without an answer.
     assert!(matches!(passed, crate::retire::PassOn::Dropped(2)));
     assert!(kept.lock().unwrap().is_empty());
@@ -2417,7 +3053,7 @@ fn a_relay_drops_unknown_acknowledgements_but_forwards_its_own() {
         .write_all(b"{\"kind\":\"command_accepted\",\"payload\":{\"command_id\":\"c_known\"}}\n")
         .unwrap();
     session_peer.flush().unwrap();
-    // `docs/invocation.md:1106`, "Commands keep their order": the
+    // `docs/invocation.md`, "What the hub speaks": the
     // session's acknowledgements come back in the order it sends them,
     // so a forwarded unknown acknowledgement would be the first line:
     // the first line is the known one. The read keeps the 10 s socket
@@ -2469,8 +3105,8 @@ fn a_transfer_does_not_use_another_sessions_live_relay() {
     assert!(replayed.lock().unwrap().is_empty());
 }
 
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
-/// `docs/invocation.md:1155`, "What the hub speaks": the relay's thread never starts, or its admission is refused, after the write — one `command_rejected` with the refusal's code.
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+/// `docs/invocation.md`, "What the hub speaks": the relay's thread never starts, or its admission is refused, after the write — one `command_rejected` with the refusal's code.
 #[test]
 fn the_relay_parses_each_session_line_once() {
     use std::io::{BufRead, BufReader, Write};
@@ -2776,7 +3412,7 @@ fn stage_command(order: &crate::retire::AckOrder, from: crate::relay::CommandSta
     );
 }
 
-/// `docs/invocation.md:1136-1161`, "What the hub speaks": only the move
+/// `docs/invocation.md`, "What the hub speaks": only the move
 /// into `Rerouted` claims a command's one permitted re-route, and only
 /// from `Written`. Every other second claim, every move out of a terminal
 /// state, and every move for an unrecorded command is refused, and a
@@ -2848,7 +3484,7 @@ fn transition_allows_each_documented_move_and_refuses_the_rest() {
     }
 }
 
-/// `docs/invocation.md:1134-1161`, "What the hub speaks" (`docs/code-quality/lints.md:20-22`):
+/// `docs/invocation.md`, "What the hub speaks" (`docs/code-quality/lints.md`, "Tools enforce the rules"):
 /// the relayed-command state table mirrors `CommandState` and the transition
 /// API, so a test fails when the two differ. Every state is named in the
 /// table, every bare move the table documents is allowed by
@@ -3164,7 +3800,7 @@ fn rejection(id: &str, code: &str) -> Value {
     json!({"kind": "command_rejected", "payload": {"command_id": id, "code": code, "message": "m"}})
 }
 
-/// `docs/invocation.md:1152`, "What the hub speaks" (#2054): after a clean exit the hub treats a sent, unanswered command as a `closing` answer and delivers it to the resumed session, once, in read order.
+/// `docs/invocation.md`, "What the hub speaks" (#2054): after a clean exit the hub treats a sent, unanswered command as a `closing` answer and delivers it to the resumed session, once, in read order.
 #[test]
 fn a_clean_exit_re_routes_a_sent_unanswered_command_once() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1"], &[]);
@@ -3205,7 +3841,7 @@ fn a_queue_pump_reroute_rechecks_the_connection_attribution() {
     );
 }
 
-/// `docs/invocation.md:1152`, "What the hub speaks" (#2054): a command is delivered once; a second unanswered end is rejected `closing` instead of routed again.
+/// `docs/invocation.md`, "What the hub speaks" (#2054): a command is delivered once; a second unanswered end is rejected `closing` instead of routed again.
 #[test]
 fn a_command_already_handed_once_is_rejected_closing_by_the_drain() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1"], &[]);
@@ -3232,10 +3868,10 @@ fn a_command_already_handed_once_is_rejected_closing_by_the_drain() {
     );
 }
 
-/// `docs/invocation.md:1152`, "What the hub speaks": a command already
+/// `docs/invocation.md`, "What the hub speaks": a command already
 /// rerouted once keeps its `Rerouted` claim through the resumed session's
 /// write, so a second clean exit without an answer is rejected `closing`
-/// instead of delivered again (`docs/invocation.md:1161`).
+/// instead of delivered again (`docs/invocation.md`, "What the hub speaks").
 #[test]
 fn a_second_exit_after_a_resumed_write_is_rejected_closing() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1"], &[]);
@@ -3286,7 +3922,7 @@ fn a_second_exit_after_a_resumed_write_is_rejected_closing() {
     );
 }
 
-/// `docs/invocation.md:1161`, "What the hub speaks": a `Partial` candidate
+/// `docs/invocation.md`, "What the hub speaks": a `Partial` candidate
 /// reported after the `Written -> Rerouted` claim is refused, so the
 /// canonical state stays `Rerouted`; the wire answer is the same `closing`
 /// rejection a second clean exit earns.
@@ -3319,9 +3955,9 @@ fn a_partial_report_after_reroute_keeps_the_canonical_claim() {
     assert!(ended.received_ids().is_empty(), "nothing is delivered");
 }
 
-/// `docs/invocation.md:1145`, "What the hub speaks": a `Written` command the
+/// `docs/invocation.md`, "What the hub speaks": a `Written` command the
 /// session answers accepted finishes `Answered` with the acknowledgement;
-/// `docs/invocation.md:1160`: a `Rerouted` command the resumed session
+/// `docs/invocation.md`, "What the hub speaks": a `Rerouted` command the resumed session
 /// answers finishes `Answered` with the acknowledgement. An accepted
 /// acknowledgement that consumes the kept attempt while it is still
 /// `Written` is forwarded even when a later flush-failure candidate reports
@@ -3620,25 +4256,24 @@ fn join_route(thread: std::thread::JoinHandle<()>, what: &str) {
     );
 }
 
-/// `docs/invocation.md:1148`, "What the hub speaks": a `closing` answer
-/// `docs/invocation.md:1147`, "What the hub speaks": a post-exit `closing`
-/// confirms `Written` from `Read`, `Queued` or `Writing`; `docs/invocation.md:1148`
+/// `docs/invocation.md`, "What the hub speaks": a `closing` answer
+/// `docs/invocation.md`, "What the hub speaks": a post-exit `closing`
+/// confirms `Written` from `Read`, `Queued` or `Writing`; `docs/invocation.md`, "What the hub speaks"
 /// then claims the one `Rerouted`, suppressing the old answer and delivering
-/// once to the resumed session (`docs/invocation.md:1106`, "Commands keep
-/// their order"). `docs/invocation.md:1142` answers a write cut after the
+/// once to the resumed session (`docs/invocation.md`, "What the hub speaks"). `docs/invocation.md`, "What the hub speaks" answers a write cut after the
 /// session may have read a byte (`#3619`, `#3616`) with one `indeterminate`,
-/// never delivered again. `docs/invocation.md:1151` answers a session-read
+/// never delivered again. `docs/invocation.md`, "What the hub speaks" answers a session-read
 /// command in the exit window (`#3279`, `#3326`) exactly once before shutdown.
-/// `docs/invocation.md:1145` answers a command the session read while closing
-/// (`#3491`, `#3534`) with its own `closing`, never stranded. `docs/invocation.md:1183`
+/// `docs/invocation.md`, "What the hub speaks" answers a command the session read while closing
+/// (`#3491`, `#3534`) with its own `closing`, never stranded. `docs/invocation.md`, "What the hub speaks"
 /// completes no command when the connection ends before `hub_hello`
-/// (`#1662`, `#2094`). `docs/invocation.md:1152` reroutes a sent, unanswered
+/// (`#1662`, `#2094`). `docs/invocation.md`, "What the hub speaks" reroutes a sent, unanswered
 /// command after a clean exit (`#2054`) once, in read order.
 /// Ticket #3665 Fix step 3: one crate-level test enumerates pause points
 /// across write, line-feed, exit, resume and the close grace through existing
 /// test-only seams, asserting exactly one answer per command read on every
 /// path. `#3565`'s interleaving stays in `rewind_tests.rs`
-/// (`a_failed_old_exit_retry_is_never_repeated`, `docs/invocation.md:1179`).
+/// (`a_failed_old_exit_retry_is_never_repeated`, `docs/invocation.md`, "What the hub speaks").
 /// No production hook is added.
 #[test]
 fn ticket_3665_enumerates_pause_points_with_exactly_one_answer() {
@@ -3907,7 +4542,7 @@ fn clean_exit_reroutes_sent_command_once() {
     );
 }
 
-/// `docs/invocation.md:1145`, "What the hub speaks": a rejected answer
+/// `docs/invocation.md`, "What the hub speaks": a rejected answer
 /// consumes the in-flight `Writing` attempt and settles to nothing to
 /// forward, so the ordered forward writes the session's original rejection
 /// to the client; a late write result is refused as unknown, so the
@@ -3982,11 +4617,11 @@ fn a_rejected_answer_consumes_an_in_flight_write() {
     );
 }
 
-/// `docs/invocation.md:1141`, "What the hub speaks": a write that accepts
+/// `docs/invocation.md`, "What the hub speaks": a write that accepts
 /// nothing reports `Queued` when no acknowledgement got there first. The
 /// relay's end passes the queued command to the resumed session, whose
 /// accepted answer is the client's one acknowledgement
-/// (`docs/invocation.md:1145`).
+/// (`docs/invocation.md`, "What the hub speaks").
 #[test]
 fn a_failed_write_before_the_acknowledgement_keeps_the_command_queued() {
     let mut harness = LiveWrite::start("rwf", false);
@@ -4026,7 +4661,7 @@ fn a_failed_write_before_the_acknowledgement_keeps_the_command_queued() {
     assert_eq!(line["payload"]["command_id"], "c_1", "{line}");
 }
 
-/// `docs/invocation.md:1149`, "What the hub speaks" (#2054): a command is delivered once; a `closing` answer to it after it already rerouted once is rejected `closing`, never routed again.
+/// `docs/invocation.md`, "What the hub speaks" (#2054): a command is delivered once; a `closing` answer to it after it already rerouted once is rejected `closing`, never routed again.
 #[test]
 fn a_closing_answer_for_a_command_handed_once_is_forwarded_not_routed() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1"], &[]);
@@ -4044,7 +4679,7 @@ fn a_closing_answer_for_a_command_handed_once_is_forwarded_not_routed() {
     assert!(ended.received_ids().is_empty(), "nothing is delivered");
 }
 
-/// `docs/invocation.md:1148`, "What the hub speaks" (#2054): after a clean exit the hub treats a sent, unanswered command as a `closing` answer and delivers it to the resumed session, once, in read order.
+/// `docs/invocation.md`, "What the hub speaks" (#2054): after a clean exit the hub treats a sent, unanswered command as a `closing` answer and delivers it to the resumed session, once, in read order.
 #[test]
 fn a_closing_answer_the_first_time_is_routed_to_the_resumed_session() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1"], &[]);
@@ -4056,10 +4691,10 @@ fn a_closing_answer_the_first_time_is_routed_to_the_resumed_session() {
     ended.close_session();
 }
 
-/// `docs/invocation.md:1176`, "Lifecycle": after a crash each sent, unanswered command gets one `indeterminate` and is never delivered again, and queued commands pass on.
-/// `docs/invocation.md:1153`, "What the hub speaks": a command the session crashes without answering is rejected `indeterminate` and never delivered again.
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
-/// `docs/invocation.md:1157`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting.
+/// `docs/invocation.md`, "What the hub speaks": after a crash each sent, unanswered command gets one `indeterminate` and is never delivered again, and queued commands pass on.
+/// `docs/invocation.md`, "What the hub speaks": a command the session crashes without answering is rejected `indeterminate` and never delivered again.
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+/// `docs/invocation.md`, "What the hub speaks": the retiring relay passes a queued command on after the handover ahead is answered when exiting.
 #[test]
 fn a_crash_rejects_each_sent_command_indeterminate_and_passes_the_unsent_on() {
     let (popped_tx, popped_rx) = std::sync::mpsc::channel();
@@ -4094,10 +4729,10 @@ fn a_crash_rejects_each_sent_command_indeterminate_and_passes_the_unsent_on() {
     );
 }
 
-/// `docs/invocation.md:568`, "Lifecycle", "`rewind` starts a new session process": the session being rewound closes with `rewound` while it still holds its lock, and the hub starts the new one.
-/// `docs/invocation.md:1154`, "What the hub speaks": a command the session is rewound or moved without answering is dropped, already answered at the rewind.
-/// `docs/invocation.md:1157`, "What the hub speaks": the retiring relay passes the unsent queued command on.
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+/// `docs/invocation.md`, "Lifecycle": the session being rewound closes with `rewound` while it still holds its lock, and the hub starts the new one.
+/// `docs/invocation.md`, "What the hub speaks": a command the session is rewound or moved without answering is dropped, already answered at the rewind.
+/// `docs/invocation.md`, "What the hub speaks": the retiring relay passes the unsent queued command on.
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
 #[test]
 fn after_a_rewind_a_sent_command_gets_no_line_and_only_unsent_ones_pass_on() {
     let mut ended = Ended::start("rewound", true, &["c_1"], &["c_2"]);
@@ -4115,7 +4750,7 @@ fn after_a_rewind_a_sent_command_gets_no_line_and_only_unsent_ones_pass_on() {
     assert_eq!(ended.order.session_for("c_1"), None, "c_1 left the queue");
 }
 
-/// `docs/invocation.md:1156`, "What the hub speaks": the client disconnects, so every kept command drops with nothing delivered and nothing resumed.
+/// `docs/invocation.md`, "What the hub speaks": the client disconnects, so every kept command drops with nothing delivered and nothing resumed.
 #[test]
 fn a_gone_entry_with_an_exited_log_drops_everything_and_routes_nothing() {
     let (dropped_tx, dropped_rx) = std::sync::mpsc::channel();
@@ -4123,7 +4758,7 @@ fn a_gone_entry_with_an_exited_log_drops_everything_and_routes_nothing() {
     *crate::connection::lock(&ended.hub.on_pass_on) = Some(Box::new(move |passed| {
         dropped_tx.send(passed).unwrap_or(());
     }));
-    // `docs/invocation.md:1156`, "Lifecycle": a disconnected client gets
+    // `docs/invocation.md`, "What the hub speaks": a disconnected client gets
     // no `indeterminate` answer; the partly written command is dropped too.
     ended.order.enqueue(END_SID, &CommandId("c_p".to_owned()));
     lock(&ended.kept).push((
@@ -4155,7 +4790,7 @@ fn a_gone_entry_with_an_exited_log_drops_everything_and_routes_nothing() {
     assert!(ended.kept.lock().unwrap().is_empty());
 }
 
-/// `docs/invocation.md:1156`, "What the hub speaks": the client disconnects, so its `Written` command drops with nothing delivered and nothing resumed.
+/// `docs/invocation.md`, "What the hub speaks": the client disconnects, so its `Written` command drops with nothing delivered and nothing resumed.
 #[test]
 fn a_client_that_is_gone_while_its_entry_remains_gets_nothing_re_routed() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1"], &[]);
@@ -4173,9 +4808,9 @@ fn a_client_that_is_gone_while_its_entry_remains_gets_nothing_re_routed() {
     assert_eq!(ended.order.session_for("c_1"), None);
 }
 
-/// `docs/invocation.md:1148`, "What the hub speaks": a `closing` answer after the exited window reroutes the command, delivered once to the resumed session.
-/// `docs/invocation.md:1177`, "Lifecycle": once the log ends in `fiber_exited`, each sent, unanswered command goes once to the resumed session, in read order.
-/// `docs/invocation.md:1106`, "What the hub speaks", "Commands keep their order": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
+/// `docs/invocation.md`, "What the hub speaks": a `closing` answer after the exited window reroutes the command, delivered once to the resumed session.
+/// `docs/invocation.md`, "What the hub speaks": once the log ends in `fiber_exited`, each sent, unanswered command goes once to the resumed session, in read order.
+/// `docs/invocation.md`, "What the hub speaks": the hub passes one connection's commands to a session in the order it read them, and the acknowledgements come back in that order.
 #[test]
 fn a_relay_that_saw_the_exited_window_is_clean_even_when_the_log_moved_on() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1", "c_2"], &[]);
@@ -4203,7 +4838,7 @@ fn a_relay_that_saw_the_exited_window_is_clean_even_when_the_log_moved_on() {
     assert_eq!(ended.received_ids(), ["c_1", "c_2"]);
 }
 
-/// `docs/invocation.md:1150`, "What the hub speaks": the session answers a command still running `indeterminate`, so the rejection is forwarded and the command is never replayed.
+/// `docs/invocation.md`, "What the hub speaks": the session answers a command still running `indeterminate`, so the rejection is forwarded and the command is never replayed.
 #[test]
 fn an_indeterminate_answer_from_the_session_is_forwarded_and_never_routed() {
     let mut ended = Ended::start("fiber_exited", true, &["c_1"], &[]);
@@ -4215,13 +4850,13 @@ fn an_indeterminate_answer_from_the_session_is_forwarded_and_never_routed() {
     assert!(ended.received_ids().is_empty(), "nothing is delivered");
 }
 
-/// `docs/invocation.md:1142`, "What the hub speaks" (#3616): a command whose
+/// `docs/invocation.md`, "What the hub speaks" (#3616): a command whose
 /// write fails after the session may have read a byte — a whole JSON body
 /// without its line feed counts — is answered `indeterminate` and never
 /// delivered again. End-of-file framing delivers the cut body as a final
 /// line, so the session answers it, and the hub suppresses that answer:
 /// the client gets exactly one `indeterminate` answer, and the command is
-/// never routed again (`docs/invocation.md:1159`).
+/// never routed again (`docs/invocation.md`, "What the hub speaks").
 #[test]
 fn a_reply_cut_before_its_line_feed_is_answered_indeterminate_once() {
     const SID: &str = "s_0123456789abcdef";
@@ -4352,7 +4987,7 @@ fn a_reply_cut_before_its_line_feed_is_answered_indeterminate_once() {
     drop(park_tx);
 }
 
-/// `docs/invocation.md:1145`, "What the hub speaks" (#3491, #3534): a command the session
+/// `docs/invocation.md`, "What the hub speaks" (#3491, #3534): a command the session
 /// read while closing is answered `closing`, never stranded and never
 /// `indeterminate`. Without the exited window the hub forwards the
 /// session's answer as promised instead of routing it again.
@@ -4375,7 +5010,7 @@ fn a_command_read_while_closing_is_answered_closing_not_stranded() {
     assert!(ended.kept.lock().unwrap().is_empty());
 }
 
-/// `docs/invocation.md:1151`, "What the hub speaks", "Commands keep their order"
+/// `docs/invocation.md`, "What the hub speaks"
 /// (#3279, #3326): a session-read command in the exit window gets exactly
 /// one answer before shutdown. The session's accept is forwarded, and the
 /// relay's end routes nothing, resumes nothing and refuses nothing.
@@ -4397,7 +5032,7 @@ fn a_session_read_command_in_the_exit_window_is_answered_exactly_once() {
     assert!(ended.kept.lock().unwrap().is_empty());
 }
 
-/// `docs/invocation.md:1183`, "What the hub speaks" (#1662, #2094): a
+/// `docs/invocation.md`, "What the hub speaks" (#1662, #2094): a
 /// connection that ends before `hub_hello` is a connect retry, never a
 /// completed relayed command. While the hub is exiting, the accept is
 /// dropped unanswered: the peer reads EOF with no line before it.
@@ -4765,7 +5400,7 @@ fn a_spawn_failure_answers_the_written_command() {
     assert_eq!(order.session_for("c_unspawned"), None);
 }
 
-/// `docs/invocation.md:1141-1142`, "What the hub speaks": `attach_inner`'s
+/// `docs/invocation.md`, "What the hub speaks": `attach_inner`'s
 /// pending-command write classifies its failure once. A write that accepted
 /// nothing stays unsent (`Queued`, attach goes stale for a resume and
 /// retry); a write that accepted bytes may have reached the session
@@ -4969,12 +5604,12 @@ fn the_command_writer_counts_accepted_bytes_before_its_failure() {
     );
 }
 
-/// `docs/invocation.md:1142`, "What the hub speaks": a command the hub had
+/// `docs/invocation.md`, "What the hub speaks": a command the hub had
 /// started writing to the session when the write failed may have been
 /// read, so it is rejected `indeterminate` however the session ends, and
 /// is never delivered again. Any answer the session sends for the cut
 /// command is suspect, so the hub suppresses it and settles one
-/// `indeterminate` answer instead (`docs/invocation.md:1159`).
+/// `indeterminate` answer instead (`docs/invocation.md`, "What the hub speaks").
 #[test]
 fn a_closing_answer_for_a_partly_written_command_is_suppressed_for_indeterminate() {
     let held = fakes::TempDir::new("rs");
@@ -5017,11 +5652,11 @@ fn parse_typed_rejects_wrong_typed_payload_values_like_the_full_parse() {
 /// the relay answers the start's own code, and the redirect at the
 /// socket's end still finds the level, so `follow` retries the recorded
 /// child once.
-/// `docs/invocation.md:1155`, "What the hub speaks": a refused admission after
+/// `docs/invocation.md`, "What the hub speaks": a refused admission after
 /// the write is answered with the refusal's code and never written again.
-/// `docs/invocation.md:467`, "What each command does": the kept subscription
+/// `docs/invocation.md`, "What each command does": the kept subscription
 /// level survives the refusal.
-/// `docs/invocation.md:1179`, "What the hub speaks": the recorded child is
+/// `docs/invocation.md`, "What the hub speaks": the recorded child is
 /// retried once when the old process exits, at most one attempt.
 #[test]
 fn a_failed_change_workspace_start_keeps_the_old_subscription_for_the_retry() {

@@ -542,15 +542,11 @@ fn unknown_model(argument: &str) -> String {
 /// A role's credential label as configured now: the object's string
 /// `credential`, whatever its `model` is. `None` for a string role, an
 /// object without one, a non-string `credential`, or a non-role argument.
-/// A repository's role names no credential: its winning source is the
-/// repository layer, and its `credential` is ignored, so it reads as
-/// `None` too (`docs/configuration.md`, "Keys").
+/// A repository's role names no credential: layer checking removes that
+/// member, while other layers may supply one (`docs/configuration.md`, "Keys").
 fn role_credential(config: &config::Config, name: &str) -> Option<String> {
     let key = format!("roles.{}", config::path::display(&[name.to_owned()]));
-    let (value, source) = config.get(&key, None)?;
-    if matches!(source, config::Source::Repository(_)) {
-        return None;
-    }
+    let (value, _) = config.get(&key, None)?;
     value.get("credential")?.as_str().map(str::to_owned)
 }
 
@@ -963,6 +959,7 @@ fn command(fiber: &Path, launched: &jobs::Launched) -> Command {
     };
     let mut command = Command::new(fiber);
     command.args(args.to_argv());
+    command.env("FIBER_SESSION_ID", launched.session_id.0.as_str());
     command
 }
 
@@ -1189,7 +1186,12 @@ fn delegate_sessions(home: &Path, workspace: &Path, id: &SessionId) -> Result<Pa
         None => {
             if let Some((key, dir)) = log::find_logged_session(home, id) {
                 if log::started_first(&dir).is_ok_and(|started| {
-                    started.workspace.as_deref() == Some(workspace.to_string_lossy().as_ref())
+                    started.workspace.as_deref().is_some_and(|recorded| {
+                        crate::workspace_match::recorded_workspace_matches(
+                            recorded,
+                            &workspace.to_string_lossy(),
+                        )
+                    })
                 }) {
                     return dir
                         .parent()

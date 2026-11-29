@@ -30,6 +30,52 @@ use support::group::alive;
 #[path = "../../tests/support/sandbox_home.rs"]
 mod sandbox_home;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn confined_child_receives_its_explicit_session_id() {
+    let dir = fakes::TempDir::new("fiber-confined-session-id");
+    let session_id = contract::SessionId("s_0123456789abcdef".into());
+    let ran = super::execute_confined_with_session(
+        std::path::Path::new("/bin/sh"),
+        "printf '%s\\n' \"$FIBER_SESSION_ID\"",
+        dir.path(),
+        Some(Duration::from_secs(10)),
+        FakeClock::new().as_ref(),
+        &CancelToken::new(),
+        &Recorder::default(),
+        MovePolicy::Stay,
+        None,
+        None,
+        None,
+        alive,
+        std::path::Path::new("ps"),
+        "(version 1)\n(allow default)",
+        &[],
+        Some(&session_id),
+    )
+    .unwrap();
+    let super::Ran::Finished(finished, _) = ran else {
+        panic!("confined echo should finish in the foreground");
+    };
+    let super::Kept::Whole(bytes) = finished.output else {
+        panic!("short confined output should stay in memory");
+    };
+    assert_eq!(bytes, b"s_0123456789abcdef\n");
+}
+
+#[test]
+fn session_id_pair_names_the_session_variable() {
+    let id = contract::SessionId("s_0123456789abcdef".into());
+    assert_eq!(
+        super::session_id_pair(Some(&id)),
+        Some((
+            "FIBER_SESSION_ID".to_owned(),
+            "s_0123456789abcdef".to_owned()
+        ))
+    );
+    assert_eq!(super::session_id_pair(None), None);
+}
+
 #[test]
 fn bump_advances_the_sequence() {
     let mut inner = Inner::default();
@@ -1744,7 +1790,7 @@ fn a_successful_empty_listing_finishes_foreground_when_alive_probe_lags() {
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute_inner(
+        let ran = super::execute_inner_with_session(
             std::path::Path::new("/bin/sh"),
             "true",
             &work,
@@ -1758,6 +1804,7 @@ fn a_successful_empty_listing_finishes_foreground_when_alive_probe_lags() {
             None,
             &sandbox,
             &work,
+            None,
             None,
             always_alive,
             &ps,
@@ -1973,7 +2020,7 @@ fn cancel_or_timeout_during_member_listing_wins_before_transfer() {
                     deny_read: Vec::new(),
                     fiber_home: std::path::PathBuf::new(),
                 };
-                let ran = super::execute_inner(
+                let ran = super::execute_inner_with_session(
                     std::path::Path::new("/bin/sh"),
                     "true",
                     &work,
@@ -1987,6 +2034,7 @@ fn cancel_or_timeout_during_member_listing_wins_before_transfer() {
                     None,
                     &sandbox,
                     &work,
+                    None,
                     None,
                     always_alive,
                     &ps,
@@ -2284,7 +2332,7 @@ fn sandbox_install_failure_aborts_spawn_without_running() {
     let marker = work.join("marker");
     let (_home, sandbox) = sandbox_settings_for_test();
     let command = format!("touch {} && echo hi", marker.display());
-    let result = super::execute_inner(
+    let result = super::execute_inner_with_session(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2298,6 +2346,7 @@ fn sandbox_install_failure_aborts_spawn_without_running() {
         None,
         &sandbox,
         &work,
+        None,
         None,
         always_alive,
         &ps,

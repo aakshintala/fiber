@@ -168,6 +168,7 @@ pub(super) fn execute(
     settings: &super::sandbox::Settings,
     workspace: &Path,
     protection: Option<&ProtectedPaths>,
+    session_id: Option<&contract::SessionId>,
 ) -> io::Result<Ran> {
     let guard = command::acquire_protection(settings, workspace, protection)?;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -180,14 +181,18 @@ pub(super) fn execute(
         program: program.to_path_buf(),
         args: vec!["-c".into(), command.into()],
         cwd: workdir.to_path_buf(),
-        env: matches
-            .map(|path| {
-                vec![(
-                    crate::search::matches::MATCHES_ENV.into(),
-                    path.to_string_lossy().into_owned(),
-                )]
-            })
-            .unwrap_or_default(),
+        env: {
+            let mut env = matches
+                .map(|path| {
+                    vec![(
+                        crate::search::matches::MATCHES_ENV.into(),
+                        path.to_string_lossy().into_owned(),
+                    )]
+                })
+                .unwrap_or_default();
+            env.extend(command::session_id_pair(session_id));
+            env
+        },
         stdin: command::spawn_stdin(policy),
         timeout_ms: timeout.map(|time| u64::try_from(time.as_millis()).unwrap_or(u64::MAX)),
         output_cap: OUTPUT_CAP,

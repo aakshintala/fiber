@@ -1248,7 +1248,10 @@ answers each command it read exactly once. `Exited`: its log ends in
   exit and sends no `stream_closed`. A session that crashes and is resumed by
   another client before the hub checks its socket can give the client
   `stream_closed` for the session that ended; the client subscribes again and
-  no line repeats.
+  no line repeats. When a delegate exits before its fold reaches `last_seq`,
+  the hub sends the rest of the fold from the run's log. An unreadable log, a
+  gap before `last_seq`, or a log that ends before `last_seq` sends the readable
+  prefix, then `stream_closed`.
 - **A command without one is for the hub.** These are the hub's commands:
 
 | Hub command | `args` | What it does |
@@ -1538,6 +1541,10 @@ bare one, and a hub a terminal started inherits that terminal's.
   `fiber hub refresh` rebuilds the hub's environment.
 - **A delegate gets its parent's environment**, and a session started by
   `fiber ask` gets its caller's.
+- **Every command a session's tools run for it—shell calls, background and
+  detached jobs, and monitors—gets `FIBER_SESSION_ID` set to that session's
+  id, replacing any inherited value.** A delegate's tools get the delegate's
+  own id.
 - **Fiber reads no per-directory environment**, such as direnv's `.envrc`.
   A tool that reads its own per-directory file, such as Bazel's `.bazelrc`,
   works unchanged, because a command runs in its working directory.

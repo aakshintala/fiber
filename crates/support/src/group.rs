@@ -110,31 +110,54 @@ pub fn start_time(pid: u32) -> Option<u64> {
 #[cfg_attr(false, mutants::skip)]
 #[allow(
     unsafe_code,
-    reason = "proc_pidinfo reads one caller-sized proc_bsdinfo for the checked pid and fixed flavor"
+    reason = "sysctl KERN_PROC_PID reads the leading timeval into a caller-sized process-info buffer"
 )]
 fn macos_start_time(pid: u32) -> Option<u64> {
     let pid = libc::c_int::try_from(pid).ok()?;
-    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
-    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
-    // SAFETY: pid converts losslessly, the flavor and zero argument select
-    // bsd info, and info with size is one whole structure the kernel fills.
-    let read = unsafe {
-        libc::proc_pidinfo(
-            pid,
-            libc::PROC_PIDTBSDINFO,
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    let mib_len = libc::c_uint::try_from(mib.len()).ok()?;
+    let mut size = 0;
+    // SAFETY: the four-int MIB selects one pid; a null output buffer is the
+    // sysctl size query, and `size` is writable. The returned kinfo_proc
+    // layout is documented by the SDK's sys/sysctl.h and sys/proc.h.
+    let queried = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib_len,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
             0,
-            info.as_mut_ptr().cast::<libc::c_void>(),
-            size,
         )
     };
-    if read != size {
+    if queried != 0 || size == 0 {
         return None;
     }
-    // SAFETY: proc_pidinfo returned exactly the structure's size.
-    let info = unsafe { info.assume_init() };
+
+    let mut buffer = vec![0_u8; size];
+    let mut read_size = buffer.len();
+    // SAFETY: the MIB selects one pid, and the output buffer is writable for
+    // `read_size` bytes. The SDK's sys/proc.h and sys/sysctl.h place
+    // `kp_proc.p_starttime` at offset zero in the returned kinfo_proc.
+    let read = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib_len,
+            buffer.as_mut_ptr().cast::<libc::c_void>(),
+            &mut read_size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if read != 0 || read_size < std::mem::size_of::<libc::timeval>() {
+        return None;
+    }
+    // SAFETY: sysctl returned at least one complete timeval, starting at
+    // offset zero; read_unaligned does not require Vec<u8> alignment.
+    let start = unsafe { std::ptr::read_unaligned(buffer.as_ptr().cast::<libc::timeval>()) };
     Some(compose_start_time(
-        info.pbi_start_tvsec,
-        info.pbi_start_tvusec,
+        u64::try_from(start.tv_sec).ok()?,
+        u64::try_from(start.tv_usec).ok()?,
     ))
 }
 

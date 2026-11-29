@@ -24,7 +24,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use fakes::{ProviderServer, Request, Response, fingerprint};
+use fakes::{ProviderServer, Request, Response, fingerprint, models_dev_url};
+
 use rustix::pty;
 use serde_json::{Value, json};
 use support::{
@@ -45,7 +46,7 @@ impl Setup {
         let root = fakes::TempDir::new("fa");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        support::write_json(
+        write(
             &root.path().join("h/config.json"),
             &json!({"model_lists": {"models_dev": false}}),
         );
@@ -78,19 +79,13 @@ impl Setup {
             "0.0.0",
             None,
         );
-        write(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m"}),
-        );
+        write_home_config(self, &json!({"model": "fake/m"}));
     }
 
     /// Disables retries for the next run: `retry.attempts` 0, so a
     /// retryable failure fails at once, with no backoff to sleep through.
     fn no_retry(&self) {
-        write(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "retry": {"attempts": 0}}),
-        );
+        write_home_config(self, &json!({"model": "fake/m", "retry": {"attempts": 0}}));
     }
 
     /// Runs `fiber` with `args`, `stdin` piped in (closed when `None`) and
@@ -159,12 +154,13 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path().join("w"))
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", home)
             .env("FIBER_TEST_FAKE_KEY", "sk-test")
             .envs(env.iter().copied())
+            .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap())
             .stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -230,6 +226,23 @@ fn assert_fingerprint(request: &Request, header: &str, value: &str) {
 fn write(file: &Path, value: &Value) {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, value.to_string()).unwrap();
+}
+
+fn write_home_config(setup: &Setup, supplied: &Value) {
+    let path = setup.home().join("config.json");
+    let mut config = serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap();
+    config
+        .as_object_mut()
+        .unwrap()
+        .extend(supplied.as_object().unwrap().clone());
+    config.as_object_mut().unwrap().insert(
+        "model_lists".to_owned(),
+        json!({"models_dev": supplied
+            .pointer("/model_lists/models_dev")
+            .cloned()
+            .unwrap_or(Value::Bool(false))}),
+    );
+    write(&path, &config);
 }
 
 /// A pseudo-terminal, opened through rustix's safe calls. The main side
@@ -797,8 +810,8 @@ fn a_failing_credential_command_is_named_by_its_program_alone() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
-    write(
-        &setup.home().join("config.json"),
+    write_home_config(
+        &setup,
         &json!({"model": "fake/m", "providers": {"fake": {"credentials": {"default": {"command": ["false", "sk-in-argument"]}}}}}),
     );
 
@@ -1771,10 +1784,7 @@ fn a_zero_budget_fails_the_turn_before_the_provider_is_called() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "budget": {"usd": 0}}),
-    );
+    write_home_config(&setup, &json!({"model": "fake/m", "budget": {"usd": 0}}));
 
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
@@ -1813,10 +1823,7 @@ fn the_configured_budget_reaches_preamble_built() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "budget": {"usd": 1.5}}),
-    );
+    write_home_config(&setup, &json!({"model": "fake/m", "budget": {"usd": 1.5}}));
 
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
@@ -2392,9 +2399,13 @@ fn an_openrouter_stream_closed_early_records_its_generation_at_once() {
         &setup.package("openrouter", "https://openrouter.ai", &server.url()),
     );
     // The retry's backoff is real time in the binary: kept short.
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "retry": {"initial_delay_ms": 1}}),
+    write_home_config(
+        &setup,
+        &json!({
+            "model": "fake/m",
+            "retry": {"initial_delay_ms": 1},
+            "model_lists": {"models_dev": true}
+        }),
     );
 
     let run = setup.fiber_with_env(
@@ -2511,7 +2522,7 @@ fn openrouter_claude_request(
         setup,
         &setup.package("openrouter", "https://openrouter.ai", &server.url()),
     );
-    write(&setup.home().join("config.json"), &home_config);
+    write_home_config(setup, &home_config);
     if let Some(repo) = repo_config {
         write(
             &setup.root.path().join("w").join(".fiber/config.json"),
@@ -2997,10 +3008,7 @@ fn fixture(setup: &Setup, server: &ProviderServer) {
         &config::Secret::new("k1".into()),
     )
     .unwrap();
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fixture/m1"}),
-    );
+    write_home_config(setup, &json!({"model": "fixture/m1"}));
 }
 
 /// A token expiry far enough ahead that the running binary reads it as
@@ -3282,10 +3290,7 @@ fn a_lua_provider_without_credential_uses_the_stored_key() {
         &config::Secret::new("k-plain".into()),
     )
     .unwrap();
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "plain/m1"}),
-    );
+    write_home_config(&setup, &json!({"model": "plain/m1"}));
 
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
@@ -3352,10 +3357,7 @@ fn a_configured_level_the_model_does_not_declare_logs_one_notice_and_runs() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_thinking(&server);
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "thinking": "max"}),
-    );
+    write_home_config(&setup, &json!({"model": "fake/m", "thinking": "max"}));
 
     let run = setup.run_with_stdin(&["ask", "hi"], None);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -3381,10 +3383,7 @@ fn an_unknown_config_key_logs_one_notice_and_runs() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "frobnicate": 1}),
-    );
+    write_home_config(&setup, &json!({"model": "fake/m", "frobnicate": 1}));
 
     let run = setup.run_with_stdin(&["ask", "hi"], None);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -3435,10 +3434,7 @@ fn config_get_with_an_unknown_key_prints_its_notice_as_one_line() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "frobnicate": 1}),
-    );
+    write_home_config(&setup, &json!({"model": "fake/m", "frobnicate": 1}));
 
     let run = setup.run_with_stdin(&["config", "get", "model"], None);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -3463,9 +3459,21 @@ fn models_with_an_unknown_key_prints_its_notice_as_one_line() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "frobnicate": 1}),
+    write_home_config(&setup, &json!({"model": "fake/m", "frobnicate": 1}));
+
+    let config_value = setup.run_with_stdin(&["config", "get", "model_lists.models_dev"], None);
+    assert_eq!(
+        config_value.code,
+        Some(0),
+        "stderr: {}",
+        config_value.stderr
+    );
+    assert_eq!(
+        config_value.stdout,
+        format!(
+            "false from {}\n",
+            setup.home().join("config.json").display()
+        )
     );
 
     let run = setup.run_with_stdin(&["models"], None);
@@ -3485,10 +3493,7 @@ fn login_with_an_unknown_key_prints_its_notice_first() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "frobnicate": 1}),
-    );
+    write_home_config(&setup, &json!({"model": "fake/m", "frobnicate": 1}));
 
     let run = setup.run_with_stdin(&["login", "fake"], Some("sk-test-login\n"));
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -3534,10 +3539,7 @@ fn inline_extension(
         "0.0.0",
         None,
     );
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": format!("{name}/m1")}),
-    );
+    write_home_config(setup, &json!({"model": format!("{name}/m1")}));
 }
 
 #[test]
@@ -3784,7 +3786,7 @@ fn provider_with(
         "0.0.0",
         None,
     );
-    write(&setup.home().join("config.json"), global);
+    write_home_config(setup, global);
 }
 
 /// Writes `config` as the per-project `config.json` for the workspace:
@@ -3831,10 +3833,7 @@ fn a_run_flag_model_wins_over_every_file() {
 
     // The files are read: with every one naming a model that resolves
     // nowhere, the run without `-c` fails before any session.
-    write(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/nope"}),
-    );
+    write_home_config(&setup, &json!({"model": "fake/nope"}));
     write(
         &setup.root.path().join("w").join(".fiber/config.json"),
         &json!({"model": "fake/nope"}),
@@ -4171,10 +4170,11 @@ fn ask_without_key(setup: &Setup, args: &[&str]) -> TextRun {
         .args(args)
         .current_dir(setup.root.path().join("w"))
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.root.path())
         .env("FIBER_HOME", setup.home())
+        .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap())
         .env_remove("FIBER_TEST_FAKE_KEY")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

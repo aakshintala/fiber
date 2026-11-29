@@ -41,6 +41,21 @@ fn setting_login_shell_is_observed() {
     assert_eq!(variables().source, VariablesSource::LoginShell);
 }
 
+#[test]
+fn variables_include_session_id_name_without_value() {
+    let variables = variables();
+    assert!(variables.names.contains(&"FIBER_SESSION_ID".into()));
+}
+
+#[test]
+fn variables_do_not_duplicate_inherited_session_id_name() {
+    let variables = super::variables_from([
+        ("PATH".into(), "/bin".into()),
+        ("FIBER_SESSION_ID".into(), "s_stale".into()),
+    ]);
+    assert_eq!(variables.names, ["FIBER_SESSION_ID".to_owned()]);
+}
+
 /// How long a driven turn may take before the test fails naming the
 /// missing turn end, instead of hanging.
 const TURN_DEADLINE: Duration = Duration::from_secs(10);

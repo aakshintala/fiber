@@ -148,7 +148,7 @@ fn spawn_ask(setup: &Setup, args: &[&str]) -> Ask {
         .args(args)
         .current_dir(setup.workspace())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.home().parent().unwrap())
         .env("FIBER_HOME", setup.home())
@@ -289,18 +289,11 @@ fn start_hub_and_session(
     (hub, client, guard, session, sub)
 }
 
-#[track_caller]
-fn finish(
-    hub: Arc<Mutex<Option<HubProc>>>,
-    client: Socket,
-    guard: SessionGuard,
-    sessions: &[&str],
-    subs: &[&support::Subscribed],
-) {
+fn close_all(client: &Socket, sessions: &[&str], subs: &[&support::Subscribed]) {
     for (n, session) in sessions.iter().enumerate() {
         let id = format!("c_close_{n}");
         client.send(&json!({"id": id, "session_id": session, "command": "close"}).to_string());
-        let closed = recv_answer(&client, &id, "the close acknowledgement");
+        let closed = recv_answer(client, &id, "the close acknowledgement");
         assert_eq!(closed["kind"], "command_accepted", "{closed}");
     }
     // Wait for every session to exit before killing the hub: a close the
@@ -312,7 +305,7 @@ fn finish(
     // One bound per session: a line the fold replayed for its own session
     // never ends the wait, mirroring [`until_after`]'s skip rule, which
     // takes a single subscription and cannot cover every session here.
-    support::until(&client, "the sessions exited", |line| {
+    support::until(client, "the sessions exited", |line| {
         let replayed = line.get("seq").and_then(Value::as_u64).is_some_and(|seq| {
             subs.iter().any(|sub| {
                 sub.session.as_deref() == line.get("session_id").and_then(Value::as_str)
@@ -328,6 +321,17 @@ fn finish(
         }
         remaining.is_empty()
     });
+}
+
+#[track_caller]
+fn finish(
+    hub: Arc<Mutex<Option<HubProc>>>,
+    client: Socket,
+    guard: SessionGuard,
+    sessions: &[&str],
+    subs: &[&support::Subscribed],
+) {
+    close_all(&client, sessions, subs);
     drop(client);
     hub.lock().unwrap().take().unwrap().kill_and_wait();
     guard.wait_gone();
@@ -836,8 +840,8 @@ fn steer_to_a_hub_started_session_is_allowed() {
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     setup.provider(&server);
-    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
-    let (client, _) = connect_hub(&setup, &hub);
+    let hub: Arc<Mutex<Option<support::DetachedHub>>> = Arc::new(Mutex::new(None));
+    let (client, _) = support::connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let first = start_session(&client, &workspace, "first");
@@ -858,13 +862,11 @@ fn steer_to_a_hub_started_session_is_allowed() {
         }),
     );
     assert_eq!(answer["kind"], "command_accepted", "{answer}");
-    finish(
-        hub,
-        client,
-        guard,
-        &[&first, &second],
-        &[&first_sub, &second_sub],
-    );
+    close_all(&client, &[&first, &second], &[&first_sub, &second_sub]);
+    drop(client);
+    support::finish_detached(guard, move || {
+        hub.lock().unwrap().take().unwrap().stop();
+    });
 }
 
 #[test]
@@ -894,8 +896,8 @@ fn question_reply_to_a_hub_started_session_is_allowed() {
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     setup.provider(&server);
-    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
-    let (client, _) = connect_hub(&setup, &hub);
+    let hub: Arc<Mutex<Option<support::DetachedHub>>> = Arc::new(Mutex::new(None));
+    let (client, _) = support::connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let first = start_session(&client, &workspace, "first");
@@ -931,13 +933,11 @@ fn question_reply_to_a_hub_started_session_is_allowed() {
         request_id.as_str(),
         "{resolved:?}"
     );
-    finish(
-        hub,
-        client,
-        guard,
-        &[&first, &second],
-        &[&first_sub, &second_sub],
-    );
+    close_all(&client, &[&first, &second], &[&first_sub, &second_sub]);
+    drop(client);
+    support::finish_detached(guard, move || {
+        hub.lock().unwrap().take().unwrap().stop();
+    });
 }
 
 #[test]
@@ -949,13 +949,15 @@ fn session_message_to_itself_is_delivered() {
     // queued message joins the turn at its next step boundary
     // (`docs/architecture.md`, "One inbox").
     let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen_self = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (seen_self_tx, seen_self_rx) = std::sync::mpsc::channel();
     let server = fakes::ProviderServer::start_responding({
         let asked = Arc::clone(&asked);
-        let seen_self = Arc::clone(&seen_self);
         move |request: &fakes::Request| {
             if String::from_utf8_lossy(&request.body).contains("to myself") {
-                seen_self.store(true, std::sync::atomic::Ordering::SeqCst);
+                assert!(
+                    seen_self_tx.send(()).is_ok(),
+                    "the test awaits the self-message marker"
+                );
                 return hello();
             }
             if asked.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -1028,9 +1030,9 @@ fn session_message_to_itself_is_delivered() {
         server.await_requests(2, setup.deadline),
         "the message starts a turn"
     );
-    assert!(
-        seen_self.load(std::sync::atomic::Ordering::SeqCst),
-        "the self-message reaches the model's next request"
+    setup.deadline.recv_or_fail(
+        &seen_self_rx,
+        "the self-message reaches the model's next request",
     );
     finish(hub, client, guard, &[&session], &[&sub]);
 }
@@ -1070,12 +1072,14 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
     let hold = setup.workspace().join("delegate.hold.fifo");
     fakes::fifo(&hold);
     let hold_arg = hold.to_string_lossy().into_owned();
-    let marked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen_mark = Arc::clone(&marked);
+    let (marked_tx, marked_rx) = std::sync::mpsc::channel();
     let server_child = fakes::ProviderServer::start_responding(move |request: &fakes::Request| {
         let text = String::from_utf8_lossy(&request.body);
         if text.contains(MARK) {
-            seen_mark.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert!(
+                marked_tx.send(()).is_ok(),
+                "the test awaits the delegate marker"
+            );
             return text_reply("d-two-done");
         }
         stream(&[function_call(
@@ -1182,9 +1186,9 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
         server_child.await_requests(2, setup.deadline),
         "the delegate_message steers the delegate"
     );
-    assert!(
-        marked.load(std::sync::atomic::Ordering::SeqCst),
-        "the steered message reaches the delegate's next model call"
+    setup.deadline.recv_or_fail(
+        &marked_rx,
+        "the steered message reaches the delegate's next model call",
     );
     // `now` stops the delegate as a stop does; a graceful close waits out
     // the delegate's far idle exit. The guard reaps the delegate, which
@@ -1235,12 +1239,14 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
     let hold = setup.workspace().join("grandchild.hold.fifo");
     fakes::fifo(&hold);
     let hold_arg = hold.to_string_lossy().into_owned();
-    let marked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen_mark = Arc::clone(&marked);
+    let (marked_tx, marked_rx) = std::sync::mpsc::channel();
     let server_g = fakes::ProviderServer::start_responding(move |request: &fakes::Request| {
         let text = String::from_utf8_lossy(&request.body);
         if text.contains(G_MARK) {
-            seen_mark.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert!(
+                marked_tx.send(()).is_ok(),
+                "the test awaits the grandchild marker"
+            );
             return text_reply("g-two-done");
         }
         stream(&[function_call(
@@ -1388,9 +1394,9 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
         server_g.await_requests(2, setup.deadline),
         "the nested delegate_message steers the grandchild"
     );
-    assert!(
-        marked.load(std::sync::atomic::Ordering::SeqCst),
-        "the steered message reaches the grandchild's next model call"
+    setup.deadline.recv_or_fail(
+        &marked_rx,
+        "the steered message reaches the grandchild's next model call",
     );
     let done = until(&client, "the nested delegate_message completed", |line| {
         line["kind"] == "tool_call_completed" && line["action_id"] == action

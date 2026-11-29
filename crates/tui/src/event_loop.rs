@@ -233,12 +233,16 @@ pub(crate) fn run_with(
     };
     // `App::new` maps an empty launch directory to no workspace, so a
     // remote home carries none.
-    let mut app = App::new(
-        launch
-            .location
-            .workspace()
-            .map(std::path::Path::to_path_buf),
-    );
+    let workspace = launch
+        .location
+        .workspace()
+        .map(std::path::Path::to_path_buf);
+    let home = crate::files::Roots::new(
+        workspace.clone().unwrap_or_default(),
+        std::env::var_os("HOME"),
+    )
+    .home;
+    let mut app = App::new_with_home(workspace, home);
     app.set_zone(jiff::tz::TimeZone::system());
     let mut launch = launch;
     let (look, notice) = Look::new(std::mem::take(&mut launch.theme), &|name| {
