@@ -306,11 +306,6 @@ crates/tui/src/event_loop.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-701
 crates/tui/src/event_loop_tests.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/src/switch/read.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/src/switch/read_tests.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/main/src/resume.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/main/src/resume_tests.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/main/src/delegates.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/main/src/main.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/main/src/workspace_match.rs	fiber-4966	grant	2026-11-29T01:20:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
 docs/workflow.md	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/state.md	fiber-5001	plan	2026-11-29T02:04:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 scripts/bug-red	fiber-5001	plan	2026-11-29T02:10:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	5059,5051
@@ -419,3 +414,11 @@ crates/loop/src/util_tests.rs:34-37	fiber-4994	plan	2026-11-29T03:25:52Z	roundho
 crates/loop/src/util_tests.rs:44-47	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
 crates/loop/src/util_tests.rs:52-52	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
 crates/loop/src/util_tests.rs:54-54	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/main/src/delegates.rs:1166-1166	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/main/src/main.rs:50-51	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/main/src/resume.rs:359-383	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/main/src/resume.rs:482-482	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/main/src/resume_tests.rs:30-31	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/main/src/resume_tests.rs:478-541	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/main/src/workspace_match.rs	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
+crates/main/src/workspace_match_tests.rs	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
