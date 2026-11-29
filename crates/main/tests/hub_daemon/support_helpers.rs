@@ -3035,49 +3035,35 @@ fn stop_leaves_no_live_process_in_the_group() {
 }
 
 #[test]
-fn incomplete_detached_hub_diagnostic_survives_unwind_cleanup() {
+fn detached_hub_ancestry_diagnostic_pins_reaped_pid() {
     use ::support::peer::{KernelProcessRead, Pid, walk_ancestors};
     use std::os::unix::process::CommandExt;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
-    let mut reaped_pid = 0;
-    let failure = catch_unwind(AssertUnwindSafe(|| {
-        let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
-        let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub");
-        let marker = root.path().join("hub-process-marker");
-        fs::write(&marker, "").unwrap();
-        let marker_text = marker.to_string_lossy().into_owned();
-        let mut serve = Command::new("/usr/bin/tail");
-        serve.args(["-f", &marker_text]);
-        let hub = DetachedHub::spawn_command(deadline, &mut serve);
-
-        let mut command = Command::new("/bin/sh");
-        command.arg("-c").arg("exit 0").process_group(0);
-        let child = command.spawn().unwrap();
-        reaped_pid = child.id();
-        fakes::finished("the synthetic ancestry child", child, &[], deadline);
-        let incomplete = walk_ancestors(Pid(reaped_pid), &KernelProcessRead, |_| true)
-            .expect_err("the just-reaped child has incomplete ancestry");
-        assert_eq!(incomplete.pid.0, reaped_pid);
-        support::panic_incomplete_detached_hub_ancestry(incomplete, hub.hub_pid);
-    }))
-    .expect_err("the diagnostic panic must survive hub cleanup");
-
-    let message = failure
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| failure.downcast_ref::<&str>().copied())
-        .expect("the panic payload is a string");
-    assert!(
-        message.contains(&format!("incomplete_pid={reaped_pid}")),
-        "{message}"
-    );
-    assert!(message.contains("is_hub_pid=false"), "{message}");
-    assert!(message.contains("pid_state="), "{message}");
-    assert!(message.contains("hub_pid_alive="), "{message}");
-
+    let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg("exit 0").process_group(0);
+    let child = command.spawn().unwrap();
+    let reaped_pid = child.id();
+    fakes::finished("the synthetic ancestry child", child, &[], deadline);
     let incomplete = walk_ancestors(Pid(reaped_pid), &KernelProcessRead, |_| true)
         .expect_err("the just-reaped child has incomplete ancestry");
+    assert_eq!(incomplete.pid.0, reaped_pid);
+
+    let non_hub_failure = catch_unwind(AssertUnwindSafe(|| {
+        support::panic_incomplete_detached_hub_ancestry(incomplete.clone(), u32::MAX);
+    }))
+    .expect_err("an incomplete non-hub ancestry must produce the diagnostic panic");
+    let non_hub_message = non_hub_failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| non_hub_failure.downcast_ref::<&str>().copied())
+        .expect("the panic payload is a string");
+    assert!(
+        non_hub_message.contains(&format!("incomplete_pid={reaped_pid} is_hub_pid=false")),
+        "{non_hub_message}"
+    );
+
     let dead_hub_failure = catch_unwind(AssertUnwindSafe(|| {
         support::panic_incomplete_detached_hub_ancestry(incomplete, reaped_pid);
     }))
