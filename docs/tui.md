@@ -2926,7 +2926,7 @@ overlay, the Ctrl+R panel, a notice's whole text, the import report, the
   workspace picker, and 96 for the model picker and the completion panels,
   less four columns on a narrower screen. A footer wider than that
   preferred width widens the overlay to fit the footer on one row, within
-  the same limits ("The footer").
+  the same limits. Past them, the footer wraps ("The footer").
 - **Placement.** An overlay is centred across the area it covers. A question,
   a notice, the Ctrl+R panel and the workspace picker are also centred down
   it, unless that would cover the input box's top row: then the workspace
@@ -2951,7 +2951,7 @@ overlay, the Ctrl+R panel, a notice's whole text, the import report, the
   inside an entry. When it doesn't fit on one row even at the widest the
   overlay may be, it wraps onto further rows, each aligned left with the
   body. It breaks only at a " · ", which is dropped at the break, and fills
-  each row before starting the next.
+  each row before starting the next. **Not built yet: see #4689.**
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
