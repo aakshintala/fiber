@@ -333,6 +333,9 @@ fn settings_folder_browser_starts_at_existing_entry_or_repository_root() {
     let outside = tree.path().join("outside");
     std::fs::create_dir_all(existing.join("nested"))
         .unwrap_or_else(|error| panic!("create repo entry: {error}"));
+    let repository = std::fs::canonicalize(repository)
+        .unwrap_or_else(|error| panic!("canonicalize repo: {error}"));
+    let existing = repository.join("extensions");
     std::fs::create_dir_all(&outside)
         .unwrap_or_else(|error| panic!("create outside folder: {error}"));
     let fake = Fake::new(vec![on(
@@ -420,6 +423,8 @@ fn path_browser_pick_refuses_a_duplicate() {
     let home = tree.path().join("home");
     std::fs::create_dir_all(home.join("already"))
         .unwrap_or_else(|error| panic!("create folder: {error}"));
+    let home =
+        std::fs::canonicalize(home).unwrap_or_else(|error| panic!("canonicalize home: {error}"));
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
         "Sandbox writable paths",
@@ -473,6 +478,9 @@ fn tilde_entry_opens_under_the_supplied_home() {
     let home = tree.path().join("home");
     let docs = home.join("docs");
     std::fs::create_dir_all(&docs).unwrap_or_else(|error| panic!("create docs: {error}"));
+    let home =
+        std::fs::canonicalize(home).unwrap_or_else(|error| panic!("canonicalize home: {error}"));
+    let docs = home.join("docs");
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
         "Sandbox writable paths",
@@ -525,6 +533,8 @@ fn settings_folder_browser_missing_and_file_entries_start_at_nearest_directory()
     let tree = fakes::TempDir::new("settings-nearest-folder");
     let home = tree.path().join("home");
     std::fs::create_dir_all(&home).unwrap_or_else(|error| panic!("create home: {error}"));
+    let home =
+        std::fs::canonicalize(home).unwrap_or_else(|error| panic!("canonicalize home: {error}"));
     let file = home.join("note.txt");
     std::fs::write(&file, "file").unwrap_or_else(|error| panic!("create file: {error}"));
     for entry in [home.join("missing/child"), file] {
@@ -558,6 +568,9 @@ fn settings_folder_browser_missing_entry_starts_at_existing_extension_directory(
     let extensions = root.join("extensions");
     std::fs::create_dir_all(&extensions)
         .unwrap_or_else(|error| panic!("create extensions: {error}"));
+    let root =
+        std::fs::canonicalize(root).unwrap_or_else(|error| panic!("canonicalize root: {error}"));
+    let extensions = root.join("extensions");
     let missing = extensions.join("missing");
     let fake = Fake::new(vec![on(
         SettingsTab::Permissions,
@@ -3461,7 +3474,7 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
     )]);
     let repository = std::fs::canonicalize(repository)
         .unwrap_or_else(|error| panic!("canonicalize repo: {error}"));
-    let ctx = rooted(&fake, None, Some(repository));
+    let ctx = rooted(&fake, None, Some(repository.clone()));
     let mut settings = Settings::open_on(&ctx, Vec::new(), "repository_extensions");
     settings.key(&Key::Enter, &ctx);
     settings.key(&Key::Enter, &ctx);
@@ -3470,7 +3483,7 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
             .browser
             .as_ref()
             .map(|browser| browser.path.as_path()),
-        Some(current.as_path())
+        Some(repository.join("ext/a").as_path())
     );
     settings.edit_key(Edit::Left, &ctx);
     settings.key(&Key::Down, &ctx);
