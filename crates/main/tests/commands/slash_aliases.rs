@@ -15,26 +15,63 @@ use crate::support;
 
 use serde_json::json;
 use std::fs;
+use std::sync::{Arc, Mutex};
 use support::hold::Hold;
 use support::pty::Run;
-use support::{Deadline, Setup, write_json};
+use support::{Deadline, DetachedHub, Setup, Socket, write_json};
 
 /// The terminal emits this synchronized-output marker after each frame
 /// (`docs/tui.md`, "Performance").
 const FRAME_END: &[u8] = b"\x1b[?2026l";
 
+/// A terminal attached to the test's per-home detached hub.
+struct DetachedRun {
+    run: Run,
+    hub: Arc<Mutex<Option<DetachedHub>>>,
+    client: Option<Socket>,
+}
+
+impl DetachedRun {
+    fn spawn(setup: &Setup, args: &[&str], env: &[(&str, &str)]) -> Self {
+        let hub = Arc::new(Mutex::new(None));
+        let (client, _) = support::connect_detached_hub(setup, &hub);
+        let run = Run::spawn(setup, 120, 32, args, env);
+        Self {
+            run,
+            hub,
+            client: Some(client),
+        }
+    }
+
+    fn stop_hub(&mut self) {
+        drop(self.client.take());
+        self.hub
+            .lock()
+            .unwrap()
+            .take()
+            .expect("the detached hub started")
+            .stop();
+    }
+}
+
+impl std::ops::Deref for DetachedRun {
+    type Target = Run;
+    fn deref(&self) -> &Self::Target {
+        &self.run
+    }
+}
+
+impl std::ops::DerefMut for DetachedRun {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.run
+    }
+}
+
 /// The terminal on home: an offline model keeps boot free of the
-/// network, and the hub exits at once after its last client leaves, so
-/// `wait` never outlasts the test's deadline.
-fn terminal(setup: &Setup) -> Run {
-    write_json(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 0}}),
-    );
-    Run::spawn(
+/// network.
+fn terminal(setup: &Setup) -> DetachedRun {
+    DetachedRun::spawn(
         setup,
-        120,
-        32,
         &[],
         &[
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
@@ -60,7 +97,7 @@ fn rules_setup() -> Setup {
 
 /// Quits from home after Ctrl+C clears any remaining input, then checks
 /// the restored terminal and a clean exit.
-fn quit(mut run: Run, command: &str) {
+fn quit(mut run: DetachedRun, command: &str) {
     let input = run.output().len();
     run.write(b"\x03");
     run.wait_bytes(input, FRAME_END, "the cleared home-input frame");
@@ -68,7 +105,8 @@ fn quit(mut run: Run, command: &str) {
     run.wait_screen("the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0), "{command}");
 }
 
@@ -288,11 +326,9 @@ fn until_no_sessions(deadline: Deadline, setup: &Setup, what: &str) {
 
 /// The scripted run: spawns after the scripted `config.json` lands,
 /// since `terminal()` would rewrite it.
-fn scripted(setup: &Setup) -> Run {
-    Run::spawn(
+fn scripted(setup: &Setup) -> DetachedRun {
+    DetachedRun::spawn(
         setup,
-        120,
-        32,
         &[],
         &[
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
