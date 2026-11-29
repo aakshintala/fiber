@@ -277,8 +277,6 @@ crates/tui/src/snapshots	fiber-4703	plan	2026-11-29T06:05:23Z	Amoghs-MacBook-Pro
 docs/tui.md	fiber-4703	plan	2026-11-29T06:05:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/hub_daemon/main.rs	fiber-4481	plan	2026-11-29T06:28:00Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/hub_daemon/keeper_version.rs	fiber-4481	plan	2026-11-29T06:28:00Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/main/tests/commands/delete.rs:15-16	fiber-3692	plan	2026-11-29T07:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
-crates/main/tests/commands/delete.rs:707-712	fiber-3692	plan	2026-11-29T07:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
 crates/main/tests/support/mod.rs	fiber-4481	plan	2026-11-29T08:09:53Z	roundhouse-7010-plus-1:/home/aakshintala	
 .github/workflows/ci.yml	fiber-4481	plan	2026-11-29T08:09:53Z	roundhouse-7010-plus-1:/home/aakshintala	
 docs/testing/running.md	fiber-4481	plan	2026-11-29T08:09:53Z	roundhouse-7010-plus-1:/home/aakshintala	
@@ -308,3 +306,4 @@ crates/tui/src/app/home/prompt/snapshots/tui__app__home__prompt__delete__tests__
 crates/tui/src/app/home/prompt/snapshots/tui__app__home__prompt__delete__tests__stale_set.snap	fiber-4703	plan	2026-11-29T08:25:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/snapshots/	fiber-4703	plan	2026-11-29T08:26:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/view/snapshots	fiber-4703	grant	2026-11-29T08:39:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4703-layout-at-120	
+crates/main/tests/commands/delete.rs:707-712	fiber-3692	plan	2026-11-29T09:00:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
