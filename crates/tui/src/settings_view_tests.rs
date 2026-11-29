@@ -440,6 +440,34 @@ fn path_browser_pick_refuses_a_duplicate() {
 }
 
 #[test]
+fn path_browser_pick_refuses_a_symlinked_duplicate() {
+    let tree = fakes::TempDir::new("settings-symlink-duplicate-pick");
+    let home = tree.path().join("home");
+    let actual = home.join("actual");
+    let alias = home.join("alias");
+    std::fs::create_dir_all(&actual).unwrap_or_else(|error| panic!("create folder: {error}"));
+    std::os::unix::fs::symlink(&actual, &alias)
+        .unwrap_or_else(|error| panic!("create folder alias: {error}"));
+    let fake = Fake::new(vec![on(
+        SettingsTab::Permissions,
+        "Sandbox writable paths",
+        "sandbox.allow_write",
+        value(&serde_json::json!([alias.to_string_lossy()]).to_string()),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    )]);
+    let ctx = rooted(&fake, Some(home), None);
+    let mut settings = Settings::open_on(&ctx, Vec::new(), "sandbox.allow_write");
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Down, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    settings.key(&Key::Enter, &ctx);
+    assert!(writes(&fake).is_empty());
+    assert!(settings.said.iter().any(|line| line.contains("already")));
+}
+
+#[test]
 fn tilde_entry_opens_under_the_supplied_home() {
     let tree = fakes::TempDir::new("settings-tilde-entry");
     let home = tree.path().join("home");
