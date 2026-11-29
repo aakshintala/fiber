@@ -33,7 +33,7 @@ const FRAME_END: &[u8] = b"\x1b[?2026l";
 
 /// The scripted model and the hidden rail.
 fn config(setup: &Setup, extra: serde_json::Value) {
-    let mut config = json!({"model": "scripted/s.json", "hub": {"idle_exit_ms": 1000},
+    let mut config = json!({"model": "scripted/s.json",
         "tui": {"rail": {"shown": false}}});
     for (key, value) in extra.as_object().unwrap() {
         config[key] = value.clone();
