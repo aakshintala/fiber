@@ -52,7 +52,7 @@ fn run_with_hub(args: &[&str], stdout: Stdio) -> std::process::Output {
 
 fn ask_with_stdout(stdout: Stdio) -> std::process::Output {
     let setup = Setup::new();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let server = ProviderServer::start_with_fallback([support::hello()], support::hello()).unwrap();
     setup.provider(&server);
     let mut command = setup.fiber(&["ask", "say hello"]);
     command.stdout(stdout);
@@ -61,7 +61,7 @@ fn ask_with_stdout(stdout: Stdio) -> std::process::Output {
 
 fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
     let setup = Setup::new();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let server = ProviderServer::start_with_fallback([support::hello()], support::hello()).unwrap();
     setup.provider(&server);
     support::write_json(
         &setup.home().join("config.json"),
@@ -199,10 +199,11 @@ fn attach_closed_stdout_exits_quietly() {
 fn attach_exhausted_script_closed_stdout_exits_quietly() {
     let (reader, writer) = io::pipe().unwrap();
     drop(reader);
-    // The empty script fails the turn on its first provider request, and
-    // the closed stdout hides the failure's text.
+    // The empty script fails the turn on its first provider request. A
+    // failed turn exits nonzero, and the closed stdout only hides which
+    // failure it was, so stderr stays empty.
     let output = live_attach_with_exhausted_script_and_stdout(Stdio::from(writer));
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         output.stderr.is_empty(),
         "{:?}",
