@@ -606,7 +606,10 @@ fn a_long_project_name_keeps_its_plus() {
     let text = header.line.to_string();
     assert!(text.contains('+'), "{text:?}");
     assert!(text.ends_with("$0.00 · 0 ✓"), "{text:?}");
-    let plus = u16::try_from(text.find('+').unwrap_or_default()).unwrap_or(u16::MAX);
+    let plus = u16::try_from(crate::format::width(
+        &text[..text.find('+').unwrap_or_default()],
+    ))
+    .unwrap_or(u16::MAX);
     assert_eq!(
         header.spots,
         vec![
@@ -791,7 +794,10 @@ fn a_narrow_header_cuts_the_name_but_keeps_plus_and_count_whole() {
     assert!(text.contains('+'), "{text:?}");
     assert!(text.ends_with("$0.00 · 0 ✓"), "{text:?}");
     assert!(!text.contains("fiber"), "{text:?}");
-    let plus = u16::try_from(text.find('+').unwrap_or_default()).unwrap_or(u16::MAX);
+    let plus = u16::try_from(crate::format::width(
+        &text[..text.find('+').unwrap_or_default()],
+    ))
+    .unwrap_or(u16::MAX);
     assert_eq!(
         header.spots,
         vec![

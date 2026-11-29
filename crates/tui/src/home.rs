@@ -14,6 +14,80 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CompletionId(u64);
 
+/// A project label and whether an identical path needs dim styling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProjectLabel {
+    pub(crate) text: String,
+    pub(crate) dim: bool,
+}
+
+/// Labels for ordered `(project, workspace path)` pairs. Unique basenames
+/// stay unchanged; collisions gain nearest parent components first.
+pub(crate) fn project_labels(paths: &[(&str, &str)]) -> Vec<ProjectLabel> {
+    let parts: Vec<Vec<&str>> = paths
+        .iter()
+        .map(|(_, path)| path.split('/').filter(|part| !part.is_empty()).collect())
+        .collect();
+    paths
+        .iter()
+        .enumerate()
+        .map(|(at, (_, path))| {
+            let basename = parts[at].last().copied().unwrap_or(*path);
+            let same_name: Vec<usize> = parts
+                .iter()
+                .enumerate()
+                .filter_map(|(other, components)| {
+                    (components.last().copied().unwrap_or(paths[other].1) == basename)
+                        .then_some(other)
+                })
+                .collect();
+            if same_name.len() == 1 {
+                return ProjectLabel {
+                    text: basename.to_owned(),
+                    dim: false,
+                };
+            }
+            if same_name.iter().all(|other| paths[*other].1 == *path) {
+                return ProjectLabel {
+                    text: (*path).to_owned(),
+                    dim: true,
+                };
+            }
+            for depth in 1..=parts[at].len() {
+                let candidate = parts[at][parts[at].len() - depth..]
+                    .iter()
+                    .rev()
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let label = candidate.join(" · ");
+                let unique = same_name.iter().all(|other| {
+                    if *other == at {
+                        return true;
+                    }
+                    let other_depth = depth.min(parts[*other].len());
+                    let other_label = parts[*other][parts[*other].len() - other_depth..]
+                        .iter()
+                        .rev()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    label != other_label
+                });
+                if unique {
+                    return ProjectLabel {
+                        text: label,
+                        dim: false,
+                    };
+                }
+            }
+            ProjectLabel {
+                text: (*path).to_owned(),
+                dim: true,
+            }
+        })
+        .collect()
+}
+
 impl CompletionId {
     /// The same name always gives the same completion identity.
     pub(crate) fn for_name(name: &str) -> Self {
@@ -512,12 +586,14 @@ fn list_line_value(line: &ListLine) -> serde_json::Value {
         ListLine::Head {
             start,
             name,
+            dim_name,
             live,
             spend,
             waiting,
         } => {
             value.insert("kind".into(), json!("head"));
             value.insert("name".into(), json!(name));
+            value.insert("name_dim".into(), json!(dim_name));
             value.insert("live".into(), json!(live));
             value.insert("spend".into(), json!(spend));
             value.insert("waiting".into(), json!(waiting));
@@ -667,6 +743,7 @@ pub(crate) enum ListLine {
     Head {
         start: Option<u64>,
         name: String,
+        dim_name: bool,
         live: usize,
         spend: String,
         waiting: usize,

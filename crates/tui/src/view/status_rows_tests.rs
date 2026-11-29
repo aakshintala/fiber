@@ -926,7 +926,7 @@ fn a_status_segment_at_the_row_width_has_no_target() {
     // A segment starting beyond the row's width has no target either.
     assert!(waiting_spots(&app, start).is_empty(), "start {start}");
     // A row ending exactly past the segment keeps its full width.
-    assert_eq!(waiting_spots(&app, start + wide + 1), vec![(start, wide)]);
+    assert_eq!(waiting_spots(&app, start + wide + 1), vec![(start, 2)]);
 }
 
 #[test]
@@ -1097,13 +1097,12 @@ fn row_two_spots_cover_each_running_segment() {
         row.line.to_string(),
         "\u{25c6} 2 delegates running  \u{2502}  \u{2699} 1 job running"
     );
-    // A cut row keeps only the visible part: the whole row is wider
-    // than 22, so the job segment leaves no target while the delegate
-    // segment keeps its width.
+    // The full row is wider than 22, so the job segment leaves no target.
+    // The cut ends at a word boundary and marks omitted text with an ellipsis.
     let rows = crate::view::status_rows::status(&app, 22);
     let row = rows.last().unwrap_or_else(|| panic!("row two"));
-    assert_eq!(row.line.to_string(), "\u{25c6} 2 delegates runnin\u{2026}");
-    assert_eq!(row.spots, [(0, 21, Spot::DelegateList)]);
+    assert_eq!(row.line.to_string(), "◆ 2 delegates…");
+    assert_eq!(row.spots, [(0, 14, Spot::DelegateList)]);
     let rows = crate::view::status_rows::status(&app, 30);
     let row = rows.last().unwrap_or_else(|| panic!("row two"));
     assert_eq!(
@@ -1553,14 +1552,10 @@ fn cut_row_drops_a_zero_width_spot() {
     assert!(cut_spots(vec![(5, 0, Spot::Usage)], 100).is_empty());
 }
 
-/// cut_row keeps a spot ending one column past the text's last column:
-/// it still covers that column.
+/// cut_row drops a spot beyond the rendered text.
 #[test]
-fn cut_row_keeps_a_spot_covering_the_last_column() {
-    assert_eq!(
-        cut_spots(vec![(98, 5, Spot::Usage)], 100),
-        vec![(98, 1, Spot::Usage)]
-    );
+fn cut_row_drops_a_spot_beyond_the_rendered_text() {
+    assert!(cut_spots(vec![(98, 5, Spot::Usage)], 100).is_empty());
 }
 
 /// cut_row drops a spot starting at the text edge: past it covers

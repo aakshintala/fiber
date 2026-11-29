@@ -1,5 +1,5 @@
 ---
-source: crates/tui/src/home_view_tests.rs
+source: crates/tui/src/view/../home_view_tests.rs
 expression: "screen(&home(40, 10), 40, 10)"
 ---
 ⌇ fiber 0.0.1
@@ -11,4 +11,4 @@ expression: "screen(&home(40, 10), 40, 10)"
 ▌
 ▌ [w]  [no model]  [thinking: default]
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-Enter opens the focused session, or star
+   Enter open · F1 keys · Ctrl+C quit

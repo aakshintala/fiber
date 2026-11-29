@@ -1531,11 +1531,10 @@ fn row_cells(buf: &Buffer, app: &App, y: u16) -> String {
         .collect()
 }
 
-/// The working directory is cut from the left first: at the exact fit
-/// the whole directory shows with two columns to spare, one column
-/// narrower keeps the tail behind an ellipsis, and two narrower keeps
-/// a shorter tail, while the right side stays whole
-/// (`docs/tui.md`, "The input box").
+/// The working directory is cut from the left at a `/`, keeping its last
+/// component whole when it fits (`docs/tui.md`, "The input box"). The exact
+/// fit shows the full directory; longer paths keep the last component behind
+/// an ellipsis, while the right side stays whole.
 #[test]
 fn the_working_directory_is_cut_from_the_left_first() {
     // At 100x30 the rail and the panel hide, leaving a one-column grip:
@@ -1548,23 +1547,17 @@ fn the_working_directory_is_cut_from_the_left_first() {
         .expect("a column");
     assert_eq!((column.x, column.width), (1, 99));
     let avail = usize::from(column.width) - 2;
-    // The left side takes the workspace plus `  │  auto`; the right
-    // side takes 45 cells. The exact fit leaves a two-column gap; one
-    // and two columns past it keep shorter tails behind an ellipsis.
+    // The exact fit shows the full directory. Longer paths keep the
+    // final component whole behind an ellipsis.
     let head = "w".repeat(avail - 62);
     let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%";
     assert_eq!(crate::format::width(right), 45);
-    // The exact fit shows the whole directory; longer ones shed from
-    // the left to the same room, keeping their tails.
     for (ws, left) in [
         (format!("{head}/fiber"), format!("{head}/fiber  │  auto")),
-        (
-            format!("w{head}/fiber"),
-            format!("…{}/fiber  │  auto", &head[1..]),
-        ),
+        (format!("w{head}/fiber"), "…/fiber  │  auto".to_owned()),
         (
             format!("{head}/longer/repos/fiber"),
-            format!("…{}/longer/repos/fiber  │  auto", &head[14..]),
+            "…/longer/repos/fiber  │  auto".to_owned(),
         ),
     ] {
         let app = row_app(100, 30, &ws, "test/model", "high", 268_000);

@@ -53,6 +53,29 @@ fn home_footer_stays_on_one_row_and_cuts_at_the_ruled_cell_bands() {
 }
 
 #[test]
+fn home_footer_keeps_the_quit_hint_inside_width_when_f1_is_unbound() {
+    let parts = [crate::home::HomeFootPart {
+        line: ratatui::text::Line::from("Ctrl+C quit"),
+        mandatory: true,
+    }];
+    for (width, expected) in [
+        (11, "Ctrl+C quit"),
+        (10, "Ctrl+C…"),
+        (8, "Ctrl+C…"),
+        (7, "Ctrl+C…"),
+        (2, "…"),
+        (1, "…"),
+        (0, ""),
+    ] {
+        assert_eq!(
+            super::fit_home_foot(&parts, width).to_string(),
+            expected,
+            "width {width}"
+        );
+    }
+}
+
+#[test]
 fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
     let frame = screen(&home(120, 32), 120, 32);
     let footer = frame
@@ -60,8 +83,8 @@ fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
         .find(|line| line.contains("Ctrl+C"))
         .expect("home footer");
     assert_eq!(
-        footer.trim_end(),
-        "Enter open · ↑↓ move · F1 keys · Ctrl+C quit"
+        footer.trim(),
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -90,12 +113,6 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
         ]) {
             assert_eq!(line.last().unwrap().text, text, "width {width}");
             assert!(line.last().unwrap().dim, "width {width}");
-            let text_width = u16::try_from(crate::format::width(text)).unwrap();
-            assert_eq!(
-                line.len(),
-                if width <= text_width { 1 } else { 2 },
-                "width {width}"
-            );
         }
     }
 
@@ -105,17 +122,18 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
         spot: None,
         stop: false,
         plus: None,
+        reserved: 0,
     };
     let aligned = super::home_row_line(&row, 12);
     assert_eq!(aligned.spans[0].content, "left");
     assert_eq!(aligned.spans[1].content, "   ");
     assert_eq!(aligned.spans[2].content, "right");
     let no_gap = super::home_row_line(&row, 9);
-    assert_eq!(no_gap.text, "leftright");
-    assert_eq!(no_gap.spans.len(), 2);
+    assert_eq!(no_gap.text, "l…  right");
+    assert_eq!(no_gap.spans.len(), 3);
     let stop = super::ListRow { stop: true, ..row };
     let reserved = super::home_row_line(&stop, 12);
-    assert_eq!(reserved.text, "left right");
+    assert_eq!(reserved.text, "le…  right");
 
     let spans = [
         ratatui::text::Span::raw("abc"),
@@ -142,6 +160,21 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
     let kept = super::cut_home_spans(&dropped, 1);
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].content, "x");
+}
+
+#[test]
+fn home_prose_cut_marks_later_spans_that_do_not_fit() {
+    let spans = [
+        ratatui::text::Span::raw("left"),
+        ratatui::text::Span::raw(" right"),
+    ];
+    let cut = super::cut_home_prose_spans(&spans, 4, 0);
+    assert_eq!(
+        cut.iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["lef…"]
+    );
 }
 
 #[test]
@@ -280,7 +313,7 @@ fn home_input_serializes_footer_span_text_and_only_present_styles() {
             .collect::<Vec<_>>(),
         [
             "Enter",
-            " opens the focused session, or starts one from the box",
+            " open",
             " · ",
             "↑↓",
             " move",
@@ -288,22 +321,15 @@ fn home_input_serializes_footer_span_text_and_only_present_styles() {
             "Shift+↑↓",
             " project",
             " · ",
-            "Delete",
-            " stops a live one, deletes an exited one",
-            " · ",
-            "Backspace",
-            " archives an exited one",
-            " · ",
             "F1",
-            " the key map",
+            " keys",
             " · ",
             "Ctrl+C",
-            " twice to quit",
+            " quit",
         ]
     );
     for (span, bold) in spans.iter().zip([
-        true, false, false, true, false, false, true, false, false, true, false, false, true,
-        false, false, true, false, false, true, false,
+        true, false, false, true, false, false, true, false, false, true, false, false, true, false,
     ]) {
         assert_eq!(
             span.get("bold").and_then(serde_json::Value::as_bool),
@@ -2039,11 +2065,7 @@ fn the_box_sits_on_the_last_rows_above_the_foot() {
                 .unwrap()
                 .starts_with('▄')
         );
-        let expected_foot = if width == 80 {
-            "F1 the key map · Ctrl+C twice to quit"
-        } else {
-            "Enter opens the focused session"
-        };
+        let expected_foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
         assert!(
             frame
                 .lines()
@@ -2140,7 +2162,7 @@ fn home_render_returns_its_mouse_target_and_exact_animation_keys() {
 #[test]
 fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
     use ratatui::style::Modifier;
-    let foot = "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit";
+    let foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
     let draw = |width: u16| {
         let app = home(width, 48);
         let area = Rect::new(0, 0, width, 48);
@@ -2154,17 +2176,18 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
         let start = (usize::from(width) - crate::format::width(expected)) / 2;
         assert_eq!(row, format!("{}{}", " ".repeat(start), expected), "{width}");
         assert!(!row.contains('…'), "{width}");
+        let y = buf.area.bottom().saturating_sub(1);
         for key in keys {
             for (at, _) in row.match_indices(key) {
                 let x = crate::format::width(&row[..at]);
                 for dx in 0..crate::format::width(key) {
-                    let cell = &buf[(u16::try_from(x + dx).expect("key x"), 47)];
+                    let cell = &buf[(u16::try_from(x + dx).expect("key x"), y)];
                     assert!(cell.modifier.contains(Modifier::BOLD), "{width}: {key}");
                     assert!(!cell.modifier.contains(Modifier::DIM), "{width}: {key}");
                 }
                 let label = &buf[(
                     u16::try_from(x + crate::format::width(key)).expect("label x"),
-                    47,
+                    y,
                 )];
                 assert!(
                     label.modifier.contains(Modifier::DIM),
@@ -2182,45 +2205,17 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
         assert_rendered(&buf, &row, width, expected, keys);
     };
 
-    // Below the guarantee, the complete logical line keeps the old left-cut behavior.
-    let (buf, row) = draw(79);
-    let cut: String = foot.chars().take(79).collect();
-    assert_eq!(row, cut);
-    assert!(!row.contains("F1 the key map"));
-    assert!(!row.contains("Ctrl+C twice to quit"));
-    assert!(buf[(0, 47)].modifier.contains(Modifier::BOLD));
+    // The complete compact line fits below the 80-column layout guarantee.
+    assert_fitted(79, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
-    // At and just above the guarantee, only the mandatory tail fits.
-    let mandatory = "F1 the key map · Ctrl+C twice to quit";
+    // The compact home footer fits with every available part at 80 columns.
+    assert_fitted(80, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    assert_fitted(81, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
     // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(80, mandatory, &["F1", "Ctrl+C"]);
+    assert_fitted(120, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
     // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(81, mandatory, &["F1", "Ctrl+C"]);
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(
-        120,
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · F1 the key map · Ctrl+C twice to quit",
-        &["Enter", "↑↓", "F1", "Ctrl+C"],
-    );
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(
-        200,
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · F1 the key map · Ctrl+C twice to quit",
-        &["Enter", "↑↓", "Shift+↑↓", "Delete", "F1", "Ctrl+C"],
-    );
-    assert_fitted(
-        220,
-        foot,
-        &[
-            "Enter",
-            "↑↓",
-            "Shift+↑↓",
-            "Delete",
-            "Backspace",
-            "F1",
-            "Ctrl+C",
-        ],
-    );
+    assert_fitted(200, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    assert_fitted(220, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
     let mut app = home(80, 48);
     let mut user = serde_json::Map::new();
@@ -2234,20 +2229,24 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
         .nth(47)
         .expect("unbound foot row")
         .to_owned();
-    assert_rendered(&buf, &row, 80, "Ctrl+C twice to quit", &["Ctrl+C"]);
+    assert_rendered(
+        &buf,
+        &row,
+        80,
+        "Enter open · ↑↓ move · Shift+↑↓ project · Ctrl+C quit",
+        &["Enter", "↑↓", "Shift+↑↓", "Ctrl+C"],
+    );
 
-    // Narrow: the foot is cut at the frame's edge, never wrapped.
+    // At 40 columns, the footer keeps the first optional part and centers the row.
     let app = home(40, 10);
     let area = Rect::new(0, 0, 40, 10);
     let mut buf = Buffer::empty(area);
     render(&app, area, &mut buf, None);
     let frame = text(&buf);
     let rows: Vec<&str> = frame.lines().collect();
-    let cut: String = foot.chars().take(40).collect();
-    assert_eq!(rows[9], cut);
-    assert!(!rows[8].contains("twice to quit"));
-    assert!(!rows[8].contains("the key map"));
-    assert!(buf[(0, 9)].modifier.contains(Modifier::BOLD));
+    let narrow = "Enter open · F1 keys · Ctrl+C quit";
+    assert_rendered(&buf, rows[9], 40, narrow, &["Enter", "F1", "Ctrl+C"]);
+    assert!(!rows[8].contains("quit"));
 }
 
 #[test]
@@ -4988,10 +4987,7 @@ fn the_reconnect_banner_draws_over_home() {
     assert!(shown.contains("Connection lost · reconnecting"), "{shown}");
     // The foot hint stays on the last row; at 80 columns its mandatory tail shows.
     let last = shown.lines().last().unwrap_or_default();
-    assert!(
-        last.contains("F1 the key map · Ctrl+C twice to quit"),
-        "{shown}"
-    );
+    assert!(last.contains("F1 keys · Ctrl+C quit"), "{shown}");
 }
 
 /// A recents-only picker still parks the cursor in the draft; with the

@@ -336,7 +336,7 @@ fn status_left(workspace: &str, room: usize) -> StatusRow {
     let shed = wide - room;
     let ws_w: usize = format::width(workspace);
     if !workspace.is_empty() && shed < ws_w {
-        let tail = crate::text::cut_left(workspace, ws_w - shed);
+        let tail = crate::text::cut_path(workspace, ws_w - shed);
         let mut cut = Joined {
             spans: Vec::new(),
             spots: Vec::new(),

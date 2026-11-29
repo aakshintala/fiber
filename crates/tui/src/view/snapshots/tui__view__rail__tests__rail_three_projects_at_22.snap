@@ -2,7 +2,7 @@
 source: crates/tui/src/view/rail_tests.rs
 expression: text(&screen(&app))
 ---
-  fibe + $0.41 · 0 ✓
+  fib… + $0.41 · 0 ✓
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄                                                                                                                                          ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ▌ 2 ✓ READY       9m                                                                                                                                             Session status                    auto
 ▌ fix the parser                                                                                                                                                 /Users/you/work/fiber
@@ -17,8 +17,8 @@ expression: text(&screen(&app))
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                                                                                                                            cost on subscription             $0.00
   hub +  $1.35 · 0 ✓                                                                                                                                             speed, last reply                    —
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄                                                                                                                                            turns                                0
-▌ 1 ! NEEDS INPU 16s                                                                                                                                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-▌ fix flaky lock tes
+▌ 1 ! NEEDS…     16s                                                                                                                                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+▌ fix flaky lock…
 ▌ approval: shell ca
 ▌ $1.35          70%
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀⋮                                                                                                                                        ⋮

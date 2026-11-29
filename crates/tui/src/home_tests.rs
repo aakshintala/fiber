@@ -1499,3 +1499,23 @@ fn status_unarchiving_cleans_only_the_emptied_archived_map() {
             .is_some_and(|row| row.left.is_none())
     );
 }
+
+#[test]
+fn project_labels_expand_only_collisions_and_dim_identical_paths() {
+    let labels = super::project_labels(&[
+        ("one", "/work/a/fiber"),
+        ("two", "/work/b/fiber"),
+        ("three", "/work/a/unique"),
+        ("duplicate-a", "/work/shared/fiber"),
+        ("duplicate-b", "/work/shared/fiber"),
+    ]);
+    assert_eq!(labels[0].text, "fiber · a");
+    assert_eq!(labels[1].text, "fiber · b");
+    assert_eq!(labels[2].text, "unique");
+    assert_eq!(labels[3].text, "/work/shared/fiber");
+    assert_eq!(labels[4].text, "/work/shared/fiber");
+    assert!(labels[3].dim);
+    assert!(labels[4].dim);
+    assert!(!labels[0].dim);
+    assert!(!labels[2].dim);
+}

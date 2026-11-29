@@ -89,6 +89,28 @@ fn cut_with_an_ellipsis_ends_in_it_only_when_it_cuts() {
 }
 
 #[test]
+fn cut_path_keeps_the_final_component_or_cuts_its_end() {
+    use super::cut_path;
+
+    assert_eq!(cut_path("crates/tui/src/lib.rs", 8), "…/lib.rs");
+    assert_eq!(cut_path("crates/tui/src/lib.rs", 11), "…/lib.rs");
+    assert_eq!(cut_path("crates/tui/src/lib.rs", 12), "…/src/lib.rs");
+    assert_eq!(cut_path("a/oversized", 5), "over…");
+    assert_eq!(cut_path("a/oversized", 4), "ove…");
+    assert_eq!(cut_path("a/oversized", 0), "");
+}
+
+#[test]
+fn cut_prose_uses_a_word_boundary_except_for_an_oversized_first_word() {
+    use super::cut_prose;
+
+    assert_eq!(cut_prose("cost on subscription", 8), "cost on…");
+    assert_eq!(cut_prose("cost on subscription", 7), "cost…");
+    assert_eq!(cut_prose("supercalifragilistic help", 6), "super…");
+    assert_eq!(cut_prose("supercalifragilistic help", 5), "supe…");
+}
+
+#[test]
 fn cut_left_keeps_the_end_behind_an_ellipsis() {
     assert_eq!(cut_left("abcdef", 4), "…def");
     assert_eq!(cut_left("abc", 3), "abc");
