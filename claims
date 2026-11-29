@@ -336,12 +336,12 @@ crates/main/tests/session_turns/from_session.rs	fiber-4954	plan	2026-11-29T11:44
 crates/main/tests/delegation/supervised.rs	fiber-4954	plan	2026-11-29T11:48:28Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/commands/archive.rs	fiber-4954	plan	2026-11-29T11:48:26Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/jobs/src/tool_tests.rs	fiber-4988	plan	2026-11-29T12:01:41Z	roundhouse-7010-plus-1:/home/aakshintala	
-crates/main/tests/hub_daemon/support_helpers.rs:3019-3020	fiber-5065	plan	2026-11-29T12:07:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
-crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-11-29T12:07:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
-crates/main/tests/support/mod.rs:992-993	fiber-5065	plan	2026-11-29T12:07:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
-crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T12:07:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
 scripts/check	fiber-4988	plan	2026-11-29T12:23:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/view/panel.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/tui/src/view/panel_tests.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/hub/src/rejoin_tests.rs	fiber-4042	plan	2026-11-29T12:48:36Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/hub_daemon/support_helpers.rs	fiber-4042	plan	2026-11-29T12:48:36Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/hub_daemon/support_helpers.rs:3019-3020	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
+crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
+crates/main/tests/support/mod.rs:992-993	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
+crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
