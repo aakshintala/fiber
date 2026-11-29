@@ -5,7 +5,6 @@
 //! value already comes from, and when a written key applies
 //! (`docs/configuration.md`, "When Fiber reads configuration").
 
-use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
 
 use contract::settings::{SettingControl, SettingsMetadata, SettingsTab};
@@ -20,6 +19,8 @@ use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_
 use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
 use crate::text;
 use crate::theme::Role;
+
+mod paths_and_origins;
 
 /// The themes offered before the theme files: following the terminal,
 /// then the built-ins.
@@ -1260,7 +1261,8 @@ impl Settings {
     pub(crate) fn wheel(&mut self, up: bool, ctx: &Ctx<'_>) -> Act {
         if self.browser.is_some() {
             if let Some(browser) = &mut self.browser {
-                let children = browser_children(&browser.path, browser.root.as_deref());
+                let children =
+                    paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
                 browser
                     .list
                     .wheel(up, children.len(), ctx.height.saturating_sub(5), 3);
@@ -1737,7 +1739,7 @@ impl Settings {
             if let Some(invalid) = values.iter().find_map(|value| {
                 value
                     .as_str()
-                    .filter(|origin| !valid_origin(origin))
+                    .filter(|origin| !paths_and_origins::valid_origin(origin))
                     .or_else(|| value.as_str().is_none().then_some("<non-string value>"))
             }) {
                 self.said = vec![format!(
@@ -2075,7 +2077,7 @@ impl Settings {
             .map(|entry| expand_home(entry, ctx.home.as_deref()));
         let start = entry
             .as_deref()
-            .map(|entry| nearest_directory(entry, &root, repository))
+            .map(|entry| paths_and_origins::nearest_directory(entry, &root, repository))
             .unwrap_or_else(|| root.clone());
         self.browser = Some(Browser {
             path: start,
@@ -2095,7 +2097,8 @@ impl Settings {
             return;
         };
         if *key == Key::Enter {
-            let children = browser_children(&browser.path, browser.root.as_deref());
+            let children =
+                paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
             let Some(path) = children.get(browser.list.selected()).cloned() else {
                 return;
             };
@@ -2117,7 +2120,7 @@ impl Settings {
                 .is_absolute()
                 .then(|| Path::new(&*picked).to_path_buf())
                 .or_else(|| comparison_root.map(|root| root.join(&*picked)))
-                .and_then(|path| fs_canonical(&path));
+                .and_then(|path| paths_and_origins::fs_canonical(&path));
             let mut candidate = page.entries.clone();
             if browser.at.is_none()
                 && canonical_picked.is_some_and(|canonical_picked| {
@@ -2133,7 +2136,7 @@ impl Settings {
                             };
                             root.join(path)
                         };
-                        fs_canonical(&path).as_ref() == Some(&canonical_picked)
+                        paths_and_origins::fs_canonical(&path).as_ref() == Some(&canonical_picked)
                     })
                 })
             {
@@ -2151,7 +2154,7 @@ impl Settings {
             }
             return;
         }
-        let children = browser_children(&browser.path, browser.root.as_deref());
+        let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
         if browser
             .list
             .key(key, children.len(), ctx.height.saturating_sub(6))
@@ -2165,14 +2168,15 @@ impl Settings {
             return;
         };
         if edit == Edit::Right {
-            let children = browser_children(&browser.path, browser.root.as_deref());
+            let children =
+                paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
             if let Some(path) = children.get(browser.list.selected()) {
                 browser.path = path.clone();
                 browser.list = List::gutter();
             }
         } else if edit == Edit::Left
             && let Some(parent) = browser.path.parent()
-            && let Some(parent) = fs_canonical(parent)
+            && let Some(parent) = paths_and_origins::fs_canonical(parent)
             && browser
                 .root
                 .as_deref()
@@ -2184,7 +2188,7 @@ impl Settings {
     }
 
     fn browser_frame(&self, browser: &Browser, width: usize, height: usize) -> Frame {
-        let children = browser_children(&browser.path, browser.root.as_deref());
+        let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
         let rows: Vec<Vec<(String, Option<Spot>, Ink)>> = children
             .iter()
             .map(|path| {
@@ -2341,8 +2345,8 @@ impl Settings {
         let typed = field.draft.expand();
         let mut candidate = page.entries.clone();
         let at = field.at;
-        if page.origins && !valid_origin(&typed) {
-            self.said = crate::format::wrap(ORIGIN_GUIDANCE, ctx.width);
+        if page.origins && !paths_and_origins::valid_origin(&typed) {
+            self.said = crate::format::wrap(paths_and_origins::ORIGIN_GUIDANCE, ctx.width);
             return;
         }
         if at.is_none() && candidate.iter().any(|entry| entry_path(entry) == typed) {
@@ -2860,174 +2864,6 @@ impl Settings {
             }),
         }
     }
-}
-
-fn fs_canonical(path: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(path).ok()
-}
-
-// debt: at most these two helper families stay in this file; extract them when the settings view crosses a real module boundary.
-
-fn nearest_directory(entry: &str, root: &Path, bounded: bool) -> PathBuf {
-    let root = fs_canonical(root).unwrap_or_else(|| root.to_path_buf());
-    let candidate = Path::new(entry);
-    let mut current = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        root.join(candidate)
-    };
-    loop {
-        if let Some(canonical) = fs_canonical(&current)
-            && canonical.is_dir()
-            && (if bounded {
-                canonical.starts_with(&root)
-            } else {
-                true
-            })
-        {
-            return canonical;
-        }
-        if !current.pop() {
-            break;
-        }
-    }
-    root
-}
-
-fn browser_children(path: &Path, root: Option<&Path>) -> Vec<PathBuf> {
-    let Some(current) = fs_canonical(path).filter(|path| path.is_dir()) else {
-        return Vec::new();
-    };
-    if root.is_some_and(|root| !current.starts_with(root)) {
-        return Vec::new();
-    }
-    let mut children: Vec<PathBuf> = std::fs::read_dir(&current)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter_map(|path| fs_canonical(&path))
-        .filter(|path| path.is_dir() && root.is_none_or(|root| path.starts_with(root)))
-        .collect();
-    children.sort_by(|left, right| left.file_name().cmp(&right.file_name()));
-    children
-}
-
-const ORIGIN_GUIDANCE: &str = "Write the origin as a browser sends it, such as https://fiber.example.ts.net:8443: lowercase, and no path or default port.";
-
-/// Whether `text` is exactly an origin serialized by a browser.
-fn valid_origin(text: &str) -> bool {
-    let Some((scheme, authority)) = text.split_once("://") else {
-        return false;
-    };
-    let default_port = match scheme {
-        "http" => 80,
-        "https" => 443,
-        _ => return false,
-    };
-    if !authority
-        .bytes()
-        .all(|byte| !matches!(byte, b'/' | b'?' | b'#' | b'@'))
-    {
-        return false;
-    }
-
-    let port = if let Some(rest) = authority.strip_prefix('[') {
-        let Some((literal, suffix)) = rest.split_once(']') else {
-            return false;
-        };
-        if !valid_ipv6_literal(literal) {
-            return false;
-        }
-        if suffix.is_empty() {
-            None
-        } else if let Some(port) = suffix.strip_prefix(':') {
-            Some(port)
-        } else {
-            return false;
-        }
-    } else {
-        let (host, port) = match authority.split_once(':') {
-            Some((host, port)) => (host, Some(port)),
-            None => (authority, None),
-        };
-        if !valid_origin_host(host) {
-            return false;
-        }
-        port
-    };
-    match port {
-        None => true,
-        Some(port_text) => {
-            let Ok(port) = port_text.parse::<u16>() else {
-                return false;
-            };
-            port != 0 && u32::from(port) != default_port && port.to_string() == port_text
-        }
-    }
-}
-
-fn valid_origin_host(host: &str) -> bool {
-    let labels: Vec<&str> = host.split('.').collect();
-    if labels.iter().any(|label| {
-        label.is_empty()
-            || !label.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_".contains(&byte)
-            })
-    }) {
-        return false;
-    }
-    let Some(last) = labels.last() else {
-        return false;
-    };
-    if last.bytes().all(|byte| byte.is_ascii_digit())
-        || last.starts_with("0x")
-        || last.starts_with("0X")
-    {
-        return host.parse::<std::net::Ipv4Addr>().is_ok();
-    }
-    true
-}
-
-fn valid_ipv6_literal(literal: &str) -> bool {
-    literal
-        .parse::<Ipv6Addr>()
-        .is_ok_and(|address| ipv6_serialized(address) == literal)
-}
-
-fn ipv6_serialized(address: Ipv6Addr) -> String {
-    let segments = address.segments();
-    let mut best_start = 8;
-    let mut best_len = 0;
-    for (start, segment) in segments.iter().enumerate() {
-        if *segment != 0 {
-            continue;
-        }
-        let len = segments
-            .iter()
-            .skip(start)
-            .take_while(|segment| **segment == 0)
-            .count();
-        if len >= 2 && len > best_len {
-            best_start = start;
-            best_len = len;
-        }
-    }
-    let mut out = String::new();
-    for (index, segment) in segments.iter().enumerate() {
-        if index == best_start {
-            out.push_str("::");
-            continue;
-        }
-        if best_start != 8 && (best_start..best_start + best_len).contains(&index) {
-            continue;
-        }
-        if !out.is_empty() && !out.ends_with(':') {
-            out.push(':');
-        }
-        out.push_str(&format!("{segment:x}"));
-    }
-    out
 }
 
 /// A JSON number as a count, or `None` when the text is no number.

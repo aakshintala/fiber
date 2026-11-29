@@ -691,7 +691,10 @@ fn origin_validation_accepts_only_browser_serialized_origins() {
         "https://[::ffff:102:304]",
         "https://1.2.3.4",
     ] {
-        assert!(super::valid_origin(origin), "should accept {origin:?}");
+        assert!(
+            super::paths_and_origins::valid_origin(origin),
+            "should accept {origin:?}"
+        );
     }
 }
 
@@ -719,7 +722,10 @@ fn origin_validation_refuses_non_serialized_origins() {
         "https://fiber.example.ts.net#fragment",
         "https://fiber.example.ts.net.",
     ] {
-        assert!(!super::valid_origin(origin), "should refuse {origin:?}");
+        assert!(
+            !super::paths_and_origins::valid_origin(origin),
+            "should refuse {origin:?}"
+        );
     }
 }
 
@@ -733,7 +739,10 @@ fn origin_validation_accepts_port_and_ipv4_boundaries() {
         "https://255.255.255.255",
         "https://[1::2:0:0:3:4]",
     ] {
-        assert!(super::valid_origin(origin), "should accept {origin:?}");
+        assert!(
+            super::paths_and_origins::valid_origin(origin),
+            "should accept {origin:?}"
+        );
     }
 }
 
@@ -747,7 +756,10 @@ fn origin_validation_rejects_values_just_outside_port_and_ipv4_boundaries() {
         "https://1:2:0:0:3:4",
         "https://x:８０８０",
     ] {
-        assert!(!super::valid_origin(origin), "should refuse {origin:?}");
+        assert!(
+            !super::paths_and_origins::valid_origin(origin),
+            "should refuse {origin:?}"
+        );
     }
 }
 
@@ -782,7 +794,7 @@ fn origin_validation_rejects_editing_an_invalid_existing_entry() {
 #[test]
 fn origin_validation_never_panics_on_arbitrary_utf8() {
     proptest!(|(origin in any::<String>())| {
-        let _ = super::valid_origin(&origin);
+        let _ = super::paths_and_origins::valid_origin(&origin);
     });
 }
 
