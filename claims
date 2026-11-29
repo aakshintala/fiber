@@ -395,17 +395,6 @@ crates/main/tests/tool_calls/tools.rs:207-207	fiber-4843	plan	2026-11-29T02:56:5
 crates/main/tests/tool_calls/tools.rs:261-261	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/support/tests/framing_jig.rs:47-47	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/tui/tests/paging_open.rs:126-126	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
-crates/log/src/write.rs:53-53	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/log/src/write.rs:516-520	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/log/src/write.rs:543-543	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/lib.rs:652-652	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/rewind.rs:93-93	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/util.rs:13-13	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/util.rs:45-45	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/util_tests.rs:34-37	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/util_tests.rs:44-47	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/util_tests.rs:52-52	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/loop/src/util_tests.rs:54-54	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
 crates/main/tests/support/mod.rs	fiber-5065	plan	2026-11-29T03:39:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/hub_daemon/support_helpers.rs	fiber-5065	plan	2026-11-29T03:39:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/commands/stdout_errors.rs	fiber-5063	plan	2026-11-29T03:58:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
