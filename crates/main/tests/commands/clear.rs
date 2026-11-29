@@ -34,7 +34,7 @@ fn scripted(setup: &Setup, steps: serde_json::Value) {
     write_json(&setup.workspace().join("s.json"), &json!({"steps": steps}));
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "scripted/s.json", "hub": {"idle_exit_ms": 200}}),
+        &json!({"model": "scripted/s.json"}),
     );
 }
 
@@ -84,12 +84,12 @@ fn assert_empty_conversation(setup: &Setup, id: &str, what: &str) {
 }
 
 /// Quits the terminal to the resume line and waits for a clean exit.
-fn quit(run: Run) {
-    let mut run = run;
+fn quit(mut run: Run, hub: Arc<Mutex<Option<DetachedHub>>>) {
     run.write(b"\x03\x03\r");
     run.wait_screen("the primary screen with the resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
+    hub.lock().unwrap().take().expect("the starter ran").stop();
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -99,19 +99,21 @@ fn quit(run: Run) {
 /// processes remain. A leftover session may already have exited once the
 /// terminal detached, so no close goes over its socket.
 fn finish(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, run: Run) {
-    quit(run);
+    quit(run, Arc::clone(&hub));
     guard.wait_gone();
-    hub.lock().unwrap().take().expect("the starter ran").stop();
 }
 
 /// Tears the hub down from the home screen, which prints no resume line:
 /// quits and waits for a clean exit, then reaps whatever remains.
 fn finish_home(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, mut run: Run) {
     run.write(b"\x03\x03\r");
+    run.wait_screen("the primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    hub.lock().unwrap().take().expect("the starter ran").stop();
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
-    hub.lock().unwrap().take().expect("the starter ran").stop();
 }
 
 /// `/clear` mid-turn switches to a new empty conversation at once, on the
