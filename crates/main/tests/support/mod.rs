@@ -1004,14 +1004,17 @@ pub(crate) fn panic_incomplete_detached_hub_ancestry(
         state,
         hub_pid_alive,
     );
-    if let Err(error) = writeln!(std::io::stderr(), "{message}") {
-        // A failed diagnostic write must not replace the ancestry panic.
-        let _ = error;
-    }
+    report_to_stderr(&message);
     panic!("{message}");
 }
 
-/// State from `/proc/<pid>/stat`, or why the best-effort read failed.
+fn report_to_stderr(message: &str) {
+    if let Err(error) = writeln!(std::io::stderr(), "{message}") {
+        // A failed diagnostic write must not replace the active panic.
+        let _ = error;
+    }
+}
+
 fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
     let stat =
         fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|error| error.to_string())?;
@@ -1130,13 +1133,10 @@ impl DetachedHub {
         if std::thread::panicking() {
             if let Err(error) = fakes::kill_group(self.group, "KILL") {
                 let message = format!(
-                    "could not send KILL to detached hub group {} during panic cleanup: {error}\\n",
+                    "could not send KILL to detached hub group {} during panic cleanup: {error}",
                     self.group
                 );
-                if let Err(error) = writeln!(std::io::stderr(), "{message}") {
-                    // Preserve the active panic if stderr cannot report cleanup failure.
-                    let _ = error;
-                }
+                report_to_stderr(&message);
             }
             self.stopped = true;
             return;
