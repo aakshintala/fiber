@@ -311,3 +311,6 @@ fn refresh_kind(refresh: Refresh) -> &'static str {
 #[cfg(test)]
 #[path = "catalogue_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::controlled_read;

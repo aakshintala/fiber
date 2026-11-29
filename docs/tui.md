@@ -69,6 +69,8 @@ its own. From the top:
    the new worktree switch, the model and thinking chips and "Enter starts a
    session".
 
+At widths of at least 80 columns, the F1 key-map part stays visible when that action is bound. The Ctrl+C quit part always stays visible. If F1 is unbound, only the quit part is mandatory. The other parts appear in this droppable order: open, move, project, back, delete, archive. If they do not all fit, Fiber drops them from the end of that order, removing whole parts only. At widths of at least 80 columns, it never cuts a part mid-word or adds an ellipsis.
+
 A key hint sits at the foot: "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit". Each key shows bold and the rest dim; Enter, Delete, Backspace and Esc name their action's first bound key, leaving an unbound action's part out, while Ctrl+C cannot be rebound so its hint stays fixed. "→ or Esc back to the session" joins it after "↑↓ move", only when home was entered from a session whose row is still live. The key goes back to that session when the box is empty, nothing is open and no notice is up; Esc also goes back with a chip focused, while → then moves between the chips. A session that exited or closed hides the hint and leaves both keys untaken; with the link down or a `start` in flight the keys are taken as a no-op and the hint stays. Until the first prompt, the input box's
 placeholder says "/? for shortcuts". Typing a prompt and pressing Enter asks
 the hub to start a session in the chosen workspace, and the screen switches to
@@ -1227,16 +1229,21 @@ install still running.
       - Rows: one per entry, in order, then a last row "+ Add". An empty
         list shows only "+ Add".
       - For a list of paths, Enter on "+ Add" opens a folder browser:
-        the sandbox lists start in the home directory and
-        `repository_extensions` in the repository, and cannot leave it.
-        ↑↓ move, → opens the focused folder, ← goes up, and Enter picks
-        the focused folder. Only folders that exist are shown. Enter on an
-        entry opens the browser at that entry.
+        the sandbox lists start in the home directory but are not bounded
+        by it; `repository_extensions` starts in the workspace, where the
+        repository's `.fiber/config.json` is read, and cannot leave it. ↑↓ move, → opens the focused folder, ← goes up, and Enter
+        picks the focused folder. Only folders that exist are shown. Enter on
+        an entry opens the browser at that entry. With no home folder, the
+        sandbox lists' browser doesn't open, and with no repository the
+        `repository_extensions` browser doesn't. In either case the row says
+        so.
       - For `hub.allowed_origins`, Enter on "+ Add" opens a field with
         "https://fiber.example.ts.net" dim in it as the example, and Enter
-        on an entry opens a field holding its text. The field refuses
-        anything but a scheme `http` or `https`, a host and an optional
-        port, with the error under it, before it saves. Esc cancels.
+        on an entry opens a field holding its text. The field accepts an origin
+        only as a browser sends it: `http://` or `https://`, a lowercase host,
+        and an optional port other than the scheme's default, with nothing
+        after it. Anything else is refused, with the error under it, before it
+        saves. Esc cancels.
       - Delete removes the focused entry. ⌥↑ and ⌥↓ move it one place.
       - A `repository_extensions` entry shows its `path` as its text, then
         `[x] required` or `[ ] required`. Space flips `required`. A new
@@ -2611,7 +2618,7 @@ later release still applies.
 | `/close [all]`, `/stop [all]` | Stops the session on screen ("Quit"). `/close all` stops every live top-level session on this hub after one question ("Quit"): with no live session and no keeper it says "No sessions to close", and Enter closes exactly the sessions the question counted. |
 | `/archive` | Stops the session and its cascade as `/delete` does, then archives that one session and goes home, asking nothing ("The session list"). |
 | `/delete` | Asks before stopping the session and its cascade, then deletes the exact confirmed set permanently; it never retries a refusal ("The session list"). |
-| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, and prints its path and the issue link. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
+| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, and prints its path and the issue link; on fallback, it also prints the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
 | `/quit`, `/exit` | Quits ("Quit"). |
 | `/approvals` | Reopens the waiting approvals and questions. |
 | `/?`, `/help` | Opens the key map. |
@@ -3300,11 +3307,11 @@ the panel's scrolling. So every extension keeps what "History and paging" and
 itself is a separate client of the hub, not a TUI extension.
 
 ### The slots
-Not built yet (replaced input box; home, view, and overlay slots): see #688.
+Not built yet (replaced input box): see #688.
 
 | Slot | What it draws |
 |---|---|
-| `layout` | Where each region goes: the conversation, the panel, the working line, the steering queue, the input box, and any region an extension adds |
+| `layout` | Where each shown built-in region goes: rail, conversation, working line, steering queue, input box and panel |
 | `home` | Home |
 | `turn_card` | A turn's card and its ▣ line |
 | `prompt` | Only a person's prompt bubble: a non-driver message never calls it |
@@ -3569,14 +3576,57 @@ five-file cut does, and the replacement inherits the cap.
 | `lines` | The widget's lines |
 | `open` | Whether the person opened the widget |
 
-**Not built yet: see #688.**
+`layout` places regions and never draws them. It receives the terminal width
+and height in cells, `flat`, and `regions`: the names shown this frame, drawn
+from `rail`, `conversation`, `working_line`, `steering_queue`, `input_box` and
+`panel`. It returns exactly one `{x, y, width, height}` rectangle for each
+shown name. Rectangles are unique, at least one cell in each dimension, within
+the screen and non-overlapping. The built-in rail and panel rectangles come
+from `layout::split`; the conversation, working line, steering queue and input
+box come from shared vertical placement. Drawing and hit-testing use the same
+rectangles, and an extension replaces only this region map. The terminal keeps
+its own narrow-layout and shedding decisions: grip and narrow are not regions.
+The grip is column 0 while the rail is wanted but not drawn; narrow means the
+panel is absent. Invalid output falls back atomically to the complete built-in
+map, raises one notice and caches the failure. Numeric coordinates must be
+integers in range; rectangle ends are checked without overflow. The "Fiber
+needs 40×10" floor stays the terminal's.
 
-`layout` places regions and never draws them. It receives the screen's size
-and returns a rectangle for each region it shows. A region it leaves out is not
-shown. A layout does its own narrow layout and shedding. The "Fiber needs
-40×10" floor stays the terminal's.
+| Field | What it holds |
+|---|---|
+| `width`, `height` | The terminal's size in cells |
+| `flat` | Whether the screen reader drops every style |
+| `regions` | Only the names shown this frame, from `rail`, `conversation`, `working_line`, `steering_queue`, `input_box` and `panel` |
 
-**Not built yet: see #688.**
+**`home`** replaces Home's session-list lines. `builtin(input, width)` returns
+the built-in list lines, or the two empty-state lines. An empty result or a
+failure keeps the built-in list. The terminal keeps the logo, chips, blockers,
+input box, picker, question, footer, target positions and focus behavior. Return
+the same number of lines as `builtin(input, width)`, in the same order. The
+terminal uses the built-in scroll offset, so each replacement line stays
+aligned with its existing target.
+
+The input table includes only the source values the built-in renderer reads.
+It omits logo protocol state and the live row's `since` source field. Changes to
+`since` still refresh cached built-in lines. Those rendered lines may include
+the elapsed text. Optional keys are absent when they do not apply, never `null`.
+
+| Field | What it holds |
+|---|---|
+| `version` | Fiber's version, shown beside the four-row logo |
+| `glyph` | The glyph before the name in the one-row logo |
+| `header` | `counts` (state role and text pairs) and optional `spend` |
+| `chips` | Each chip's `text`, `dim`, `session_mark`, and optional `spot` (`workspace`, `worktree`, `model` or `thinking`) |
+| `list` | The rows drawn by Home: `head` fields `start`, `name`, `live`, `spend`, `waiting`; `live` fields `key`, `number`, `glyph`, `name`, `word`, `tone`, `stop`, `id`, `turns`, `branch`, `spend`, `context`, `wait`; `exited_head` `count`; `exited` fields `key`, `stop`, `glyph`, `name`, `id`, `turns`, `spend`, `since`; `more` fields `key`, `count`; and `archived_head` fields `key`, `count` |
+| `empty` | Whether there are no live, crashed, exited or archived sessions |
+| `blockers`, `blocker_keys` | The blocker lines and matching booleans for credential-fix targets |
+| `picker` | When open, `escapes`, `recents`, optional `focus`, and optional `typed` with `text`, `completions` and `missing` |
+| `foot` | The key hint, as text and style spans |
+| `question` | The optional question text, with `question_import` and `question_scroll` |
+| `placeholder` | Whether the input box shows its placeholder |
+| `flat` | Whether the screen reader drops every style |
+
+**Not built yet (extension-owned views and overlays): see #4833.**
 
 The three draw-only slots decide how an approval, a question form or a
 repository's offer looks, never what it sends. An extension may restyle and
@@ -3591,8 +3641,10 @@ a file that sets colours only ("Themes").
 
 ### What a renderer returns
 
-A renderer receives the slot's input and the width, and returns lines. Each
-line is a list of spans:
+A line renderer receives the slot's input and the width, and returns lines.
+Each line is a list of spans. The `layout` renderer is the exception: it
+returns a map from region names to rectangles, and its `builtin(input, width)`
+returns the built-in map.
 
 ```lua
 { text = " exit 0 ", fg = "success", bg = "surface", bold = true,

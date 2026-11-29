@@ -356,31 +356,6 @@ fn recorded_session_matches(
     dir.path().is_dir() && in_launch_project(dir.path(), in_project)
 }
 
-/// Whether two recorded workspace strings name the same workspace.
-pub(super) fn recorded_workspace_matches(recorded: &str, expected: &str) -> bool {
-    fn canonicalize_missing_tail(path: &Path) -> Option<std::path::PathBuf> {
-        for ancestor in path.ancestors() {
-            match std::fs::canonicalize(ancestor) {
-                Ok(mut canonical) => {
-                    canonical.push(path.strip_prefix(ancestor).ok()?);
-                    return Some(canonical);
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => return None,
-            }
-        }
-        None
-    }
-
-    match (
-        canonicalize_missing_tail(Path::new(recorded)),
-        canonicalize_missing_tail(Path::new(expected)),
-    ) {
-        (Some(recorded), Some(expected)) => recorded == expected,
-        _ => recorded == expected,
-    }
-}
-
 /// Whether the session in `dir` runs in the launch project: its recorded
 /// workspace passes the predicate the lookup applied, so both share one
 /// memo. A missing log, or a first line that fails to read or parse as
@@ -479,7 +454,10 @@ pub(crate) fn session_resume(
         }
         log::find_logged_session_matching(&home, &id, &|started| {
             started.workspace.as_deref().is_some_and(|recorded| {
-                recorded_workspace_matches(recorded, &workspace.to_string_lossy())
+                crate::workspace_match::recorded_workspace_matches(
+                    recorded,
+                    &workspace.to_string_lossy(),
+                )
             })
         })
         .and_then(|(_, dir)| dir.parent().map(Path::to_path_buf))

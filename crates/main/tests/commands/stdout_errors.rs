@@ -126,7 +126,13 @@ fn attach_closed_stdout_exits_quietly() {
     let (reader, writer) = io::pipe().unwrap();
     drop(reader);
     let output = live_attach_with_stdout(Stdio::from(writer));
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "attach with closed stdout should exit quietly, got {:?} stderr: {:?}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(
         output.stderr.is_empty(),
         "{:?}",
@@ -139,7 +145,13 @@ fn session_copy_closed_stdout_exits_quietly() {
     let (reader, writer) = io::pipe().unwrap();
     drop(reader);
     let output = ask_with_stdout(Stdio::from(writer));
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "session copy with closed stdout should exit quietly, got {:?} stderr: {:?}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(
         output.stderr.is_empty(),
         "{:?}",

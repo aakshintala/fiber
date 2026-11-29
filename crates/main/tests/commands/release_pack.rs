@@ -122,7 +122,7 @@ impl Pack {
             .args(args)
             .current_dir(self.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", path)
             .env("HOME", self.root.path())
             .env("TMPDIR", self.path("tmp"))
@@ -826,7 +826,7 @@ impl Release {
             .args(args)
             .current_dir(self.setup.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", "/usr/bin:/bin")
             .env(
                 "FIBER_RELEASE_PACK_REAL_BINARY",
@@ -1437,7 +1437,7 @@ fn nightly_notes_outside_the_checkout_reads_the_workspace() {
         .args(["nightly-notes", "v0.0.9", &head])
         .current_dir(outside.path())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", path)
         .env("HOME", pack.root.path())
         .env("TMPDIR", pack.path("tmp"))

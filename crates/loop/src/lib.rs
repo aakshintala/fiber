@@ -649,7 +649,7 @@ impl Loop {
         let started = session.log.append(
             &Event::SessionStarted(SessionStarted {
                 workspace: session.permissions.workspace.clone(),
-                variables: variables(session.log.session_id()),
+                variables: variables(),
                 parent,
                 forked_from: None,
                 rewind: None,

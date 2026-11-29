@@ -20,6 +20,8 @@ use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_
 use crate::text;
 use crate::theme::Role;
 
+mod paths_and_origins;
+
 /// The themes offered before the theme files: following the terminal,
 /// then the built-ins.
 pub(crate) const BUILT_IN_THEMES: [&str; 3] = ["auto", "dark", "light"];
@@ -286,6 +288,8 @@ pub(crate) enum Act {
 pub(crate) struct Ctx<'a> {
     pub(crate) seam: &'a dyn Configure,
     pub(crate) workspace: &'a Path,
+    pub(crate) canonical_workspace: Option<PathBuf>,
+    pub(crate) home: Option<PathBuf>,
     pub(crate) height: usize,
     pub(crate) width: usize,
     pub(crate) usage: Option<u64>,
@@ -435,9 +439,20 @@ struct Page {
     layer: Layer,
     /// Whether the entries are `{path, required}` objects.
     objects: bool,
+    /// Whether entries are validated browser origins.
+    origins: bool,
     entries: Vec<Value>,
     list: List,
     field: Option<PageField>,
+}
+
+/// A canonical directory browser for one entry in a settings path list.
+#[derive(Debug)]
+struct Browser {
+    path: PathBuf,
+    root: Option<PathBuf>,
+    at: Option<usize>,
+    list: List,
 }
 
 /// What the view shows below its header.
@@ -517,6 +532,7 @@ pub(crate) struct Settings {
     list: List,
     mode: Mode,
     page: Option<Page>,
+    browser: Option<Browser>,
     /// The entry `tui.theme`, resolved once when the view opened: a
     /// cancel of the theme choices restores this, whatever a preview
     /// queued since.
@@ -543,6 +559,7 @@ impl Settings {
             list: List::gutter(),
             mode: Mode::Rows,
             page: None,
+            browser: None,
             entry_theme: ThemeSetting::Follow,
             said: Vec::new(),
             request: None,
@@ -1044,6 +1061,10 @@ fn is_run(row: &SettingRow) -> bool {
 impl Settings {
     /// Handles one key.
     pub(crate) fn key(&mut self, key: &Key, ctx: &Ctx<'_>) -> Act {
+        if self.browser.is_some() {
+            self.browser_key(key, ctx);
+            return Act::Stay;
+        }
         if self.page.is_some() {
             self.page_key(key, ctx);
             return Act::Stay;
@@ -1238,6 +1259,16 @@ impl Settings {
     /// the list page swallow the wheel, so it never retargets what they
     /// edit.
     pub(crate) fn wheel(&mut self, up: bool, ctx: &Ctx<'_>) -> Act {
+        if self.browser.is_some() {
+            if let Some(browser) = &mut self.browser {
+                let children =
+                    paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+                browser
+                    .list
+                    .wheel(up, children.len(), ctx.height.saturating_sub(5), 3);
+            }
+            return Act::Stay;
+        }
         let shown = self.shown(ctx);
         if let Some(page) = &mut self.page {
             if page.field.is_none() {
@@ -1285,6 +1316,10 @@ impl Settings {
     /// Handles one editing key: the field's, while one is open; else ←→
     /// move between tabs and Delete resets the focused value.
     pub(crate) fn edit_key(&mut self, edit: Edit, ctx: &Ctx<'_>) -> Act {
+        if self.browser.is_some() {
+            self.browser_edit(edit, ctx);
+            return Act::Stay;
+        }
         if let Some(page) = &mut self.page {
             if let Some(field) = &mut page.field {
                 edit_draft(&mut field.draft, edit);
@@ -1581,6 +1616,7 @@ impl Settings {
                     label: row.presentation.label.clone(),
                     layer,
                     objects: row.control == SettingControl::RepositoryExtensions,
+                    origins: row.key == "hub.allowed_origins",
                     entries,
                     list: List::gutter(),
                     field: None,
@@ -1697,6 +1733,20 @@ impl Settings {
             .unwrap_or(from);
         if to == from {
             return Act::Stay;
+        }
+        if row.key == "hub.allowed_origins" {
+            let values = serde_json::from_str::<Vec<Value>>(original).unwrap_or_default();
+            if let Some(invalid) = values.iter().find_map(|value| {
+                value
+                    .as_str()
+                    .filter(|origin| !paths_and_origins::valid_origin(origin))
+                    .or_else(|| value.as_str().is_none().then_some("<non-string value>"))
+            }) {
+                self.said = vec![format!(
+                    "Cannot move invalid origin {invalid:?} to another layer."
+                )];
+                return Act::Stay;
+            }
         }
         if let Err(error) = ctx.seam.set(ctx.workspace, to, &row.key, original) {
             self.said = vec![error.message];
@@ -2001,8 +2051,216 @@ fn next_choice(choices: &[String], current: Option<&str>) -> Option<String> {
 // The list sub-page.
 
 impl Settings {
+    /// Opens the folder browser for the selected path entry or the final
+    /// "+ Add" row. Missing roots leave the list open with its explanation.
+    fn open_browser(&mut self, ctx: &Ctx<'_>, at: usize) {
+        let Some(page) = self.page.as_ref() else {
+            return;
+        };
+        let repository = page.key == "repository_extensions";
+        let root = if repository {
+            ctx.canonical_workspace.clone()
+        } else {
+            ctx.home.clone()
+        };
+        let Some(root) = root else {
+            self.said = vec![if repository {
+                "No repository to pick folders from.".to_owned()
+            } else {
+                "No home folder to pick folders from.".to_owned()
+            }];
+            return;
+        };
+        let entry = page.entries.get(at).map(entry_path);
+        let entry = entry
+            .as_deref()
+            .map(|entry| expand_home(entry, ctx.home.as_deref()));
+        let start = entry
+            .as_deref()
+            .map(|entry| paths_and_origins::nearest_directory(entry, &root, repository))
+            .unwrap_or_else(|| root.clone());
+        self.browser = Some(Browser {
+            path: start,
+            root: repository.then_some(root),
+            at: page.entries.get(at).map(|_| at),
+            list: List::gutter(),
+        });
+        self.said.clear();
+    }
+
+    fn browser_key(&mut self, key: &Key, ctx: &Ctx<'_>) {
+        if *key == Key::Esc {
+            self.browser = None;
+            return;
+        }
+        let Some(browser) = self.browser.as_mut() else {
+            return;
+        };
+        if *key == Key::Enter {
+            let children =
+                paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+            let Some(path) = children.get(browser.list.selected()).cloned() else {
+                return;
+            };
+            let Some(page) = self.page.as_ref() else {
+                return;
+            };
+            let picked = if page.key == "repository_extensions" {
+                browser
+                    .root
+                    .as_deref()
+                    .and_then(|root| path.strip_prefix(root).ok())
+                    .unwrap_or(&path)
+            } else {
+                &path
+            };
+            let picked = picked.to_string_lossy();
+            let comparison_root = browser.root.as_deref().or(ctx.home.as_deref());
+            let canonical_picked = Path::new(&*picked)
+                .is_absolute()
+                .then(|| Path::new(&*picked).to_path_buf())
+                .or_else(|| comparison_root.map(|root| root.join(&*picked)))
+                .and_then(|path| paths_and_origins::fs_canonical(&path));
+            let mut candidate = page.entries.clone();
+            if browser.at.is_none()
+                && canonical_picked.is_some_and(|canonical_picked| {
+                    candidate.iter().any(|entry| {
+                        let entry = entry_path(entry);
+                        let entry = expand_home(&entry, ctx.home.as_deref());
+                        let path = Path::new(&entry);
+                        let path = if path.is_absolute() {
+                            path.to_path_buf()
+                        } else {
+                            let Some(root) = comparison_root else {
+                                return false;
+                            };
+                            root.join(path)
+                        };
+                        paths_and_origins::fs_canonical(&path).as_ref() == Some(&canonical_picked)
+                    })
+                })
+            {
+                self.said = vec![format!("Already in the list: {picked}")];
+                return;
+            }
+            match browser.at.and_then(|at| candidate.get_mut(at)) {
+                Some(entry) => set_path(entry, &picked),
+                None => candidate.push(new_entry(page.objects, &picked)),
+            }
+            let focus = browser.at.unwrap_or(candidate.len().saturating_sub(1));
+            if self.page_commit(candidate, ctx) {
+                self.browser = None;
+                self.page_select(focus, ctx);
+            }
+            return;
+        }
+        let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+        if browser
+            .list
+            .key(key, children.len(), ctx.height.saturating_sub(6))
+        {
+            self.said.clear();
+        }
+    }
+
+    fn browser_edit(&mut self, edit: Edit, _ctx: &Ctx<'_>) {
+        let Some(browser) = self.browser.as_mut() else {
+            return;
+        };
+        if edit == Edit::Right {
+            let children =
+                paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+            if let Some(path) = children.get(browser.list.selected()) {
+                browser.path = path.clone();
+                browser.list = List::gutter();
+            }
+        } else if edit == Edit::Left
+            && let Some(parent) = browser.path.parent()
+            && let Some(parent) = paths_and_origins::fs_canonical(parent)
+            && browser
+                .root
+                .as_deref()
+                .is_none_or(|root| parent.starts_with(root))
+        {
+            browser.path = parent;
+            browser.list = List::gutter();
+        }
+    }
+
+    fn browser_frame(&self, browser: &Browser, width: usize, height: usize) -> Frame {
+        let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+        let rows: Vec<Vec<(String, Option<Spot>, Ink)>> = children
+            .iter()
+            .map(|path| {
+                vec![(
+                    text::cut(
+                        &path.file_name().unwrap_or_default().to_string_lossy(),
+                        width.saturating_sub(GUTTER),
+                        "…",
+                    ),
+                    None,
+                    Ink::Plain,
+                )]
+            })
+            .collect();
+        let below = vec![
+            browser
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| browser.path.display().to_string()),
+        ];
+        let (footer, spans) = footer(&[
+            ("↑↓", " move · "),
+            ("→", " open · "),
+            ("←", " up · "),
+            ("Enter", " pick · "),
+            ("Esc", " cancel"),
+        ]);
+        let mut list = browser.list;
+        list.select(
+            browser.list.selected(),
+            rows.len(),
+            height.saturating_sub(4),
+        );
+        Frame {
+            joins: Vec::new(),
+            title: self
+                .page
+                .as_ref()
+                .map_or_else(|| "Folders".to_owned(), |page| page.label.clone()),
+            command: "/settings".to_owned(),
+            rows,
+            list,
+            gutter_mark: Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            below,
+            field: None,
+            footer,
+            chrome: Some(Chrome {
+                top: Vec::new(),
+                draft: None,
+                footer: spans,
+            }),
+        }
+    }
+
     /// A key on the list sub-page.
     fn page_key(&mut self, key: &Key, ctx: &Ctx<'_>) {
+        if self.browser.is_some() {
+            self.browser_key(key, ctx);
+            return;
+        }
+        if self.page.as_ref().is_some_and(|page| {
+            is_path_list(&page.key) && page.field.is_none() && *key == Key::Enter
+        }) {
+            let at = self.page.as_ref().map(|page| page.list.selected());
+            if let Some(at) = at {
+                self.open_browser(ctx, at);
+            }
+            return;
+        }
         let shown = self.shown(ctx);
         let Some(page) = self.page.as_mut() else {
             return;
@@ -2026,6 +2284,7 @@ impl Settings {
             self.page = None;
             self.said.clear();
         } else if key.is_enter_or_space()
+            && (!is_path_list(&page.key) || *key == Key::Enter)
             && (!page.objects || *key == Key::Enter || at == page.entries.len())
         {
             let entry = page.entries.get(at);
@@ -2086,6 +2345,14 @@ impl Settings {
         let typed = field.draft.expand();
         let mut candidate = page.entries.clone();
         let at = field.at;
+        if page.origins && !paths_and_origins::valid_origin(&typed) {
+            self.said = crate::format::wrap(paths_and_origins::ORIGIN_GUIDANCE, ctx.width);
+            return;
+        }
+        if at.is_none() && candidate.iter().any(|entry| entry_path(entry) == typed) {
+            self.said = vec![format!("Already in the list: {typed}")];
+            return;
+        }
         match at.and_then(|at| candidate.get_mut(at)) {
             Some(entry) => set_path(entry, &typed),
             None => candidate.push(new_entry(page.objects, &typed)),
@@ -2152,6 +2419,20 @@ impl Settings {
     }
 }
 
+fn is_path_list(key: &str) -> bool {
+    matches!(
+        key,
+        "sandbox.allow_write" | "sandbox.deny_read" | "repository_extensions"
+    )
+}
+
+fn expand_home(entry: &str, home: Option<&Path>) -> String {
+    match (entry.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+        _ => entry.to_owned(),
+    }
+}
+
 /// An entry's text: the string, or an object's `path`.
 fn entry_path(entry: &Value) -> String {
     match entry {
@@ -2212,6 +2493,9 @@ impl Settings {
         usage: Option<u64>,
         suffix_width: usize,
     ) -> Frame {
+        if let Some(browser) = &self.browser {
+            return self.browser_frame(browser, width, height);
+        }
         if let Some(page) = &self.page {
             return self.page_frame(page, width, height);
         }
@@ -2526,7 +2810,13 @@ impl Settings {
             .collect();
         let add_row = page.entries.len();
         rows.push(if editing.is_some_and(|field| field.at.is_none()) {
-            Vec::new()
+            if page.origins
+                && editing.is_some_and(|field| field.at.is_none() && field.draft.is_empty())
+            {
+                vec![("https://fiber.example.ts.net".to_owned(), None, Ink::Muted)]
+            } else {
+                Vec::new()
+            }
         } else {
             vec![("+ Add".to_owned(), None, Ink::Plain)]
         });
