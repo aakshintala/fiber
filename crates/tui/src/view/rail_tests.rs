@@ -2055,3 +2055,23 @@ fn an_unboxed_row_keeps_a_trailing_bar() {
     let effect = report(MouseKind::Release, col + 4, row);
     assert_eq!(effect, Effect::Copy("tail│".to_owned()));
 }
+
+#[test]
+fn rail_at_120_columns_keeps_long_card_text_at_a_word_boundary() {
+    let mut app = app(22.0);
+    app.set_size(120, 40);
+    app.on_line(status(
+        A,
+        json!({"name": "long session title should stop at a word"}),
+    ));
+    let mut buf = Buffer::empty(Rect::new(0, 0, 120, 40));
+    draw(
+        &app,
+        Rect::new(0, 0, 22, 40),
+        &mut buf,
+        None,
+        &mut Vec::new(),
+    );
+    let frame = text(&buf);
+    assert!(frame.contains("long session…"), "{frame}");
+}

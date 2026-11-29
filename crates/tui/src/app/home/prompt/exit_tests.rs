@@ -1680,3 +1680,44 @@ fn a_failed_quit_close_all_settles_closes_by_their_carried_ids() {
     assert!(app.outbox.pending.is_empty());
     assert!(app.outbox.waiting("c_tampered").is_none());
 }
+
+#[test]
+fn delete_on_a_focused_unreadable_exited_row_asks_nothing() {
+    let mut app = unreadable_exited_row();
+    assert_eq!(app.on_edit(crate::keys::Edit::Delete), Effect::None);
+    assert!(app.home.questions.prompt().is_none());
+}
+
+#[test]
+fn shift_backspace_on_a_focused_unreadable_exited_row_asks_nothing() {
+    let mut app = unreadable_exited_row();
+    let stroke =
+        crate::stroke::Stroke::parse("shift+backspace").unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        app.on_press(stroke, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    assert!(app.home.questions.prompt().is_none());
+}
+
+/// An exited row whose status cannot be read, focused for Delete routing.
+fn unreadable_exited_row() -> App {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    let mut status = live("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}), 0, 0, 0);
+    if let Line::Session(envelope) = &mut status {
+        envelope.schema_version = contract::SCHEMA_VERSION + 1;
+    }
+    app.on_line(status);
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    let key = app
+        .home
+        .sessions
+        .all()
+        .iter()
+        .find(|row| row.id.0 == "s_aaaaaaaaaaaaaaaa")
+        .map(|row| row.key)
+        .expect("unreadable exited row");
+    app.focus = Some(crate::mouse::TargetId::Home(crate::home::Spot::Entry(key)));
+    app
+}

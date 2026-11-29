@@ -4043,6 +4043,27 @@ fn delete_on_a_focused_crashed_row_asks() {
 }
 
 #[test]
+fn backspace_on_a_focused_crashed_row_archives_without_a_question() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    app.on_line(accepted(
+        &recent,
+        json!({"sessions": [crashed("s_aaaaaaaaaaaaaaaa", "dead work")]}),
+    ));
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Up, now), Effect::None);
+    let Effect::Send(lines) = app.on_key(Key::Backspace, now) else {
+        panic!("Backspace archives a crashed row");
+    };
+    let lines = commands(lines);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "archive");
+    assert_eq!(lines[0]["args"]["session"], "s_aaaaaaaaaaaaaaaa");
+    assert!(app.home.questions.prompt().is_none());
+}
+
+#[test]
 fn backspace_on_a_focused_live_row_does_nothing() {
     let mut app = home_with(80, 24, launch());
     two_rows(&mut app);

@@ -1532,6 +1532,21 @@ fn cut_spots(spots: Vec<(u16, u16, Spot)>, width: usize) -> Vec<(u16, u16, Spot)
     super::cut_row(joined, width).spots
 }
 
+#[test]
+fn cut_row_with_zero_room_is_an_empty_line() {
+    use ratatui::text::Span;
+
+    let row = super::cut_row(
+        super::Joined {
+            spans: vec![Span::raw("workspace")],
+            spots: vec![(0, 9, Spot::Usage)],
+        },
+        1,
+    );
+    assert_eq!(row.line.width(), 0);
+    assert!(row.spots.is_empty());
+}
+
 /// cut_row drops a zero-width spot: it covers no column.
 #[test]
 fn cut_row_drops_a_zero_width_spot() {

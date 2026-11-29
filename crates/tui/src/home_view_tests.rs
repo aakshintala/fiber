@@ -18,6 +18,54 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 #[test]
+fn home_footer_stays_on_one_row_and_cuts_at_the_ruled_cell_bands() {
+    use crate::home::HomeFootPart;
+
+    let parts = [
+        HomeFootPart {
+            line: ratatui::text::Line::from("F1 keys"),
+            mandatory: true,
+        },
+        HomeFootPart {
+            line: ratatui::text::Line::from("Ctrl+C quit"),
+            mandatory: true,
+        },
+    ];
+    for (width, expected) in [
+        (21, "F1 keys · Ctrl+C quit"),
+        (20, "F1 keys · Ctrl+C…"),
+        (19, "F1 keys · Ctrl+C…"),
+        (17, "F1 keys · Ctrl+C…"),
+        (16, "F1 keys…"),
+        (8, "F1 keys…"),
+        (7, "F1…"),
+        (3, "F1…"),
+        (2, "…"),
+        (1, "…"),
+        (0, ""),
+    ] {
+        assert_eq!(
+            super::fit_home_foot(&parts, width).to_string(),
+            expected,
+            "width {width}"
+        );
+    }
+}
+
+#[test]
+fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
+    let frame = screen(&home(120, 32), 120, 32);
+    let footer = frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("home footer");
+    assert_eq!(
+        footer.trim_end(),
+        "Enter open · ↑↓ move · F1 keys · Ctrl+C quit"
+    );
+}
+
+#[test]
 fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
     let app = home(80, 24);
     let screen = app.home_screen().expect("home screen");
