@@ -997,12 +997,7 @@ pub(crate) fn panic_incomplete_detached_hub_ancestry(
     hub_pid: u32,
 ) -> ! {
     let state = detached_hub_pid_state(incomplete.pid.0);
-    let hub_pid_alive = match rustix::process::test_kill_process(
-        rustix::process::Pid::from_raw(i32::try_from(hub_pid).unwrap()).unwrap(),
-    ) {
-        Err(rustix::io::Errno::SRCH) => false,
-        Ok(()) | Err(_) => true,
-    };
+    let hub_pid_alive = ::support::group::pid_alive(hub_pid);
     let message = format_detached_hub_ancestry_failure(
         incomplete.pid,
         incomplete.pid.0 == hub_pid,
