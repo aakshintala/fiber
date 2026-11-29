@@ -342,8 +342,7 @@ crates/jobs/src/keeper_tests.rs:49-49	fiber-4984	plan	2026-11-29T07:16:55Z	round
 crates/jobs/src/keeper_tests.rs:82-82	fiber-4984	plan	2026-11-29T07:16:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
 crates/jobs/src/keeper_tests.rs:83-84	fiber-4984	plan	2026-11-29T07:16:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
 crates/main/src/keeper_child_tests.rs:1817-1818	fiber-4984	plan	2026-11-29T07:16:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
-crates/main/tests/hub_daemon/support_helpers.rs:3019-3020	fiber-5065	plan	2026-11-29T07:27:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
-crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-11-29T07:27:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
-crates/main/tests/support/mod.rs:992-993	fiber-5065	plan	2026-11-29T07:27:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
-crates/main/tests/support/mod.rs:1072-1073	fiber-5065	plan	2026-11-29T07:27:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
-crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T07:27:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
+crates/main/tests/hub_daemon/support_helpers.rs:3019-3020	fiber-5065	plan	2026-11-29T07:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
+crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-11-29T07:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
+crates/main/tests/support/mod.rs:992-993	fiber-5065	plan	2026-11-29T07:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
+crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T07:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
