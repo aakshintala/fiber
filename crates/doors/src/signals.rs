@@ -201,6 +201,11 @@ impl LifelineQuery {
 
     /// Queries the keeper and returns its pid only for a complete valid reply.
     pub fn query(&self) -> Option<u32> {
+        self.query_with_parent(current_parent_pid)
+    }
+
+    fn query_with_parent(&self, mut parent_pid: impl FnMut() -> Option<u32>) -> Option<u32> {
+        let parent_before = parent_pid()?;
         let started = self.clock.now();
         let until = started + LIFELINE_QUERY_BOUND;
         let mut guard = loop {
@@ -249,14 +254,17 @@ impl LifelineQuery {
             *guard = None;
             return None;
         };
-        let parent_before = u32::try_from(rustix::process::getppid()?.as_raw_pid()).ok()?;
         let result = match reply {
             [b'P', a, b, c, d] => Some(u32::from_le_bytes([a, b, c, d])),
             _ => None,
         };
-        let parent_after = u32::try_from(rustix::process::getppid()?.as_raw_pid()).ok()?;
+        let parent_after = parent_pid()?;
         (parent_before == parent_after).then_some(result).flatten()
     }
+}
+
+fn current_parent_pid() -> Option<u32> {
+    rustix::process::getppid().and_then(|pid| u32::try_from(pid.as_raw_pid()).ok())
 }
 
 impl Signals {

@@ -339,10 +339,16 @@ impl Host {
     /// and still hold some, for a permission check to attribute a socket to
     /// them (#4042). The ids come from the connection, never from arguments.
     pub(crate) fn handover_peers(&self) -> Vec<Pid> {
-        lock(&self.retained)
+        let retained = lock(&self.retained).clone();
+        retained
             .iter()
-            .filter(|client| !client.dead.load(Ordering::Acquire))
-            .filter_map(|client| client.peer)
+            .filter_map(|client| {
+                if client.dead.load(Ordering::Acquire) {
+                    return None;
+                }
+                let peer = support::peer::peer_pid(&lock(&client.writer)).ok()?;
+                (!client.dead.load(Ordering::Acquire)).then_some(peer)
+            })
             .collect()
     }
     /// Takes over the connection of a keeper that handed its jobs over. The

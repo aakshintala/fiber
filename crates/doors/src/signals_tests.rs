@@ -594,6 +594,25 @@ fn installed_lifeline_query_returns_the_keeper_pid() {
 }
 
 #[test]
+fn lifeline_query_rejects_a_parent_change_while_waiting_for_reply() {
+    let clock = FakeClock::new();
+    let query = super::LifelineQuery::scripted_for_test(
+        [b'P', 1, 0, 0, 0],
+        Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
+    );
+    let mut parent_reads = 0;
+    let result = query.query_with_parent(|| {
+        parent_reads += 1;
+        Some(if parent_reads == 1 { 101 } else { 202 })
+    });
+    assert_eq!(result, None, "a changed parent fails closed");
+    assert_eq!(
+        parent_reads, 2,
+        "the parent is checked before and after reply"
+    );
+}
+
+#[test]
 fn lifeline_query_routes_one_fixed_reply_and_rejects_malformed_frames() {
     let clock = FakeClock::new();
     let (signals, _did) = recorded(&clock);

@@ -597,6 +597,24 @@ fn ready_sends_adopted_once_and_waits_for_the_acknowledgement() {
 }
 
 #[test]
+fn dead_retained_handover_is_filtered_before_peer_lookup() {
+    let (host, _clock, _peers, _peer, _attached) =
+        attached_host(vec![kept("call_0", "j_one")], b"");
+    let retained = lock(&host.retained);
+    assert_eq!(retained.len(), 1, "the handover remains retained");
+    let client = Arc::clone(&retained[0]);
+    drop(retained);
+
+    client.dead.store(true, Ordering::Release);
+    assert!(host.handover_peers().is_empty());
+    assert_eq!(
+        lock(&host.retained).len(),
+        1,
+        "dead flag, not removal, filters it"
+    );
+}
+
+#[test]
 fn ready_times_out_at_the_deadline_and_the_drop_ends_the_connection() {
     let TestPauseParts {
         hook: pause,
