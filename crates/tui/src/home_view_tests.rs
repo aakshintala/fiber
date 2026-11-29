@@ -77,6 +77,67 @@ fn home_footer_keeps_the_quit_hint_inside_width_when_f1_is_unbound() {
 }
 
 #[test]
+fn home_footer_at_exact_mandatory_width_keeps_the_full_line() {
+    let parts = [crate::home::HomeFootPart {
+        line: ratatui::text::Line::from("Required"),
+        mandatory: true,
+    }];
+
+    assert_eq!(super::fit_home_foot(&parts, 8).to_string(), "Required");
+}
+
+#[test]
+fn home_foot_cut_keeps_only_the_prefix_across_two_spans() {
+    use ratatui::text::{Line, Span};
+
+    let line = Line::from(vec![Span::raw("abc"), Span::raw("def")]);
+    assert_eq!(
+        super::cut_home_foot_line(&line, 4, false).to_string(),
+        "abc…"
+    );
+}
+
+#[test]
+fn home_foot_cut_consumes_the_prefix_across_one_character_spans() {
+    use ratatui::text::{Line, Span};
+
+    let line = Line::from(vec![
+        Span::raw("a"),
+        Span::raw("b"),
+        Span::raw("c"),
+        Span::raw("tail"),
+    ]);
+    assert_eq!(
+        super::cut_home_foot_line(&line, 4, false).to_string(),
+        "abc…"
+    );
+}
+
+#[test]
+fn home_row_keeps_each_reserved_span_when_the_width_is_tight() {
+    use ratatui::text::Span;
+
+    let row = super::ListRow {
+        left: vec![Span::raw("ID"), Span::raw("123"), Span::raw(" spare")],
+        right: Vec::new(),
+        spot: None,
+        stop: false,
+        plus: None,
+        reserved: 5,
+    };
+
+    let line = super::home_row_line(&row, 3);
+    assert_eq!(line.text, "ID123");
+    assert_eq!(
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["ID", "123"]
+    );
+}
+
+#[test]
 fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
     // `docs/tui.md`, "Home": the optional parts follow the documented order at 120 columns.
     let frame = screen(&home(120, 32), 120, 32);

@@ -101,6 +101,16 @@ fn cut_path_keeps_the_final_component_or_cuts_its_end() {
 }
 
 #[test]
+fn cut_path_keeps_the_parent_at_the_ellipsis_boundary() {
+    use super::cut_path;
+
+    // `module/file.rs` plus the `…/` prefix exactly fills 16 columns;
+    // at 15 the parent no longer fits and only the basename remains.
+    assert_eq!(cut_path("project/module/file.rs", 16), "…/module/file.rs");
+    assert_eq!(cut_path("project/module/file.rs", 15), "…/file.rs");
+}
+
+#[test]
 fn cut_prose_uses_a_word_boundary_except_for_an_oversized_first_word() {
     use super::cut_prose;
 
@@ -131,6 +141,47 @@ fn cut_prose_spans_keep_the_ellipsis_when_a_later_span_does_not_fit() {
             .map(|span| span.content.as_ref())
             .collect::<Vec<_>>(),
         ["lef…"]
+    );
+}
+
+#[test]
+fn cut_prose_spans_stop_after_a_shortened_word_boundary_span() {
+    use super::cut_prose_spans;
+    use ratatui::text::Span;
+
+    let spans = [Span::raw("a bcdef"), Span::raw("WXYZ")];
+    let cut = cut_prose_spans(&spans, 6);
+    assert_eq!(
+        cut.iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["a…"]
+    );
+}
+
+#[test]
+fn cut_prose_spans_continue_an_exact_fit_but_stop_after_a_shortened_span() {
+    use super::cut_prose_spans;
+    use ratatui::text::Span;
+
+    let exact_fit = [Span::raw("ab"), Span::raw("cd")];
+    let continued = cut_prose_spans(&exact_fit, 4);
+    assert_eq!(
+        continued
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["ab", "cd"]
+    );
+
+    let shortened = [Span::raw("a bcd"), Span::raw("xy")];
+    let stopped = cut_prose_spans(&shortened, 4);
+    assert_eq!(
+        stopped
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["a…"]
     );
 }
 
