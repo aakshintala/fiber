@@ -420,3 +420,4 @@ crates/tui/src/event_loop.rs:1070-1071	fiber-5001	plan	2026-11-29T04:11:08Z	roun
 crates/tui/src/event_loop_tests.rs:471-471	fiber-5001	plan	2026-11-29T04:11:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 crates/tui/src/event_loop_tests.rs:4089-4090	fiber-5001	plan	2026-11-29T04:11:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 docs/testing/running.md	fiber-4843	plan	2026-11-29T04:13:21Z	roundhouse-7010-plus-1:/home/aakshintala	5071
+crates/hub/src/environment/capture_tests.rs	fiber-5040	plan	2026-11-29T04:17:55Z	roundhouse-7010-plus-1:/home/aakshintala	
