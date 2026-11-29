@@ -308,3 +308,5 @@ crates/tui/src/snapshots/	fiber-4703	plan	2026-11-29T08:26:35Z	roundhouse-7010-p
 crates/tui/src/view/snapshots	fiber-4703	grant	2026-11-29T08:39:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4703-layout-at-120	
 crates/main/tests/commands/delete.rs:707-712	fiber-3692	plan	2026-11-29T09:00:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
 crates/main/tests/hub_daemon/stop_cross_version.rs	fiber-4481	plan	2026-11-29T09:00:37Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/tui/src/view/model_picker.rs	fiber-4689	plan	2026-11-29T09:03:16Z	roundhouse-7010-plus-1:/home/aakshintala	4903
+crates/tui/src/view/model_picker_tests.rs	fiber-4689	plan	2026-11-29T09:03:16Z	roundhouse-7010-plus-1:/home/aakshintala	4903
