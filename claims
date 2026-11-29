@@ -306,13 +306,6 @@ crates/main/tests/providers/models.rs:920-920	fiber-4958	plan	2026-11-29T08:13:3
 crates/main/tests/providers/placeholders.rs:16-29	fiber-4958	plan	2026-11-29T08:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4958-shared-models-dev-url	
 crates/main/tests/providers/placeholders.rs:191-191	fiber-4958	plan	2026-11-29T08:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4958-shared-models-dev-url	
 crates/main/tests/providers/placeholders.rs:242-242	fiber-4958	plan	2026-11-29T08:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4958-shared-models-dev-url	
-crates/jobs/src/keeper.rs:110-110	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
-crates/jobs/src/keeper.rs:117-117	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
-crates/jobs/src/keeper_tests.rs:44-44	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
-crates/jobs/src/keeper_tests.rs:49-49	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
-crates/jobs/src/keeper_tests.rs:82-82	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
-crates/jobs/src/keeper_tests.rs:83-84	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
-crates/main/src/keeper_child_tests.rs:1817-1818	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
 crates/main/tests/screens/snapshots/screens__journeys__image_paste_pasted.snap	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/hub_daemon/stream_closed_notice.rs	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/screens/home_rail.rs	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
@@ -338,3 +331,12 @@ crates/tui/src/view/status_rows_tests.rs	fiber-4703	plan	2026-11-29T08:25:44Z	ro
 crates/tui/src/app/home/prompt/snapshots/tui__app__home__prompt__delete__tests__dependent_set.snap	fiber-4703	plan	2026-11-29T08:25:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/home/prompt/snapshots/tui__app__home__prompt__delete__tests__stale_set.snap	fiber-4703	plan	2026-11-29T08:25:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/snapshots/	fiber-4703	plan	2026-11-29T08:26:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/jobs/src/keeper.rs:110-110	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/jobs/src/keeper.rs:117-117	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/jobs/src/keeper_tests.rs:44-44	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/jobs/src/keeper_tests.rs:45-46	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/jobs/src/keeper_tests.rs:49-49	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/jobs/src/keeper_tests.rs:78-79	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/jobs/src/keeper_tests.rs:82-82	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/jobs/src/keeper_tests.rs:83-84	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/main/src/keeper_child_tests.rs:1817-1818	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
