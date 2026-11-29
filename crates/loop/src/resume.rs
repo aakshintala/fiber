@@ -531,11 +531,7 @@ impl Loop {
             )?;
             (
                 settled,
-                resumed.prepare_backfill(
-                    &delegate_sessions,
-                    &orphans,
-                    &completed_delegates,
-                )?,
+                resumed.prepare_backfill(&delegate_sessions, &orphans, &completed_delegates)?,
             )
         };
         resumed.staged_orphans = crate::jobs::StagedTail {
@@ -829,10 +825,7 @@ impl Loop {
     /// The delegate log's latest run's exit: the `fiber_exited` after its
     /// last `fiber_started`. When a parent count is supplied, the counts must
     /// match or the job stays orphaned. A torn tail reads as its good prefix.
-    fn settle_exit(
-        lines: &[Envelope],
-        expected_starts: Option<usize>,
-    ) -> Option<FiberExited> {
+    fn settle_exit(lines: &[Envelope], expected_starts: Option<usize>) -> Option<FiberExited> {
         let mut starts = 0;
         let mut exit = None;
         for line in lines {
