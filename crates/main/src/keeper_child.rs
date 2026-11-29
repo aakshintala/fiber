@@ -20,6 +20,18 @@ use jobs::keeper::{Step, Supervisor};
 use log::Log;
 use rustix::process::Signal;
 
+fn control_peer_is_live(stream: &UnixStream) -> bool {
+    let mut byte = [0];
+    matches!(
+        rustix::net::recv(
+            stream,
+            &mut byte,
+            rustix::net::RecvFlags::PEEK | rustix::net::RecvFlags::DONTWAIT,
+        ),
+        Ok((count, _)) if count > 0
+    )
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -294,10 +306,11 @@ impl Runtime {
                         let out = lock(&runtime.out);
                         if request == *contract::keeper::LIFELINE_QUERY
                             && runtime.control_active.load(Ordering::Acquire)
-                            && support::peer::peer_pid(&out).is_ok()
+                            && let Ok(peer_pid) = support::peer::peer_pid(&out)
+                            && control_peer_is_live(&out)
                         {
                             reply[0] = b'P';
-                            reply[1..].copy_from_slice(&std::process::id().to_le_bytes());
+                            reply[1..].copy_from_slice(&peer_pid.0.to_le_bytes());
                         }
                         if lifeline.write_all(&reply).is_err() {
                             return;
