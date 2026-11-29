@@ -44,6 +44,18 @@ fn recent_rows(answer: &Value) -> Vec<String> {
         .collect()
 }
 
+fn ask_recent(feed: &Socket, setup: &Setup, id: &str, what: &str) -> Vec<String> {
+    feed.send(
+        &json!({"id": id, "command": "recent",
+        "args": {"project": project(setup).to_string_lossy()}})
+        .to_string(),
+    );
+    let answer = recv_answer(feed, id, what);
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
+    assert_eq!(answer["payload"]["command_id"], id);
+    recent_rows(&answer)
+}
+
 /// Appends a `moved` last line to `dir`'s log naming `next`: the parent's
 /// post-move state, as `fiber sessions delete` meets it.
 fn append_moved(dir: &Path, old: &str, next: &str) {
@@ -730,47 +742,33 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
             // the terminal refreshed. Collect the feed only to explain a
             // screen timeout, and never let this diagnostic become a gate.
             let diagnostic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut seen = Vec::new();
                 until(&feed_watch, "delete feed diagnostics", |line| {
                     feed_lines.push(line.clone());
                     if line["kind"] == "session_deleted" {
                         let id = format!("c_recent_{}", recent_answers.len());
-                        feed_watch.send(
-                            &json!({"id": id, "command": "recent",
-                            "args": {"project": project(&setup).to_string_lossy()}})
-                            .to_string(),
-                        );
-                        let answer = recv_answer(
+                        let rows = ask_recent(
                             &feed_watch,
+                            &setup,
                             &id,
                             "the test's recent answer after session_deleted",
                         );
-                        assert_eq!(answer["kind"], "command_accepted", "{answer}");
-                        assert_eq!(answer["payload"]["command_id"], id);
-                        recent_answers.push((line["ts"].clone(), recent_rows(&answer)));
+                        recent_answers.push((line["ts"].clone(), rows));
                     }
-                    seen.push(line.clone());
                     expected.iter().all(|expected_id| {
-                        seen.iter().any(|seen| {
+                        feed_lines.iter().any(|seen| {
                             seen["kind"] == "session_deleted"
                                 && seen["payload"]["session_id"] == expected_id.as_str()
                         })
                     })
                 });
                 let id = "c_recent_timeout";
-                feed_watch.send(
-                    &json!({"id": id, "command": "recent",
-                    "args": {"project": project(&setup).to_string_lossy()}})
-                    .to_string(),
-                );
-                let answer = recv_answer(
+                let rows = ask_recent(
                     &feed_watch,
+                    &setup,
                     id,
                     "the test's recent answer at the home wait expiry",
                 );
-                assert_eq!(answer["kind"], "command_accepted", "{answer}");
-                assert_eq!(answer["payload"]["command_id"], id);
-                recent_answers.push((Value::String("home timeout".to_owned()), recent_rows(&answer)));
+                recent_answers.push((Value::String("home timeout".to_owned()), rows));
                 String::new()
             }));
             let feed = feed_lines
