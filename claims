@@ -414,13 +414,5 @@ crates/loop/src/util_tests.rs:34-37	fiber-4994	plan	2026-11-29T03:25:52Z	roundho
 crates/loop/src/util_tests.rs:44-47	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
 crates/loop/src/util_tests.rs:52-52	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
 crates/loop/src/util_tests.rs:54-54	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
-crates/main/src/delegates.rs:1166-1166	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/main/src/main.rs:50-51	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/main/src/resume.rs:359-383	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/main/src/resume.rs:482-482	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/main/src/resume_tests.rs:30-31	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/main/src/resume_tests.rs:478-541	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/main/src/workspace_match.rs	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/main/src/workspace_match_tests.rs	fiber-4966	plan	2026-11-29T03:28:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
 crates/main/tests/support/mod.rs	fiber-5065	plan	2026-11-29T03:39:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/hub_daemon/support_helpers.rs	fiber-5065	plan	2026-11-29T03:39:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
