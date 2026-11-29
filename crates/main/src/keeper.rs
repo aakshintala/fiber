@@ -104,9 +104,6 @@ struct Client {
     adopted: Mutex<HashMap<JobId, String>>,
     changed: Arc<support::clock::Parker>,
     dead: AtomicBool,
-    /// The kernel's answer for the process on the other end, for a keeper
-    /// that handed its jobs over; never read from arguments or the wire.
-    peer: Option<Pid>,
     /// Where `adopt_done` goes: set only on a client that took a handover.
     done: Mutex<Option<mpsc::Sender<()>>>,
 }
@@ -359,8 +356,8 @@ impl Host {
         let Handover {
             stream,
             reader,
-            pid,
             running,
+            ..
         } = handover;
         let mut waiters = HashMap::new();
         let mut adopted = HashMap::new();
@@ -387,7 +384,6 @@ impl Host {
                 reader,
                 lifeline: Box::new(()),
                 child: None,
-                peer: Some(pid),
                 waiters,
                 adopted,
                 done: Some(done),
@@ -524,7 +520,6 @@ struct Parts {
     reader: BufReader<UnixStream>,
     lifeline: Box<dyn Send + Sync>,
     child: Option<Child>,
-    peer: Option<Pid>,
     waiters: HashMap<String, mpsc::SyncSender<HostEvent>>,
     adopted: HashMap<JobId, String>,
     done: Option<mpsc::Sender<()>>,
@@ -541,7 +536,6 @@ impl Client {
                 reader,
                 lifeline: connection.lifeline,
                 child: connection.child,
-                peer: None,
                 waiters: HashMap::new(),
                 adopted: HashMap::new(),
                 done: None,
@@ -556,7 +550,6 @@ impl Client {
             mut reader,
             lifeline,
             child,
-            peer,
             waiters,
             adopted,
             done,
@@ -574,7 +567,6 @@ impl Client {
             adopted: Mutex::new(adopted),
             changed,
             dead: AtomicBool::new(false),
-            peer,
             done: Mutex::new(done),
         });
         #[cfg(test)]
