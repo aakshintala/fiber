@@ -301,7 +301,6 @@ docs/testing/running.md	fiber-4901	plan	2026-11-28T05:16:04Z	roundhouse-7010-plu
 docs/ci.md	fiber-4901	plan	2026-11-28T05:16:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/workflow.md	fiber-4901	plan	2026-11-28T05:16:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/tests/providers/credential_signals.rs	fiber-5001	plan	2026-11-28T21:51:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5051
-crates/extensions/src/models_dev.rs,docs/model-routing.md	fiber-4957	grant	2026-11-28T23:35:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
 crates/main/tests/screens/snapshots/screens__journeys__image_paste_pasted.snap:36-36	fiber-5042	plan	2026-11-29T00:43:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
 crates/tui/src/app/home.rs:200-203	fiber-5042	plan	2026-11-29T00:43:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
 crates/tui/src/app/home.rs:211-212	fiber-5042	plan	2026-11-29T00:43:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
@@ -429,9 +428,6 @@ crates/main/src/resume_tests.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacB
 crates/main/src/delegates.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/src/main.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/src/workspace_match.rs	fiber-4966	grant	2026-11-29T01:20:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
-crates/extensions/src/models_dev.rs:134-135	fiber-4957	plan	2026-11-29T01:25:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
-docs/configuration.md:74-75	fiber-4957	plan	2026-11-29T01:25:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
-docs/model-routing.md:948-953	fiber-4957	plan	2026-11-29T01:25:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4957-models-dev-p3	
 crates/fakes/src/lib.rs	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/doors/tests/connect_jig.rs	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/src/configure/remote_tests.rs	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
