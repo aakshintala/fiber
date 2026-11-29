@@ -442,13 +442,7 @@ fn a_debug_fetch_writes_one_web_fetch_line() {
 impl StdoutRun {
     /// The session's directory, from its id.
     fn tools_session_dir(&self, setup: &Setup) -> PathBuf {
-        let workspace = fs::canonicalize(setup.workspace()).unwrap();
-        let key = log::project_key(&workspace);
-        setup
-            .home()
-            .join("projects")
-            .join(key)
-            .join("sessions")
+        log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()))
             .join(self.session_id())
     }
 }
@@ -3684,11 +3678,7 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let sessions = setup
-            .home()
-            .join("projects")
-            .join(log::project_key(&worktree::project(&setup.workspace())))
-            .join("sessions");
+        let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
         let session = fs::read_dir(sessions)
             .ok()
             .into_iter()
