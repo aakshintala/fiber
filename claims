@@ -371,3 +371,4 @@ crates/tui/src/view/status_rows.rs	fiber-4703	plan	2026-11-29T08:25:44Z	roundhou
 crates/tui/src/view/status_rows_tests.rs	fiber-4703	plan	2026-11-29T08:25:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/home/prompt/snapshots/tui__app__home__prompt__delete__tests__dependent_set.snap	fiber-4703	plan	2026-11-29T08:25:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/home/prompt/snapshots/tui__app__home__prompt__delete__tests__stale_set.snap	fiber-4703	plan	2026-11-29T08:25:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/snapshots/	fiber-4703	plan	2026-11-29T08:26:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
