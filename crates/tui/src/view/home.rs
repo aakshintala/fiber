@@ -89,9 +89,9 @@ fn fit_home_foot(parts: &[HomeFootPart], max_width: u16) -> Line<'static> {
                 Style::new().add_modifier(Modifier::DIM),
             ));
             let room = max_width.saturating_sub(first_width.saturating_add(width(" · ")));
-            spans.extend(
-                cut_home_foot_line(&mandatory[mandatory.len() - 1].line, room, false).spans,
-            );
+            if let Some(last) = mandatory.last() {
+                spans.extend(cut_home_foot_line(&last.line, room, false).spans);
+            }
             return Line::from(spans);
         }
         if first_width.saturating_add(width("…")) <= max_width {
@@ -541,8 +541,10 @@ fn cut_home_prose_spans(spans: &[Span<'_>], width: u16, mut reserved: usize) -> 
     let mut remaining = usize::from(width);
     let mut at = 0;
     let mut kept = Vec::new();
-    while at < spans.len() && reserved > 0 {
-        let span = &spans[at];
+    while reserved > 0 {
+        let Some(span) = spans.get(at) else {
+            break;
+        };
         let text = span.content.to_string();
         let used = crate::format::width(&text);
         kept.push(Span::styled(text, span.style));
@@ -550,7 +552,10 @@ fn cut_home_prose_spans(spans: &[Span<'_>], width: u16, mut reserved: usize) -> 
         remaining = remaining.saturating_sub(used);
         at += 1;
     }
-    kept.extend(crate::text::cut_prose_spans(&spans[at..], remaining));
+    kept.extend(crate::text::cut_prose_spans(
+        spans.get(at..).unwrap_or_default(),
+        remaining,
+    ));
     kept
 }
 

@@ -21,6 +21,17 @@ pub(crate) struct ProjectLabel {
     pub(crate) dim: bool,
 }
 
+/// The basename followed by parent components from nearest to farthest.
+fn project_label_at_depth(components: &[&str], depth: usize) -> String {
+    components
+        .iter()
+        .rev()
+        .take(depth.min(components.len()))
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// Labels for ordered `(project, workspace path)` pairs. Unique basenames
 /// stay unchanged; collisions gain nearest parent components first.
 pub(crate) fn project_labels(paths: &[(&str, &str)]) -> Vec<ProjectLabel> {
@@ -30,15 +41,16 @@ pub(crate) fn project_labels(paths: &[(&str, &str)]) -> Vec<ProjectLabel> {
         .collect();
     paths
         .iter()
-        .enumerate()
-        .map(|(at, (_, path))| {
-            let basename = parts[at].last().copied().unwrap_or(*path);
-            let same_name: Vec<usize> = parts
+        .zip(&parts)
+        .map(|((_, path), components)| {
+            let basename = components.last().copied().unwrap_or(*path);
+            let same_name: Vec<(&str, &[&str])> = paths
                 .iter()
-                .enumerate()
-                .filter_map(|(other, components)| {
-                    (components.last().copied().unwrap_or(paths[other].1) == basename)
-                        .then_some(other)
+                .zip(&parts)
+                .filter_map(|((_, other_path), other_components)| {
+                    let other_basename = other_components.last().copied().unwrap_or(*other_path);
+                    (other_basename == basename)
+                        .then_some((*other_path, other_components.as_slice()))
                 })
                 .collect();
             if same_name.len() == 1 {
@@ -47,33 +59,25 @@ pub(crate) fn project_labels(paths: &[(&str, &str)]) -> Vec<ProjectLabel> {
                     dim: false,
                 };
             }
-            if same_name.iter().all(|other| paths[*other].1 == *path) {
+            let identical_paths = same_name
+                .iter()
+                .filter(|(other_path, _)| *other_path == *path)
+                .count();
+            if identical_paths > 1 {
                 return ProjectLabel {
                     text: (*path).to_owned(),
                     dim: true,
                 };
             }
-            for depth in 1..=parts[at].len() {
-                let candidate = parts[at][parts[at].len() - depth..]
+            for depth in 1..=components.len() {
+                let label = project_label_at_depth(components, depth);
+                let matching_labels = same_name
                     .iter()
-                    .rev()
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let label = candidate.join(" · ");
-                let unique = same_name.iter().all(|other| {
-                    if *other == at {
-                        return true;
-                    }
-                    let other_depth = depth.min(parts[*other].len());
-                    let other_label = parts[*other][parts[*other].len() - other_depth..]
-                        .iter()
-                        .rev()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    label != other_label
-                });
-                if unique {
+                    .filter(|(_, other_components)| {
+                        project_label_at_depth(other_components, depth) == label
+                    })
+                    .count();
+                if matching_labels == 1 {
                     return ProjectLabel {
                         text: label,
                         dim: false,
@@ -82,7 +86,7 @@ pub(crate) fn project_labels(paths: &[(&str, &str)]) -> Vec<ProjectLabel> {
             }
             ProjectLabel {
                 text: (*path).to_owned(),
-                dim: true,
+                dim: false,
             }
         })
         .collect()

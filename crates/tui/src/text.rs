@@ -217,7 +217,9 @@ pub(crate) fn cut_prose_spans(spans: &[Span<'_>], max: usize) -> Vec<Span<'stati
         }
         let source = span.content.as_ref();
         let source_width = width(source);
-        let later_text = spans[at + 1..]
+        let later_text = spans
+            .get(at.saturating_add(1)..)
+            .unwrap_or_default()
             .iter()
             .any(|later| !later.content.is_empty());
         let force_cut = source_width == remaining && later_text;

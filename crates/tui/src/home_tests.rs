@@ -1518,4 +1518,10 @@ fn project_labels_expand_only_collisions_and_dim_identical_paths() {
     assert!(labels[4].dim);
     assert!(!labels[0].dim);
     assert!(!labels[2].dim);
+
+    let root_collision = super::project_labels(&[("root", "/fiber"), ("nested", "/work/fiber")]);
+    assert_eq!(root_collision[0].text, "/fiber");
+    assert_eq!(root_collision[1].text, "fiber · work");
+    assert!(!root_collision[0].dim);
+    assert!(!root_collision[1].dim);
 }
