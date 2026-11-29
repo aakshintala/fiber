@@ -456,3 +456,9 @@ crates/tui/src/view/home.rs:1063-1064	fiber-5042	plan	2026-11-29T00:43:44Z	round
 crates/tui/src/view/snapshots/tui__view__quit__tests__close_all_on_home.snap:28-28	fiber-5042	plan	2026-11-29T00:43:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
 crates/tui/src/view/snapshots/tui__view__quit__tests__quit_on_home.snap:28-28	fiber-5042	plan	2026-11-29T00:43:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
 docs/tui.md:71-72	fiber-5042	plan	2026-11-29T00:43:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4639-home-foot-hint-narrow	
+crates/tui/src/catalogue.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/catalogue_tests.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/event_loop.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/event_loop_tests.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/src/switch/read.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/src/switch/read_tests.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
