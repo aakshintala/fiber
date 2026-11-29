@@ -2416,7 +2416,7 @@ fn listing_settled_reads_only_running_members_as_unsettled() {
 fn group_holds_original_counts_a_recorded_original() {
     // A controlled two-member group: the recorded leader still runs, so
     // it counts. No sleep recorded, a production-buildable state.
-    let (mut child, watchdog, pgid, leader) = fixture_group();
+    let (mut child, watchdog, pgid, leader, _sleep) = fixture_group();
     assert!(group_holds_original(
         &pgid.to_string(),
         leader,
@@ -2432,23 +2432,21 @@ fn group_holds_original_counts_a_recorded_original() {
 
 #[test]
 fn group_holds_original_ignores_a_reused_number() {
-    // Same live leader pid, different start time: the original is gone
-    // and the kernel reused its number, so nothing counts.
-    let (mut child, watchdog, pgid, leader) = fixture_group();
+    // Both live group members have recorded numbers with mismatched start
+    // times, so both are rejected as reused numbers.
+    let (mut child, watchdog, pgid, leader, sleep) = fixture_group();
     let reused = ProcessIdentity {
         start: leader.start.wrapping_add(1),
         ..leader
     };
-    // A sleep recorded with a start time no live row can match: arms the
-    // never-recorded-pid exoneration without matching the live sleep.
-    let unrelated = ProcessIdentity {
-        pid: leader.pid,
-        start: u64::MAX,
+    let reused_sleep = ProcessIdentity {
+        start: sleep.start.wrapping_add(1),
+        ..sleep
     };
     assert!(!group_holds_original(
         &pgid.to_string(),
         reused,
-        Some(unrelated),
+        Some(reused_sleep),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     ));
     kill_group(pgid, "KILL").unwrap();
@@ -2462,7 +2460,7 @@ fn group_holds_original_ignores_a_reused_number() {
 fn group_holds_original_keeps_the_legacy_verdict_without_the_sleep() {
     // A never-recorded pid with the sleep unrecorded keeps the legacy
     // verdict: the live leader counts.
-    let (mut child, watchdog, pgid, leader) = fixture_group();
+    let (mut child, watchdog, pgid, leader, _sleep) = fixture_group();
     let other = ProcessIdentity {
         pid: leader.pid.wrapping_add(1),
         ..leader
@@ -2481,10 +2479,9 @@ fn group_holds_original_keeps_the_legacy_verdict_without_the_sleep() {
 }
 
 /// A controlled two-member group (`sh` plus its `sleep`), still running:
-/// the child, its watchdog, its number, and the leader's recorded
-/// identity. No handshake: the leader alone decides every verdict here,
-/// so a not-yet-forked sleep cannot change the outcome.
-fn fixture_group() -> (Child, Watchdog, u32, ProcessIdentity) {
+/// the child, its watchdog, its number, and both recorded identities. The
+/// fixture reads the sleep from a process listing before returning.
+fn fixture_group() -> (Child, Watchdog, u32, ProcessIdentity, ProcessIdentity) {
     let mut command = Command::new("sh");
     command
         .args(["-c", "sleep 60"])
@@ -2499,7 +2496,8 @@ fn fixture_group() -> (Child, Watchdog, u32, ProcessIdentity) {
         pid: pgid,
         start: support::group::start_time(pgid).unwrap(),
     };
-    (child, watchdog, pgid, leader)
+    let sleep = find_sleep_identity(pgid).expect("fixture sleep is listed in its process group");
+    (child, watchdog, pgid, leader, sleep)
 }
 
 #[test]
