@@ -1163,7 +1163,7 @@ fn delegate_sessions(home: &Path, workspace: &Path, id: &SessionId) -> Result<Pa
             if let Some((key, dir)) = log::find_logged_session(home, id) {
                 if log::started_first(&dir).is_ok_and(|started| {
                     started.workspace.as_deref().is_some_and(|recorded| {
-                        crate::resume::recorded_workspace_matches(
+                        crate::workspace_match::recorded_workspace_matches(
                             recorded,
                             &workspace.to_string_lossy(),
                         )
