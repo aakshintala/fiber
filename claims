@@ -347,3 +347,8 @@ crates/jobs/src/keeper_tests.rs:49-49	fiber-4984	plan	2026-11-29T08:14:16Z	round
 crates/jobs/src/keeper_tests.rs:82-82	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
 crates/jobs/src/keeper_tests.rs:83-84	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
 crates/main/src/keeper_child_tests.rs:1817-1818	fiber-4984	plan	2026-11-29T08:14:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
+crates/main/tests/screens/snapshots/screens__journeys__image_paste_pasted.snap	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/hub_daemon/stream_closed_notice.rs	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/screens/home_rail.rs	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/screens/pty_sync_output.rs	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/screens/terminal.rs	fiber-4703	plan	2026-11-29T08:18:45Z	roundhouse-7010-plus-1:/home/aakshintala	
