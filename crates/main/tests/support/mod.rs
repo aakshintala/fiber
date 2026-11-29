@@ -1010,7 +1010,7 @@ pub(crate) fn panic_incomplete_detached_hub_ancestry(
 }
 
 /// State from `/proc/<pid>/stat`, or the reason the read failed.
-pub(crate) fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
+fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
     let stat =
         fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|error| error.to_string())?;
     let fields = stat
@@ -1025,7 +1025,7 @@ pub(crate) fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
 }
 
 /// Formats the state that identifies an incomplete detached-hub ancestry.
-pub(crate) fn format_detached_hub_ancestry_failure(
+fn format_detached_hub_ancestry_failure(
     incomplete_pid: ::support::peer::Pid,
     is_hub_pid: bool,
     pid_state: Result<char, String>,
