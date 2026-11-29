@@ -17,9 +17,9 @@ use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use serde_json::{Value, json};
@@ -28,6 +28,50 @@ use support::*;
 
 const FORK: &str = "s_00000000000000d2";
 const MOVED: &str = "s_00000000000000d3";
+
+/// A terminal attached to the test's per-home detached hub.
+struct DetachedPty {
+    run: Run,
+    hub: Arc<Mutex<Option<DetachedHub>>>,
+    client: Option<Socket>,
+}
+
+impl DetachedPty {
+    fn spawn(setup: &Setup, args: &[&str], env: &[(&str, &str)]) -> Self {
+        let hub = Arc::new(Mutex::new(None));
+        let (client, _) = connect_detached_hub(setup, &hub);
+        let run = Run::spawn(setup, COLS, ROWS, args, env);
+        Self {
+            run,
+            hub,
+            client: Some(client),
+        }
+    }
+
+    fn stop_hub(&mut self) {
+        drop(self.client.take());
+        self.hub
+            .lock()
+            .unwrap()
+            .take()
+            .expect("the detached hub started")
+            .stop();
+    }
+}
+
+impl std::ops::Deref for DetachedPty {
+    type Target = Run;
+
+    fn deref(&self) -> &Self::Target {
+        &self.run
+    }
+}
+
+impl std::ops::DerefMut for DetachedPty {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.run
+    }
+}
 
 fn recent_rows(answer: &Value) -> Vec<String> {
     answer["payload"]["result"]["sessions"]
@@ -432,7 +476,7 @@ fn allow_shell(setup: &Setup, command: &str) {
 fn launch_blocked(
     setup: &Setup,
     tail: &[Value],
-) -> (Run, SessionGuard, String, File, fakes::Watchdog) {
+) -> (DetachedPty, SessionGuard, String, File, fakes::Watchdog) {
     let held = setup.workspace().join("held");
     fakes::fifo(&held);
     // Held read-write, the FIFO always has a writer: opening it never
@@ -458,7 +502,7 @@ fn launch_blocked(
     allow_shell(setup, &command);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(setup, COLS, ROWS, &[], &[]);
+    let mut run = DetachedPty::spawn(setup, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     run.wait_screen("the running shell job", |grid| {
@@ -473,10 +517,10 @@ fn launch_blocked(
 /// Quits the terminal from any screen and reaps what remains: Ctrl-C
 /// twice leaves an attached session for the resume line, and quits from
 /// home; either way the run exits cleanly.
-fn quit_pty(run: Run, guard: SessionGuard) {
-    let mut run = run;
+fn quit_pty(mut run: DetachedPty, guard: SessionGuard) {
     run.write(b"\x03\x03\r");
-    let output = run.wait();
+    run.stop_hub();
+    let output = run.run.wait();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
 }
@@ -489,7 +533,7 @@ fn no_session_delete_shows_the_shared_notice() {
     scripted(&setup, json!([]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = DetachedPty::spawn(&setup, &[], &[]);
     run.ready();
     // `ready` means the first frame drew, not that the Hub link is up;
     // offline `/delete` is deliberately a no-op and preserves the draft.
@@ -521,7 +565,7 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
     scripted(&setup, json!([{"text": ["first."]}, {"text": ["second."]}]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = DetachedPty::spawn(&setup, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     let first = run.wait_screen("the first reply", |grid| grid.contents.contains("first."));
@@ -939,13 +983,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(
-        &setup,
-        COLS,
-        ROWS,
-        &[],
-        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
-    );
+    let mut run = DetachedPty::spawn(&setup, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
     run.ready();
     run.write(b"run it\r");
     let sessions_dir = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
