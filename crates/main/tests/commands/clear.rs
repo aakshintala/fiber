@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use support::pty::Run;
 use support::{
-    HubProc, SessionGuard, Setup, Socket, connect_hub, session_dir, subscribe, until, until_after,
-    write_json,
+    DetachedHub, SessionGuard, Setup, Socket, connect_detached_hub, session_dir, subscribe, until,
+    until_after, write_json,
 };
 
 /// The pty size the journeys draw on.
@@ -98,22 +98,20 @@ fn quit(run: Run) {
 /// quits, and the run's wait plus the guard reap whatever session
 /// processes remain. A leftover session may already have exited once the
 /// terminal detached, so no close goes over its socket.
-fn finish(hub: Arc<Mutex<Option<HubProc>>>, guard: SessionGuard, run: Run) {
+fn finish(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, run: Run) {
     quit(run);
     guard.wait_gone();
-    let hub = hub.lock().unwrap().take().expect("the starter ran");
-    hub.wait();
+    hub.lock().unwrap().take().expect("the starter ran").stop();
 }
 
 /// Tears the hub down from the home screen, which prints no resume line:
 /// quits and waits for a clean exit, then reaps whatever remains.
-fn finish_home(hub: Arc<Mutex<Option<HubProc>>>, guard: SessionGuard, mut run: Run) {
+fn finish_home(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, mut run: Run) {
     run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
-    let hub = hub.lock().unwrap().take().expect("the starter ran");
-    hub.wait();
+    hub.lock().unwrap().take().expect("the starter ran").stop();
 }
 
 /// `/clear` mid-turn switches to a new empty conversation at once, on the
@@ -157,8 +155,8 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
         &setup,
         json!({"decision": "allow", "tool": "shell", "prefix": command}),
     );
-    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
-    let (control, _) = connect_hub(&setup, &hub);
+    let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
+    let (control, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
@@ -222,8 +220,8 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
 fn a_refused_clear_start_keeps_the_old_session_on_screen() {
     let setup = Setup::new();
     scripted(&setup, json!([{"text": ["ready."]}]));
-    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
-    let (control, _) = connect_hub(&setup, &hub);
+    let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
+    let (control, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
@@ -273,8 +271,8 @@ fn clear_on_a_waiting_session_closes_it_at_once() {
         &setup,
         json!({"decision": "ask", "tool": "shell", "prefix": "echo hi"}),
     );
-    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
-    let (control, _) = connect_hub(&setup, &hub);
+    let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
+    let (control, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
