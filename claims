@@ -385,3 +385,4 @@ crates/loop/src/rewind.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pr
 crates/log/src/write.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 docs/state.md	fiber-5001	plan	2026-11-29T02:04:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 scripts/bug-red	fiber-5001	plan	2026-11-29T02:10:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	5059,5051
+crates/loop/src/util_tests.rs	fiber-4994	plan	2026-11-29T02:11:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
