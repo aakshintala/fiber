@@ -424,7 +424,7 @@ impl App {
         let label_inputs: Vec<&str> = sections
             .iter()
             .map(|section| {
-                let workspace = section
+                section
                     .live
                     .iter()
                     .chain(&section.exited)
@@ -432,8 +432,7 @@ impl App {
                     .next()
                     .map(|row| row.workspace.as_str())
                     .filter(|workspace| !workspace.is_empty())
-                    .unwrap_or(&section.name);
-                workspace
+                    .unwrap_or(&section.name)
             })
             .collect();
         let labels = crate::home::project_labels(&label_inputs);
