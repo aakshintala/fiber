@@ -410,3 +410,4 @@ docs/testing/running.md	fiber-4843	plan	2026-11-29T04:13:21Z	roundhouse-7010-plu
 crates/hub/src/environment/capture_tests.rs	fiber-5040	plan	2026-11-29T04:17:55Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/tui/src/settings_view.rs	fiber-5056	plan	2026-11-29T04:35:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/tui/src/settings_view_tests.rs	fiber-5056	plan	2026-11-29T04:35:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/tui/src/settings_view/paths_and_origins.rs	fiber-5056	plan	2026-11-29T04:41:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
