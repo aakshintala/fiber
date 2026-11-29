@@ -341,3 +341,5 @@ crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-1
 crates/main/tests/support/mod.rs:992-993	fiber-5065	plan	2026-11-29T12:07:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
 crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T12:07:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
 scripts/check	fiber-4988	plan	2026-11-29T12:23:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/view/panel.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
+crates/tui/src/view/panel_tests.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
