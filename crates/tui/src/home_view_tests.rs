@@ -2007,6 +2007,22 @@ fn the_box_sits_on_the_last_rows_above_the_foot() {
 }
 
 #[test]
+fn home_foot_fit_does_not_charge_a_mandatory_separator_without_mandatory_parts() {
+    let parts = vec![
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("a"),
+            mandatory: false,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("b"),
+            mandatory: false,
+        },
+    ];
+
+    assert_eq!(super::fit_home_foot(&parts, 5).to_string(), "a");
+}
+
+#[test]
 fn home_foot_fits_parts_at_the_exact_separator_boundary() {
     let parts = vec![
         crate::home::HomeFootPart {
