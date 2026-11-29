@@ -1015,6 +1015,7 @@ fn report_to_stderr(message: &str) {
     }
 }
 
+/// State from `/proc/<pid>/stat`, or why the best-effort read failed.
 fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
     let stat =
         fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|error| error.to_string())?;
