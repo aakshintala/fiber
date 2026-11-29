@@ -393,7 +393,6 @@ crates/main/tests/tool_calls/tools.rs:207-207	fiber-4843	plan	2026-11-29T02:56:5
 crates/main/tests/tool_calls/tools.rs:261-261	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/support/tests/framing_jig.rs:47-47	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/tui/tests/paging_open.rs:126-126	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
-crates/main/tests/commands/stdout_errors.rs	fiber-5063	plan	2026-11-29T03:58:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/providers/credential_signals.rs:736-737	fiber-5001	plan	2026-11-29T04:11:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 crates/main/tests/providers/credential_signals.rs:757-758	fiber-5001	plan	2026-11-29T04:11:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 crates/main/tests/providers/credential_signals.rs:775-776	fiber-5001	plan	2026-11-29T04:11:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
