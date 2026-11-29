@@ -355,6 +355,8 @@ fn remote_settings_context_has_no_browser_roots_even_with_a_home_argument() {
 #[test]
 fn remote_settings_context_with_attached_session_has_no_browser_roots() {
     let seam = browser_fake("[]", "[]");
+    let workspace = fakes::TempDir::new("remote-settings-workspace");
+    let workspace_path = workspace.path().to_str().expect("temporary path is UTF-8");
     let mut app = App::new_with_home(None::<PathBuf>, Some(PathBuf::from("/client-home")));
     app.set_home(Launch {
         location: crate::LaunchLocation::Remote {
@@ -366,7 +368,7 @@ fn remote_settings_context_with_attached_session_has_no_browser_roots() {
     app.on_line(session_line(
         "session_status",
         serde_json::json!({
-            "name": "attached", "workspace": "/remote-workspace", "project": "-remote",
+            "name": "attached", "workspace": workspace_path, "project": "-remote",
             "started": 0, "calls": 0, "since": 0,
             "spend": {"tokens": {"input": 1, "cache_read": 0,
                 "cache_write": {}, "output": 2},
