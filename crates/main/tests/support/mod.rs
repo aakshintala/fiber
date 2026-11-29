@@ -1108,7 +1108,15 @@ impl DetachedHub {
             return;
         }
         if std::thread::panicking() {
-            let _ = fakes::kill_group(self.group, "KILL");
+            if let Err(error) = fakes::kill_group(self.group, "KILL") {
+                let message = format!(
+                    "could not send KILL to detached hub group {} during panic cleanup: {error}\n",
+                    self.group
+                );
+                match io::stderr().write_all(message.as_bytes()) {
+                    Ok(()) | Err(_) => {}
+                }
+            }
             self.stopped = true;
             return;
         }
