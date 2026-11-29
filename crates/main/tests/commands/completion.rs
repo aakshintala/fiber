@@ -529,7 +529,7 @@ fn shell(setup: &Setup, interpreter: &str) -> Command {
     command
         .current_dir(cwd_with_a_file(setup))
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.root.path())
         .env("FIBER_HOME", setup.home())

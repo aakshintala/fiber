@@ -1245,7 +1245,7 @@ fn remote_git(workspace: &Path, args: &[&str]) {
         .arg(workspace)
         .args(args)
         .process_group(0)
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()

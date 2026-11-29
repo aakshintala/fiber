@@ -60,7 +60,7 @@ fn listed_hubs_pair_list_authenticate_revoke_and_remove_without_a_local_hub() {
     git.args(["init", "-q"])
         .arg(b.root.path())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", b.root.path())
         .stdout(std::process::Stdio::piped())
