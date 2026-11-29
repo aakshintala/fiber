@@ -113,6 +113,7 @@ fn foot(app: &App) -> String {
         .map(|screen| {
             screen
                 .foot
+                .line()
                 .spans
                 .iter()
                 .map(|span| span.content.as_ref())
