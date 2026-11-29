@@ -1827,11 +1827,10 @@ fn tool_call_stops_before_lock_wait() {
     let hooks = super::Hooks {
         before_open: Some(Box::new(move || {
             open_tx.send(()).expect("notify before lock open");
-            release_rx
-                .lock()
-                .expect("pause lock")
-                .recv_timeout(Duration::from_secs(30))
-                .expect("release lock-open pause");
+            Deadline::after(Duration::from_secs(30)).recv_or_fail(
+                &release_rx.lock().expect("pause lock"),
+                "release lock-open pause",
+            );
         })),
         ..super::Hooks::default()
     };

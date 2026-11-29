@@ -46,7 +46,7 @@ fn crash_holds_before_stopping_only_tool_calls() {
     // `docs/events.md`, "Writing": one writer at a time, enforced by a lock file: acquire before writing.
     assert_eq!(
         sup.lifeline_eof(),
-        vec![Step::HoldLog, Step::Stop { id: "call".into() }]
+        vec![Step::Stop { id: "call".into() }, Step::HoldLog]
     );
     assert_eq!(
         sup.exited("job", end()),
@@ -79,8 +79,8 @@ fn live_exits_are_retained_until_confirmed_or_recovered() {
     assert_eq!(
         sup.lifeline_eof(),
         vec![
-            Step::HoldLog,
             Step::Stop { id: "call".into() },
+            Step::HoldLog,
             Step::WriteJobCompleted {
                 id: "job".into(),
                 job_id: JobId("j_one".into()),

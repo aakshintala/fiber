@@ -107,14 +107,13 @@ impl Supervisor {
             return vec![Step::Exit];
         }
         let has_jobs = self.processes.values().any(|process| process.job.is_some());
-        let mut steps = Vec::new();
+        let mut steps = self.tool_stops();
         if has_jobs {
             self.phase = Phase::Holding;
             steps.push(Step::HoldLog);
         } else {
             self.phase = Phase::Gone;
         }
-        steps.extend(self.tool_stops());
         let ended: Vec<_> = self
             .processes
             .iter()
