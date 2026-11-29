@@ -310,7 +310,6 @@ crates/main/tests/hub_daemon/stop_cross_version.rs	fiber-4481	plan	2026-11-29T09
 crates/tui/src/configure.rs	fiber-4796	plan	2026-11-29T09:18:17Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/tui/src/configure_fake.rs	fiber-4796	plan	2026-11-29T09:18:17Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/config/src/keys.rs	fiber-4796	plan	2026-11-29T09:18:17Z	roundhouse-7010-plus-1:/home/aakshintala	
-crates/main/tests/tool_calls/tools.rs	fiber-5058	plan	2026-11-29T10:10:29Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/support/mod.rs	fiber-5065	plan	2026-11-29T10:15:10Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/hub_daemon/support_helpers.rs	fiber-5065	plan	2026-11-29T10:15:10Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/hub/src/relay.rs	fiber-4954	plan	2026-11-29T10:26:50Z	roundhouse-7010-plus-1:/home/aakshintala	
