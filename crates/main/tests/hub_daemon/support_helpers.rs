@@ -3008,48 +3008,58 @@ fn stop_leaves_no_live_process_in_the_group() {
 
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub");
-    let home = root.path().join("fiber-home");
+    let marker_path = root.path().join("marker");
+    fs::File::create(&marker_path).unwrap();
     let stderr_path = root.path().join("hub.stderr");
     let exit_path = root.path().join("hub.exit");
-    let log_path = home.join("logs").join("hub.log");
+    let captured_records = || {
+        let stderr = fs::read_to_string(&stderr_path)
+            .unwrap_or_else(|_| "(not written; process may still be alive)".to_owned());
+        let exit = fs::read_to_string(&exit_path)
+            .map(|status| {
+                format!(
+                    "shell_wait_status={} (128+N denotes signal N)",
+                    status.trim()
+                )
+            })
+            .unwrap_or_else(|_| {
+                if std::path::Path::new(&exit_path).exists() {
+                    "shell_wait_status=unknown".to_owned()
+                } else {
+                    "alive-or-wrapper-killed (exit record absent)".to_owned()
+                }
+            });
+        (stderr, exit)
+    };
     let mut serve = Command::new("/bin/sh");
     serve
         .arg("-c")
-        .arg("\"$1\" \"$2\" \"$3\" 2> \"$FIBER_HUB_STDERR\"; result=$?; printf '%s\\n' \"$result\" > \"$FIBER_HUB_EXIT\"; exit \"$result\"")
+        .arg("\"$1\" \"$2\" \"$3\" >/dev/null 2> \"$FIBER_HUB_STDERR\"; result=$?; printf '%s\\n' \"$result\" > \"$FIBER_HUB_EXIT\"; exit \"$result\"")
         .arg("fiber-hub-diagnostic-wrapper")
-        .arg(env!("CARGO_BIN_EXE_fiber"))
-        .arg("hub")
-        .arg("serve")
-        .env("FIBER_HOME", &home)
+        .arg("/usr/bin/tail")
+        .arg("-f")
+        .arg(&marker_path)
         .env("FIBER_HUB_STDERR", &stderr_path)
         .env("FIBER_HUB_EXIT", &exit_path);
-    let mut hub = DetachedHub::spawn_command(deadline, &mut serve);
+    let spawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        DetachedHub::spawn_command(deadline, &mut serve)
+    }));
+    let mut hub = match spawn {
+        Ok(hub) => hub,
+        Err(payload) => {
+            let (stderr, exit) = captured_records();
+            eprintln!("hub stderr tail:\n{stderr}\nhub exit: {exit}");
+            std::panic::resume_unwind(payload);
+        }
+    };
     let group = hub.group;
     let hub_pid = hub.hub_pid;
     let target = match walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true) {
         Ok(target) => target,
         Err(error) => {
-            let stderr = fs::read_to_string(&stderr_path)
-                .unwrap_or_else(|_| "(not written; hub may still be alive)".to_owned());
-            let exit = fs::read_to_string(&exit_path)
-                .map(|status| {
-                    format!(
-                        "shell_wait_status={} (128+N denotes signal N)",
-                        status.trim()
-                    )
-                })
-                .unwrap_or_else(|_| {
-                    if std::path::Path::new(&exit_path).exists() {
-                        "shell_wait_status=unknown".to_owned()
-                    } else {
-                        "alive/unknown (exit record absent)".to_owned()
-                    }
-                });
-            let log =
-                fs::read_to_string(&log_path).unwrap_or_else(|_| "(no hub.log written)".to_owned());
+            let (stderr, exit) = captured_records();
             panic!(
-                "the detached hub ancestry is incomplete: {error:?}\nhub stderr tail:\n{stderr}\nhub log tail ({}):\n{log}\nhub exit: {exit}",
-                log_path.display()
+                "the detached hub ancestry is incomplete: {error:?}\nhub stderr tail:\n{stderr}\nhub exit: {exit}"
             );
         }
     };
