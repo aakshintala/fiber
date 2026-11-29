@@ -3040,6 +3040,7 @@ fn incomplete_detached_hub_diagnostic_survives_unwind_cleanup() {
     use std::os::unix::process::CommandExt;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
+    let mut reaped_pid = 0;
     let failure = catch_unwind(AssertUnwindSafe(|| {
         let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
         let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub");
@@ -3053,7 +3054,7 @@ fn incomplete_detached_hub_diagnostic_survives_unwind_cleanup() {
         let mut command = Command::new("/bin/sh");
         command.arg("-c").arg("exit 0").process_group(0);
         let child = command.spawn().unwrap();
-        let reaped_pid = child.id();
+        reaped_pid = child.id();
         fakes::finished("the synthetic ancestry child", child, &[], deadline);
         let incomplete = walk_ancestors(Pid(reaped_pid), &KernelProcessRead, |_| true)
             .expect_err("the just-reaped child has incomplete ancestry");
@@ -3067,7 +3068,35 @@ fn incomplete_detached_hub_diagnostic_survives_unwind_cleanup() {
         .map(String::as_str)
         .or_else(|| failure.downcast_ref::<&str>().copied())
         .expect("the panic payload is a string");
+    assert!(
+        message.contains(&format!("incomplete_pid={reaped_pid}")),
+        "{message}"
+    );
     assert!(message.contains("is_hub_pid=false"), "{message}");
     assert!(message.contains("pid_state="), "{message}");
-    assert!(message.contains("hub_pid_alive=true"), "{message}");
+    assert!(message.contains("hub_pid_alive="), "{message}");
+
+    let incomplete = walk_ancestors(Pid(reaped_pid), &KernelProcessRead, |_| true)
+        .expect_err("the just-reaped child has incomplete ancestry");
+    let dead_hub_failure = catch_unwind(AssertUnwindSafe(|| {
+        support::panic_incomplete_detached_hub_ancestry(incomplete, reaped_pid);
+    }))
+    .expect_err("a reaped hub PID must produce the diagnostic panic");
+    let dead_hub_message = dead_hub_failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| dead_hub_failure.downcast_ref::<&str>().copied())
+        .expect("the panic payload is a string");
+    assert!(
+        dead_hub_message.contains(&format!("incomplete_pid={reaped_pid} is_hub_pid=true")),
+        "{dead_hub_message}"
+    );
+    assert!(
+        dead_hub_message.contains("pid_state=read_failed"),
+        "{dead_hub_message}"
+    );
+    assert!(
+        dead_hub_message.contains("hub_pid_alive=false"),
+        "{dead_hub_message}"
+    );
 }
