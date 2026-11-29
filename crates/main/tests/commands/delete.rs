@@ -13,6 +13,7 @@
 
 use crate::support;
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -704,12 +705,23 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
             && line["payload"]["session_id"] == leaving.as_str()
             && line["payload"]["how"] == "exited"
     });
-    // Home only shows after the delete answers, and the hub removes the
-    // directories before answering, so by the time home is empty the
-    // exact set is gone: no polling, no race with a loaded machine.
-    run.wait_screen("home after delete", |grid| {
-        grid.contents.contains("No sessions yet.")
-    });
+    let expected = [a.clone(), b.to_owned(), c.to_owned()];
+    let mut deleted = BTreeSet::new();
+    until(
+        &feed_watch,
+        "the parent and both forks to be deleted",
+        move |line| {
+            if line["kind"] == "session_deleted"
+                && let Some(id) = line["payload"]["session_id"].as_str()
+                && expected.iter().any(|expected| expected == id)
+            {
+                deleted.insert(id.to_owned());
+            }
+            deleted.len() == expected.len()
+        },
+    );
+    // The hub emits each `session_deleted` only after removing that session's
+    // directory, so the exact set is gone when all three events arrive.
     assert!(
         !session_dir(&setup, &a).exists()
             && !session_dir(&setup, b).exists()
