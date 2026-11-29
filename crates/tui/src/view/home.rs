@@ -44,11 +44,7 @@ fn home_foot_width(parts: &[&HomeFootPart]) -> usize {
 
 fn cut_home_foot_line(line: &Line<'static>, max_width: usize, force_cut: bool) -> Line<'static> {
     let text = line.to_string();
-    let shown = if force_cut {
-        crate::text::cut_prose(&format!("{text} x"), max_width)
-    } else {
-        crate::text::cut_prose(&text, max_width)
-    };
+    let shown = crate::text::cut_prose_with_force(&text, max_width, force_cut);
     if shown == text {
         return line.clone();
     }

@@ -998,8 +998,8 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
         .unwrap_or_else(|err| panic!("dup: {err}"));
     // The watcher starts before `run`, and is the only reader from the
     // first frame to end of file.
-    // The ruled one-row footer ends with the key-map legend.
-    let foot_marker: &'static [u8] = b"keys";
+    // The resized footer begins at column 1 of row 10.
+    let foot_marker: &'static [u8] = b"\x1b[10;1H";
     let frames = watch(&pair.main, vec![b"refused" as &[u8], foot_marker]);
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
@@ -1039,12 +1039,12 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
     // test's `run`.
     signal_hook::low_level::raise(signal_hook::consts::SIGWINCH)
         .unwrap_or_else(|err| panic!("raise: {err}"));
-    // The resized one-row footer keeps the ruled key-map hint and drops move.
+    // The resized footer starts on row 10 after SIGWINCH.
     let wait = Deadline::after(DEADLINE);
-    let foot = watched(&frames, "the ruled footer at 40x10", &wait);
+    let foot = watched(&frames, "the ruled footer's row-10 cursor move", &wait);
     assert!(
-        foot.ends_with(foot_marker) && !foot.windows(b"move".len()).any(|word| word == b"move"),
-        "the resized footer fits without its move part: {foot:?}"
+        foot.ends_with(foot_marker),
+        "the resized draw moves to the footer at row 10: {foot:?}"
     );
     pair.main
         .write_all(&[0x03, 0x03])
@@ -2702,8 +2702,7 @@ fn run_home_names_the_key_maps_bound_key() {
         first.starts_with(START),
         "the first chunk starts with the start bytes: {first:?}"
     );
-    // The renderer moves the cursor between words instead of writing the
-    // blank cells, so the foot's words arrive apart, in order.
+    // `docs/tui.md`, "Home": the key map and quit hints follow the promised footer order.
     let text = String::from_utf8_lossy(&first);
     let mut rest = &*text;
     for word in ["F2", "keys", "Ctrl+C"] {

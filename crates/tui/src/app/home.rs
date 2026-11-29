@@ -230,13 +230,13 @@ fn home_foot_parts(
         push_home_foot_key(&mut parts, &label, "open", false);
     }
     push_home_foot_key(&mut parts, "↑↓", "move", false);
-    if project.is_some() {
-        push_home_foot_key(&mut parts, "Shift+↑↓", "project", false);
-    }
     if back {
         let mut spans = Vec::new();
         hint_back(&mut spans, esc.as_deref());
         push_home_foot_part(&mut parts, ratatui::text::Line::from(spans), false);
+    }
+    if project.is_some() {
+        push_home_foot_key(&mut parts, "Shift+↑↓", "project", false);
     }
     if let Some((label, action)) = delete {
         push_home_foot_key(&mut parts, &label, action, false);
@@ -421,7 +421,7 @@ impl App {
         // be rebound, so its hint stays fixed. The quit hint replaces
         // the foot while Ctrl+C is armed.
         let sections = home.sessions.sections(home.launch_project());
-        let label_inputs: Vec<(&str, &str)> = sections
+        let label_inputs: Vec<&str> = sections
             .iter()
             .map(|section| {
                 let workspace = section
@@ -433,7 +433,7 @@ impl App {
                     .map(|row| row.workspace.as_str())
                     .filter(|workspace| !workspace.is_empty())
                     .unwrap_or(&section.name);
-                (section.project, workspace)
+                workspace
             })
             .collect();
         let labels = crate::home::project_labels(&label_inputs);

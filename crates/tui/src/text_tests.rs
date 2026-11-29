@@ -111,6 +111,30 @@ fn cut_prose_uses_a_word_boundary_except_for_an_oversized_first_word() {
 }
 
 #[test]
+fn cut_prose_can_force_an_ellipsis_when_text_exactly_fills_the_room() {
+    use super::cut_prose_with_force;
+
+    assert_eq!(cut_prose_with_force("left", 4, true), "lef…");
+    assert_eq!(cut_prose_with_force("left", 4, false), "left");
+    assert_eq!(cut_prose_with_force("left", 0, true), "");
+}
+
+#[test]
+fn cut_prose_spans_keep_the_ellipsis_when_a_later_span_does_not_fit() {
+    use super::cut_prose_spans;
+    use ratatui::text::Span;
+
+    let spans = [Span::raw("left"), Span::raw(" right")];
+    let cut = cut_prose_spans(&spans, 4);
+    assert_eq!(
+        cut.iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["lef…"]
+    );
+}
+
+#[test]
 fn cut_left_keeps_the_end_behind_an_ellipsis() {
     assert_eq!(cut_left("abcdef", 4), "…def");
     assert_eq!(cut_left("abc", 3), "abc");

@@ -65,15 +65,14 @@ pub(crate) fn groups<'a>(
         let launch = projects.remove(at);
         projects.insert(0, launch);
     }
-    let labels: Vec<(&str, &str)> = projects
+    let labels: Vec<&str> = projects
         .iter()
         .map(|project| {
-            let workspace = cards
+            cards
                 .iter()
                 .find(|card| card.project == **project)
                 .map(|card| card.workspace.as_str())
-                .unwrap_or_default();
-            (*project, workspace)
+                .unwrap_or_default()
         })
         .collect();
     let labels = crate::home::project_labels(&labels);
@@ -443,7 +442,7 @@ fn first_row(app: &App, row: &Row, text: usize) -> Vec<Span<'static>> {
 fn third_row(row: &Row, text: usize) -> Vec<Span<'static>> {
     if let Some(waiting) = &row.waiting {
         return vec![Span::styled(
-            format::cut(waiting, text),
+            crate::text::cut_prose(waiting, text),
             style(Role::Attention),
         )];
     }
@@ -511,24 +510,11 @@ fn usage(row: &Row, text: usize, bar: bool) -> Vec<Span<'static>> {
 /// right, `left` cut to the columns left less one.
 fn sides(left: Vec<Span<'static>>, right: Vec<Span<'static>>, text: usize) -> Vec<Span<'static>> {
     let right_w: usize = right.iter().map(Span::width).sum();
-    let mut out = cut_spans(left, text.saturating_sub(right_w + 1));
+    let mut out = crate::text::cut_prose_spans(&left, text.saturating_sub(right_w + 1));
     let left_w: usize = out.iter().map(Span::width).sum();
     out.push(Span::raw(" ".repeat(text.saturating_sub(left_w + right_w))));
     out.extend(right);
     out
-}
-
-/// `spans` cut to at most `max` columns, each keeping its style.
-fn cut_spans(spans: Vec<Span<'static>>, max: usize) -> Vec<Span<'static>> {
-    let mut room = max;
-    spans
-        .into_iter()
-        .map(|span| {
-            let cut = crate::text::cut_prose(&span.content, room);
-            room = room.saturating_sub(format::width(&cut));
-            Span::styled(cut, span.style)
-        })
-        .collect()
 }
 
 /// Draws the rail's rows into `area` past its scroll, each row's tint

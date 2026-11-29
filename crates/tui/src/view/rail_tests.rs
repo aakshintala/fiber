@@ -2070,7 +2070,7 @@ fn rail_at_120_columns_keeps_long_card_text_at_a_word_boundary() {
         A,
         json!({"name": "long session title should stop at a word"}),
     ));
-    let mut buf = Buffer::empty(Rect::new(0, 0, 120, 40));
+    let mut buf = Buffer::empty(Rect::new(0, 0, 22, 40));
     draw(
         &app,
         Rect::new(0, 0, 22, 40),
@@ -2080,4 +2080,62 @@ fn rail_at_120_columns_keeps_long_card_text_at_a_word_boundary() {
     );
     let frame = text(&buf);
     assert!(frame.contains("long session…"), "{frame}");
+}
+
+#[test]
+fn rail_at_120_columns_disambiguates_headers_and_cuts_waiting_prose() {
+    let mut app = app(22.0);
+    app.set_size(120, 40);
+    app.on_line(status(
+        A,
+        json!({
+            "project": "-a",
+            "workspace": "/work/a/fiber",
+            "name": "fix the flaky lock",
+            "state": "waiting",
+            "waiting": {"request_id": "r_a", "kind": "approval", "summary": "shell cargo publish --dry-run"}
+        }),
+    ));
+    app.on_line(status(
+        B,
+        json!({"project": "-b", "workspace": "/work/b/fiber", "name": "other work"}),
+    ));
+    app.on_line(status(
+        C,
+        json!({"project": "-shared-a", "workspace": "/work/shared/fiber", "name": "shared one"}),
+    ));
+    app.on_line(status(
+        D,
+        json!({"project": "-shared-b", "workspace": "/work/shared/fiber", "name": "shared two"}),
+    ));
+
+    let cards = app.rail_cards().map(|(cards, _)| cards).unwrap_or_default();
+    let headers = groups(&cards, None, &[]);
+    assert_eq!(headers[0].name, "fiber · a");
+    assert_eq!(headers[1].name, "fiber · b");
+    assert_eq!(headers[2].name, "/work/shared/fiber");
+    assert_eq!(headers[3].name, "/work/shared/fiber");
+    assert!(headers[2].dim_name);
+    assert!(headers[3].dim_name);
+
+    let area = Rect::new(0, 0, 22, 40);
+    let mut buf = Buffer::empty(area);
+    draw(&app, area, &mut buf, None, &mut Vec::new());
+    let frame = text(&buf);
+    assert!(frame.contains("approval: shell…"), "{frame}");
+    assert!(
+        buf[(2, 0)]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD)
+    );
+    assert!(
+        buf[(2, 14)]
+            .modifier
+            .contains(ratatui::style::Modifier::DIM)
+    );
+    assert!(
+        buf[(2, 21)]
+            .modifier
+            .contains(ratatui::style::Modifier::DIM)
+    );
 }

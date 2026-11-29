@@ -19,6 +19,7 @@ use std::rc::Rc;
 
 #[test]
 fn home_footer_stays_on_one_row_and_cuts_at_the_ruled_cell_bands() {
+    // `docs/tui.md`, "Home": the footer stays on one row and cuts at the ruled cell bands.
     use crate::home::HomeFootPart;
 
     let parts = [
@@ -77,6 +78,7 @@ fn home_footer_keeps_the_quit_hint_inside_width_when_f1_is_unbound() {
 
 #[test]
 fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
+    // `docs/tui.md`, "Home": the optional parts follow the documented order at 120 columns.
     let frame = screen(&home(120, 32), 120, 32);
     let footer = frame
         .lines()
@@ -86,6 +88,99 @@ fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
         footer.trim(),
         "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
+}
+
+/// `docs/tui.md`, "Home": colliding groups expand, titles are cut with a two-cell gap, and ids stay whole.
+#[test]
+fn home_at_120_columns_keeps_title_gap_and_colliding_project_names() {
+    let mut app = home(120, 32);
+    app.on_line(hello());
+    let title = "a title with many words that must stop before the right-hand state while the full id stays visible and keeps flowing with enough additional text to fill every available cell without touching the state label";
+    app.on_line(status(
+        "s_aaaaaaaaaaaaaaaa",
+        title,
+        serde_json::json!({
+            "state": "streaming",
+            "project": "-a",
+            "workspace": "/work/a/fiber",
+        }),
+    ));
+    app.on_line(status(
+        "s_bbbbbbbbbbbbbbbb",
+        "other session",
+        serde_json::json!({
+            "state": "streaming",
+            "project": "-b",
+            "workspace": "/work/b/fiber",
+        }),
+    ));
+
+    let frame = screen(&app, 120, 32);
+    assert!(frame.contains("fiber · a"), "{frame}");
+    assert!(frame.contains("fiber · b"), "{frame}");
+    let lines: Vec<&str> = frame.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.contains("a title with many words"))
+        .expect("the long title row");
+    let title_line = lines[at];
+    let ellipsis = title_line.find('…').expect("the title is cut") + '…'.len_utf8();
+    let state = title_line.find("WORKING").expect("the right-hand state");
+    assert!(
+        crate::format::width(&title_line[ellipsis..state]) >= 2,
+        "two cells separate the cut title from state: {title_line:?}"
+    );
+    assert!(lines[at + 1].contains("s_aaaaaaaaaaaaaaaa"), "{frame}");
+}
+
+/// `docs/tui.md`, "Home": the focused live and exited rows show their respective actions.
+#[test]
+fn home_at_120_columns_shows_live_and_exited_footer_forms() {
+    let mut live_app = home(120, 32);
+    live_app.on_line(hello());
+    live_app.on_line(status("s_live", "live", live()));
+    let area = Rect::new(0, 0, 120, 32);
+    let mut buf = Buffer::empty(area);
+    let targets = home_only(&live_app, area, &mut buf);
+    live_app.drawn(&targets);
+    let now = fakes::clock::FakeClock::new().now();
+    live_app.on_key(Key::Up, now);
+    live_app.on_key(Key::Up, now);
+    let live_frame = screen(&live_app, 120, 32);
+    let live_footer = live_frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("live home footer");
+    assert!(live_footer.contains("Delete stop"), "{live_footer}");
+    assert!(!live_footer.contains("Backspace"), "{live_footer}");
+
+    let mut exited_app = home(120, 32);
+    let outgoing = exited_app.on_line(hello());
+    let recent_id = serde_json::from_str::<serde_json::Value>(&outgoing[1]).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    exited_app.on_line(accepted(
+        &recent_id,
+        serde_json::json!({"sessions": [recent_row("s_exited", "done", "exited")]}),
+    ));
+    let area = Rect::new(0, 0, 120, 32);
+    let mut buf = Buffer::empty(area);
+    let targets = home_only(&exited_app, area, &mut buf);
+    exited_app.drawn(&targets);
+    exited_app.on_key(Key::Up, now);
+    exited_app.on_key(Key::Up, now);
+    let exited_frame = screen(&exited_app, 120, 32);
+    let exited_footer = exited_frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("exited home footer");
+    assert!(exited_footer.contains("Delete delete"), "{exited_footer}");
+    assert!(
+        exited_footer.contains("Backspace archive"),
+        "{exited_footer}"
+    );
+    assert!(!exited_footer.contains("Delete stop"), "{exited_footer}");
 }
 
 #[test]
@@ -2205,16 +2300,18 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
         assert_rendered(&buf, &row, width, expected, keys);
     };
 
-    // The complete compact line fits below the 80-column layout guarantee.
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
     assert_fitted(79, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
-    // The compact home footer fits with every available part at 80 columns.
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
     assert_fitted(80, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
     assert_fitted(81, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
     assert_fitted(120, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
     assert_fitted(200, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
     assert_fitted(220, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
     let mut app = home(80, 48);

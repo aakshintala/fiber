@@ -19,7 +19,7 @@ expression: text(&screen(&app))
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄                                                                                                                                            turns                                0
 ▌ 1 ! NEEDS…     16s                                                                                                                                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ▌ fix flaky lock…
-▌ approval: shell ca
+▌ approval: shell…
 ▌ $1.35          70%
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀⋮                                                                                                                                        ⋮
   site + $0.00 · 0 ✓ ⋮                                                                                                                                        ⋮

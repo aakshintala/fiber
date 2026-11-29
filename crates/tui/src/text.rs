@@ -183,7 +183,13 @@ pub(crate) fn cut_path(path: &str, max: usize) -> String {
 /// Prose cut at its last fitting word boundary, or mid-word when its
 /// first word alone is wider than the available text.
 pub(crate) fn cut_prose(text: &str, max: usize) -> String {
-    if width(text) <= max {
+    cut_prose_with_force(text, max, false)
+}
+
+/// Prose cut at a word boundary, forcing `…` when more text follows even
+/// when `text` itself exactly fills `max`.
+pub(crate) fn cut_prose_with_force(text: &str, max: usize, force_cut: bool) -> String {
+    if width(text) <= max && !force_cut {
         return text.to_owned();
     }
     let Some(room) = max.checked_sub(width("…")) else {
@@ -202,6 +208,10 @@ pub(crate) fn cut_prose(text: &str, max: usize) -> String {
     }
     if let Some(prefix) = boundary.filter(|prefix| !prefix.is_empty()) {
         format!("{prefix}…")
+    } else if force_cut && width(text) <= max {
+        let mut prefix = cut_to(text, room);
+        prefix.push('…');
+        prefix
     } else {
         cut(text, max, "…")
     }
@@ -223,11 +233,7 @@ pub(crate) fn cut_prose_spans(spans: &[Span<'_>], max: usize) -> Vec<Span<'stati
             .iter()
             .any(|later| !later.content.is_empty());
         let force_cut = source_width == remaining && later_text;
-        let text = if force_cut {
-            cut_prose(&format!("{source} x"), remaining)
-        } else {
-            cut_prose(source, remaining)
-        };
+        let text = cut_prose_with_force(source, remaining, force_cut);
         let used = width(&text);
         if !text.is_empty() {
             out.push(Span::styled(text, span.style));

@@ -5757,12 +5757,13 @@ fn home_from(app: &mut App, session: &str) {
 
 #[test]
 fn the_foot_names_the_back_key_after_home_from_a_live_session() {
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
     assert_eq!(
         foot(&app),
-        "Enter open · ↑↓ move · Shift+↑↓ project · → or Esc back · F1 keys · Ctrl+C quit"
+        "Enter open · ↑↓ move · → or Esc back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5774,9 +5775,10 @@ fn the_foot_names_the_rebound_back_key() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter open · ↑↓ move · Shift+↑↓ project · → or F5 back · F1 keys · Ctrl+C quit"
+        "Enter open · ↑↓ move · → or F5 back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5788,9 +5790,10 @@ fn the_foot_leaves_the_back_key_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter open · ↑↓ move · Shift+↑↓ project · → back · F1 keys · Ctrl+C quit"
+        "Enter open · ↑↓ move · → back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5803,9 +5806,10 @@ fn the_foot_keeps_quit_named_when_the_key_map_is_unbound() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter open · ↑↓ move · Shift+↑↓ project · → back · Ctrl+C quit"
+        "Enter open · ↑↓ move · → back · Shift+↑↓ project · Ctrl+C quit"
     );
 }
 

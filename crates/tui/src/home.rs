@@ -32,22 +32,22 @@ fn project_label_at_depth(components: &[&str], depth: usize) -> String {
         .join(" · ")
 }
 
-/// Labels for ordered `(project, workspace path)` pairs. Unique basenames
-/// stay unchanged; collisions gain nearest parent components first.
-pub(crate) fn project_labels(paths: &[(&str, &str)]) -> Vec<ProjectLabel> {
+/// Labels for ordered workspace paths. Unique basenames stay unchanged;
+/// collisions gain nearest parent components first.
+pub(crate) fn project_labels(paths: &[&str]) -> Vec<ProjectLabel> {
     let parts: Vec<Vec<&str>> = paths
         .iter()
-        .map(|(_, path)| path.split('/').filter(|part| !part.is_empty()).collect())
+        .map(|path| path.split('/').filter(|part| !part.is_empty()).collect())
         .collect();
     paths
         .iter()
         .zip(&parts)
-        .map(|((_, path), components)| {
+        .map(|(path, components)| {
             let basename = components.last().copied().unwrap_or(*path);
             let same_name: Vec<(&str, &[&str])> = paths
                 .iter()
                 .zip(&parts)
-                .filter_map(|((_, other_path), other_components)| {
+                .filter_map(|(other_path, other_components)| {
                     let other_basename = other_components.last().copied().unwrap_or(*other_path);
                     (other_basename == basename)
                         .then_some((*other_path, other_components.as_slice()))
