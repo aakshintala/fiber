@@ -98,8 +98,8 @@ fn reviewing(setup: &Setup, server: &ProviderServer) {
 }
 
 /// Starts the hub for the test, returning the client and the hub slot.
-fn started_hub(setup: &Setup, hub: &Arc<Mutex<Option<HubProc>>>) -> Socket {
-    let (client, _) = connect_hub(setup, hub);
+fn started_hub(setup: &Setup, hub: &Arc<Mutex<Option<DetachedHub>>>) -> Socket {
+    let (client, _) = connect_detached_hub(setup, hub);
     client
 }
 
@@ -172,13 +172,9 @@ fn exited_row(client: &Socket, id: &str) -> Value {
 }
 
 /// Stops the hub and waits for the session watchdog to stand down.
-fn stop_hub(hub: &Arc<Mutex<Option<HubProc>>>, guard: SessionGuard) {
-    hub.lock()
-        .unwrap()
-        .take()
-        .expect("the hub ran")
-        .kill_and_wait();
+fn stop_hub(hub: &Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard) {
     guard.wait_gone();
+    hub.lock().unwrap().take().expect("the hub ran").stop();
 }
 
 #[test]
@@ -192,7 +188,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     ])
     .unwrap();
     reviewing(&setup, &server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -295,11 +291,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     assert_eq!(row["how"], "exited", "{row}");
     assert_eq!(row["status"]["supervised"], true, "{row}");
     // The wait above consumed the guard; only the hub is left to stop.
-    hub.lock()
-        .unwrap()
-        .take()
-        .expect("the hub ran")
-        .kill_and_wait();
+    hub.lock().unwrap().take().expect("the hub ran").stop();
 }
 
 #[test]
@@ -318,7 +310,7 @@ fn a_supervised_steer_grants_a_fresh_review_and_allows() {
     ])
     .unwrap();
     reviewing(&setup, &server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -497,7 +489,7 @@ fn a_supervised_ask_user_completes_with_its_questions() {
     let setup = Setup::new();
     let server = ProviderServer::start([ask_user_call(), hello()]).unwrap();
     setup.provider(&server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -579,7 +571,7 @@ fn a_supervised_resume_stays_unanswerable() {
     ])
     .unwrap();
     reviewing(&setup, &server);
-    let hub = Arc::new(Mutex::new(None));
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
@@ -600,7 +592,7 @@ fn a_supervised_resume_stays_unanswerable() {
     // A fresh client subscribing to the exited session resumes it; the
     // resumed session keeps the first line's flag. The old socket stays
     // subscribed, so re-subscribing on it would be rejected.
-    let (resumed, _) = connect_hub(&setup, &hub);
+    let (resumed, _) = connect_detached_hub(&setup, &hub);
     resumed.send(&format!(
         "{{\"id\":\"c_resub\",\"session_id\":\"{id}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
     ));
@@ -688,9 +680,5 @@ fn a_supervised_resume_stays_unanswerable() {
     // Sessions first: no live session may auto-start a new hub after the
     // hub is gone, orphaning `fiber hub serve` past the test.
     guard.wait_gone();
-    hub.lock()
-        .unwrap()
-        .take()
-        .expect("the hub ran")
-        .kill_and_wait();
+    hub.lock().unwrap().take().expect("the hub ran").stop();
 }
