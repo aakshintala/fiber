@@ -312,13 +312,8 @@ crates/main/src/delegates.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook
 crates/main/src/main.rs	fiber-4966	plan	2026-11-29T01:12:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/src/workspace_match.rs	fiber-4966	grant	2026-11-29T01:20:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/delegates/4966-workspace-match	
 docs/workflow.md	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/loop/src/util.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/loop/src/lib.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/loop/src/rewind.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/log/src/write.rs	fiber-4994	plan	2026-11-29T02:03:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 docs/state.md	fiber-5001	plan	2026-11-29T02:04:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 scripts/bug-red	fiber-5001	plan	2026-11-29T02:10:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	5059,5051
-crates/loop/src/util_tests.rs	fiber-4994	plan	2026-11-29T02:11:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/settings_view.rs	fiber-5070	plan	2026-11-29T02:46:43Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/tui/src/settings_view_tests.rs	fiber-5070	plan	2026-11-29T02:46:43Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/doors/tests/connect_jig.rs:64-64	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
@@ -413,3 +408,14 @@ crates/tui/tests/paging_open.rs:126-126	fiber-4843	plan	2026-11-29T02:56:58Z	rou
 crates/tui/src/app/config_views.rs:579-580	fiber-5055	plan	2026-11-29T03:13:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
 crates/tui/src/app/config_views.rs:582-582	fiber-5055	plan	2026-11-29T03:13:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
 crates/tui/src/app/config_views_tests.rs:354-355	fiber-5055	plan	2026-11-29T03:13:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
+crates/log/src/write.rs:53-53	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/log/src/write.rs:516-520	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/log/src/write.rs:543-543	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/lib.rs:652-652	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/rewind.rs:93-93	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/util.rs:13-13	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/util.rs:45-45	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/util_tests.rs:34-37	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/util_tests.rs:44-47	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/util_tests.rs:52-52	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
+crates/loop/src/util_tests.rs:54-54	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
