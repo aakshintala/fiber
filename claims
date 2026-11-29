@@ -397,3 +397,7 @@ crates/main/tests/support/mod.rs:993-994	fiber-5065	plan	2026-11-29T04:54:41Z	ro
 crates/hub/src/relay.rs	fiber-4993	plan	2026-11-29T05:58:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/hub/src/relay_tests.rs	fiber-4993	plan	2026-11-29T05:58:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/hub/src/relay	fiber-4993	plan	2026-11-29T05:58:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/jobs/src/keeper.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/jobs/src/keeper_tests.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/src/keeper_child.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/src/keeper_child_tests.rs	fiber-4984	plan	2026-11-29T05:59:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
