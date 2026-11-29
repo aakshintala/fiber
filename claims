@@ -400,9 +400,6 @@ crates/main/tests/tool_calls/tools.rs:207-207	fiber-4843	plan	2026-11-29T02:56:5
 crates/main/tests/tool_calls/tools.rs:261-261	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/support/tests/framing_jig.rs:47-47	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/tui/tests/paging_open.rs:126-126	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
-crates/tui/src/app/config_views.rs:579-580	fiber-5055	plan	2026-11-29T03:13:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
-crates/tui/src/app/config_views.rs:582-582	fiber-5055	plan	2026-11-29T03:13:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
-crates/tui/src/app/config_views_tests.rs:354-355	fiber-5055	plan	2026-11-29T03:13:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
 crates/log/src/write.rs:53-53	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
 crates/log/src/write.rs:516-520	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
 crates/log/src/write.rs:543-543	fiber-4994	plan	2026-11-29T03:25:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/loop/4994-unused-session-id	
