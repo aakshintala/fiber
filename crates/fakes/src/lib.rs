@@ -19,6 +19,7 @@ mod gated_http;
 mod hold;
 pub(crate) mod http_server;
 mod jig_start;
+mod models_dev;
 mod oauth_server;
 mod process_extension;
 mod process_group;
@@ -54,6 +55,7 @@ pub use hold::Hold;
 /// for integration tests, which reach only the public wrappers.
 #[doc(hidden)]
 pub use http_server::server::DropProbe;
+pub use models_dev::models_dev_url;
 pub use oauth_server::{OauthReply, OauthRequest, OauthServer, jwt};
 pub use process_extension::ProcessFixture;
 pub use process_group::{
