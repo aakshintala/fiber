@@ -1019,18 +1019,6 @@ impl DetachedTerminal {
             .expect("the detached hub started")
             .stop();
     }
-
-    pub(crate) fn wait_and_stop(self) -> pty::Exited {
-        let Self { run, hub, client } = self;
-        let output = run.wait();
-        drop(client);
-        hub.lock()
-            .unwrap()
-            .take()
-            .expect("the detached hub started")
-            .stop();
-        output
-    }
 }
 
 impl std::ops::Deref for DetachedTerminal {
