@@ -804,6 +804,9 @@ fn two_successive_target_requests_keep_a_stable_prefix() {
         support::print_process_ancestry(std::process::id(), hub_pid);
     }
     assert_eq!(answer["kind"], "command_accepted", "{ack:?}");
+    until(hubbed.client(), "the c_two turn_completed", |line| {
+        line["kind"] == "turn_completed" && line["session_id"] == child
+    });
     hubbed.prompt("c_three", &child, "three");
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
