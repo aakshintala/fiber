@@ -1382,7 +1382,8 @@ mod refusal_tests {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, parent),
-                (parent, PEER),
+                (parent, HOST),
+                (HOST, PEER),
                 (PEER, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
@@ -1390,6 +1391,7 @@ mod refusal_tests {
             .collect(),
             euids: [
                 (parent, support::peer::EffectiveUid(1000)),
+                (HOST, support::peer::EffectiveUid(1000)),
                 (PEER, support::peer::EffectiveUid(1000)),
                 (support::peer::Pid(1), support::peer::EffectiveUid(0)),
             ]
@@ -1397,6 +1399,7 @@ mod refusal_tests {
             .collect(),
             argvs: [
                 (parent, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (HOST, session_argv(OWNED)),
                 (PEER, session_argv(OWNED)),
             ]
             .into_iter()
@@ -1554,11 +1557,11 @@ mod refusal_tests {
         );
         let script = keeper_parent_target(parent);
         let mut valid = [b'P', 0, 0, 0, 0];
-        valid[1..].copy_from_slice(&parent.0.to_le_bytes());
+        valid[1..].copy_from_slice(&PEER.0.to_le_bytes());
         let query = LifelineQuery::scripted_for_test(valid, fakes::clock::FakeClock::new());
         assert!(
             session_command_refusal_inner(
-                &local(PEER, &[HOST]),
+                &local(PEER, &[]),
                 &steer(),
                 &other_id(),
                 TARGET_PID,
@@ -1570,7 +1573,7 @@ mod refusal_tests {
             "the owning session process is allowed through its live keeper"
         );
         let shell = session_command_refusal_inner(
-            &local(HOST, &[PEER, parent]),
+            &local(support::peer::Pid(441), &[PEER, parent]),
             &steer(),
             &other_id(),
             TARGET_PID,
@@ -1583,7 +1586,7 @@ mod refusal_tests {
         );
         assert!(shell.is_some(), "a shell under the keeper stays refused");
 
-        valid[1..].copy_from_slice(&parent.0.saturating_add(1).to_le_bytes());
+        valid[1..].copy_from_slice(&PEER.0.saturating_add(1).to_le_bytes());
         let changed = LifelineQuery::scripted_for_test(valid, fakes::clock::FakeClock::new());
         assert!(
             session_command_refusal_inner(

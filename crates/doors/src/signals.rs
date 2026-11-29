@@ -179,10 +179,16 @@ pub struct Signals {
 #[derive(Clone)]
 pub struct LifelineQuery {
     writer: Arc<Mutex<Option<Box<dyn Write + Send>>>>,
-    pending: Arc<Mutex<Option<SyncSender<[u8; LIFELINE_REPLY_LEN]>>>>,
+    pending: Arc<Mutex<Option<PendingReply>>>,
+
     clock: Arc<dyn Clock>,
     #[cfg(test)]
     scripted_reply: Arc<Mutex<Option<[u8; LIFELINE_REPLY_LEN]>>>,
+}
+
+struct PendingReply {
+    send: SyncSender<[u8; LIFELINE_REPLY_LEN]>,
+    wake: Arc<support::clock::Parker>,
 }
 
 impl LifelineQuery {
@@ -222,12 +228,18 @@ impl LifelineQuery {
         };
         let writer = guard.as_mut()?;
         let (send, receive) = mpsc::sync_channel(1);
+        let wake = Arc::new(support::clock::Parker::new());
+        let wake_ref: Arc<dyn Wake> = wake.clone();
+        self.clock.subscribe(Arc::downgrade(&wake_ref));
         {
             let mut pending = lock(&self.pending);
             if pending.is_some() {
                 return None;
             }
-            *pending = Some(send);
+            *pending = Some(PendingReply {
+                send,
+                wake: Arc::clone(&wake),
+            });
         }
         if writer.write_all(LIFELINE_QUERY).is_err() {
             *guard = None;
@@ -236,19 +248,23 @@ impl LifelineQuery {
         }
         #[cfg(test)]
         if let Some(reply) = lock(&self.scripted_reply).take()
-            && let Some(sender) = lock(&self.pending).take()
+            && let Some(pending) = lock(&self.pending).take()
         {
-            let _sent = sender.send(reply);
+            let _sent = pending.send.send(reply);
+            pending.wake.bump();
         }
-        let remaining = until.saturating_duration_since(self.clock.now());
-        if remaining.is_zero() {
-            *guard = None;
-            *lock(&self.pending) = None;
-            return None;
-        }
-        let reply = support::deadline::Deadline::after(remaining)
-            .recv(&receive)
-            .ok();
+        let reply = loop {
+            match receive.try_recv() {
+                Ok(reply) => break Some(reply),
+                Err(mpsc::TryRecvError::Disconnected) => break None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if self.clock.now() >= until {
+                break None;
+            }
+            let seen = wake.generation();
+            wake.park(self.clock.as_ref(), Some(until), seen);
+        };
         *lock(&self.pending) = None;
         let Some(reply) = reply else {
             *guard = None;
@@ -462,7 +478,7 @@ impl Signals {
         input: Box<dyn Read + Send>,
         writer: Option<Box<dyn Write + Send>>,
     ) -> LifelineQuery {
-        let pending = Arc::new(Mutex::new(None));
+        let pending: Arc<Mutex<Option<PendingReply>>> = Arc::new(Mutex::new(None));
         let has_writer = writer.is_some();
         let query = LifelineQuery {
             writer: Arc::new(Mutex::new(writer)),
@@ -778,21 +794,20 @@ fn sleep_until(clock: &dyn Clock, until: Instant) {
 /// Reads complete fixed-size reply frames, delivering one only to the
 /// currently pending query. EOF, a partial frame, or another read error
 /// ends the lifeline and takes the existing SIGHUP path.
-fn read_replies(
-    mut input: Box<dyn Read + Send>,
-    pending: &Mutex<Option<SyncSender<[u8; LIFELINE_REPLY_LEN]>>>,
-) {
+fn read_replies(mut input: Box<dyn Read + Send>, pending: &Mutex<Option<PendingReply>>) {
     loop {
         let mut frame = [0; LIFELINE_REPLY_LEN];
         match input.read_exact(&mut frame) {
             Ok(()) => {
-                if let Some(sender) = lock(pending).take() {
-                    let _sent = sender.send(frame);
+                if let Some(reply) = lock(pending).take() {
+                    let _sent = reply.send.send(frame);
+                    reply.wake.bump();
                 }
             }
             Err(_) => {
-                if let Some(sender) = lock(pending).take() {
-                    let _sent = sender.send([b'N', 0, 0, 0, 0]);
+                if let Some(reply) = lock(pending).take() {
+                    let _sent = reply.send.send([b'N', 0, 0, 0, 0]);
+                    reply.wake.bump();
                 }
                 return;
             }

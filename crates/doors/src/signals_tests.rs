@@ -537,16 +537,81 @@ fn lifeline_query_times_out_when_the_keeper_does_not_reply() {
     let (reader, writer) = UnixStream::pair().expect("lifeline pair");
     let reader_clone = reader.try_clone().expect("lifeline writer");
     let (release, wait) = mpsc::channel();
+    let (extra_tx, extra_rx) = mpsc::channel();
     let server = thread::spawn(move || {
         let mut peer = writer;
         let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
         peer.read_exact(&mut request).expect("query frame");
         wait.recv().expect("query release");
+        peer.set_nonblocking(true).expect("nonblocking late reply");
+        peer.write_all(&[b'P', 1, 0, 0, 0]).expect("late reply");
+        let mut extra = [0];
+        let read = peer.read(&mut extra);
+        let _sent = extra_tx.send(read);
     });
     let query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
-    assert_eq!(query.query(), None, "an absent reply fails closed");
+    let second_query = query.clone();
+    let query_thread = thread::spawn(move || query.query());
+    let until = clock.now() + contract::keeper::LIFELINE_QUERY_BOUND;
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        contract::keeper::LIFELINE_QUERY_BOUND,
+        &Deadline::after(DEADLINE),
+    );
+    assert_eq!(
+        query_thread.join().unwrap(),
+        None,
+        "an absent reply fails closed"
+    );
+    assert_eq!(
+        second_query.query(),
+        None,
+        "a timed-out lifeline stays poisoned"
+    );
     release.send(()).expect("release keeper");
     server.join().expect("keeper query server");
+    assert_eq!(
+        extra_rx.recv().unwrap().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "the late reply cannot trigger another query write"
+    );
+}
+
+#[test]
+fn a_partial_request_write_poisons_later_lifeline_queries() {
+    struct Partial(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Partial {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let mut stored = self.0.lock().unwrap();
+            if stored.is_empty() {
+                stored.extend_from_slice(&bytes[..bytes.len().min(2)]);
+                Ok(bytes.len().min(2))
+            } else {
+                Err(std::io::Error::other("partial request write"))
+            }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let clock = FakeClock::new();
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let writer: Box<dyn std::io::Write + Send> = Box::new(Partial(Arc::clone(&written)));
+    let query = super::LifelineQuery {
+        writer: Arc::new(Mutex::new(Some(writer))),
+        pending: Arc::new(Mutex::new(None)),
+        clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
+        scripted_reply: Arc::new(Mutex::new(None)),
+    };
+    assert_eq!(query.query(), None);
+    let after_failure = written.lock().unwrap().clone();
+    assert_eq!(query.query(), None);
+    assert_eq!(
+        *written.lock().unwrap(),
+        after_failure,
+        "no retry write follows a partial frame"
+    );
 }
 
 #[test]
@@ -591,6 +656,12 @@ fn installed_lifeline_query_returns_the_keeper_pid() {
         Some(u32::try_from(rustix::process::getppid().unwrap().as_raw_pid()).unwrap())
     );
     assert!(installed.is_some(), "lifeline query is installed");
+}
+
+#[test]
+fn current_parent_pid_reports_the_kernel_parent_without_substitution() {
+    let expected = u32::try_from(rustix::process::getppid().unwrap().as_raw_pid()).unwrap();
+    assert_eq!(super::current_parent_pid(), Some(expected));
 }
 
 #[test]

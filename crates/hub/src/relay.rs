@@ -309,6 +309,7 @@ pub(crate) fn session_command_refusal(
         target_pid,
         read,
         contract::session_process::is_session_process,
+        contract::session_process::is_keeper_process,
     ) {
         Ok(walk) => walk,
         Err(_) => {

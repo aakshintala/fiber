@@ -237,6 +237,19 @@ struct Runtime {
 }
 // A session may die with starts queued or replies unread. Losing its
 // control transport must not bypass the lifeline's crash/shutdown decision.
+fn session_peer_is_live(stream: &UnixStream) -> bool {
+    let mut byte = [0];
+    match rustix::net::recv(
+        stream,
+        &mut byte,
+        rustix::net::RecvFlags::PEEK.union(rustix::net::RecvFlags::DONTWAIT),
+    ) {
+        Ok((0, _)) => false,
+        Ok((_, _)) => true,
+        Err(error) => error == rustix::io::Errno::AGAIN,
+    }
+}
+
 fn disconnected(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -294,10 +307,11 @@ impl Runtime {
                         let out = lock(&runtime.out);
                         if request == *contract::keeper::LIFELINE_QUERY
                             && runtime.control_active.load(Ordering::Acquire)
-                            && support::peer::peer_pid(&out).is_ok()
+                            && let Ok(peer_pid) = support::peer::peer_pid(&out)
+                            && session_peer_is_live(&out)
                         {
                             reply[0] = b'P';
-                            reply[1..].copy_from_slice(&std::process::id().to_le_bytes());
+                            reply[1..].copy_from_slice(&peer_pid.0.to_le_bytes());
                         }
                         if lifeline.write_all(&reply).is_err() {
                             return;

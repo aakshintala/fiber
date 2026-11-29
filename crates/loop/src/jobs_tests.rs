@@ -5837,6 +5837,8 @@ fn a_keeper_completed_job_gets_its_delegate_finish_after_its_end() {
         .iter()
         .rposition(|kind| *kind == EventKind::DelegateFinished)
         .unwrap();
+    // `docs/delegates.md`, "Events": keeper completion precedes the
+    // resumed parent's missing finish.
     assert!(
         completed < finished,
         "keeper completion precedes resume finish"

@@ -1147,6 +1147,7 @@ pub(crate) fn attribute_peer(
             peer_pid,
             read,
             contract::session_process::is_session_process,
+            contract::session_process::is_keeper_process,
         ) {
             Ok(walk) => Attribution::Local {
                 peer_pid,
@@ -1280,6 +1281,7 @@ fn session_command_refusal_inner(
         target_pid,
         read,
         contract::session_process::is_session_process,
+        contract::session_process::is_keeper_process,
     ) {
         Ok(walk) => walk,
         Err(_) => {
@@ -1292,7 +1294,9 @@ fn session_command_refusal_inner(
     // The direct-parent exception: the target's own parent still reaches
     // it, whatever the peer's arguments say, but never on an unreadable
     // target ancestry.
-    if target_walk.parent_pid == attribution.peer_pid() {
+    if target_walk.parent_pid == attribution.peer_pid()
+        || (target_walk.parent_is_keeper && target_walk.grandparent_pid == attribution.peer_pid())
+    {
         return None;
     }
     // A caller below a keeper retained by this session is not the person
@@ -1311,10 +1315,9 @@ fn session_command_refusal_inner(
     // target's live keeper, not a shell below that keeper. Keepers also count
     // as session processes for refusal ancestry, so skip the target's direct
     // parent when finding its owning session process.
-    if let (Some(query), Some(parent)) = (lifeline, target_walk.parent_pid)
-        && let Some(session) = target_walk.matched_pids.iter().find(|pid| **pid != parent)
-        && attribution.peer_pid() == Some(*session)
-        && query.query() == Some(parent.0)
+    if target_walk.parent_is_keeper
+        && let (Some(query), Some(peer_pid)) = (lifeline, attribution.peer_pid())
+        && query.query() == Some(peer_pid.0)
     {
         return None;
     }

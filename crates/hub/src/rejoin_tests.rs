@@ -1201,6 +1201,7 @@ fn accepted_local_connection_retains_its_kernel_attribution() {
         support::peer::Pid(std::process::id()),
         &support::peer::KernelProcessRead,
         contract::session_process::is_session_process,
+        contract::session_process::is_keeper_process,
     )
     .expect("the test process ancestry is readable")
     .matched_pids;

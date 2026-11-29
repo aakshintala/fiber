@@ -10894,8 +10894,11 @@ fn a_parent_crash_delivers_the_keeper_completed_delegate_and_backfills_usage() {
                     cusage_id("c_3", 0.02),
                 ]),
                 _ => {
-                    let _received = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-                        .recv(&finish_rx.lock().unwrap());
+                    finish_rx
+                        .lock()
+                        .unwrap()
+                        .recv()
+                        .expect("the test releases the held final reply");
                     cstream(&[ctext_id("c_final", "delegate completed")])
                 }
             }
@@ -11081,6 +11084,9 @@ fn a_parent_crash_delivers_the_keeper_completed_delegate_and_backfills_usage() {
         .iter()
         .position(|line| line["kind"] == "delegate_finished" && line["payload"]["job_id"] == job_id)
         .expect("the resume writes the delegate finish");
+    // `docs/delegates.md`, "Lifetime": the resumed parent writes the
+    // missing `delegate_finished` after `job_completed`. "Events" names
+    // that order at the event boundary.
     assert!(
         at < finish_at,
         "keeper completion precedes resumed delivery"
@@ -11758,6 +11764,9 @@ fn a_resumed_parent_delivers_a_keeper_completed_delegate_result() {
             line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == seeded.job
         })
         .unwrap();
+    // `docs/delegates.md`, "Events": the resumed parent writes the missing
+    // `delegate_finished` after the keeper's `job_completed`; see also
+    // "Lifetime" for the delivery trigger.
     assert!(
         completed_at < finished_at,
         "keeper completion precedes delivery"

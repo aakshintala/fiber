@@ -44,13 +44,14 @@ fn lifeline_query_answers_only_while_the_active_control_is_live() {
     assert_eq!(reply[0], b'P');
     assert_eq!(
         u32::from_le_bytes(reply[1..].try_into().expect("pid bytes")),
-        std::process::id()
+        support::peer::peer_pid(&control_peer).unwrap().0
     );
 
-    {
-        let _control_peer = &control_peer;
-        runtime.control_active.store(false, Ordering::Release);
-    }
+    drop(control_peer);
+    assert!(
+        runtime.control_active.load(Ordering::Acquire),
+        "dead flag stays clear"
+    );
     delegate_lifeline
         .write_all(contract::keeper::LIFELINE_QUERY)
         .expect("second query write");
