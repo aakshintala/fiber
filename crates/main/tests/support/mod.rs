@@ -990,6 +990,63 @@ pub(crate) struct DetachedHub {
     stopped: bool,
 }
 
+/// Reports process state when a detached hub's ancestry cannot be read.
+#[track_caller]
+pub(crate) fn panic_incomplete_detached_hub_ancestry(
+    incomplete: ::support::peer::IncompleteWalk,
+    hub_pid: u32,
+) -> ! {
+    let state = detached_hub_pid_state(incomplete.pid.0);
+    let hub_pid_alive = match rustix::process::test_kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(hub_pid).unwrap()).unwrap(),
+    ) {
+        Err(rustix::io::Errno::SRCH) => false,
+        Ok(()) | Err(_) => true,
+    };
+    let message = format_detached_hub_ancestry_failure(
+        incomplete.pid,
+        incomplete.pid.0 == hub_pid,
+        state,
+        hub_pid_alive,
+    );
+    if let Err(error) = writeln!(std::io::stderr(), "{message}") {
+        // A failed diagnostic write must not replace the ancestry panic.
+        let _ = error;
+    }
+    panic!("{message}");
+}
+
+/// State from `/proc/<pid>/stat`, or why the best-effort read failed.
+fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
+    let stat =
+        fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|error| error.to_string())?;
+    let fields = stat
+        .rsplit_once(')')
+        .map(|(_, fields)| fields)
+        .ok_or_else(|| "stat has no command terminator".to_owned())?;
+    fields
+        .split_whitespace()
+        .next()
+        .and_then(|state| state.chars().next())
+        .ok_or_else(|| "stat has no process state".to_owned())
+}
+
+fn format_detached_hub_ancestry_failure(
+    incomplete_pid: ::support::peer::Pid,
+    is_hub_pid: bool,
+    pid_state: Result<char, String>,
+    hub_pid_alive: bool,
+) -> String {
+    let state = match pid_state {
+        Ok(state) => state.to_string(),
+        Err(error) => format!("read_failed({error})"),
+    };
+    format!(
+        "the detached hub ancestry is incomplete: incomplete_pid={} is_hub_pid={is_hub_pid} pid_state={state} hub_pid_alive={hub_pid_alive}",
+        incomplete_pid.0,
+    )
+}
+
 impl DetachedHub {
     /// Starts `serve` in a new process group through a shell that exits after
     /// recording the hub pid. The shell backgrounds the command without job
@@ -1073,6 +1130,20 @@ impl DetachedHub {
     #[track_caller]
     pub(crate) fn stop(&mut self) {
         if self.stopped {
+            return;
+        }
+        if std::thread::panicking() {
+            if let Err(error) = fakes::kill_group(self.group, "KILL") {
+                let message = format!(
+                    "could not send KILL to detached hub group {} during panic cleanup: {error}\\n",
+                    self.group
+                );
+                if let Err(error) = writeln!(std::io::stderr(), "{message}") {
+                    // Preserve the active panic if stderr cannot report cleanup failure.
+                    let _ = error;
+                }
+            }
+            self.stopped = true;
             return;
         }
         let cleanup = self.deadline.cleanup_phase();
