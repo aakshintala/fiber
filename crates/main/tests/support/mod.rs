@@ -1061,6 +1061,13 @@ impl DetachedHub {
             group,
             "detached hub {hub_pid} did not remain in shell process group {group}"
         );
+        eprintln!("[PROBE-5038] spawn hub_pid={hub_pid} group={group}");
+        let probe_stat = std::fs::read_to_string(format!("/proc/{hub_pid}/stat"))
+            .map(|s| s.chars().take(64).collect::<String>());
+        eprintln!(
+            "[PROBE-5038] stat-at-return hub_pid={hub_pid} present={} sample={probe_stat:?}",
+            probe_stat.is_ok()
+        );
         Self {
             group,
             hub_pid,
