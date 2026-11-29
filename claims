@@ -317,3 +317,4 @@ crates/jobs/src/keeper_tests.rs:82-82	fiber-4984	plan	2026-11-29T08:34:00Z	round
 crates/jobs/src/keeper_tests.rs:83-84	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
 crates/main/src/keeper_child_tests.rs:1817-1818	fiber-4984	plan	2026-11-29T08:34:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4984-keeper-lock-lost	
 crates/tui/src/view/snapshots	fiber-4703	grant	2026-11-29T08:39:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4703-layout-at-120	
+docs/state.md	fiber-4960	plan	2026-11-29T08:44:17Z	roundhouse-7010-plus-1:/home/aakshintala	
