@@ -840,7 +840,7 @@ impl Loop {
             }
         }
         expected_starts
-            .map_or(true, |expected| starts == expected)
+            .is_none_or(|expected| starts == expected)
             .then_some(exit)
             .flatten()
     }

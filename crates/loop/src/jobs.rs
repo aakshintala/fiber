@@ -517,45 +517,58 @@ impl Loop {
     /// joins `held`, as a live finish does.
     pub(crate) fn mark_orphans(&mut self, orphans: Vec<OrphanEnd>) -> Result<(), Error> {
         for orphan in orphans {
-            let (mut finished, completed, start, finish_only) = match orphan {
-                OrphanEnd::Orphaned(completed) => (None, completed, None, false),
+            let (mut finish, completed, start) = match orphan {
+                OrphanEnd::Orphaned(completed) => (OrphanFinish::Pair(None), completed, None),
                 #[cfg(test)]
                 OrphanEnd::Settled(finished, completed) => {
-                    (Some(finished), *completed, None, false)
+                    (OrphanFinish::Pair(Some(finished)), *completed, None)
                 }
                 OrphanEnd::SettledForDelivery(finished, completed, start) => {
-                    (Some(finished), *completed, Some(start), false)
+                    (OrphanFinish::Pair(Some(finished)), *completed, Some(start))
                 }
-                OrphanEnd::FinishedAlready(completed) => (None, *completed, None, false),
+                OrphanEnd::FinishedAlready(completed) => {
+                    (OrphanFinish::Pair(None), *completed, None)
+                }
                 OrphanEnd::FinishAfterCompleted(finished, completed, start) => {
-                    (Some(finished), *completed, Some(start), true)
+                    (OrphanFinish::Only(finished), *completed, Some(start))
                 }
             };
             if let Some(start) = start {
                 self.ending.starts.fold(&Event::JobStarted(start));
-                if let Some(raw) = finished.take() {
-                    let process = completed.process.clone();
-                    let delivered =
-                        self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
-                    finished = Some(crate::delegated::bounded(&self.log, delivered));
-                }
+                finish = match finish {
+                    OrphanFinish::Pair(Some(raw)) => {
+                        let process = completed.process.clone();
+                        let delivered =
+                            self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
+                        OrphanFinish::Pair(Some(crate::delegated::bounded(&self.log, delivered)))
+                    }
+                    OrphanFinish::Pair(None) => OrphanFinish::Pair(None),
+                    OrphanFinish::Only(raw) => {
+                        let process = completed.process.clone();
+                        let delivered =
+                            self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
+                        OrphanFinish::Only(crate::delegated::bounded(&self.log, delivered))
+                    }
+                };
             }
-            if finish_only {
-                let finished = finished.expect("finish-only end has a delegate finish");
-                if self.suspended.is_some() {
-                    self.log
-                        .append(&Event::DelegateFinished(finished.clone()), None, None)?;
-                } else {
-                    self.write(&Event::DelegateFinished(finished.clone()), None, None)?;
+            let finished = match finish {
+                OrphanFinish::Only(finished) => {
+                    if self.suspended.is_some() {
+                        self.log
+                            .append(&Event::DelegateFinished(finished.clone()), None, None)?;
+                    } else {
+                        self.write(&Event::DelegateFinished(finished.clone()), None, None)?;
+                    }
+                    if !self.compaction.carry.owned(&finished.job_id.0) {
+                        self.held.push(Input::User {
+                            text: delegate_text(&finished),
+                            images: Vec::new(),
+                        });
+                    }
+                    continue;
                 }
-                if !self.compaction.carry.owned(&finished.job_id.0) {
-                    self.held.push(Input::User {
-                        text: delegate_text(&finished),
-                        images: Vec::new(),
-                    });
-                }
-                continue;
-            }
+                OrphanFinish::Pair(finished) => finished,
+            };
             if self.suspended.is_some() {
                 if let Some(finished) = &finished {
                     let event = Event::DelegateFinished(finished.clone());
@@ -598,6 +611,12 @@ fn name_job(input: &mut Vec<InputItem>, id: &JobId) {
             job_ids: vec![id.clone()],
         });
     }
+}
+
+/// A resume end's finish, keeping the finish-only delivery case explicit.
+enum OrphanFinish {
+    Pair(Option<DelegateFinished>),
+    Only(DelegateFinished),
 }
 
 /// One resume end: the orphaned completion as-is, the settled pair the
