@@ -31,8 +31,8 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{
     Deadline, DetachedHub, HubProc, SessionGuard, Setup, Socket, close_session,
-    connect_detached_hub, connect_hub, function_call, hello, outputs_sent, run_to_exit,
-    session_dir, start_session, stream, subscribe, until, write_json,
+    connect_detached_hub, function_call, hello, outputs_sent, run_to_exit, session_dir,
+    start_session, stream, subscribe, until, write_json,
 };
 
 /// Declares the MCP server `db` in the workspace's repository file: a
@@ -838,27 +838,10 @@ fn a_session_that_exits_on_its_first_offer_raises_it_again_on_resume() {
     );
 }
 
-/// Ends a session started through the hub: kills the hub, closes the
+/// Stops the detached hub, proving the process group is empty, closes the
 /// session on its own socket and waits for its processes to exit.
 #[track_caller]
 fn end_through_hub(
-    setup: &Setup,
-    hub: &Arc<Mutex<Option<DetachedHub>>>,
-    id: &str,
-    guard: SessionGuard,
-) {
-    support::finish_detached(guard, || {
-        hub.lock().unwrap().take().expect("the starter ran").stop();
-        let direct = Socket::connect(setup.deadline, &setup.session_socket(id));
-        close_session(&direct);
-        drop(direct);
-    });
-}
-
-/// As `end_through_hub`, for a start-only case whose cleanup proves the
-/// detached process group is empty.
-#[track_caller]
-fn end_through_hub_proc(
     setup: &Setup,
     hub: &Arc<Mutex<Option<DetachedHub>>>,
     id: &str,
@@ -949,5 +932,5 @@ fn a_start_with_content_that_never_subscribes_runs_unattended() {
             "{kind} in {durable:?}"
         );
     }
-    end_through_hub_proc(&setup, &hub, &id, guard);
+    end_through_hub(&setup, &hub, &id, guard);
 }
