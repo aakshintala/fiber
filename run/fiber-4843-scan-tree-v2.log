@@ -1,0 +1,10 @@
+$ cargo test -p fakes --test child_env_scan
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running tests/child_env_scan.rs (target/debug/deps/child_env_scan-72f36790ad20f639)
+
+running 2 tests
+test legacy_call_scan_accepts_newlines_after_envs ... ok
+test every_crate_child_uses_the_shared_environment_helper ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+

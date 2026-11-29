@@ -1,0 +1,142 @@
+$ cp current child_env_scan.rs into scratch base; cargo test -p fakes --test child_env_scan (base d1ddeeba9c5f193387e142ef9b6034ab7ff42cac)
+   Compiling libc v0.2.189
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.26
+   Compiling quote v1.0.47
+   Compiling find-msvc-tools v0.1.14
+   Compiling cfg-if v1.0.5
+   Compiling shlex v2.0.1
+   Compiling zmij v1.0.23
+   Compiling rustix v1.1.6
+   Compiling crc32fast v1.5.2
+   Compiling serde_core v1.0.229
+   Compiling thiserror v2.0.21
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling untrusted v0.9.0
+   Compiling linux-raw-sys v0.12.1
+   Compiling bitflags v2.13.2
+   Compiling signal-hook v0.3.18
+   Compiling serde_json v1.0.151
+   Compiling itoa v1.0.18
+   Compiling memchr v2.8.3
+   Compiling miniz_oxide v0.9.1
+   Compiling cc v1.5.1
+   Compiling flate2 v1.1.10
+   Compiling syn v3.0.6
+   Compiling errno v0.3.14
+   Compiling getrandom v0.2.17
+   Compiling signal-hook-registry v1.4.8
+   Compiling ring v0.17.14
+   Compiling thiserror-impl v2.0.21
+   Compiling support v0.0.0 (/tmp/fiber-4843-base-v2.1m7YVe/tree/crates/support)
+   Compiling fakes v0.0.0 (/tmp/fiber-4843-base-v2.1m7YVe/tree/crates/fakes)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.35s
+     Running tests/child_env_scan.rs (target/debug/deps/child_env_scan-72f36790ad20f639)
+
+running 2 tests
+test legacy_call_scan_accepts_newlines_after_envs ... ok
+test every_crate_child_uses_the_shared_environment_helper ... FAILED
+
+failures:
+
+---- every_crate_child_uses_the_shared_environment_helper stdout ----
+
+thread 'every_crate_child_uses_the_shared_environment_helper' (2525993) panicked at crates/fakes/tests/child_env_scan.rs:26:5:
+replace legacy child environment calls with fakes::child_env():
+crates/tui/tests/paging_open.rs:126
+crates/support/tests/framing_jig.rs:47
+crates/main/tests/tool_calls/tools.rs:207
+crates/main/tests/tool_calls/tools.rs:261
+crates/main/tests/tool_calls/search.rs:55
+crates/main/tests/tool_calls/sandbox.rs:48
+crates/main/tests/tool_calls/sandbox.rs:908
+crates/main/tests/tool_calls/replay_arguments.rs:83
+crates/main/tests/tool_calls/mcp_view.rs:1109
+crates/main/tests/tool_calls/mcp_remote.rs:170
+crates/main/tests/tool_calls/mcp_login.rs:118
+crates/main/tests/tool_calls/mcp_commands.rs:45
+crates/main/tests/tool_calls/mcp.rs:139
+crates/main/tests/tool_calls/failed_tool_result_text.rs:94
+crates/main/tests/tool_calls/approve.rs:91
+crates/main/tests/timings/worktree_timing.rs:42
+crates/main/tests/timings/tool_timing.rs:100
+crates/main/tests/timings/mcp_timing.rs:39
+crates/main/tests/timings/dhat_heap.rs:100
+crates/main/tests/timings/alloc_stats.rs:101
+crates/main/tests/support/pty.rs:1052
+crates/main/tests/support/pty.rs:1129
+crates/main/tests/support/mod.rs:426
+crates/main/tests/session_turns/sessions.rs:98
+crates/main/tests/session_turns/rewind.rs:1537
+crates/main/tests/session_turns/retry.rs:96
+crates/main/tests/session_turns/resume.rs:81
+crates/main/tests/session_turns/resume.rs:1300
+crates/main/tests/session_turns/from_session.rs:151
+crates/main/tests/screen_looks/look.rs:633
+crates/main/tests/screen_looks/look.rs:746
+crates/main/tests/providers/provider_request_builtin_tools.rs:75
+crates/main/tests/providers/models.rs:155
+crates/main/tests/providers/models.rs:916
+crates/main/tests/providers/login.rs:155
+crates/main/tests/providers/live_codex.rs:125
+crates/main/tests/providers/credential_signals.rs:143
+crates/main/tests/providers/credential_signals.rs:334
+crates/main/tests/providers/codex.rs:72
+crates/main/tests/hub_daemon/socket.rs:201
+crates/main/tests/hub_daemon/shutdown.rs:46
+crates/main/tests/hub_daemon/hub_resume.rs:79
+crates/main/tests/hub_daemon/hub_remote_terminal.rs:279
+crates/main/tests/hub_daemon/hub_remote_terminal.rs:303
+crates/main/tests/hub_daemon/hub_remote_terminal.rs:318
+crates/main/tests/hub_daemon/hub_remote_config.rs:142
+crates/main/tests/hub_daemon/hub_list.rs:63
+crates/main/tests/hub_daemon/changed_files_remote.rs:108
+crates/main/tests/hub_daemon/changed_files_remote.rs:143
+crates/main/tests/hub_daemon/changed_files_remote.rs:161
+crates/main/tests/extension_host/repository_servers.rs:238
+crates/main/tests/extension_host/repository_servers.rs:272
+crates/main/tests/extension_host/repository_servers.rs:642
+crates/main/tests/extension_host/repository_hooks.rs:131
+crates/main/tests/extension_host/repository_hooks.rs:152
+crates/main/tests/extension_host/repository_hooks.rs:210
+crates/main/tests/extension_host/opening.rs:124
+crates/main/tests/extension_host/memory.rs:96
+crates/main/tests/extension_host/hooks_entries.rs:84
+crates/main/tests/extension_host/hooks.rs:86
+crates/main/tests/extension_host/extension_update_all.rs:36
+crates/main/tests/extension_host/extension_step.rs:74
+crates/main/tests/extension_host/extension_remove_missing.rs:53
+crates/main/tests/extension_host/extension_callback_shutdown.rs:42
+crates/main/tests/extension_host/extension_callback_shutdown.rs:346
+crates/main/tests/extension_host/extension_callback_shutdown.rs:422
+crates/main/tests/extension_host/damaged_extension.rs:139
+crates/main/tests/extension_host/damaged_extension.rs:172
+crates/main/tests/extension_host/damaged_extension.rs:214
+crates/main/tests/delegation/ask_worktree.rs:44
+crates/main/tests/delegation/ask.rs:169
+crates/main/tests/delegation/ask.rs:4185
+crates/main/tests/commands/update.rs:192
+crates/main/tests/commands/startup_log.rs:32
+crates/main/tests/commands/setup.rs:72
+crates/main/tests/commands/setup.rs:416
+crates/main/tests/commands/release_pack.rs:125
+crates/main/tests/commands/release_pack.rs:829
+crates/main/tests/commands/release_pack.rs:1440
+crates/main/tests/commands/release_install.rs:46
+crates/main/tests/commands/install_script.rs:180
+crates/main/tests/commands/install_script.rs:886
+crates/main/tests/commands/config.rs:42
+crates/main/tests/commands/completion.rs:532
+crates/main/src/configure/remote_tests.rs:1248
+crates/fakes/src/lib.rs:82
+crates/doors/tests/connect_jig.rs:64
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    every_crate_child_uses_the_shared_environment_helper
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p fakes --test child_env_scan`
