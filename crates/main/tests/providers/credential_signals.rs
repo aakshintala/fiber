@@ -140,7 +140,7 @@ impl Setup {
             .args(args)
             .current_dir(self.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -331,7 +331,7 @@ fn observe_group_members(deadline: Deadline, pgid: u32) -> Result<Vec<GroupMembe
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default());
     let (child, watchdog) = support::spawn_watched(&mut command);
     let ps_group = child.id();

@@ -61,7 +61,7 @@ impl Jig {
         let mut child = Command::new(warmed.path())
             .args(args)
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("FIBER_HOME", home)
             .env("HOME", home)
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
