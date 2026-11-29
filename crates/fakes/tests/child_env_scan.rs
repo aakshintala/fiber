@@ -2,8 +2,16 @@
 
 use std::path::{Path, PathBuf};
 
-const OLD_ENV_CALL: &str = ".envs(fakes::check_run())";
+const ENV_CALL_PREFIX: &str = ".envs(";
+const ENV_CALL_SUFFIX: &str = "fakes::check_run())";
 
+#[test]
+fn legacy_call_scan_accepts_newlines_after_envs() {
+    assert_eq!(
+        legacy_call_lines(".envs(\n    fakes::check_run())"),
+        vec![1]
+    );
+}
 #[test]
 fn every_crate_child_uses_the_shared_environment_helper() {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -28,6 +36,30 @@ fn every_crate_child_uses_the_shared_environment_helper() {
     );
 }
 
+fn legacy_call_lines(contents: &str) -> Vec<usize> {
+    let mut lines = Vec::new();
+    for (byte_index, _) in contents.match_indices(ENV_CALL_PREFIX) {
+        let mut suffix_start = byte_index + ENV_CALL_PREFIX.len();
+        while contents
+            .as_bytes()
+            .get(suffix_start)
+            .is_some_and(u8::is_ascii_whitespace)
+        {
+            suffix_start += 1;
+        }
+        if contents[suffix_start..].starts_with(ENV_CALL_SUFFIX) {
+            lines.push(
+                contents[..byte_index]
+                    .bytes()
+                    .filter(|byte| *byte == b'\n')
+                    .count()
+                    + 1,
+            );
+        }
+    }
+    lines
+}
+
 fn collect_old_env_calls(
     directory: &Path,
     repository: &Path,
@@ -47,10 +79,8 @@ fn collect_old_env_calls(
             }
 
             let contents = std::fs::read_to_string(&path)?;
-            for (line_number, line) in contents.lines().enumerate() {
-                if line.contains(OLD_ENV_CALL) {
-                    matches.push(format!("{}:{}", relative.display(), line_number + 1));
-                }
+            for line_number in legacy_call_lines(&contents) {
+                matches.push(format!("{}:{}", relative.display(), line_number));
             }
         }
     }
