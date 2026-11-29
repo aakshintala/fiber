@@ -411,3 +411,4 @@ crates/main/tests/hub_daemon/support_helpers.rs:3007-3007	fiber-5065	plan	2026-1
 crates/main/tests/hub_daemon/support_helpers.rs:3019-3019	fiber-5065	plan	2026-11-29T04:54:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
 crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-11-29T04:54:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
 crates/main/tests/support/mod.rs:993-994	fiber-5065	plan	2026-11-29T04:54:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
+crates/main/tests/commands/stdout_errors.rs	fiber-5063	plan	2026-11-29T05:07:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	5074
