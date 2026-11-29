@@ -59,16 +59,6 @@ impl DetachedPty {
             .stop();
         output
     }
-
-    fn stop_hub(&mut self) {
-        drop(self.client.take());
-        self.hub
-            .lock()
-            .unwrap()
-            .take()
-            .expect("the detached hub started")
-            .stop();
-    }
 }
 
 impl std::ops::Deref for DetachedPty {
