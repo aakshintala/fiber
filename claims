@@ -386,3 +386,5 @@ crates/loop/src/util_tests.rs	fiber-4994	plan	2026-11-29T02:11:37Z	roundhouse-70
 crates/tui/src/app/config_views.rs:579-580	fiber-5055	plan	2026-11-29T02:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
 crates/tui/src/app/config_views.rs:582-582	fiber-5055	plan	2026-11-29T02:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
 crates/tui/src/app/config_views_tests.rs:354-355	fiber-5055	plan	2026-11-29T02:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5055-remote-gate-workspace	
+crates/tui/src/settings_view.rs	fiber-5070	plan	2026-11-29T02:46:43Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/tui/src/settings_view_tests.rs	fiber-5070	plan	2026-11-29T02:46:43Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
