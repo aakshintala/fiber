@@ -2112,8 +2112,31 @@ impl Settings {
                 &path
             };
             let picked = picked.to_string_lossy();
+            let comparison_root = browser.root.as_deref().or(ctx.home.as_deref());
+            let canonical_picked = Path::new(&*picked)
+                .is_absolute()
+                .then(|| Path::new(&*picked).to_path_buf())
+                .or_else(|| comparison_root.map(|root| root.join(&*picked)))
+                .and_then(|path| fs_canonical(&path));
             let mut candidate = page.entries.clone();
-            if browser.at.is_none() && candidate.iter().any(|entry| entry_path(entry) == picked) {
+            if browser.at.is_none()
+                && canonical_picked.is_some_and(|canonical_picked| {
+                    candidate.iter().any(|entry| {
+                        let entry = entry_path(entry);
+                        let entry = expand_home(&entry, ctx.home.as_deref());
+                        let path = Path::new(&entry);
+                        let path = if path.is_absolute() {
+                            path.to_path_buf()
+                        } else {
+                            let Some(root) = comparison_root else {
+                                return false;
+                            };
+                            root.join(path)
+                        };
+                        fs_canonical(&path).as_ref() == Some(&canonical_picked)
+                    })
+                })
+            {
                 self.said = vec![format!("Already in the list: {picked}")];
                 return;
             }
