@@ -3018,18 +3018,7 @@ fn stop_leaves_no_live_process_in_the_group() {
     let hub_pid = hub.hub_pid;
     let target =
         walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true).unwrap_or_else(|incomplete| {
-            let state = support::detached_hub_pid_state(incomplete.pid.0);
-            let hub_alive =
-                support::detached_hub_pid_state(hub_pid).is_ok_and(|state| state != 'Z');
-            panic!(
-                "{}",
-                support::format_detached_hub_ancestry_failure(
-                    incomplete.pid,
-                    incomplete.pid.0 == hub_pid,
-                    state,
-                    hub_alive,
-                )
-            );
+            support::panic_incomplete_detached_hub_ancestry(incomplete, hub_pid)
         });
     let caller_pid = Pid(std::process::id());
     assert!(
@@ -3091,18 +3080,7 @@ fn incomplete_detached_hub_diagnostic_survives_unwind_cleanup() {
         let _hub = DetachedHub::spawn_command(deadline, &mut serve);
         let incomplete = walk_ancestors(Pid(10), &UnreadableAncestry, |_| true)
             .expect_err("the scripted parent read remains unreadable");
-        let state = support::detached_hub_pid_state(incomplete.pid.0);
-        let hub_alive =
-            support::detached_hub_pid_state(_hub.hub_pid).is_ok_and(|state| state != 'Z');
-        panic!(
-            "{}",
-            support::format_detached_hub_ancestry_failure(
-                incomplete.pid,
-                incomplete.pid.0 == _hub.hub_pid,
-                state,
-                hub_alive,
-            )
-        );
+        support::panic_incomplete_detached_hub_ancestry(incomplete, _hub.hub_pid);
     }))
     .expect_err("the scripted incomplete ancestry must remain the reported panic");
 

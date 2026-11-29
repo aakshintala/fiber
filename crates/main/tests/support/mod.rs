@@ -990,6 +990,25 @@ pub(crate) struct DetachedHub {
     stopped: bool,
 }
 
+/// Reports the process state that explains an incomplete detached-hub ancestry.
+#[track_caller]
+pub(crate) fn panic_incomplete_detached_hub_ancestry(
+    incomplete: ::support::peer::IncompleteWalk,
+    hub_pid: u32,
+) -> ! {
+    let state = detached_hub_pid_state(incomplete.pid.0);
+    let hub_alive = detached_hub_pid_state(hub_pid).is_ok_and(|state| state != 'Z');
+    panic!(
+        "{}",
+        format_detached_hub_ancestry_failure(
+            incomplete.pid,
+            incomplete.pid.0 == hub_pid,
+            state,
+            hub_alive,
+        )
+    );
+}
+
 /// State from `/proc/<pid>/stat`, or the reason the read failed.
 pub(crate) fn detached_hub_pid_state(pid: u32) -> Result<char, String> {
     let stat =
@@ -1102,6 +1121,10 @@ impl DetachedHub {
     }
 
     /// Terminates the group's members and proves no live member remains.
+    #[allow(
+        clippy::print_stderr,
+        reason = "preserve cleanup failure without replacing the active panic"
+    )]
     #[track_caller]
     pub(crate) fn stop(&mut self) {
         if self.stopped {
@@ -1113,9 +1136,7 @@ impl DetachedHub {
                     "could not send KILL to detached hub group {} during panic cleanup: {error}\n",
                     self.group
                 );
-                match io::stderr().write_all(message.as_bytes()) {
-                    Ok(()) | Err(_) => {}
-                }
+                eprint!("{message}");
             }
             self.stopped = true;
             return;
