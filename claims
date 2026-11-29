@@ -299,11 +299,7 @@ docs/testing/fakes.md	fiber-4901	plan	2026-11-28T05:16:04Z	roundhouse-7010-plus-
 docs/testing/running.md	fiber-4901	plan	2026-11-28T05:16:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/ci.md	fiber-4901	plan	2026-11-28T05:16:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/workflow.md	fiber-4901	plan	2026-11-28T05:16:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/main/src/switch/read.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/main/src/switch/read_tests.rs	fiber-5001	plan	2026-11-29T01:09:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/workflow.md	fiber-4843	plan	2026-11-29T01:32:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-docs/state.md	fiber-5001	plan	2026-11-29T02:04:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-scripts/bug-red	fiber-5001	plan	2026-11-29T02:10:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	5059,5051
 crates/doors/tests/connect_jig.rs:64-64	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/fakes/src/lib.rs:79-83	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/fakes/src/lib.rs:98-99	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
@@ -393,21 +389,11 @@ crates/main/tests/tool_calls/tools.rs:207-207	fiber-4843	plan	2026-11-29T02:56:5
 crates/main/tests/tool_calls/tools.rs:261-261	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/support/tests/framing_jig.rs:47-47	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
 crates/tui/tests/paging_open.rs:126-126	fiber-4843	plan	2026-11-29T02:56:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4843-hub-identity	
-crates/tui/src/event_loop.rs:1070-1071	fiber-5001	plan	2026-11-29T04:11:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 docs/testing/running.md	fiber-4843	plan	2026-11-29T04:13:21Z	roundhouse-7010-plus-1:/home/aakshintala	5071
 crates/main/tests/hub_daemon/support_helpers.rs:3007-3007	fiber-5065	plan	2026-11-29T04:54:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
 crates/main/tests/hub_daemon/support_helpers.rs:3019-3019	fiber-5065	plan	2026-11-29T04:54:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
 crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-11-29T04:54:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
 crates/main/tests/support/mod.rs:993-994	fiber-5065	plan	2026-11-29T04:54:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
-crates/main/tests/providers/credential_signals.rs:736-737	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/main/tests/providers/credential_signals.rs:757-758	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/main/tests/providers/credential_signals.rs:775-776	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/main/tests/providers/credential_signals.rs:777-777	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/tui/src/catalogue.rs:313-314	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/tui/src/catalogue_tests.rs:48-49	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/tui/src/catalogue_tests.rs:385-386	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/tui/src/event_loop_tests.rs:471-471	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
-crates/tui/src/event_loop_tests.rs:4089-4090	fiber-5001	plan	2026-11-29T05:07:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tui/5001-queued-read-error	
 crates/main/tests/commands/stdout_errors.rs:129-129	fiber-5063	plan	2026-11-29T05:24:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5063-attach-stderr-probe	
 crates/main/tests/commands/stdout_errors.rs:142-142	fiber-5063	plan	2026-11-29T05:24:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5063-attach-stderr-probe	
 crates/tui/src/settings_view.rs:8-8	fiber-5056	plan	2026-11-29T05:24:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5056-settings-helpers-module	
