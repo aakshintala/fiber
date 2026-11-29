@@ -5812,10 +5812,20 @@ fn a_keeper_completed_job_gets_its_delegate_finish_after_its_end() {
         .looped
         .as_mut()
         .unwrap()
-        .mark_orphans(vec![OrphanEnd::FinishAfterCompleted(delegate_finished(
-            JOB,
-            "delegate result".into(),
-        ))])
+        .mark_orphans(vec![OrphanEnd::FinishAfterCompleted(
+            delegate_finished(JOB, "delegate result".into()),
+            Box::new(failed(JOB)),
+            JobStarted {
+                job_id: JobId(JOB.into()),
+                tool: Some("delegate".into()),
+                extension: None,
+                description: "test job".into(),
+                output_path: "artifacts/test.log".into(),
+                pgid: None,
+                start_time: None,
+                kind: None,
+            },
+        )])
         .unwrap();
     let lines = log::read(&world.dir).unwrap();
     let kinds: Vec<_> = lines.iter().map(Envelope::kind).collect();
