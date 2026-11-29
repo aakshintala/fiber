@@ -348,3 +348,4 @@ crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T12:50:30Z	
 crates/main/tests/screen_looks/panel_look.rs	fiber-4703	plan	2026-11-29T13:13:48Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/main/tests/screens/rail_focus.rs	fiber-4703	plan	2026-11-29T15:01:40Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/main/tests/hub_daemon/keeper.rs	fiber-4042	plan	2026-11-29T17:27:38Z	roundhouse-7010-plus-1:/home/aakshintala	
+15	fiber-4042	grant	2026-11-29T19:12:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4042-keeper-delegates	
