@@ -343,3 +343,5 @@ crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T12:07:06Z	
 scripts/check	fiber-4988	plan	2026-11-29T12:23:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/view/panel.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/tui/src/view/panel_tests.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
+crates/hub/src/rejoin_tests.rs	fiber-4042	plan	2026-11-29T12:48:36Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/hub_daemon/support_helpers.rs	fiber-4042	plan	2026-11-29T12:48:36Z	roundhouse-7010-plus-1:/home/aakshintala	
