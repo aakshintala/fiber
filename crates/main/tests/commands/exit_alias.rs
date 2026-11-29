@@ -13,19 +13,54 @@ use crate::support;
 
 use fakes::ProviderServer;
 use serde_json::json;
+use std::sync::{Arc, Mutex};
 use support::hello;
 use support::pty::Grid;
+use support::{DetachedHub, Socket};
+
+/// A terminal attached to the per-home detached hub.
+struct DetachedRun {
+    run: support::pty::Run,
+    hub: Arc<Mutex<Option<DetachedHub>>>,
+    client: Option<Socket>,
+}
+
+impl DetachedRun {
+    fn stop_hub(&mut self) {
+        drop(self.client.take());
+        self.hub
+            .lock()
+            .unwrap()
+            .take()
+            .expect("the detached hub started")
+            .stop();
+    }
+}
+
+impl std::ops::Deref for DetachedRun {
+    type Target = support::pty::Run;
+
+    fn deref(&self) -> &Self::Target {
+        &self.run
+    }
+}
+
+impl std::ops::DerefMut for DetachedRun {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.run
+    }
+}
 
 /// Installs the fake provider and spawns the terminal at 120 by 32.
-/// The hub exits a second after its last client leaves, so
-/// `wait` never outlasts the test's deadline.
-fn terminal(setup: &support::Setup, server: &ProviderServer) -> support::pty::Run {
+fn terminal(setup: &support::Setup, server: &ProviderServer) -> DetachedRun {
     setup.provider(server);
     support::write_json(
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
     );
-    support::pty::Run::spawn(
+    let hub = Arc::new(Mutex::new(None));
+    let (client, _) = support::connect_detached_hub(setup, &hub);
+    let run = support::pty::Run::spawn(
         setup,
         120,
         32,
@@ -34,7 +69,12 @@ fn terminal(setup: &support::Setup, server: &ProviderServer) -> support::pty::Ru
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
             ("TERM", "xterm-256color"),
         ],
-    )
+    );
+    DetachedRun {
+        run,
+        hub,
+        client: Some(client),
+    }
 }
 
 /// Whether the grid shows a working line with its elapsed count:
@@ -70,7 +110,8 @@ fn idle_quits(command: &str) {
     run.wait_screen("the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0), "{command}");
 }
 
@@ -116,10 +157,11 @@ fn working_overlay(command: &str) -> Vec<String> {
     run.wait_screen("the primary screen with the resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
-    // The turn is still held open: letting its answer through lets the
-    // hub go idle and exit.
+    // The turn is still held open: release its answer, then stop the
+    // detached hub after the terminal has restored its screen.
     server.release_one();
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0), "{command}");
     overlay
 }
