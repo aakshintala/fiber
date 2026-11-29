@@ -15,7 +15,7 @@ fn every_crate_child_uses_the_shared_environment_helper() {
     let mut matches = Vec::new();
     collect_old_env_calls(
         &repository.join("crates"),
-        &repository,
+        repository,
         scan_test,
         &mut matches,
     )
@@ -41,7 +41,7 @@ fn collect_old_env_calls(
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             let relative = path
                 .strip_prefix(repository)
-                .expect("Rust source is below the repository root");
+                .map_err(std::io::Error::other)?;
             if relative == scan_test {
                 continue;
             }
