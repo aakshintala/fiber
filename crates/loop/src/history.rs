@@ -383,10 +383,6 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
     pass.orphans.fold(&event);
     if pass.own_segment {
         if let Event::JobStarted(started) = &event {
-            pass.delegate_sessions.remove(&started.job_id);
-            resumed
-                .delegate_starts
-                .retain(|(job_id, _)| job_id != &started.job_id);
             resumed.delegate_finished.remove(&started.job_id);
             resumed.completed_jobs.remove(&started.job_id);
         }
