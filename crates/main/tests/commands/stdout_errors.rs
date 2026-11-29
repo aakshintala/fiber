@@ -115,6 +115,67 @@ fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
     output
 }
 
+fn live_attach_with_exhausted_script_and_stdout(stdout: Stdio) -> std::process::Output {
+    // A dedicated setup rather than the shared helper above: the empty
+    // script fails the turn with the provider's out-of-script 500, and this
+    // order must keep that strict script after the closed-stdout helpers
+    // accept repeat provider requests, so it never gains their fallback.
+    let setup = Setup::new();
+    let script: [fakes::Response; 0] = [];
+    let server = ProviderServer::start(script).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "session": {"idle_exit_ms": 3600000}}),
+    );
+
+    let id = "s_0123456789abcdef";
+    let workspace = setup.workspace();
+    let mut holder = setup.fiber(&[
+        "session",
+        "--id",
+        id,
+        "--workspace",
+        workspace.to_str().unwrap(),
+    ]);
+    holder.stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = holder.spawn().unwrap();
+    let group = child.id();
+    let watchdog = Watchdog::group(group);
+    let holder_stdout = child.stdout.take().unwrap();
+    let ready = support::bounded(
+        setup.deadline,
+        "the session's first stdout line",
+        move || {
+            let mut reader = BufReader::new(holder_stdout);
+            let mut line = String::new();
+            reader.read_line(&mut line).map(|_| line)
+        },
+    )
+    .unwrap();
+    assert!(!ready.is_empty(), "the session emitted its startup line");
+    drop(support::Socket::connect(
+        setup.deadline,
+        &setup.session_socket(id),
+    ));
+
+    let mut command = setup.fiber(&["ask", "--resume", id, "hello"]);
+    command.current_dir(&workspace);
+    command.stdout(stdout);
+    let output = support::run_to_exit(setup.deadline, "attach to a live session", command);
+
+    fakes::kill_group(group, "TERM").unwrap();
+    let status = support::bounded(setup.deadline, "the live session to exit", move || {
+        let mut child = child;
+        child.wait()
+    })
+    .unwrap();
+    assert_eq!(status.code(), Some(143));
+    assert!(!fakes::group_alive(group));
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    output
+}
+
 fn closed_stdout(args: &[&str]) -> std::process::Output {
     let (reader, writer) = io::pipe().unwrap();
     drop(reader);
@@ -126,6 +187,21 @@ fn attach_closed_stdout_exits_quietly() {
     let (reader, writer) = io::pipe().unwrap();
     drop(reader);
     let output = live_attach_with_stdout(Stdio::from(writer));
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        output.stderr.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn attach_exhausted_script_closed_stdout_exits_quietly() {
+    let (reader, writer) = io::pipe().unwrap();
+    drop(reader);
+    // The empty script fails the turn on its first provider request, and
+    // the closed stdout hides the failure's text.
+    let output = live_attach_with_exhausted_script_and_stdout(Stdio::from(writer));
     assert_eq!(output.status.code(), Some(0));
     assert!(
         output.stderr.is_empty(),
