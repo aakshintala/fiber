@@ -4087,3 +4087,59 @@ fn logo_repaint_and_draw_failures_carry_logo_cause() {
         );
     }
 }
+
+#[test]
+fn consuming_model_error_starts_queued_read() {
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<Result<Catalogue, String>>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let read: crate::ReadModels = Arc::new(move |refresh| {
+        started_tx
+            .send(refresh)
+            .expect("the test waits for each read to start");
+        release_rx
+            .lock()
+            .unwrap()
+            .recv()
+            .expect("the test releases each read")
+    });
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    lp.model_reader = crate::catalogue::Reader::new(Some(read));
+    let (tx, rx) = mpsc::channel();
+    lp.files_out = tx.clone();
+
+    lp.model_reader.ask(crate::Refresh::Cached, &tx);
+    let first = Deadline::after(DEADLINE)
+        .recv(&started_rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the first read to start: {err}"));
+    assert_eq!(first, crate::Refresh::Cached);
+    lp.model_reader.ask(crate::Refresh::Stale, &tx);
+
+    release_tx
+        .send(Err("the first read failed".to_owned()))
+        .expect("the first read is waiting for its error");
+    let answer = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the first error answer: {err}"));
+    let Input::Models(Err(error)) = &answer else {
+        panic!("the first read answers with Input::Models(Err)");
+    };
+    assert_eq!(error, "the first read failed");
+    assert_eq!(
+        lp.handle_inner(answer)
+            .expect("the loop consumes a failed model read"),
+        None
+    );
+
+    let queued = Deadline::after(DEADLINE)
+        .recv(&started_rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the queued read to start: {err}"));
+    assert_eq!(queued, crate::Refresh::Stale);
+    release_tx
+        .send(Ok(Catalogue::default()))
+        .expect("the queued read is waiting for its answer");
+    let queued_answer = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the queued read's answer: {err}"));
+    assert!(matches!(queued_answer, Input::Models(Ok(_))));
+}
