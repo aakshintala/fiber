@@ -3034,6 +3034,18 @@ fn stop_leaves_no_live_process_in_the_group() {
     );
 }
 
+fn panic_payload_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| {
+            payload
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+        })
+        .expect("the panic payload is a string")
+}
+
 #[test]
 fn detached_hub_ancestry_diagnostic_pins_reaped_pid() {
     use ::support::peer::{KernelProcessRead, Pid, walk_ancestors};
@@ -3054,11 +3066,8 @@ fn detached_hub_ancestry_diagnostic_pins_reaped_pid() {
         support::panic_incomplete_detached_hub_ancestry(incomplete.clone(), u32::MAX);
     }))
     .expect_err("an incomplete non-hub ancestry must produce the diagnostic panic");
-    let non_hub_message = non_hub_failure
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| non_hub_failure.downcast_ref::<&str>().copied())
-        .expect("the panic payload is a string");
+    let non_hub_message = panic_payload_text(non_hub_failure.as_ref());
+
     assert!(
         non_hub_message.contains(&format!("incomplete_pid={reaped_pid} is_hub_pid=false")),
         "{non_hub_message}"
@@ -3068,11 +3077,8 @@ fn detached_hub_ancestry_diagnostic_pins_reaped_pid() {
         support::panic_incomplete_detached_hub_ancestry(incomplete, reaped_pid);
     }))
     .expect_err("a reaped hub PID must produce the diagnostic panic");
-    let dead_hub_message = dead_hub_failure
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| dead_hub_failure.downcast_ref::<&str>().copied())
-        .expect("the panic payload is a string");
+    let dead_hub_message = panic_payload_text(dead_hub_failure.as_ref());
+
     assert!(
         dead_hub_message.contains(&format!("incomplete_pid={reaped_pid} is_hub_pid=true")),
         "{dead_hub_message}"

@@ -1132,6 +1132,8 @@ impl DetachedHub {
             return;
         }
         if std::thread::panicking() {
+            // A panic unwind must not wait on the process group.
+            // Send KILL directly instead.
             if let Err(error) = fakes::kill_group(self.group, "KILL") {
                 let message = format!(
                     "could not send KILL to detached hub group {} during panic cleanup: {error}",
