@@ -913,8 +913,6 @@ fn held_fork_refusal_keeps_both_sessions() {
 /// completes without waiting for a delegate feed row.
 #[test]
 fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
-    const COLS: u16 = 160;
-    const ROWS: u16 = 48;
     let setup = Setup::new();
     let hold = setup.workspace().join("delegate.hold.fifo");
     fakes::fifo(&hold);
