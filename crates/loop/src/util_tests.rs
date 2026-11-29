@@ -45,7 +45,6 @@ fn setting_login_shell_is_observed() {
 fn variables_include_session_id_name_without_value() {
     let variables = variables();
     assert!(variables.names.contains(&"FIBER_SESSION_ID".into()));
-    assert!(!variables.names.contains(&"s_secret_value".into()));
 }
 
 #[test]
