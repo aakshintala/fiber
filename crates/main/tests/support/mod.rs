@@ -994,28 +994,17 @@ pub(crate) struct DetachedHub {
 /// Waits for a transiently incomplete hub ancestry to become readable.
 pub(crate) fn settled_ancestry_with(
     deadline: Deadline,
-    pid: u32,
+    pid: ::support::peer::Pid,
     read: &impl ::support::peer::ProcessRead,
 ) -> Result<::support::peer::ProcessWalk, ::support::peer::IncompleteWalk> {
-    use ::support::peer::{Pid, ReadError, walk_ancestors};
+    use ::support::peer::walk_ancestors;
 
     const POLL_INTERVAL: Duration = Duration::from_millis(5);
     loop {
-        match walk_ancestors(Pid(pid), read, |_| true) {
+        match walk_ancestors(pid, read, |_| true) {
             Ok(walk) => return Ok(walk),
             Err(incomplete) => {
-                let incomplete_pid = incomplete.pid;
-                let transient = match read.parent(incomplete_pid) {
-                    Err(_) => true,
-                    Ok(_) => match read.argv(incomplete_pid) {
-                        Err(ReadError::Unreadable {
-                            what: "cmdline", ..
-                        }) => true,
-                        Ok(argv) => argv.is_empty(),
-                        Err(_) => false,
-                    },
-                };
-                if !transient || deadline.left() < POLL_INTERVAL {
+                if deadline.left() < POLL_INTERVAL {
                     return Err(incomplete);
                 }
                 SystemClock.sleep(POLL_INTERVAL);
@@ -1029,7 +1018,11 @@ pub(crate) fn settled_ancestry(
     deadline: Deadline,
     hub_pid: u32,
 ) -> Result<::support::peer::ProcessWalk, ::support::peer::IncompleteWalk> {
-    settled_ancestry_with(deadline, hub_pid, &::support::peer::KernelProcessRead)
+    settled_ancestry_with(
+        deadline,
+        ::support::peer::Pid(hub_pid),
+        &::support::peer::KernelProcessRead,
+    )
 }
 
 impl DetachedHub {

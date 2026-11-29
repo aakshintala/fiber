@@ -3016,8 +3016,9 @@ fn stop_leaves_no_live_process_in_the_group() {
     let mut hub = DetachedHub::spawn_command(deadline, &mut serve);
     let group = hub.group;
     let hub_pid = hub.hub_pid;
-    let target = support::settled_ancestry(deadline, hub_pid)
-        .expect("the detached hub ancestry is complete");
+    let target = support::settled_ancestry(deadline, hub_pid).expect(&format!(
+        "the detached hub ancestry is complete for hub pid {hub_pid}"
+    ));
     let caller_pid = Pid(std::process::id());
     assert!(
         !target.matched_pids.contains(&caller_pid),
@@ -3111,8 +3112,12 @@ impl ::support::peer::ProcessRead for ScriptedAncestryRead {
 }
 
 fn assert_scripted_ancestry_completes(read: &impl ::support::peer::ProcessRead) {
-    support::settled_ancestry_with(Deadline::after(fakes::MUST_SUCCEED_WITHIN), 10, read)
-        .expect("the detached hub ancestry is complete");
+    support::settled_ancestry_with(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        ::support::peer::Pid(10),
+        read,
+    )
+    .expect("the detached hub ancestry is complete");
 }
 
 #[test]
@@ -3152,6 +3157,20 @@ fn detached_hub_ancestry_settles_after_a_zombie_ancestor() {
 }
 
 #[test]
+fn settled_ancestry_returns_the_last_error_when_walk_never_recovers_before_deadline() {
+    use ::support::peer::Pid;
+
+    let read = ScriptedAncestryRead::default();
+    read.parents(Pid(10), std::iter::repeat(Err(())).take(100));
+    let deadline = Deadline::after(Duration::from_millis(25));
+
+    let incomplete = support::settled_ancestry_with(deadline, Pid(10), &read)
+        .expect_err("an ancestry that never recovers must fail at its deadline");
+    assert_eq!(incomplete.pid, Pid(10));
+    assert!(read.parents.borrow().get(&Pid(10)).unwrap().is_empty());
+}
+
+#[test]
 fn settled_ancestry_returns_the_last_error_when_the_deadline_cannot_cover_a_poll() {
     use ::support::peer::{Pid, walk_ancestors};
 
@@ -3160,7 +3179,7 @@ fn settled_ancestry_returns_the_last_error_when_the_deadline_cannot_cover_a_poll
     read.parents(Pid(20), [Ok(Pid(0))]);
     let deadline = Deadline::after(Duration::ZERO);
 
-    let incomplete = support::settled_ancestry_with(deadline, 10, &read)
+    let incomplete = support::settled_ancestry_with(deadline, Pid(10), &read)
         .expect_err("an incomplete walk must remain incomplete when the deadline is spent");
     assert_eq!(incomplete.pid, Pid(10));
     assert!(walk_ancestors(Pid(10), &read, |_| true).is_ok());
