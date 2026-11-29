@@ -71,6 +71,31 @@ fn start_time_composes_seconds_and_microseconds() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn start_time_is_available_for_an_exited_unreaped_child() {
+    let mut child = Command::new("sh")
+        .args(["-c", "cat >/dev/null"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("child started");
+    let pid = child.id();
+    let live_identity = start_time(pid).expect("live child's identity is readable");
+    drop(child.stdin.take().expect("child stdin is piped"));
+
+    let pid_id = rustix::process::Pid::from_raw(i32::try_from(pid).expect("pid fits"))
+        .expect("pid is valid");
+    let exited = rustix::process::waitid(
+        rustix::process::WaitId::Pid(pid_id),
+        rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT,
+    )
+    .expect("waitid succeeds");
+    assert!(exited.is_some(), "child exited without being reaped");
+    assert_eq!(start_time(pid), Some(live_identity));
+    assert!(child.wait().expect("child reaped").success());
+    assert_eq!(start_time(pid), None);
+}
+
 #[test]
 fn start_time_is_stable_for_the_callers_process() {
     let pid = std::process::id();
