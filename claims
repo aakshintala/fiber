@@ -346,5 +346,5 @@ crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-1
 crates/main/tests/support/mod.rs:992-993	fiber-5065	plan	2026-11-29T07:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
 crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T07:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-detached-hub-stop-flake	
 crates/fakes/src/models_dev_tests.rs	fiber-4958	plan	2026-11-29T07:56:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	5078
-crates/main/tests/commands/delete.rs:15-16	fiber-3692	plan	2026-11-29T07:57:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
-crates/main/tests/commands/delete.rs:707-712	fiber-3692	plan	2026-11-29T07:57:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
+crates/main/tests/commands/delete.rs:15-16	fiber-3692	plan	2026-11-29T07:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
+crates/main/tests/commands/delete.rs:707-712	fiber-3692	plan	2026-11-29T07:59:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3692-delete-after-stop-flake	
