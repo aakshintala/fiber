@@ -996,11 +996,12 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
         .slave
         .try_clone()
         .unwrap_or_else(|err| panic!("dup: {err}"));
-    // The watcher starts before `run`, and is the only reader from the
-    // first frame to end of file.
-    // The resized footer begins at column 1 of row 10.
+    // The first synchronized frame is the readiness signal before resizing.
+    // Afterward, the 40-column footer starts on row 10 and ends with `quit`.
+    let frame_end: &'static [u8] = b"\x1b[?2026l";
     let foot_marker: &'static [u8] = b"\x1b[10;1H";
-    let frames = watch(&pair.main, vec![b"refused" as &[u8], foot_marker]);
+    let footer_marker: &'static [u8] = b"quit";
+    let frames = watch(&pair.main, vec![frame_end, foot_marker, footer_marker]);
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
         .name("lib-run".to_owned())
@@ -1018,12 +1019,15 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
             done.send(code).unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
-    // The notice is drawn after the first frame, so SIGWINCH is caught.
-    // The start bytes are checked inside the first marker's chunk.
-    let notice = watched(&frames, "the connect notice", &Deadline::after(DEADLINE));
+    // The first complete frame lets the terminal catch the resize signal.
+    let first_frame = watched(
+        &frames,
+        "the first synchronized frame",
+        &Deadline::after(DEADLINE),
+    );
     assert!(
-        notice.starts_with(START),
-        "the first chunk starts with the start bytes: {notice:?}"
+        first_frame.starts_with(START),
+        "the first frame starts with the start bytes: {first_frame:?}"
     );
     rustix::termios::tcsetwinsize(
         &pair.slave,
@@ -1041,10 +1045,17 @@ fn run_redraws_on_sigwinch_at_the_new_size() {
         .unwrap_or_else(|err| panic!("raise: {err}"));
     // The resized footer starts on row 10 after SIGWINCH.
     let wait = Deadline::after(DEADLINE);
-    let foot = watched(&frames, "the ruled footer's row-10 cursor move", &wait);
+    let _row_move = watched(&frames, "the ruled footer's row-10 cursor move", &wait);
+    let footer = watched(&frames, "the 40-column footer", &wait);
     assert!(
-        foot.ends_with(foot_marker),
-        "the resized draw moves to the footer at row 10: {foot:?}"
+        footer
+            .windows(b"Enter".len())
+            .any(|bytes| bytes == b"Enter")
+            && footer.windows(b"F1".len()).any(|bytes| bytes == b"F1")
+            && footer
+                .windows(b"Ctrl+C".len())
+                .any(|bytes| bytes == b"Ctrl+C"),
+        "the 40-column footer shows its key hints after the row-10 move: {footer:?}"
     );
     pair.main
         .write_all(&[0x03, 0x03])

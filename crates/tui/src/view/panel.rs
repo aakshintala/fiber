@@ -1057,7 +1057,7 @@ fn changed_files_rows(app: &App, text: usize) -> Vec<Row> {
     for (rank, (path, added, removed)) in paths.iter().take(5).enumerate() {
         let counts = format!("+{added} \u{2212}{removed}");
         let room = text.saturating_sub(format::width(&counts).saturating_add(1));
-        let shown = crate::text::cut_left(path, room);
+        let shown = crate::text::cut_path(path, room);
         let pad = " ".repeat(text.saturating_sub(format::width(&shown) + format::width(&counts)));
         out.push(Row {
             line: Line::from(vec![
