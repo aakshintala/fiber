@@ -336,3 +336,4 @@ crates/main/tests/delegation/delegates.rs	fiber-4954	plan	2026-11-29T11:03:10Z	r
 crates/tui/src/event_loop_tests.rs	fiber-4703	plan	2026-11-29T11:43:08Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/session_turns/from_session.rs	fiber-4954	plan	2026-11-29T11:44:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/tests/delegation/supervised.rs	fiber-4954	plan	2026-11-29T11:48:28Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/main/tests/commands/archive.rs	fiber-4954	plan	2026-11-29T11:48:26Z	roundhouse-7010-plus-1:/home/aakshintala	
