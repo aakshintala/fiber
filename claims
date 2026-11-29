@@ -342,3 +342,4 @@ crates/main/tests/providers/models.rs:920-920	fiber-4958	plan	2026-11-29T06:48:1
 crates/main/tests/providers/placeholders.rs:16-29	fiber-4958	plan	2026-11-29T06:48:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4958-shared-models-dev-url	
 crates/main/tests/providers/placeholders.rs:191-191	fiber-4958	plan	2026-11-29T06:48:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4958-shared-models-dev-url	
 crates/main/tests/providers/placeholders.rs:242-242	fiber-4958	plan	2026-11-29T06:48:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4958-shared-models-dev-url	
+crates/main/tests/commands/delete.rs	fiber-3692	plan	2026-11-29T06:50:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
