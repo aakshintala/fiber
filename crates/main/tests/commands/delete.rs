@@ -48,6 +48,18 @@ impl DetachedPty {
         }
     }
 
+    fn wait_and_stop(self) -> support::pty::Exited {
+        let Self { run, hub, client } = self;
+        let output = run.wait();
+        drop(client);
+        hub.lock()
+            .unwrap()
+            .take()
+            .expect("the detached hub started")
+            .stop();
+        output
+    }
+
     fn stop_hub(&mut self) {
         drop(self.client.take());
         self.hub
@@ -519,8 +531,7 @@ fn launch_blocked(
 /// home; either way the run exits cleanly.
 fn quit_pty(mut run: DetachedPty, guard: SessionGuard) {
     run.write(b"\x03\x03\r");
-    let output = run.run.wait();
-    run.stop_hub();
+    let output = run.wait_and_stop();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
 }

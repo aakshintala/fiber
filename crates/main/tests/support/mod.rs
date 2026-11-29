@@ -1118,7 +1118,10 @@ impl Drop for DetachedHub {
 /// detached hub. This diagnostic preserves the kernel ancestry used by the
 /// permission walk and is called only after the named refusal assertion fails.
 pub(crate) fn print_process_ancestry(test_pid: u32, hub_pid: u32) {
-    let _write_result = writeln!(std::io::stderr(), "process ancestry trace: test process");
+    drop(writeln!(
+        std::io::stderr(),
+        "process ancestry trace: test process"
+    ));
     print_ancestry(test_pid);
 
     let descendants = process_descendants(hub_pid);
@@ -1132,18 +1135,18 @@ pub(crate) fn print_process_ancestry(test_pid: u32, hub_pid: u32) {
         }
     }
     if session_processes.is_empty() {
-        let _write_result = writeln!(
+        drop(writeln!(
             std::io::stderr(),
             "process ancestry trace: no session-hosting descendants of hub {hub_pid}"
-        );
+        ));
     }
     for (index, pid) in session_processes.iter().enumerate() {
-        let _write_result = writeln!(
+        drop(writeln!(
             std::io::stderr(),
             "process ancestry trace: hub {hub_pid} session-hosting descendant {}/{} pid {pid}",
             index + 1,
             session_processes.len()
-        );
+        ));
         print_ancestry(*pid);
     }
 }
@@ -1153,27 +1156,29 @@ fn print_ancestry(start_pid: u32) {
     let mut seen = BTreeSet::new();
     loop {
         if !seen.insert(current) {
-            let _write_result =
-                writeln!(std::io::stderr(), "  pid={current} ancestry loop detected");
+            drop(writeln!(
+                std::io::stderr(),
+                "  pid={current} ancestry loop detected"
+            ));
             return;
         }
         match process_info(current) {
             Ok((ppid, command, argv)) => {
                 let session = contract::session_process::is_session_process(&argv);
-                let _write_result = writeln!(
+                drop(writeln!(
                     std::io::stderr(),
                     "  pid={current} ppid={ppid} command={command:?} is_session_process={session}"
-                );
+                ));
                 if ppid == 0 || ppid == current {
                     return;
                 }
                 current = ppid;
             }
             Err(error) => {
-                let _write_result = writeln!(
+                drop(writeln!(
                     std::io::stderr(),
                     "  pid={current} process metadata unavailable: {error}"
-                );
+                ));
                 return;
             }
         }
