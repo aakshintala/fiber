@@ -293,6 +293,13 @@ impl Reader {
 
     /// A read answered: the widest waiting starts, if one waits.
     pub(crate) fn done(&mut self, out: &Sender<crate::Input>) {
+        if let Some(diag) = &self.diag {
+            diag.debug_event(
+                "probe_5001_reader_done",
+                "The model-list reader finished an answer.",
+                &serde_json::json!({}),
+            );
+        }
         self.running = false;
         if let Some(refresh) = self.queued.take() {
             self.starting_queued = true;

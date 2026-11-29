@@ -734,6 +734,67 @@ fn sighup_to_the_terminal_while_a_picker_read_runs_exits_129_and_kills_its_group
     matching.stand_down(setup.deadline.cleanup_phase());
 }
 
+fn queued_read_probe_lines(setup: &support::Setup) -> Result<Vec<String>, String> {
+    const CODES: [&str; 4] = [
+        "models_read_done",
+        "models_applied",
+        "probe_5001_models_error_received",
+        "probe_5001_reader_done",
+    ];
+    let logs = setup.home().join("logs");
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(&logs).map_err(|error| format!("{}: {error}", logs.display()))? {
+        let entry = entry.map_err(|error| format!("{}: {error}", logs.display()))?;
+        if entry.file_name().to_string_lossy().starts_with("tui-") {
+            paths.push(entry.path());
+        }
+    }
+    paths.sort();
+    let mut lines = Vec::new();
+    for path in paths {
+        let text =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        for line in text.lines() {
+            if CODES
+                .iter()
+                .any(|code| line.contains(&format!("\"code\":\"{code}\"")))
+            {
+                lines.push(line.to_owned());
+            }
+        }
+    }
+    Ok(lines)
+}
+
+fn queued_read_probe_has_code(events: &[String], code: &str) -> bool {
+    events.iter().any(|line| {
+        serde_json::from_str::<serde_json::Value>(line)
+            .ok()
+            .and_then(|event| {
+                event
+                    .get("code")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|event_code| event_code == code)
+            })
+            .unwrap_or(false)
+    })
+}
+
+fn queued_read_probe_has_stale_return(events: &[String]) -> bool {
+    events.iter().any(|line| {
+        serde_json::from_str::<serde_json::Value>(line)
+            .ok()
+            .is_some_and(|event| {
+                event.get("code").and_then(serde_json::Value::as_str) == Some("models_read_done")
+                    && event
+                        .get("data")
+                        .and_then(|data| data.get("kind"))
+                        .and_then(serde_json::Value::as_str)
+                        == Some("stale")
+            })
+    })
+}
+
 /// Deterministic repro for #2738: a queued catalogue read restarts
 /// without its asked mark, so the picker's asked wait reaches its
 /// deadline on every run. The first read hangs in its credential command
@@ -755,6 +816,11 @@ fn queued_picker_read_restarts_without_its_asked_mark_2738() {
         &setup.home(),
         &format!("sleep 600 & echo $$ > '{}'; wait", fifo.display()),
     );
+    let config_path = setup.home().join("config.json");
+    let mut config: serde_json::Value =
+        serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["diagnostics"] = json!({"level": "debug"});
+    support::write_json(&config_path, &config);
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("TERM", "xterm-256color")]);
     run.ready();
     // Ctrl+L opens the picker, whose catalogue read is asked through the
@@ -773,8 +839,63 @@ fn queued_picker_read_restarts_without_its_asked_mark_2738() {
     // Killing the first read's group answers it with an error and starts
     // the queued read: the second ready line proves the queued read runs
     // its credential command.
+    // Capture the event position immediately before the first command
+    // group is killed, so the report includes only subsequent lifecycle
+    // events from this queued read.
+    let events_before_kill = queued_read_probe_lines(&setup);
     fakes::kill_group(first, "KILL").unwrap();
-    let second = ready.wait(setup.deadline)[0];
+    let second =
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ready.wait(setup.deadline)))
+        {
+            Ok(pids) => pids[0],
+            Err(payload) => {
+                let current_events = queued_read_probe_lines(&setup);
+                let (events, capture_error) = match (events_before_kill, current_events) {
+                    (Ok(before), Ok(after)) => {
+                        (after.into_iter().skip(before.len()).collect(), None)
+                    }
+                    (before, after) => (
+                        Vec::new(),
+                        Some(format!(
+                            "before kill: {}; after wait failure: {}",
+                            before.err().unwrap_or_else(|| "available".to_owned()),
+                            after.err().unwrap_or_else(|| "available".to_owned())
+                        )),
+                    ),
+                };
+                let wait_message = payload
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied())
+                    .unwrap_or("non-string panic payload");
+                let yes_no = |observed| if observed { "YES" } else { "NO" };
+                let read_returned = queued_read_probe_has_stale_return(&events);
+                let error_received =
+                    queued_read_probe_has_code(&events, "probe_5001_models_error_received");
+                let reader_done = queued_read_probe_has_code(&events, "probe_5001_reader_done");
+                let models_applied = queued_read_probe_has_code(&events, "models_applied");
+                let event_sequence = if events.is_empty() {
+                    "(no matching events)".to_owned()
+                } else {
+                    events.join("\n")
+                };
+                let capture_error = capture_error
+                    .map(|error| format!("\nEvent capture error: {error}"))
+                    .unwrap_or_default();
+                panic!(
+                    "second Ready::wait panicked: {wait_message}\n\
+                 Probe event sequence after killing the first command group:\n{event_sequence}\n\
+                 First stale ReadModels closure returned: {}\n\
+                 Its Input::Models(Err) reached the event loop: {}\n\
+                 Reader::done ran: {}\n\
+                 Corroboration, models_applied observed: {}{capture_error}",
+                    yes_no(read_returned),
+                    yes_no(error_received),
+                    yes_no(reader_done),
+                    yes_no(models_applied),
+                );
+            }
+        };
     let second_group = Watchdog::group(second);
     // The restarted read hangs in its credential command with no mark:
     // this wait reaches its deadline while the bug stands.
