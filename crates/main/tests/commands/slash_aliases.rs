@@ -31,7 +31,7 @@ type DetachedRun = support::DetachedTerminal;
 fn terminal(setup: &Setup) -> DetachedRun {
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 0}}),
+        &json!({"model": "fake/m"}),
     );
     DetachedRun::spawn(
         setup,
@@ -236,7 +236,6 @@ fn jobs_setup() -> (Setup, fakes::ProviderServer, fakes::children::Ready, Hold) 
         &json!({
             "model": "scripted/s.json",
             "reviewer": {"model": "scripted/r.json"},
-            "hub": {"idle_exit_ms": 200},
         }),
     );
     fs::write(
@@ -269,7 +268,6 @@ fn empty_setup() -> (Setup, fakes::ProviderServer) {
         &setup.home().join("config.json"),
         &json!({
             "model": "scripted/s.json",
-            "hub": {"idle_exit_ms": 200},
         }),
     );
     (setup, server)
