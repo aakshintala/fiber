@@ -334,3 +334,4 @@ crates/main/tests/commands/clear.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundho
 docs/workflow.md	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/permissions.md	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/tests/delegation/delegates.rs	fiber-4954	plan	2026-11-29T11:03:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/event_loop_tests.rs	fiber-4703	plan	2026-11-29T11:43:08Z	roundhouse-7010-plus-1:/home/aakshintala	
