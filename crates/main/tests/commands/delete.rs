@@ -29,6 +29,33 @@ use support::*;
 const FORK: &str = "s_00000000000000d2";
 const MOVED: &str = "s_00000000000000d3";
 
+fn recent_rows(answer: &Value) -> Vec<String> {
+    answer["payload"]["result"]["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some(format!(
+                "{}@{}",
+                row["session_id"].as_str()?,
+                row["ts"].as_u64()?
+            ))
+        })
+        .collect()
+}
+
+fn ask_recent(feed: &Socket, setup: &Setup, id: &str, what: &str) -> Vec<String> {
+    feed.send(
+        &json!({"id": id, "command": "recent",
+        "args": {"project": project(setup).to_string_lossy()}})
+        .to_string(),
+    );
+    let answer = recv_answer(feed, id, what);
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
+    assert_eq!(answer["payload"]["command_id"], id);
+    recent_rows(&answer)
+}
+
 /// Appends a `moved` last line to `dir`'s log naming `next`: the parent's
 /// post-move state, as `fiber sessions delete` meets it.
 fn append_moved(dir: &Path, old: &str, next: &str) {
@@ -704,12 +731,65 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
             && line["payload"]["session_id"] == leaving.as_str()
             && line["payload"]["how"] == "exited"
     });
-    // Home only shows after the delete answers, and the hub removes the
-    // directories before answering, so by the time home is empty the
-    // exact set is gone: no polling, no race with a loaded machine.
-    run.wait_screen("home after delete", |grid| {
-        grid.contents.contains("No sessions yet.")
-    });
+    let expected = [a.clone(), b.to_owned(), c.to_owned()];
+    let mut feed_lines = Vec::new();
+    let mut recent_answers = Vec::new();
+    run.wait_screen_leading(
+        "home after delete",
+        |grid| grid.contents.contains("No sessions yet."),
+        || {
+            // The feed transcript proves nothing by itself; the screen proves
+            // the terminal refreshed. Collect the feed only to explain a
+            // screen timeout, and never let this diagnostic become a gate.
+            let diagnostic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                until(&feed_watch, "delete feed diagnostics", |line| {
+                    feed_lines.push(line.clone());
+                    if line["kind"] == "session_deleted" {
+                        let id = format!("c_recent_{}", recent_answers.len());
+                        let rows = ask_recent(
+                            &feed_watch,
+                            &setup,
+                            &id,
+                            "the test's recent answer after session_deleted",
+                        );
+                        recent_answers.push((line["ts"].clone(), rows));
+                    }
+                    expected.iter().all(|expected_id| {
+                        feed_lines.iter().any(|seen| {
+                            seen["kind"] == "session_deleted"
+                                && seen["payload"]["session_id"] == expected_id.as_str()
+                        })
+                    })
+                });
+                let id = "c_recent_timeout";
+                let rows = ask_recent(
+                    &feed_watch,
+                    &setup,
+                    id,
+                    "the test's recent answer at the home wait expiry",
+                );
+                recent_answers.push((Value::String("home timeout".to_owned()), rows));
+                String::new()
+            }));
+            let feed = feed_lines
+                .iter()
+                .map(|line| format!("ts={} {line}", line["ts"]))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let recents = recent_answers
+                .iter()
+                .map(|(at, rows)| format!("at {at}: {rows:?}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            let failure = diagnostic
+                .err()
+                .map(|panic| panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "feed diagnostic failed".to_owned()))
+                .unwrap_or_default();
+            format!(
+                "delete diagnostics; feed after delete:\n{feed}\nrecent answers: {recents}\n{failure}\n"
+            )
+        },
+    );
     assert!(
         !session_dir(&setup, &a).exists()
             && !session_dir(&setup, b).exists()
