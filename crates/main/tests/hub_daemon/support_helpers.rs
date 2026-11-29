@@ -3031,3 +3031,122 @@ fn stop_leaves_no_live_process_in_the_group() {
         "the hub group still has a live process ({group})"
     );
 }
+
+#[derive(Default)]
+struct ScriptedAncestryRead {
+    parents: std::cell::RefCell<
+        std::collections::HashMap<
+            ::support::peer::Pid,
+            std::collections::VecDeque<Result<::support::peer::Pid, ()>>,
+        >,
+    >,
+    argvs: std::cell::RefCell<
+        std::collections::HashMap<
+            ::support::peer::Pid,
+            std::collections::VecDeque<Result<Vec<Vec<u8>>, ()>>,
+        >,
+    >,
+}
+
+impl ScriptedAncestryRead {
+    fn parents(
+        &self,
+        pid: ::support::peer::Pid,
+        reads: impl IntoIterator<Item = Result<::support::peer::Pid, ()>>,
+    ) {
+        self.parents
+            .borrow_mut()
+            .insert(pid, reads.into_iter().collect());
+    }
+
+    fn argvs(
+        &self,
+        pid: ::support::peer::Pid,
+        reads: impl IntoIterator<Item = Result<Vec<Vec<u8>>, ()>>,
+    ) {
+        self.argvs
+            .borrow_mut()
+            .insert(pid, reads.into_iter().collect());
+    }
+}
+
+impl ::support::peer::ProcessRead for ScriptedAncestryRead {
+    fn current_euid(&self) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
+        Ok(::support::peer::EffectiveUid(1000))
+    }
+
+    fn euid(
+        &self,
+        _pid: ::support::peer::Pid,
+    ) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
+        Ok(::support::peer::EffectiveUid(1000))
+    }
+
+    fn parent(
+        &self,
+        pid: ::support::peer::Pid,
+    ) -> Result<::support::peer::Pid, ::support::peer::ReadError> {
+        self.parents
+            .borrow_mut()
+            .get_mut(&pid)
+            .and_then(std::collections::VecDeque::pop_front)
+            .unwrap_or(Ok(::support::peer::Pid(0)))
+            .map_err(|()| ::support::peer::ReadError::Unreadable {
+                pid,
+                what: "parent",
+            })
+    }
+
+    fn argv(&self, pid: ::support::peer::Pid) -> Result<Vec<Vec<u8>>, ::support::peer::ReadError> {
+        self.argvs
+            .borrow_mut()
+            .get_mut(&pid)
+            .and_then(std::collections::VecDeque::pop_front)
+            .unwrap_or_else(|| Ok(vec![b"process".to_vec()]))
+            .map_err(|()| ::support::peer::ReadError::Unreadable {
+                pid,
+                what: "cmdline",
+            })
+    }
+}
+
+fn assert_scripted_ancestry_completes(read: &impl ::support::peer::ProcessRead) {
+    ::support::peer::walk_ancestors(::support::peer::Pid(10), read, |_| true)
+        .expect("the detached hub ancestry is complete");
+}
+
+#[test]
+fn detached_hub_ancestry_settles_after_a_vanished_ancestor() {
+    use ::support::peer::Pid;
+
+    let read = ScriptedAncestryRead::default();
+    read.parents(Pid(10), [Err(()), Ok(Pid(20))]);
+    read.parents(Pid(20), [Ok(Pid(0))]);
+
+    assert_scripted_ancestry_completes(&read);
+}
+
+#[test]
+fn detached_hub_ancestry_settles_after_a_reparented_ancestor() {
+    use ::support::peer::Pid;
+
+    let read = ScriptedAncestryRead::default();
+    read.parents(Pid(10), [Ok(Pid(20)), Ok(Pid(20))]);
+    read.parents(Pid(20), [Ok(Pid(30)), Err(()), Ok(Pid(40))]);
+    read.parents(Pid(30), [Err(())]);
+    read.parents(Pid(40), [Ok(Pid(0))]);
+
+    assert_scripted_ancestry_completes(&read);
+}
+
+#[test]
+fn detached_hub_ancestry_settles_after_a_zombie_ancestor() {
+    use ::support::peer::Pid;
+
+    let read = ScriptedAncestryRead::default();
+    read.parents(Pid(10), [Ok(Pid(20))]);
+    read.parents(Pid(20), [Ok(Pid(0))]);
+    read.argvs(Pid(20), [Err(()), Ok(vec![b"process".to_vec()])]);
+
+    assert_scripted_ancestry_completes(&read);
+}
