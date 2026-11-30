@@ -700,9 +700,12 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
             && grid.contents.contains("tokens in / out")
             && grid.contents.contains("0 / 0")
             && grid.rows.iter().any(|row| row.contains("Changed files"))
-            && grid.rows.iter().any(|row| row.contains("f.txt +1"))
+            && grid
+                .rows
+                .iter()
+                .any(|row| row.contains("f.txt") && row.contains("+1 −1"))
     });
-    let y = find_row(&grid.rows, "f.txt +1").expect("the file row");
+    let y = find_row(&grid.rows, "f.txt").expect("the file row");
     let row = row_text(&grid, y);
     let at = row.find("f.txt").expect("the file row");
     let from = run.output().len();
