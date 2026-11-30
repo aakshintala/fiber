@@ -2008,6 +2008,8 @@ fn route_and_the_sweep_open_only_one_relay() {
     // Forward: the client's command pauses after taking the opening while
     // the sweep runs.
     let (hub, clock) = temp.hub(FakeStarter::hang(&temp.dir));
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript));
     wire(&hub);
     start(&hub.feed, &clock);
     let sid = id(20);
