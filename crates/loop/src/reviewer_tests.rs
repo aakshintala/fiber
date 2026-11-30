@@ -1300,7 +1300,6 @@ mod supervised {
 
     use std::sync::{Arc, mpsc};
     use std::thread;
-    use std::time::Duration;
 
     use contract::emit::Emit;
     use contract::events::{EventKind, Parent, TurnOutcome, VariablesSource};
@@ -1309,20 +1308,12 @@ mod supervised {
     use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender};
     use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
     use contract::{CommandId, SessionId};
-    use fakes::{Deadline, MUST_SUCCEED_WITHIN, NoRules};
+    use fakes::{Deadline, NoRules, WHOLE_SUBSYSTEM_WITHIN};
     use log::Log;
     use serde_json::{Map, Value, json};
 
     use crate::variables_source;
     use crate::{BlockLimits, Loop, Model, Reviewer, TurnCancel};
-
-    /// How long a driven turn may take before the test fails naming the
-    /// missing turn end, instead of hanging: the floor bound, not the
-    /// whole-subsystem one. The turn is one receive, and no nested
-    /// floor-bound wait sits inside it (`docs/testing.md`, "Waits and
-    /// timeouts"). Shared with the headless-brief cases below, which ride
-    /// this same harness.
-    pub(super) const TURN_DEADLINE: Duration = MUST_SUCCEED_WITHIN;
 
     /// A tool whose calls always meet the reviewer, and return one line.
     /// Shared with the headless-brief cases below, which ride this same
@@ -1520,8 +1511,11 @@ mod supervised {
                 .unwrap();
         }
 
-        /// Runs one turn on its own thread, failing at [`TURN_DEADLINE`]
-        /// naming the missing turn end.
+        /// Runs one turn on its own thread, failing at
+        /// `WHOLE_SUBSYSTEM_WITHIN` naming the missing turn end: one turn
+        /// drives the whole loop subsystem, so its bound reads the
+        /// whole-subsystem deadline (`docs/testing.md`, "Waits and
+        /// timeouts").
         #[track_caller]
         pub(super) fn turn(&mut self) -> Option<TurnOutcome> {
             let mut looped = self.looped.take().unwrap();
@@ -1530,7 +1524,7 @@ mod supervised {
                 let outcome = looped.turn().unwrap();
                 done.send((looped, outcome)).unwrap();
             });
-            let (looped, outcome) = Deadline::after(TURN_DEADLINE)
+            let (looped, outcome) = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
                 .recv(&finished)
                 .expect("the turn ended in time");
             self.looped = Some(looped);
@@ -1552,9 +1546,10 @@ mod supervised {
         }
     }
 
-    /// A model reply requesting one `probe` call.
-    fn call_reply() -> fakes::Scripted {
-        let arguments = json!({"city": "Paris"});
+    /// A model reply requesting one `probe` call with `arguments`.
+    /// Shared with the headless-brief cases below, which ride this same
+    /// harness.
+    pub(super) fn call_reply(arguments: Value) -> fakes::Scripted {
         let mut end = fakes::reply("Checking.");
         end.actions
             .push(ReplyAction::ToolCall(contract::events::ToolCallRequested {
@@ -1596,7 +1591,10 @@ mod supervised {
         assert_eq!(variables_source(), VariablesSource::Inherited);
         let tool = Arc::new(ProbeTool::new());
         let mut session = harness(
-            vec![call_reply(), fakes::Scripted::text("Done.")],
+            vec![
+                call_reply(json!({"city": "Paris"})),
+                fakes::Scripted::text("Done."),
+            ],
             Arc::clone(&tool),
         );
         session.reviewer(vec![
@@ -1712,9 +1710,9 @@ mod supervised {
         let tool = Arc::new(ProbeTool::new());
         let mut session = harness(
             vec![
-                call_reply(),
+                call_reply(json!({"city": "Paris"})),
                 fakes::Scripted::text("Done."),
-                call_reply(),
+                call_reply(json!({"city": "Paris"})),
                 fakes::Scripted::text("Done."),
             ],
             Arc::clone(&tool),
@@ -1863,39 +1861,9 @@ mod headless_brief {
 
     use contract::JobId;
     use contract::events::{EventKind, Parent, TurnOutcome};
-    use contract::provider::{Delta, ReplyAction};
     use serde_json::{Value, json};
 
-    use super::supervised::{ProbeTool, harness, harness_delegate};
-
-    /// A model reply requesting one `probe` call with `arguments`, then a
-    /// close: the arguments carry the redacted call spelling, never tool
-    /// output (`docs/permissions.md`, "What it is shown").
-    fn call_reply(arguments: Value) -> fakes::Scripted {
-        let mut end = fakes::reply("Checking.");
-        end.actions
-            .push(ReplyAction::ToolCall(contract::events::ToolCallRequested {
-                name: "probe".into(),
-                arguments,
-                provider_id: None,
-                repair: None,
-                ran_by: None,
-                provider_item: None,
-            }));
-        fakes::Scripted {
-            deltas: vec![
-                Delta::Text(contract::events::TextDelta {
-                    text: "Checking.".into(),
-                }),
-                Delta::ToolCallArguments(contract::events::ToolCallArgumentsDelta {
-                    index: 0,
-                    name: Some("probe".into()),
-                    text: "{}".into(),
-                }),
-            ],
-            end: Ok(end),
-        }
-    }
+    use super::supervised::{ProbeTool, call_reply, harness, harness_delegate};
 
     /// Drives one turn on the shared [`super::supervised`] harness: the
     /// brief as the first person message, one `probe` call, one scripted
