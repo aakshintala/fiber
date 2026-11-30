@@ -166,3 +166,9 @@ docs/adr/0002-module-boundaries-are-crate-boundaries.md:41-41	fiber-5134	plan	20
 docs/architecture.md:84-84	fiber-5134	plan	2026-11-30T23:51:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
 docs/architecture.md:169-170	fiber-5134	plan	2026-11-30T23:51:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
 crates/provider/src/error_tests.rs	fiber-5137	plan	2026-11-30T23:53:14Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/tools/src/shell/command.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/tools/src/shell/command_tests.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/tools/src/shell/detached.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/tools/src/shell/detached_tests.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/hub/src/start.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/hub/src/start_tests.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
