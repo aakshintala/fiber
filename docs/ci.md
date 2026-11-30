@@ -729,7 +729,9 @@ instead of opening a second one. On each changed run, it resets the
 bot-managed `models-catalog` branch from `main` and overwrites it, so nobody
 should push to it by hand. When generated files match `main`, the workflow
 closes any stale pull request with
-a comment naming the run and deletes the branch.
+a comment naming the run and deletes the branch. On failure, it files or
+comments on a `Model catalog update failed` issue with the run and the failed
+step's output tail.
 
 ## Releases
 
