@@ -3003,6 +3003,36 @@ fn recv_answer_skips_a_leading_status_and_keeps_it_for_the_next_recv() {
 }
 
 #[test]
+fn detached_shell_writer_survives_dropped_pipe_read_ends() {
+    let wait_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let hub_deadline = Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN);
+    let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub-stdio");
+    let go = root.path().join("go");
+    let done = root.path().join("done");
+    fs::write(&done, "").unwrap();
+    let done_watch = HubLogWatch::register(&done).unwrap();
+    let mut serve = Command::new("/bin/sh");
+    serve
+        .arg("-c")
+        .arg("while [ ! -f \"$1\" ]; do sleep 0.01; done; printf 'writer alive\\n'; printf 'done\\n' >> \"$2\"; while :; do sleep 1; done")
+        .arg("detached-writer")
+        .arg(&go)
+        .arg(&done);
+    let mut hub = DetachedHub::spawn_command(hub_deadline, &mut serve);
+    fs::write(&go, "go").unwrap();
+    done_watch
+        .wait_until(wait_deadline, "the detached writer's done marker", |text| {
+            text.contains("done")
+        })
+        .unwrap();
+    hub.stop();
+    assert!(
+        fs::read_to_string(&done).unwrap().contains("done"),
+        "detached writer did not finish after stdout write"
+    );
+}
+
+#[test]
 fn stop_leaves_no_live_process_in_the_group() {
     use ::support::peer::{KernelProcessRead, Pid, walk_ancestors};
 
