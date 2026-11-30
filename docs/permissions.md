@@ -842,8 +842,14 @@ marker file, environment variable or pid table is kept. A keeper is a session
 process for the session whose lifeline it is on. The second refusal exempts
 the session process that owns a delegate's keeper, not a shell running below
 that keeper. Before handover, the kernel parent chain identifies the owning
-session process; after handover, the session's live lifeline peer does. The
-target's direct kernel parent keeps its existing exception. The lifeline reply
+session process; after handover, the session's live lifeline peer does.
+The target's direct kernel parent keeps its exception only when it is the
+owning session process or that session's keeper; a shell that is the target's
+kernel parent, such as one that ran `fiber ask`, is refused like any process
+below the session. A keeper is recognised by its arguments, so a shell that
+names itself `fiber keeper` lets its own parent reach the sessions that shell
+starts; the shell itself stays refused, and it gains no reach it didn't
+already have by starting them. The lifeline reply
 carries the live session-control peer pid, and `getppid()` independently
 verifies the queried keeper parent. A missing or malformed reply fails closed;
 EOF or a read error keeps the existing SIGHUP shutdown path

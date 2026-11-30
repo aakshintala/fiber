@@ -128,8 +128,8 @@ pub(crate) struct Relay {
     /// Why the relay no longer takes writes, if it does not.
     pub(crate) retiring: Option<Retire>,
     /// The session server the entry writes to, as a live pid, an
-    /// unreadable live target, or a synthetic replay: the target the
-    /// direct-parent exception compares against.
+    /// unreadable live target, or a synthetic replay: the process whose
+    /// ancestry the refusal check reads.
     pub(crate) target: RelayTarget,
 }
 
@@ -251,10 +251,10 @@ fn is_approval_reply(stripped: &Map<String, Value>) -> bool {
 /// no exception. Refusal 2 rejects `prompt`, `steer`, `reply` and
 /// `sandbox` when the target pid is on the caller's walk, or when a
 /// session-host pid from the target's parent walk is also on the caller's
-/// walk, unless the caller is the target's current kernel parent or the
-/// session process owning its keeper. A
-/// synthetic replay has no target process, so no refusal applies to it. An
-/// unreadable target pid, parent, or walk fails closed.
+/// walk, unless the target's direct parent is keeper-classified and that
+/// keeper's kernel parent is the connecting peer. A synthetic replay has no
+/// target process, so no refusal applies to it. An unreadable target pid,
+/// parent, or walk fails closed.
 pub(crate) fn session_command_refusal(
     attribution: &crate::connection::Attribution,
     stripped: &Map<String, Value>,
@@ -288,8 +288,8 @@ pub(crate) fn session_command_refusal(
             message: from_session_message(attribution, FromSessionRefusal::Approval { target }),
         });
     }
-    // An incomplete caller walk fails closed: only the direct-parent
-    // exception below still lets it through.
+    // An incomplete caller walk fails closed unless the target's direct
+    // parent is a keeper whose kernel parent is the known peer.
     let command = stripped
         .get("command")
         .and_then(Value::as_str)
@@ -321,18 +321,15 @@ pub(crate) fn session_command_refusal(
     };
     // Parent and session-host ancestors come from one kernel walk, so a
     // second parent read cannot authorize against a different process tree.
-    if target_walk.parent_pid == attribution.peer_pid()
-        || target_walk.parent_pid.and_then(|parent| {
-            target_walk
-                .matched_pids
-                .iter()
-                .find(|pid| **pid != parent)
-                .copied()
-        }) == attribution.peer_pid()
-    {
-        // The session process that owns the target's keeper is the direct
-        // session parent even though the keeper is the target's kernel parent.
-        // A shell below that keeper has a different peer pid and stays refused.
+    let keeper_parent_exception =
+        target_walk.parent_is_keeper && target_walk.grandparent_pid == attribution.peer_pid();
+    if matches!(attribution, Attribution::Incomplete { .. }) && !keeper_parent_exception {
+        return Some(Refused {
+            code: ErrorCode::FromSession,
+            message: from_session_message(attribution, refusal()),
+        });
+    }
+    if keeper_parent_exception {
         return None;
     }
     match attribution {
@@ -1841,9 +1838,8 @@ fn attach_inner_with_spawner(
         Some(held) => held,
         None => lock(relays),
     };
-    // The target the direct-parent exception compares against: the kernel
-    // peer of the session socket, read before the entry publishes. A
-    // peer-credential failure is a live unreadable target, never a replay.
+    // The target peer's ancestry supplies the session socket's target pid,
+    // which the keeper parent-of-parent check above compares to the caller.
     let target = match support::peer::peer_pid(&stream) {
         Ok(pid) => RelayTarget::Live { pid },
         Err(_) => RelayTarget::LiveUnreadable,
