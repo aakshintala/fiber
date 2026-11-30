@@ -706,6 +706,7 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
                 .iter()
                 .any(|row| support::is_f_txt_changed_row(row))
     });
+    // settled: the wait above matched the whole file row.
     let y = grid
         .rows
         .iter()
