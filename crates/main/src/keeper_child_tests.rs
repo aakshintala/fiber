@@ -1816,6 +1816,54 @@ fn keeper_no_job_crash_spawns_no_watcher() {
 }
 
 #[test]
+fn tool_call_stops_before_lock_wait() {
+    use std::sync::Mutex;
+
+    let id = SessionId("s_7123456789abcdef".into());
+    let clock = fakes::clock::FakeClock::new();
+    let (open_tx, open_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let hooks = super::Hooks {
+        before_open: Some(Box::new(move || {
+            open_tx.send(()).expect("notify before lock open");
+            Deadline::after(Duration::from_secs(30)).recv_or_fail(
+                &release_rx.lock().expect("pause lock"),
+                "release lock-open pause",
+            );
+        })),
+        ..super::Hooks::default()
+    };
+    let (mut keeper, _) = serve_keeper_with(
+        "keeper-tool-call-before-lock",
+        id.clone(),
+        clock.clone(),
+        hooks,
+        None,
+    );
+    let adopted_pgid = start_shell(&keeper, "job", "sleep 60");
+    let _adopted_watchdog = fakes::Watchdog::group(adopted_pgid);
+    adopt_call(&keeper, "job", "j_job");
+    let tool_call_pgid = start_shell(&keeper, "call", "sleep 60");
+    let tool_call_watchdog = fakes::Watchdog::group(tool_call_pgid);
+    let predecessor = log::Log::open_as(&keeper.sessions, id, clock, "predecessor")
+        .expect("predecessor holds session lock");
+
+    crash(&mut keeper);
+    Deadline::after(Duration::from_secs(10)).recv_or_fail(&open_rx, "takeover before lock open");
+    // A command not yet a job ends with the crash (`docs/tools.md`, "The keeper"); because `Log::open_as_takeover` can wait up to `TAKEOVER_LOCK_WAIT` (5 seconds), stop it before that wait or the tool call can outlive the crash.
+    let tool_call_stopped =
+        fakes::group_empties(tool_call_pgid, Deadline::after(Duration::from_secs(10)));
+    release_tx.send(()).expect("release lock-open pause");
+    drop(predecessor);
+    tool_call_watchdog.stand_down(Deadline::after(Duration::from_secs(10)));
+    assert!(
+        tool_call_stopped,
+        "tool-call process group is stopped before takeover waits on the lock"
+    );
+}
+
+#[test]
 fn keeper_waits_for_dying_session_lock() {
     let id = SessionId("s_5123456789abcdef".into());
     let clock = fakes::clock::FakeClock::new();
