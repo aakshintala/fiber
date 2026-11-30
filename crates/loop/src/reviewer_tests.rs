@@ -1308,7 +1308,7 @@ mod supervised {
     use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender};
     use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
     use contract::{CommandId, SessionId};
-    use fakes::{Deadline, MUST_SUCCEED_WITHIN, NoRules};
+    use fakes::{Deadline, NoRules, WHOLE_SUBSYSTEM_WITHIN};
     use log::Log;
     use serde_json::{Map, Value, json};
 
@@ -1511,8 +1511,9 @@ mod supervised {
                 .unwrap();
         }
 
-        /// Runs one turn on its own thread, failing at
-        /// `MUST_SUCCEED_WITHIN` naming the missing turn end.
+        /// Runs one whole loop turn on its own thread. A wait that bounds
+        /// a whole subsystem operation reads `WHOLE_SUBSYSTEM_WITHIN`,
+        /// failing naming the missing turn end.
         #[track_caller]
         pub(super) fn turn(&mut self) -> Option<TurnOutcome> {
             let mut looped = self.looped.take().unwrap();
@@ -1521,7 +1522,7 @@ mod supervised {
                 let outcome = looped.turn().unwrap();
                 done.send((looped, outcome)).unwrap();
             });
-            let (looped, outcome) = Deadline::after(MUST_SUCCEED_WITHIN)
+            let (looped, outcome) = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
                 .recv(&finished)
                 .expect("the turn ended in time");
             self.looped = Some(looped);
