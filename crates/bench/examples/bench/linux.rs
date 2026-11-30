@@ -193,7 +193,11 @@ pub(crate) fn rss_kib(pid: u32) -> Result<(u64, RssSplit), String> {
 /// name that cannot be read is left out: the thread may have just exited.
 pub(crate) fn threads(pid: u32) -> Result<BTreeMap<u32, Counts>, String> {
     let dir = Path::new("/proc").join(pid.to_string()).join("task");
-    let entries = fs::read_dir(&dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
+    threads_in(&dir)
+}
+
+fn threads_in(dir: &Path) -> Result<BTreeMap<u32, Counts>, String> {
+    let entries = fs::read_dir(dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
     let mut threads = BTreeMap::new();
     for entry in entries {
         let entry = entry.map_err(|err| format!("reading {}: {err}", dir.display()))?;
