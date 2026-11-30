@@ -26,8 +26,8 @@ const FRAME_END: &[u8] = b"\x1b[?2026l";
 type DetachedRun = support::DetachedTerminal;
 
 /// The terminal on home: an offline model keeps boot free of the
-/// network, and the hub exits at once after its last client leaves, so
-/// `wait` never outlasts the test's deadline.
+/// network, and teardown stops the hub explicitly, so `wait` stays within
+/// the test's deadline.
 fn terminal(setup: &Setup) -> DetachedRun {
     write_json(
         &setup.home().join("config.json"),
