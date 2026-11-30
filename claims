@@ -142,3 +142,4 @@ crates/config/src/lib.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-pl
 crates/config/tests/model_cache.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/models_dev.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/models_dev_tests.rs	fiber-5124	plan	2026-11-30T23:29:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+scripts/check-docs	fiber-5134	plan	2026-11-30T23:35:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
