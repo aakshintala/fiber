@@ -79,9 +79,11 @@ extension talks to `contract`, not to `loop`.
 
 ## The call rules
 
+The following call rules describe workspace dependencies only.
+
 `support` depends on nothing in the workspace, and every crate may depend on
 it; the rules below leave it out because it holds no domain knowledge.
-`contract` depends on `support` as its only normal dependency (and on
+`contract` depends on `support` as its only normal workspace dependency (and on
 `fakes` only for tests). Every crate except `picture`, `support`, `fakes`,
 `bench` and `xtask` depends on it.
 `picture` depends on nothing in the workspace. `config`
@@ -168,7 +170,7 @@ comment. The rationale is
 [Module boundaries are crate boundaries](adr/0002-module-boundaries-are-crate-boundaries.md);
 the measurements are on
 [issue #7](https://github.com/aakshintala/fiber/issues/7#issuecomment-5756970986).
-This is why `contract`'s only normal dependency is `support`: a cycle between
+This is why `contract`'s only normal workspace dependency is `support`: a cycle between
 crates is a build failure, so the module holding the shared types has to sit at the
 bottom.
 
