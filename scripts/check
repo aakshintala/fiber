@@ -478,7 +478,8 @@ EOF
     cargo xtask stale-wait-ratchet <<'EOF'
 EOF
     # CI runs this on Linux x86_64 alone (docs/ci.md), where the runner
-    # ships shellcheck, so a missing one fails rather than skips.
+    # CI installs the pinned ShellCheck 0.11.0 release and verifies its SHA-256,
+    # so a missing one fails rather than skips.
     if [ "$(uname -s)" = Linux ]; then
       echo "== shellcheck"
       shellcheck --shell=sh scripts/install.sh \
