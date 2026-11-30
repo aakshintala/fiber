@@ -384,6 +384,10 @@ impl App {
                 self.close_search();
                 return;
             }
+            if surface == Surface::Feedback {
+                self.close_feedback_overlay();
+                return;
+            }
             if surface == Surface::Results {
                 if !self.notices.close() {
                     self.close_results();

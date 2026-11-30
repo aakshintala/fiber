@@ -27,6 +27,7 @@ mod editor;
 mod event_loop;
 pub mod ext;
 mod feedback;
+mod feedback_view;
 pub mod files;
 mod focus;
 mod format;
