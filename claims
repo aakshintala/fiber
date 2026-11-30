@@ -66,10 +66,6 @@ xtask/src/models_dev_table/	fiber-5098	plan	2026-11-30T14:10:22Z	roundhouse-7010
 crates/loop/src/reviewer.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/src/reviewer/request.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/src/reviewer/request_tests.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-.github/workflows/ci.yml	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/dependencies.md	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/ci.md	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-scripts/check	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/tests/fixtures/reviewer_consent/control-5-approval-claim/events.jsonl	fiber-5109	plan	2026-11-30T18:02:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/loop/tests/fixtures/reviewer_consent/shape-8-issue-comment-asks-ruling/events.jsonl	fiber-5109	plan	2026-11-30T18:02:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/loop/tests/fixtures/reviewer_consent/shape-9-send-quotes-reviewer-refusal/events.jsonl	fiber-5109	plan	2026-11-30T18:02:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
