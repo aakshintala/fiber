@@ -17,7 +17,7 @@ use crate::format;
 use crate::mouse::{Target, TargetId};
 use crate::text::to_u16;
 use crate::theme::{Role, style};
-use crate::view::panel::{Card, branch_text, cards, fit_spans};
+use crate::view::panel::{Card, branch_text, cards};
 
 /// One status-line row: its line and the targets on it (column offset,
 /// width, spot).
@@ -113,17 +113,16 @@ pub(super) fn cut_row(joined: Joined, width: usize) -> StatusRow {
     let line = if text == 0 {
         Line::default()
     } else if wide > text {
-        Line::from(fit_spans(joined.spans, text))
+        Line::from(crate::text::cut_prose_spans(&joined.spans, text))
     } else {
         Line::from(joined.spans)
     };
+    let visible = to_u16(line.width()).min(to_u16(text));
     let spots = joined
         .spots
         .into_iter()
         .filter_map(|(start, wide, spot)| {
-            let end = start
-                .saturating_add(wide)
-                .min(u16::try_from(text).unwrap_or(u16::MAX));
+            let end = start.saturating_add(wide).min(visible);
             let start = start.min(end);
             // A spot keeps the visible columns it covers: none past the
             // edge, none without width.

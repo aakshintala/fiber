@@ -1499,3 +1499,30 @@ fn status_unarchiving_cleans_only_the_emptied_archived_map() {
             .is_some_and(|row| row.left.is_none())
     );
 }
+
+#[test]
+fn project_labels_expand_only_collisions_and_dim_identical_paths() {
+    // `docs/tui.md`, "Home": only colliding project labels expand; identical paths dim.
+    let labels = super::project_labels(&[
+        "/work/a/fiber",
+        "/work/b/fiber",
+        "/work/a/unique",
+        "/work/shared/fiber",
+        "/work/shared/fiber",
+    ]);
+    assert_eq!(labels[0].text, "fiber · a");
+    assert_eq!(labels[1].text, "fiber · b");
+    assert_eq!(labels[2].text, "unique");
+    assert_eq!(labels[3].text, "/work/shared/fiber");
+    assert_eq!(labels[4].text, "/work/shared/fiber");
+    assert!(labels[3].dim);
+    assert!(labels[4].dim);
+    assert!(!labels[0].dim);
+    assert!(!labels[2].dim);
+
+    let root_collision = super::project_labels(&["/fiber", "/work/fiber"]);
+    assert_eq!(root_collision[0].text, "/fiber");
+    assert_eq!(root_collision[1].text, "fiber · work");
+    assert!(!root_collision[0].dim);
+    assert!(!root_collision[1].dim);
+}

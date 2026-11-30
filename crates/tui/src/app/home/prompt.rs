@@ -419,6 +419,14 @@ impl App {
             .home
             .sessions
             .by_key(key)
+            .is_some_and(|row| row.state == State::Unreadable)
+        {
+            return Some(Effect::None);
+        }
+        if self
+            .home
+            .sessions
+            .by_key(key)
             .is_some_and(|row| row.left.is_some())
         {
             self.ask_delete(key);

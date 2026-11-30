@@ -3888,7 +3888,7 @@ fn the_foot_names_the_key_maps_bound_key() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F2 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F2 keys · Ctrl+C quit"
     );
 }
 
@@ -3900,7 +3900,7 @@ fn the_foot_leaves_the_key_map_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Ctrl+C quit"
     );
 }
 
@@ -3912,7 +3912,7 @@ fn x_with_the_link_down_sends_nothing() {
     assert_eq!(click_stop(&mut app), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4043,6 +4043,27 @@ fn delete_on_a_focused_crashed_row_asks() {
 }
 
 #[test]
+fn backspace_on_a_focused_crashed_row_archives_without_a_question() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    app.on_line(accepted(
+        &recent,
+        json!({"sessions": [crashed("s_aaaaaaaaaaaaaaaa", "dead work")]}),
+    ));
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Up, now), Effect::None);
+    let Effect::Send(lines) = app.on_key(Key::Backspace, now) else {
+        panic!("Backspace archives a crashed row");
+    };
+    let lines = commands(lines);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "archive");
+    assert_eq!(lines[0]["args"]["session"], "s_aaaaaaaaaaaaaaaa");
+    assert!(app.home.questions.prompt().is_none());
+}
+
+#[test]
 fn backspace_on_a_focused_live_row_does_nothing() {
     let mut app = home_with(80, 24, launch());
     two_rows(&mut app);
@@ -4053,7 +4074,7 @@ fn backspace_on_a_focused_live_row_does_nothing() {
     assert_eq!(app.on_key(Key::Backspace, now), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete stop · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4104,7 +4125,7 @@ fn backspace_with_focus_on_another_stop_is_still_swallowed() {
     assert!(!app.quit_open());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
     assert!(app.input().expand().is_empty());
 }
@@ -4135,7 +4156,7 @@ fn esc_sends_nothing() {
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete delete · Backspace archive · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4456,7 +4477,7 @@ fn an_accepted_delete_removes_the_row_and_asks_recent_again() {
     assert_eq!(rows(&app), ["○  older work"]);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4593,7 +4614,7 @@ fn a_dependents_refusal_with_no_other_ids_notes_the_row() {
     assert_eq!(app.notice(), Some(message));
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete delete · Backspace archive · F1 keys · Ctrl+C quit"
     );
     // The notice carries the refusal's own code, not a default.
     assert!(app.notices().iter().any(|line| matches!(
@@ -4661,7 +4682,7 @@ fn a_refused_cascade_delete_notes_the_row() {
     assert_eq!(app.notice(), Some(message));
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Delete delete · Backspace archive · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4776,7 +4797,7 @@ fn backspace_with_the_box_focused_edits_the_draft() {
     assert!(app.input().expand().is_empty());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -4799,7 +4820,7 @@ fn stop_on_a_key_with_no_row_does_nothing() {
     assert_eq!(app.home_click(Spot::Stop(999)), Effect::None);
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5498,7 +5519,7 @@ fn the_foot_names_the_default_keys() {
     let app = home_with(80, 24, launch());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5518,18 +5539,7 @@ fn the_foot_bolds_each_key_and_dims_the_rest() {
         .map(|span| span.content.to_string())
         .collect();
     // `docs/tui.md`, "Home" (the foot names the keys in this order, each bold with the rest dim).
-    assert_eq!(
-        bold,
-        [
-            "Enter",
-            "↑↓",
-            "Shift+↑↓",
-            "Delete",
-            "Backspace",
-            "F1",
-            "Ctrl+C"
-        ]
-    );
+    assert_eq!(bold, ["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
     for span in &foot_line.spans {
         if bold.contains(&span.content.to_string()) {
@@ -5572,7 +5582,7 @@ fn the_foot_uses_rebound_labels_in_their_slots() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Ctrl+O opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · x stops a live one, deletes an exited one · Backspace archives an exited one · F2 the key map · Ctrl+C twice to quit"
+        "Ctrl+O open · ↑↓ move · Shift+↑↓ project · F2 keys · Ctrl+C quit"
     );
     let screen = app.home_screen().expect("home draws");
     let foot_line = screen.foot.line();
@@ -5587,10 +5597,7 @@ fn the_foot_uses_rebound_labels_in_their_slots() {
         .map(|span| span.content.to_string())
         .collect();
     // `docs/tui.md`, "Home" (the foot names the keys in this order, each bold with the rest dim).
-    assert_eq!(
-        bold,
-        ["Ctrl+O", "↑↓", "Shift+↑↓", "x", "Backspace", "F2", "Ctrl+C"]
-    );
+    assert_eq!(bold, ["Ctrl+O", "↑↓", "Shift+↑↓", "F2", "Ctrl+C"]);
 }
 
 #[test]
@@ -5601,7 +5608,7 @@ fn the_foot_lists_only_the_first_key_of_a_multi_key_list() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · F7 stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5613,7 +5620,7 @@ fn the_foot_leaves_open_focused_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5625,7 +5632,7 @@ fn the_foot_leaves_delete_session_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5637,7 +5644,7 @@ fn the_foot_leaves_archive_session_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5648,17 +5655,14 @@ fn the_foot_leaves_unbound_pairs_out_without_stray_joiners() {
     user.insert("key_map".to_owned(), json!([]));
     user.insert("open_focused".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
-    assert_eq!(
-        foot(&app),
-        "↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · Ctrl+C twice to quit"
-    );
+    assert_eq!(foot(&app), "↑↓ move · Shift+↑↓ project · Ctrl+C quit");
     let mut user = serde_json::Map::new();
     user.insert("key_map".to_owned(), json!([]));
     user.insert("delete_session".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Backspace archives an exited one · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · Ctrl+C quit"
     );
     let mut user = serde_json::Map::new();
     user.insert("open_focused".to_owned(), json!([]));
@@ -5666,7 +5670,7 @@ fn the_foot_leaves_unbound_pairs_out_without_stray_joiners() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "↑↓ move · Shift+↑↓ project · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
     let mut user = serde_json::Map::new();
     user.insert("delete_session".to_owned(), json!([]));
@@ -5674,7 +5678,7 @@ fn the_foot_leaves_unbound_pairs_out_without_stray_joiners() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5688,7 +5692,7 @@ fn the_foot_with_nothing_bound_shows_only_move_and_quit() {
     user.insert("delete_session".to_owned(), json!([]));
     user.insert("archive_session".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
-    assert_eq!(foot(&app), "↑↓ move · Ctrl+C twice to quit");
+    assert_eq!(foot(&app), "↑↓ move · Ctrl+C quit");
 }
 
 #[test]
@@ -5697,10 +5701,7 @@ fn the_foot_leaves_focus_project_out_when_unbound() {
     let mut user = serde_json::Map::new();
     user.insert("focus_project".to_owned(), json!([]));
     app.set_keys(crate::KeysSetup { user });
-    assert_eq!(
-        foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
-    );
+    assert_eq!(foot(&app), "Enter open · ↑↓ move · F1 keys · Ctrl+C quit");
 }
 
 #[test]
@@ -5711,7 +5712,7 @@ fn the_foot_keeps_the_project_wording_on_rebound_keys() {
     app.set_keys(crate::KeysSetup { user });
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5756,12 +5757,13 @@ fn home_from(app: &mut App, session: &str) {
 
 #[test]
 fn the_foot_names_the_back_key_after_home_from_a_live_session() {
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → or Esc back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → or Esc back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5773,9 +5775,10 @@ fn the_foot_names_the_rebound_back_key() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → or F5 back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → or F5 back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5787,9 +5790,10 @@ fn the_foot_leaves_the_back_key_out_when_unbound() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → back · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5802,16 +5806,17 @@ fn the_foot_keeps_quit_named_when_the_key_map_is_unbound() {
     app.set_keys(crate::KeysSetup { user });
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
+    // `docs/tui.md`, "Home": the back hint precedes project movement in the ruled live form.
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · → back to the session · Delete stops a live one, deletes an exited one · Backspace archives an exited one · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · → back · Shift+↑↓ project · Ctrl+C quit"
     );
 }
 
 #[test]
 fn the_launch_home_foot_names_no_back_key() {
     let app = home_with(80, 24, launch());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]
@@ -5819,7 +5824,7 @@ fn opening_a_row_then_closing_names_no_back_key() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
     app.on_line(live(
         "s_bbbbbbbbbbbbbbbb",
         "other work",
@@ -5840,7 +5845,7 @@ fn opening_a_row_then_closing_names_no_back_key() {
     assert!(app.on_home());
     assert_eq!(
         foot(&app),
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit"
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
 }
 
@@ -5849,7 +5854,7 @@ fn a_card_switch_then_closing_names_no_back_key() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
     app.on_line(live(
         "s_bbbbbbbbbbbbbbbb",
         "other work",
@@ -5871,7 +5876,7 @@ fn a_card_switch_then_closing_names_no_back_key() {
         panic!("/close sends");
     };
     assert!(app.on_home());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]
@@ -5883,7 +5888,7 @@ fn closing_straight_from_a_session_names_no_back_key() {
         panic!("/close sends");
     };
     assert!(app.on_home());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]
@@ -5893,7 +5898,7 @@ fn home_on_home_keeps_the_back_key() {
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
     let _ = enter_text(&mut app, "/home");
     assert!(app.on_home());
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
 }
 
 #[test]
@@ -5903,7 +5908,7 @@ fn new_on_home_keeps_the_back_key() {
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
     let _ = enter_text(&mut app, "/new");
     assert!(app.on_home());
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
 }
 
 #[test]
@@ -5931,7 +5936,7 @@ fn the_back_hint_bolds_the_key_and_dims_the_rest() {
             "{key} is not dim"
         );
     }
-    for label in [" or ", " back to the session"] {
+    for label in [" or ", " back"] {
         let style = span(label).style;
         assert!(
             style.add_modifier.contains(ratatui::style::Modifier::DIM),
@@ -6716,9 +6721,9 @@ fn an_exited_came_from_session_hides_the_back_hint() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
     home_from(&mut app, "s_aaaaaaaaaaaaaaaa");
-    assert!(foot(&app).contains("→ or Esc back to the session"));
+    assert!(foot(&app).contains("→ or Esc back"));
     assert!(app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited")).is_empty());
-    assert!(!foot(&app).contains("back to the session"));
+    assert!(!foot(&app).contains(" back"));
 }
 
 #[test]

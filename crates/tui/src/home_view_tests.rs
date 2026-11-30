@@ -18,6 +18,257 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 #[test]
+fn home_footer_stays_on_one_row_and_cuts_at_the_ruled_cell_bands() {
+    // `docs/tui.md`, "Home": the footer stays on one row and cuts at the ruled cell bands.
+    use crate::home::HomeFootPart;
+
+    let parts = [
+        HomeFootPart {
+            line: ratatui::text::Line::from("F1 keys"),
+            mandatory: true,
+        },
+        HomeFootPart {
+            line: ratatui::text::Line::from("Ctrl+C quit"),
+            mandatory: true,
+        },
+    ];
+    for (width, expected) in [
+        (21, "F1 keys · Ctrl+C quit"),
+        (20, "F1 keys · Ctrl+C…"),
+        (19, "F1 keys · Ctrl+C…"),
+        (17, "F1 keys · Ctrl+C…"),
+        (16, "F1 keys…"),
+        (8, "F1 keys…"),
+        (7, "F1…"),
+        (3, "F1…"),
+        (2, "…"),
+        (1, "…"),
+        (0, ""),
+    ] {
+        assert_eq!(
+            super::fit_home_foot(&parts, width).to_string(),
+            expected,
+            "width {width}"
+        );
+    }
+}
+
+#[test]
+fn home_footer_at_18_columns_draws_one_mandatory_part_without_separator() {
+    let app = home(18, 24);
+    let mut screen = app.home_screen().expect("home screen");
+    screen.foot = crate::home::Foot::Parts {
+        parts: vec![crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("Mandatory hint text"),
+            mandatory: true,
+        }],
+    };
+    let area = Rect::new(0, 0, 18, 24);
+    let mut buf = Buffer::empty(area);
+
+    super::render(&app, &screen, area, &mut buf, None);
+
+    let frame = text(&buf);
+    let footer = frame.lines().nth(23).expect("footer row");
+    assert_eq!(footer.trim(), "Mandatory hint…");
+    assert!(
+        !footer.contains(" · "),
+        "single part has no separator: {footer}"
+    );
+}
+
+#[test]
+fn home_footer_keeps_the_quit_hint_inside_width_when_f1_is_unbound() {
+    let parts = [crate::home::HomeFootPart {
+        line: ratatui::text::Line::from("Ctrl+C quit"),
+        mandatory: true,
+    }];
+    for (width, expected) in [
+        (11, "Ctrl+C quit"),
+        (10, "Ctrl+C…"),
+        (8, "Ctrl+C…"),
+        (7, "Ctrl+C…"),
+        (2, "…"),
+        (1, "…"),
+        (0, ""),
+    ] {
+        assert_eq!(
+            super::fit_home_foot(&parts, width).to_string(),
+            expected,
+            "width {width}"
+        );
+    }
+}
+
+#[test]
+fn home_footer_at_exact_mandatory_width_keeps_the_full_line() {
+    let parts = [crate::home::HomeFootPart {
+        line: ratatui::text::Line::from("Required"),
+        mandatory: true,
+    }];
+
+    assert_eq!(super::fit_home_foot(&parts, 8).to_string(), "Required");
+}
+
+#[test]
+fn home_foot_cut_keeps_only_the_prefix_across_two_spans() {
+    use ratatui::text::{Line, Span};
+
+    let line = Line::from(vec![Span::raw("abc"), Span::raw("def")]);
+    assert_eq!(
+        super::cut_home_foot_line(&line, 4, false).to_string(),
+        "abc…"
+    );
+}
+
+#[test]
+fn home_foot_cut_consumes_the_prefix_across_one_character_spans() {
+    use ratatui::text::{Line, Span};
+
+    let line = Line::from(vec![
+        Span::raw("a"),
+        Span::raw("b"),
+        Span::raw("c"),
+        Span::raw("tail"),
+    ]);
+    assert_eq!(
+        super::cut_home_foot_line(&line, 4, false).to_string(),
+        "abc…"
+    );
+}
+
+#[test]
+fn home_row_keeps_each_reserved_span_when_the_width_is_tight() {
+    use ratatui::text::Span;
+
+    let row = super::ListRow {
+        left: vec![Span::raw("ID"), Span::raw("123"), Span::raw(" spare")],
+        right: Vec::new(),
+        spot: None,
+        stop: false,
+        plus: None,
+        reserved: 5,
+    };
+
+    let line = super::home_row_line(&row, 3);
+    assert_eq!(line.text, "ID123");
+    assert_eq!(
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["ID", "123"]
+    );
+}
+
+#[test]
+fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
+    // `docs/tui.md`, "Home": the optional parts follow the documented order at 120 columns.
+    let frame = screen(&home(120, 32), 120, 32);
+    let footer = frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("home footer");
+    assert_eq!(
+        footer.trim(),
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
+    );
+}
+
+/// `docs/tui.md`, "Home": colliding groups expand, titles are cut with a two-cell gap, and ids stay whole.
+#[test]
+fn home_at_120_columns_keeps_title_gap_and_colliding_project_names() {
+    let mut app = home(120, 32);
+    app.on_line(hello());
+    let title = "a title with many words that must stop before the right-hand state while the full id stays visible and keeps flowing with enough additional text to fill every available cell without touching the state label";
+    app.on_line(status(
+        "s_aaaaaaaaaaaaaaaa",
+        title,
+        serde_json::json!({
+            "state": "streaming",
+            "project": "-a",
+            "workspace": "/work/a/fiber",
+        }),
+    ));
+    app.on_line(status(
+        "s_bbbbbbbbbbbbbbbb",
+        "other session",
+        serde_json::json!({
+            "state": "streaming",
+            "project": "-b",
+            "workspace": "/work/b/fiber",
+        }),
+    ));
+
+    let frame = screen(&app, 120, 32);
+    assert!(frame.contains("fiber · a"), "{frame}");
+    assert!(frame.contains("fiber · b"), "{frame}");
+    let lines: Vec<&str> = frame.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.contains("a title with many words"))
+        .expect("the long title row");
+    let title_line = lines[at];
+    let ellipsis = title_line.find('…').expect("the title is cut") + '…'.len_utf8();
+    let state = title_line.find("WORKING").expect("the right-hand state");
+    assert!(
+        crate::format::width(&title_line[ellipsis..state]) >= 2,
+        "two cells separate the cut title from state: {title_line:?}"
+    );
+    assert!(lines[at + 1].contains("s_aaaaaaaaaaaaaaaa"), "{frame}");
+}
+
+/// `docs/tui.md`, "Home": the focused live and exited rows show their respective actions.
+#[test]
+fn home_at_120_columns_shows_live_and_exited_footer_forms() {
+    let mut live_app = home(120, 32);
+    live_app.on_line(hello());
+    live_app.on_line(status("s_live", "live", live()));
+    let area = Rect::new(0, 0, 120, 32);
+    let mut buf = Buffer::empty(area);
+    let targets = home_only(&live_app, area, &mut buf);
+    live_app.drawn(&targets);
+    let now = fakes::clock::FakeClock::new().now();
+    live_app.on_key(Key::Up, now);
+    live_app.on_key(Key::Up, now);
+    let live_frame = screen(&live_app, 120, 32);
+    let live_footer = live_frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("live home footer");
+    assert!(live_footer.contains("Delete stop"), "{live_footer}");
+    assert!(!live_footer.contains("Backspace"), "{live_footer}");
+
+    let mut exited_app = home(120, 32);
+    let outgoing = exited_app.on_line(hello());
+    let recent_id = serde_json::from_str::<serde_json::Value>(&outgoing[1]).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    exited_app.on_line(accepted(
+        &recent_id,
+        serde_json::json!({"sessions": [recent_row("s_exited", "done", "exited")]}),
+    ));
+    let area = Rect::new(0, 0, 120, 32);
+    let mut buf = Buffer::empty(area);
+    let targets = home_only(&exited_app, area, &mut buf);
+    exited_app.drawn(&targets);
+    exited_app.on_key(Key::Up, now);
+    exited_app.on_key(Key::Up, now);
+    let exited_frame = screen(&exited_app, 120, 32);
+    let exited_footer = exited_frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("exited home footer");
+    assert!(exited_footer.contains("Delete delete"), "{exited_footer}");
+    assert!(
+        exited_footer.contains("Backspace archive"),
+        "{exited_footer}"
+    );
+    assert!(!exited_footer.contains("Delete stop"), "{exited_footer}");
+}
+
+#[test]
 fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
     let app = home(80, 24);
     let screen = app.home_screen().expect("home screen");
@@ -42,12 +293,6 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
         ]) {
             assert_eq!(line.last().unwrap().text, text, "width {width}");
             assert!(line.last().unwrap().dim, "width {width}");
-            let text_width = u16::try_from(crate::format::width(text)).unwrap();
-            assert_eq!(
-                line.len(),
-                if width <= text_width { 1 } else { 2 },
-                "width {width}"
-            );
         }
     }
 
@@ -57,17 +302,18 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
         spot: None,
         stop: false,
         plus: None,
+        reserved: 0,
     };
     let aligned = super::home_row_line(&row, 12);
     assert_eq!(aligned.spans[0].content, "left");
     assert_eq!(aligned.spans[1].content, "   ");
     assert_eq!(aligned.spans[2].content, "right");
     let no_gap = super::home_row_line(&row, 9);
-    assert_eq!(no_gap.text, "leftright");
-    assert_eq!(no_gap.spans.len(), 2);
+    assert_eq!(no_gap.text, "l…  right");
+    assert_eq!(no_gap.spans.len(), 3);
     let stop = super::ListRow { stop: true, ..row };
     let reserved = super::home_row_line(&stop, 12);
-    assert_eq!(reserved.text, "left right");
+    assert_eq!(reserved.text, "le…  right");
 
     let spans = [
         ratatui::text::Span::raw("abc"),
@@ -94,6 +340,21 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
     let kept = super::cut_home_spans(&dropped, 1);
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].content, "x");
+}
+
+#[test]
+fn home_prose_cut_marks_later_spans_that_do_not_fit() {
+    let spans = [
+        ratatui::text::Span::raw("left"),
+        ratatui::text::Span::raw(" right"),
+    ];
+    let cut = super::cut_home_prose_spans(&spans, 4, 0);
+    assert_eq!(
+        cut.iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["lef…"]
+    );
 }
 
 #[test]
@@ -232,7 +493,7 @@ fn home_input_serializes_footer_span_text_and_only_present_styles() {
             .collect::<Vec<_>>(),
         [
             "Enter",
-            " opens the focused session, or starts one from the box",
+            " open",
             " · ",
             "↑↓",
             " move",
@@ -240,22 +501,15 @@ fn home_input_serializes_footer_span_text_and_only_present_styles() {
             "Shift+↑↓",
             " project",
             " · ",
-            "Delete",
-            " stops a live one, deletes an exited one",
-            " · ",
-            "Backspace",
-            " archives an exited one",
-            " · ",
             "F1",
-            " the key map",
+            " keys",
             " · ",
             "Ctrl+C",
-            " twice to quit",
+            " quit",
         ]
     );
     for (span, bold) in spans.iter().zip([
-        true, false, false, true, false, false, true, false, false, true, false, false, true,
-        false, false, true, false, false, true, false,
+        true, false, false, true, false, false, true, false, false, true, false, false, true, false,
     ]) {
         assert_eq!(
             span.get("bold").and_then(serde_json::Value::as_bool),
@@ -1991,11 +2245,7 @@ fn the_box_sits_on_the_last_rows_above_the_foot() {
                 .unwrap()
                 .starts_with('▄')
         );
-        let expected_foot = if width == 80 {
-            "F1 the key map · Ctrl+C twice to quit"
-        } else {
-            "Enter opens the focused session"
-        };
+        let expected_foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
         assert!(
             frame
                 .lines()
@@ -2092,7 +2342,7 @@ fn home_render_returns_its_mouse_target_and_exact_animation_keys() {
 #[test]
 fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
     use ratatui::style::Modifier;
-    let foot = "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit";
+    let foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
     let draw = |width: u16| {
         let app = home(width, 48);
         let area = Rect::new(0, 0, width, 48);
@@ -2106,17 +2356,18 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
         let start = (usize::from(width) - crate::format::width(expected)) / 2;
         assert_eq!(row, format!("{}{}", " ".repeat(start), expected), "{width}");
         assert!(!row.contains('…'), "{width}");
+        let y = buf.area.bottom().saturating_sub(1);
         for key in keys {
             for (at, _) in row.match_indices(key) {
                 let x = crate::format::width(&row[..at]);
                 for dx in 0..crate::format::width(key) {
-                    let cell = &buf[(u16::try_from(x + dx).expect("key x"), 47)];
+                    let cell = &buf[(u16::try_from(x + dx).expect("key x"), y)];
                     assert!(cell.modifier.contains(Modifier::BOLD), "{width}: {key}");
                     assert!(!cell.modifier.contains(Modifier::DIM), "{width}: {key}");
                 }
                 let label = &buf[(
                     u16::try_from(x + crate::format::width(key)).expect("label x"),
-                    47,
+                    y,
                 )];
                 assert!(
                     label.modifier.contains(Modifier::DIM),
@@ -2134,45 +2385,19 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
         assert_rendered(&buf, &row, width, expected, keys);
     };
 
-    // Below the guarantee, the complete logical line keeps the old left-cut behavior.
-    let (buf, row) = draw(79);
-    let cut: String = foot.chars().take(79).collect();
-    assert_eq!(row, cut);
-    assert!(!row.contains("F1 the key map"));
-    assert!(!row.contains("Ctrl+C twice to quit"));
-    assert!(buf[(0, 47)].modifier.contains(Modifier::BOLD));
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(79, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
-    // At and just above the guarantee, only the mandatory tail fits.
-    let mandatory = "F1 the key map · Ctrl+C twice to quit";
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(80, mandatory, &["F1", "Ctrl+C"]);
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(81, mandatory, &["F1", "Ctrl+C"]);
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(
-        120,
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · F1 the key map · Ctrl+C twice to quit",
-        &["Enter", "↑↓", "F1", "Ctrl+C"],
-    );
-    // `docs/tui.md`, "Home": parts drop from the end of the named order, whole parts only.
-    assert_fitted(
-        200,
-        "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · F1 the key map · Ctrl+C twice to quit",
-        &["Enter", "↑↓", "Shift+↑↓", "Delete", "F1", "Ctrl+C"],
-    );
-    assert_fitted(
-        220,
-        foot,
-        &[
-            "Enter",
-            "↑↓",
-            "Shift+↑↓",
-            "Delete",
-            "Backspace",
-            "F1",
-            "Ctrl+C",
-        ],
-    );
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(80, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(81, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(120, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(200, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(220, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
 
     let mut app = home(80, 48);
     let mut user = serde_json::Map::new();
@@ -2186,20 +2411,24 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
         .nth(47)
         .expect("unbound foot row")
         .to_owned();
-    assert_rendered(&buf, &row, 80, "Ctrl+C twice to quit", &["Ctrl+C"]);
+    assert_rendered(
+        &buf,
+        &row,
+        80,
+        "Enter open · ↑↓ move · Shift+↑↓ project · Ctrl+C quit",
+        &["Enter", "↑↓", "Shift+↑↓", "Ctrl+C"],
+    );
 
-    // Narrow: the foot is cut at the frame's edge, never wrapped.
+    // At 40 columns, the footer keeps the first optional part and centers the row.
     let app = home(40, 10);
     let area = Rect::new(0, 0, 40, 10);
     let mut buf = Buffer::empty(area);
     render(&app, area, &mut buf, None);
     let frame = text(&buf);
     let rows: Vec<&str> = frame.lines().collect();
-    let cut: String = foot.chars().take(40).collect();
-    assert_eq!(rows[9], cut);
-    assert!(!rows[8].contains("twice to quit"));
-    assert!(!rows[8].contains("the key map"));
-    assert!(buf[(0, 9)].modifier.contains(Modifier::BOLD));
+    let narrow = "Enter open · F1 keys · Ctrl+C quit";
+    assert_rendered(&buf, rows[9], 40, narrow, &["Enter", "F1", "Ctrl+C"]);
+    assert!(!rows[8].contains("quit"));
 }
 
 #[test]
@@ -4940,10 +5169,7 @@ fn the_reconnect_banner_draws_over_home() {
     assert!(shown.contains("Connection lost · reconnecting"), "{shown}");
     // The foot hint stays on the last row; at 80 columns its mandatory tail shows.
     let last = shown.lines().last().unwrap_or_default();
-    assert!(
-        last.contains("F1 the key map · Ctrl+C twice to quit"),
-        "{shown}"
-    );
+    assert!(last.contains("F1 keys · Ctrl+C quit"), "{shown}");
 }
 
 /// A recents-only picker still parks the cursor in the draft; with the
