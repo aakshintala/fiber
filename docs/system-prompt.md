@@ -321,7 +321,9 @@ the tree below it, so the cost does not grow with the repository.
 Claude Code need no copy.
 
 When two skills share a name, the more specific source wins: the repository,
-then personal, then an extension, then built-in. One `skill_shadowed` notice
+then personal, then an extension, then built-in. Within the repository and
+personal sources, Fiber's own directory wins: `.fiber/skills/` over
+`.agents/skills/`, and `skills/` in Fiber home over `~/.agents/skills/`. One `skill_shadowed` notice
 per pass names every shadowed skill with both paths. When a Repository skill
 directory is the same canonical directory as a Personal one, Fiber reads it
 once as Personal, not Repository.
