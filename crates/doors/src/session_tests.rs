@@ -84,6 +84,35 @@ fn stdout_copy_preserves_the_writer_error_kind() {
 }
 
 #[test]
+fn gate_handover_peers_reads_the_configured_live_reader_and_defaults_empty() {
+    let opened = Opened::open(Vec::new());
+    assert!(opened.session.gate.handover_peers().is_empty());
+    opened
+        .session
+        .handover_peers(Arc::new(|| vec![::support::peer::Pid(73)]));
+    assert_eq!(
+        opened.session.gate.handover_peers(),
+        vec![::support::peer::Pid(73)]
+    );
+    let Opened { session, log, .. } = opened;
+    close_within(session, log);
+}
+
+#[test]
+fn session_installs_its_lifeline_query_on_the_gate() {
+    let opened = Opened::open(Vec::new());
+    assert!(opened.session.gate.lifeline_query.get().is_none());
+    let query = crate::signals::LifelineQuery::scripted_for_test(
+        [b'P', 73, 0, 0, 0],
+        Arc::clone(&opened.clock) as Arc<dyn contract::clock::Clock>,
+    );
+    opened.session.lifeline_query(query.clone());
+    assert!(opened.session.gate.lifeline_query.get().is_some());
+    let Opened { session, log, .. } = opened;
+    close_within(session, log);
+}
+
+#[test]
 fn stdout_stop_control_drain_propagates_writer_errors_without_stopping_session() {
     for kind in [io::ErrorKind::BrokenPipe, io::ErrorKind::StorageFull] {
         let opened = Opened::open(Vec::new());

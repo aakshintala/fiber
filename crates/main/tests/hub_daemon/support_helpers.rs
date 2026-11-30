@@ -3046,7 +3046,7 @@ fn stop_leaves_no_live_process_in_the_group() {
     let mut hub = DetachedHub::spawn_command(deadline, &mut serve);
     let group = hub.group;
     let hub_pid = hub.hub_pid;
-    let target = walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true)
+    let target = walk_ancestors(Pid(hub_pid), &KernelProcessRead, |_| true, |_| false)
         .expect("the detached hub ancestry is complete");
     let caller_pid = Pid(std::process::id());
     assert!(
