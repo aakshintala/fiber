@@ -26,6 +26,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TOOLCHAIN_BUMP_TOKEN }}
         run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Require the token"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
           set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::The TOOLCHAIN_BUMP_TOKEN secret is not set, so the model-list pull request would not run CI"
@@ -41,26 +47,44 @@ jobs:
 
       - name: Use the latest main commit
         run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Use the latest main commit"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
           git fetch origin main
           git switch --detach origin/main
 
       - name: Install the toolchain
-        run: rustup toolchain install
+        run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Install the toolchain"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
+          rustup toolchain install
 
       - name: Generate model lists
         run: |
-          set -o pipefail
+          set -Eeuo pipefail
           logs="$RUNNER_TEMP/models-catalog-logs"
           mkdir -p "$logs"
-          if ! cargo xtask models-dev 2>&1 | tee "$logs/generate.log"; then
-            rc=${PIPESTATUS[0]}
-            echo "Generate model lists" > "$logs/failed"
-            exit "$rc"
-          fi
+          step_name="Generate model lists"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
+          cargo xtask models-dev
 
       - name: Check for changes
         id: changes
         run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Check for changes"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
           set -euo pipefail
           git add -A
           if git diff --cached --quiet; then
@@ -76,6 +100,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TOOLCHAIN_BUMP_TOKEN }}
         run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Reset and push the model-list branch"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
           set -euo pipefail
           branch=models-catalog
           git config user.name "github-actions[bot]"
@@ -93,6 +123,12 @@ jobs:
           GH_TOKEN: ${{ secrets.TOOLCHAIN_BUMP_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Open or update the pull request"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
           set -euo pipefail
           branch=models-catalog
           title="Update generated model lists"
@@ -110,6 +146,12 @@ jobs:
           GH_TOKEN: ${{ secrets.TOOLCHAIN_BUMP_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Close a stale pull request"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
           set -euo pipefail
           branch=models-catalog
           pr=$(gh pr list --state open --head "$GITHUB_REPOSITORY_OWNER:$branch" --json number --jq '.[0].number // empty')
@@ -136,10 +178,11 @@ jobs:
           logs="$RUNNER_TEMP/models-catalog-logs"
           failed=$(cat "$logs/failed" 2> /dev/null || true)
           if [ -z "$failed" ]; then
-            failed="an earlier step before model generation"
-            tail="(no model-generation log was captured.)"
+            failed="an action step before model generation"
+            tail="(the failing action did not expose a captured shell log.)"
           else
-            tail=$(tail -c 20000 "$logs/generate.log")
+            log_name=${failed// /-}
+            tail=$(tail -c 20000 "$logs/$log_name.log")
           fi
           # shellcheck disable=SC2016 # the backticks are literal markdown in the issue body; printf expands the %s.
           body=$(printf 'The model catalog update failed: %s\n\nFailing step: `%s`\n\nTail of the failing step:\n\n```\n%s\n```' \
