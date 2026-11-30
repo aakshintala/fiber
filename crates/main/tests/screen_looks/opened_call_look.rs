@@ -695,6 +695,7 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
     run.turn_finished(from);
     // The click waits until the turn's close and the usage figures share
     // the grid with the file row: that is the last panel data.
+    // `docs/tui.md`, "The panel" promises the changed-files +N and −N figures.
     let grid = run.wait_screen("the changed files card", |grid| {
         grid.contents.contains("completed")
             && grid.contents.contains("tokens in / out")
@@ -703,9 +704,14 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
             && grid
                 .rows
                 .iter()
-                .any(|row| row.contains("f.txt") && row.contains("+1 −1"))
+                .any(|row| support::is_f_txt_changed_row(row))
     });
-    let y = find_row(&grid.rows, "f.txt").expect("the file row");
+    let y = grid
+        .rows
+        .iter()
+        .position(|row| support::is_f_txt_changed_row(row))
+        .map(|y| y as u16)
+        .expect("the file row");
     let row = row_text(&grid, y);
     let at = row.find("f.txt").expect("the file row");
     let from = run.output().len();
