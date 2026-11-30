@@ -222,7 +222,7 @@ jobs:
           tool: cargo-deny,cargo-about
       # No install-action tool installs ShellCheck, so this downloads the release,
       # checks its digest, and puts the pinned binary first on PATH for the shared
-      # check and actionlint steps (docs/ci.md, "On every pull request that changes code").
+      # check and actionlint steps (`docs/ci.md`, "On every pull request that changes code").
       - name: shellcheck, pinned
         env:
           SHELLCHECK_VERSION: 0.11.0
