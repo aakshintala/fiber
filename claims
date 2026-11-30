@@ -126,3 +126,7 @@ crates/loop/src/reviewer/request.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundho
 crates/loop/src/reviewer/request_tests.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/src/reviewer_tests.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/prompt/reviewer.md	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+.github/workflows/ci.yml	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/dependencies.md	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/ci.md	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+scripts/check	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
