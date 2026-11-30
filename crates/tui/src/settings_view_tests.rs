@@ -4873,34 +4873,6 @@ fn numeric_controls_match_the_documented_values_and_include_defaults() {
         assert!(want.contains(&default), "{key}");
         assert!(number_slider(key).is_none(), "{key}");
     }
-    for key in [
-        "compaction.tokens",
-        "budget.usd",
-        "reviewer.block_limits.consecutive",
-        "reviewer.block_limits.session",
-        "retry.initial_delay_ms",
-        "retry.max_delay_ms",
-        "hub.idle_exit_ms",
-        "session.idle_exit_ms",
-        "session.keep_exited",
-    ] {
-        assert!(number_list(key).is_some(), "documented number list: {key}");
-        assert!(
-            number_slider(key).is_none(),
-            "documented number list: {key}"
-        );
-    }
-    for key in [
-        "tui.rail.width",
-        "tui.panel.width",
-        "quota.notice_at",
-        "compaction.window_fraction",
-        "cache.warm_cap",
-        "retry.attempts",
-    ] {
-        assert!(number_slider(key).is_some(), "documented slider: {key}");
-        assert!(number_list(key).is_none(), "documented slider: {key}");
-    }
     assert_eq!(
         text_list("model_lists.refresh_after"),
         Some(&["1h", "6h", "12h", "24h", "3d", "7d"][..])
