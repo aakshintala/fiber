@@ -193,3 +193,8 @@ docs/events.md	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home
 crates/main/tests/commands/diagnostics.rs	fiber-5115	plan	2026-11-30T19:58:50Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/fakes/src/process_read.rs	fiber-5016	plan	2026-11-30T20:12:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/fakes/src/lib.rs	fiber-5016	plan	2026-11-30T20:12:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/doors/src/client.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/doors/src/session.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/hub/src/connection.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/support/src/peer.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/doors/tests/support/mod.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
