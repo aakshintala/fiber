@@ -6864,6 +6864,13 @@ mod shell_parent_refusal_tests {
     }
 
     #[test]
+    fn an_unreadable_target_walk_is_refused() {
+        let script = Script::default();
+        let denied = refusal(&local(PEER), &script).expect("an unreadable target walk is refused");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
     fn incomplete_caller_may_use_only_the_keeper_grandparent_exception() {
         let script = build(
             &[(TARGET, KEEPER), (KEEPER, PEER), (PEER, HOST), (HOST, INIT)],

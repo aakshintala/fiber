@@ -2252,15 +2252,21 @@ print(json.dumps(wait_for("c_fifo_steer")), flush=True)
         "the ask reaches its provider while the shell is its parent"
     );
     let ready_path = ready.clone();
-    let started = support::bounded(setup.deadline, "the ask to hold", move || {
-        fs::read_to_string(ready_path).unwrap_or_default()
-    });
+    let started = support::bounded(
+        setup.deadline.within(fakes::MUST_SUCCEED_WITHIN),
+        "the ask to hold",
+        move || fs::read_to_string(ready_path).unwrap_or_default(),
+    );
     assert!(started.contains("ready"), "the ask is held before steering");
     let shell_lines = until(&client, "the shell probe's steer refusal", |line| {
         line["kind"] == "shell_command_delta"
-            && line["payload"]["text"]
-                .as_str()
-                .is_some_and(|text| text.contains("c_fifo_steer"))
+            && line["payload"]["text"].as_str().is_some_and(|text| {
+                text.lines().any(|line| {
+                    serde_json::from_str::<Value>(line.trim())
+                        .ok()
+                        .is_some_and(|value| value["payload"]["command_id"] == "c_fifo_steer")
+                })
+            })
     });
     let mut ask_id = None;
     let mut answer = None;
@@ -2278,7 +2284,7 @@ print(json.dumps(wait_for("c_fifo_steer")), flush=True)
             if value.get("ask_session").is_some() {
                 ask_id = value["ask_session"].as_str().map(str::to_owned);
             }
-            if value.get("kind").is_some() {
+            if value["payload"]["command_id"] == "c_fifo_steer" {
                 answer = Some(value);
             }
         }

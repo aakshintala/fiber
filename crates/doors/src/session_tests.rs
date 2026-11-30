@@ -717,6 +717,64 @@ mod refusal_tests {
     }
 
     #[test]
+    fn incomplete_attribution_with_the_keeper_grandparent_peer_is_admitted() {
+        reset();
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = Arc::clone(&opened.session.gate);
+        let own = support::peer::Pid(std::process::id());
+        let keeper = support::peer::Pid(554);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (own, keeper),
+                (keeper, PEER),
+                (PEER, HOST),
+                (HOST, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (own, support::peer::EffectiveUid(1000)),
+                (keeper, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (keeper, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (
+                    PEER,
+                    ["/path/fiber", "session", "--id=s_0123456789abcdef"]
+                        .iter()
+                        .map(|part| part.as_bytes().to_vec())
+                        .collect(),
+                ),
+                (HOST, vec![b"/bin/sh".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        scripted(&gate, script);
+        let attribution = crate::client::Attribution::Incomplete {
+            peer_pid: Some(PEER),
+            pid: Some(UNREADABLE),
+            peer_error: None,
+        };
+        let (mut conn, rx) = attributed(&gate, attribution);
+        crate::client::dispatch(&mut conn, steered("c_1"), "steer");
+        let answer = Deadline::after(super::support::DEADLINE)
+            .recv(&rx)
+            .expect("delivery ends the admitted command");
+        let rejection = rejected(answer);
+        assert_eq!(rejection.code, ErrorCode::Closing);
+        super::support::close_within(opened.session, opened.log);
+    }
+
+    #[test]
     fn an_approval_answer_has_no_parent_exception() {
         reset();
         let opened = super::support::Opened::open(Vec::new());

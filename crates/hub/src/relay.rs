@@ -1838,8 +1838,8 @@ fn attach_inner_with_spawner(
         Some(held) => held,
         None => lock(relays),
     };
-    // The target peer's ancestry supplies the session socket's target pid,
-    // which the keeper parent-of-parent check above compares to the caller.
+    // The target's ancestry supplies its session-socket pid; the keeper
+    // exemption compares that walk's grandparent pid with the peer pid.
     let target = match support::peer::peer_pid(&stream) {
         Ok(pid) => RelayTarget::Live { pid },
         Err(_) => RelayTarget::LiveUnreadable,
