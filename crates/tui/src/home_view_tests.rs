@@ -54,6 +54,30 @@ fn home_footer_stays_on_one_row_and_cuts_at_the_ruled_cell_bands() {
 }
 
 #[test]
+fn home_footer_at_18_columns_draws_one_mandatory_part_without_separator() {
+    let app = home(18, 24);
+    let mut screen = app.home_screen().expect("home screen");
+    screen.foot = crate::home::Foot::Parts {
+        parts: vec![crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("Mandatory hint text"),
+            mandatory: true,
+        }],
+    };
+    let area = Rect::new(0, 0, 18, 24);
+    let mut buf = Buffer::empty(area);
+
+    super::render(&app, &screen, area, &mut buf, None);
+
+    let frame = text(&buf);
+    let footer = frame.lines().nth(23).expect("footer row");
+    assert_eq!(footer.trim(), "Mandatory hint…");
+    assert!(
+        !footer.contains(" · "),
+        "single part has no separator: {footer}"
+    );
+}
+
+#[test]
 fn home_footer_keeps_the_quit_hint_inside_width_when_f1_is_unbound() {
     let parts = [crate::home::HomeFootPart {
         line: ratatui::text::Line::from("Ctrl+C quit"),

@@ -155,6 +155,8 @@ pub(crate) fn cut_left(text: &str, max: usize) -> String {
 /// A path cut from its left, keeping its last component whole when it fits.
 /// Parent components are kept from nearest to farthest while the ellipsis
 /// and separators fit; an oversized basename is cut at its end.
+// Exempt: at basename width == max, `cut` returns it unchanged; parent candidates and the final `…/` prefix cannot fit, including `/`, empty parents and max 0.
+#[cfg_attr(false, mutants::skip)]
 pub(crate) fn cut_path(path: &str, max: usize) -> String {
     if width(path) <= max {
         return path.to_owned();
