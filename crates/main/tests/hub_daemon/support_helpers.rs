@@ -3048,8 +3048,12 @@ fn stop_leaves_no_live_process_in_the_group() {
         Ok(hub) => hub,
         Err(payload) => {
             let (stderr, exit) = captured_records();
-            eprintln!("hub stderr tail:\n{stderr}\nhub exit: {exit}");
-            std::panic::resume_unwind(payload);
+            let cause = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+                .unwrap_or("non-string panic payload");
+            panic!("{cause}\nhub stderr tail:\n{stderr}\nhub exit: {exit}");
         }
     };
     let group = hub.group;
