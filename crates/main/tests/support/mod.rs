@@ -29,6 +29,10 @@ use contract::clock::Clock;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 
+pub(crate) fn is_f_txt_changed_row(row: &str) -> bool {
+    row.contains("f.txt") && row.contains("+1 −1")
+}
+
 pub(crate) mod hold;
 pub(crate) mod journey;
 pub(crate) mod lived_home;
