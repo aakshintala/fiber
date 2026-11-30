@@ -131,6 +131,10 @@ impl ProcessRead for KernelProcessRead {
 pub struct ProcessWalk {
     /// The first strict ancestor, or `None` when the target has no parent.
     pub parent_pid: Option<Pid>,
+    /// The second strict ancestor, or `None` when the parent has no parent.
+    pub grandparent_pid: Option<Pid>,
+    /// Whether the same-owner direct parent is a keeper process.
+    pub parent_is_keeper: bool,
     /// Matching strict ancestors, nearest first.
     pub matched_pids: Vec<Pid>,
 }
@@ -234,33 +238,42 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
 /// never read. An unreadable owner, parent, or same-owner argument vector
 /// names its pid. The accepted socket peer's own arguments are never read:
 /// only strict ancestors are walked.
-pub fn walk_ancestors<F>(
+pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
     mut predicate: F,
+    mut is_keeper: K,
 ) -> Result<ProcessWalk, IncompleteWalk>
 where
     F: FnMut(&[Vec<u8>]) -> bool,
+    K: FnMut(&[Vec<u8>]) -> bool,
 {
     let current = read
         .current_euid()
         .map_err(|_| IncompleteWalk { pid: peer_pid })?;
     let ancestors = ancestors(peer_pid, read)?;
     let parent_pid = ancestors.first().map(|ancestor| ancestor.pid);
+    let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid);
     let mut matched_pids = Vec::new();
-    for ancestor in ancestors {
+    let mut parent_is_keeper = false;
+    for (index, ancestor) in ancestors.into_iter().enumerate() {
         if ancestor.euid != current {
             continue;
         }
         let argv = read
             .argv(ancestor.pid)
             .map_err(|_| IncompleteWalk { pid: ancestor.pid })?;
+        if index == 0 {
+            parent_is_keeper = is_keeper(&argv);
+        }
         if predicate(&argv) {
             matched_pids.push(ancestor.pid);
         }
     }
     Ok(ProcessWalk {
         parent_pid,
+        grandparent_pid,
+        parent_is_keeper,
         matched_pids,
     })
 }

@@ -4442,6 +4442,13 @@ mod session_refusal_tests {
             .collect()
     }
 
+    fn keeper_argv() -> Vec<Vec<u8>> {
+        ["/path/to/fiber", "keeper"]
+            .iter()
+            .map(|word| word.as_bytes().to_vec())
+            .collect()
+    }
+
     /// The exact refusal sentences (`docs/permissions.md`, "Sessions on the
     /// sockets"): no caller session id is ever named.
     fn approval_refusal(target: &str) -> String {
@@ -4690,6 +4697,21 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn keeper_ancestor_triggers_refusal_one_for_an_approval_reply() {
+        let mut rig = Rig::new(plain_target());
+        let (_peer, _tx) = rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
+        rig.relay(
+            "c_keeper_reply",
+            OWNED,
+            reply_with("c_keeper_reply", approval_args("r_1")),
+            &session_caller(&[CALLER_HOST]),
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["payload"]["code"], "from_session");
+        assert_eq!(line["payload"]["message"], approval_refusal(OWNED));
+    }
+
+    #[test]
     fn other_answers_from_a_session_caller_are_forwarded() {
         let mut rig = Rig::new(plain_target());
         let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
@@ -4895,6 +4917,57 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn relay_refuses_session_command_for_different_target_pid() {
+        // The target is a keeper child. Its direct parent is the keeper,
+        // while its next session ancestor is the connecting session. The
+        // exception follows that non-parent ancestor, not the target pid.
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let command = steer("c_keeper_parent");
+        let attribution = Attribution::Local {
+            peer_pid: PEER,
+            session_process_pids: vec![PEER],
+        };
+        assert_ne!(TARGET, PEER, "the connected session is not the target");
+        assert!(
+            crate::relay::session_command_refusal(
+                &attribution,
+                command.as_object().unwrap(),
+                &contract::SessionId(OTHER.into()),
+                crate::relay::RelayTarget::Live { pid: TARGET },
+                &script,
+            )
+            .is_none(),
+            "the owning session's direct client may steer its keeper-parented delegate"
+        );
+    }
+
+    #[test]
     fn sandbox_to_a_synthetic_replay_is_not_refused() {
         let command = sandbox("c_1");
         let stripped = command.as_object().unwrap();
@@ -4967,6 +5040,49 @@ mod session_refusal_tests {
             message,
             session_command_refusal("steer", OTHER),
             "{message}"
+        );
+    }
+
+    #[test]
+    fn steer_sharing_a_keeper_ancestor_with_the_target_is_refused() {
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (SHARED_HOST, keeper_argv()),
+                (TARGET, vec![b"/sbin/init".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let (_peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        rig.relay(
+            "c_keeper_steer",
+            OTHER,
+            steer("c_keeper_steer"),
+            &session_caller(&[SHARED_HOST]),
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["payload"]["code"], "from_session");
+        assert_eq!(
+            line["payload"]["message"],
+            session_command_refusal("steer", OTHER)
         );
     }
 
@@ -5095,6 +5211,46 @@ mod session_refusal_tests {
             .collect(),
             argvs: [
                 (PEER, vec![b"/bin/sh".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[CALLER_HOST]));
+        let mut forwarded = String::new();
+        std::io::BufReader::new(peer)
+            .read_line(&mut forwarded)
+            .unwrap();
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "steer");
+    }
+
+    #[test]
+    fn session_parent_reaches_a_delegate_through_its_keeper() {
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()

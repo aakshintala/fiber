@@ -965,6 +965,7 @@ pub(crate) fn attribute_peer(
                 peer_pid,
                 read,
                 contract::session_process::is_session_process,
+                contract::session_process::is_keeper_process,
             ) {
                 Ok(walk) => Attribution::Local {
                     peer_pid,
