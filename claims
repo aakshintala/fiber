@@ -137,3 +137,7 @@ crates/picture/Cargo.toml	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-p
 Cargo.lock	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/architecture.md	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/adr/0002-module-boundaries-are-crate-boundaries.md	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/config/src/cache.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/config/src/lib.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/config/tests/model_cache.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/extensions/src/models_dev.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
