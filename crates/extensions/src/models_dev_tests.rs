@@ -193,3 +193,51 @@ fn retained_rows_keeps_only_resolved_catalog_entries() {
         })
     );
 }
+
+#[test]
+fn large_catalogue_read_count_is_buffered() {
+    use std::io::Read;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountReads<R> {
+        inner: R,
+        reads: Arc<AtomicUsize>,
+    }
+    impl<R: Read> Read for CountReads<R> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            self.inner.read(buffer)
+        }
+    }
+
+    let root = fakes::TempDir::new("fiber-models-dev-read-count");
+    let home = root.path().join("home");
+    let padding = "x".repeat(4 * 1024 * 1024);
+    let catalog = format!(
+        r#"{{"fake":{{"m":{{"modalities":{{"output":["text"]}}}}}},"other":{{"padding":"{padding}"}}}}"#
+    );
+    config::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    let path = config::models_dev_cache_file(&home).unwrap();
+    let file = std::fs::File::open(path).unwrap();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let reader = CountReads {
+        inner: file,
+        reads: Arc::clone(&reads),
+    };
+    let models: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "m", "protocol": "openai-responses", "base_url": "https://example.test"}
+    ]))
+    .unwrap();
+    let meta = CatalogMeta {
+        sources: vec!["fake".into()],
+        ..Default::default()
+    };
+
+    let projected = super::load_catalog_reader(reader, &models, &meta).unwrap();
+    let count = reads.load(Ordering::Relaxed);
+    let bound = catalog.len() / 8_192 + 2;
+    assert_eq!(projected["fake"]["m"]["modalities"]["output"][0], "text");
+    assert!(count <= bound, "read calls {count} exceeded bound {bound}");
+}
+

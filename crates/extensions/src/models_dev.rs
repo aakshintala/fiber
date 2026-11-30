@@ -380,8 +380,16 @@ fn load_catalog(home: &Path, enabled: bool, models: &[ModelData], meta: &Catalog
     config::open_models_dev(home)
         .ok()
         .flatten()
-        .and_then(|file| retained_rows(file, models, meta).ok())
+        .and_then(|file| load_catalog_reader(file, models, meta).ok())
         .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
+fn load_catalog_reader(
+    reader: impl Read,
+    models: &[ModelData],
+    meta: &CatalogMeta,
+) -> Result<Value, serde_json::Error> {
+    retained_rows(reader, models, meta)
 }
 
 fn cautious(models: Vec<ModelData>) -> Vec<ModelData> {
