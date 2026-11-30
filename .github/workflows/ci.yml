@@ -220,6 +220,27 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-deny,cargo-about
+      # No install-action tool installs ShellCheck, so this downloads the release,
+      # checks its digest, and puts the pinned binary first on PATH for the shared
+      # check and actionlint steps (`docs/ci.md`, "On every pull request that changes code").
+      - name: shellcheck, pinned
+        env:
+          SHELLCHECK_VERSION: 0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+        run: |
+          archive="$RUNNER_TEMP/shellcheck.tar.xz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "$SHELLCHECK_SHA256  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP" "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          bindir="$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}"
+          echo "$bindir" >>"$GITHUB_PATH"
+          # GITHUB_PATH applies to later steps only, so export the directory here
+          # before logging the version, and record it in GITHUB_ENV so later steps
+          # see the pinned binary first on PATH.
+          export PATH="$bindir:$PATH"
+          echo "PATH=$PATH" >>"$GITHUB_ENV"
+          shellcheck --version
       - name: scripts/check, the platform-independent checks
         run: scripts/check --base "$BASE" --shared-only
       - name: alloc-stats profiling build
