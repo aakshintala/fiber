@@ -410,8 +410,8 @@ On Linux x86_64 alone:
   wall clock. A diff that touches `research/tui-prototype/` selects `lint`,
   whether or not it touches anything else; any other `research/` path alone
   selects the docs job alone
-- `shellcheck --shell=sh` on `scripts/install.sh` and its test stubs
-- `shellcheck --shell=bash` on every other `scripts/` shell file: a file at
+- `shellcheck --shell=sh` on `scripts/install.sh` and its test stubs, using the pinned 0.11.0 release downloaded by CI and verified with SHA-256
+- `shellcheck --shell=bash` on every other `scripts/` shell file, using the pinned 0.11.0 release downloaded by CI and verified with SHA-256: a file at
   any depth under `scripts/`, other than `scripts/install.sh`, whose first line
   is a shebang naming `bash`, directly or through `env` with its options and
   assignments, plus every `scripts/lib/*.sh`. `cargo xtask shellcheck-files`
@@ -729,7 +729,9 @@ instead of opening a second one. On each changed run, it resets the
 bot-managed `models-catalog` branch from `main` and overwrites it, so nobody
 should push to it by hand. When generated files match `main`, the workflow
 closes any stale pull request with
-a comment naming the run and deletes the branch.
+a comment naming the run and deletes the branch. On failure, it files or
+comments on a `Model catalog update failed` issue with the run and the failed
+step's output tail.
 
 ## Releases
 
