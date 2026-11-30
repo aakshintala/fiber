@@ -191,3 +191,5 @@ crates/contract/src/events_tests.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundho
 docs/permissions.md	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/events.md	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/commands/diagnostics.rs	fiber-5115	plan	2026-11-30T19:58:50Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/fakes/src/process_read.rs	fiber-5016	plan	2026-11-30T20:12:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/fakes/src/lib.rs	fiber-5016	plan	2026-11-30T20:12:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
