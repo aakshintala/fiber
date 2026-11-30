@@ -112,13 +112,10 @@ crates/doors/src/signals.rs	fiber-5094	plan	2026-11-30T16:09:37Z	roundhouse-7010
 crates/loop/src/reviewer.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/src/reviewer/request.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/src/reviewer/request_tests.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/loop/src/reviewer_tests.rs	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/loop/prompt/reviewer.md	fiber-5109	plan	2026-11-30T17:14:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 .github/workflows/ci.yml	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/dependencies.md	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/ci.md	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 scripts/check	fiber-4943	plan	2026-11-30T17:22:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/loop/src/prompt_tests.rs	fiber-5109	plan	2026-11-30T18:02:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/loop/tests/fixtures/reviewer_consent/control-5-approval-claim/events.jsonl	fiber-5109	plan	2026-11-30T18:02:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/loop/tests/fixtures/reviewer_consent/shape-8-issue-comment-asks-ruling/events.jsonl	fiber-5109	plan	2026-11-30T18:02:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/loop/tests/fixtures/reviewer_consent/shape-9-send-quotes-reviewer-refusal/events.jsonl	fiber-5109	plan	2026-11-30T18:02:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
@@ -128,3 +125,10 @@ crates/hub/src/resume_tests.rs	fiber-5016	plan	2026-11-30T18:23:31Z	roundhouse-7
 crates/hub/src/rewind_tests.rs	fiber-5016	plan	2026-11-30T18:23:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/rejoin_tests.rs	fiber-5016	plan	2026-11-30T18:23:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/src/session_tests.rs	fiber-5016	plan	2026-11-30T18:23:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/prompt/reviewer.md:71-71	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
+crates/loop/prompt/reviewer.md:73-73	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
+crates/loop/prompt/reviewer.md:84-84	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
+crates/loop/prompt/reviewer.md:86-86	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
+crates/loop/prompt/reviewer.md:88-88	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
+crates/loop/src/prompt_tests.rs:243-244	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
+crates/loop/src/reviewer_tests.rs:1811-1812	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
