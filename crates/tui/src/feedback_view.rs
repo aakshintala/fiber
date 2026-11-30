@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
 
-use crate::app::{App, Effect};
+use crate::app::{App, Effect, Surface};
 use contract::feedback::FeedbackDone;
 
 use crate::keys::Key;
@@ -121,6 +121,10 @@ impl App {
     /// Handles the feedback overlay's keys. Ctrl+C remains global; all
     /// other keys are consumed without changing the draft.
     pub(crate) fn feedback_overlay_key(&mut self, key: &Key) -> Option<Effect> {
+        if self.top_surface() != Surface::Feedback {
+            return None;
+        }
+
         match key {
             Key::Char('y') => self
                 .feedback_overlay
