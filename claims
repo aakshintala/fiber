@@ -110,6 +110,5 @@ crates/hub/src/connection_tests.rs	fiber-4993	plan	2026-11-30T10:38:35Z	roundhou
 crates/doors/src/session_tests.rs	fiber-4993	plan	2026-11-30T10:38:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/connection.rs	fiber-4993	plan	2026-11-30T10:38:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/commands/delete.rs	fiber-5090	plan	2026-11-30T10:57:40Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-crates/main/tests/support/mod.rs	fiber-5060	plan	2026-11-30T10:58:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/hub/src/relay/	fiber-4993	plan	2026-11-30T11:05:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/tests/session_turns/from_session.rs	fiber-4993	plan	2026-11-30T11:05:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
