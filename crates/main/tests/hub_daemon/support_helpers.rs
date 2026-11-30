@@ -3003,6 +3003,33 @@ fn recv_answer_skips_a_leading_status_and_keeps_it_for_the_next_recv() {
 }
 
 #[test]
+fn detached_shell_writer_survives_dropped_pipe_read_ends() {
+    let wait_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let hub_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN * 2);
+    let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub-stdio");
+    let go = root.path().join("go");
+    let done = root.path().join("done");
+    let mut serve = Command::new("/bin/sh");
+    serve
+        .arg("-c")
+        .arg("while [ ! -f \"$1\" ]; do sleep 0.01; done; printf 'writer alive\\n'; : > \"$2\"; while :; do sleep 1; done")
+        .arg("detached-writer")
+        .arg(&go)
+        .arg(&done);
+    let mut hub = DetachedHub::spawn_command(hub_deadline, &mut serve);
+    fs::write(&go, "go").unwrap();
+
+    while !done.exists() && !wait_deadline.left().is_zero() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    hub.stop();
+    assert!(
+        done.exists(),
+        "detached writer did not finish after stdout write"
+    );
+}
+
+#[test]
 fn stop_leaves_no_live_process_in_the_group() {
     use ::support::peer::{KernelProcessRead, Pid, walk_ancestors};
 
