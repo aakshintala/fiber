@@ -529,33 +529,49 @@ const OPENCODE_ZEN: Package = Package {
     base_url: "https://opencode.ai/zen/v1",
     drop_deprecated: true,
     skip: &[
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // FreeTierError outside OpenCode
+        // (research/opencode-thinking/raw/zen-big-pickle.json).
         "big-pickle",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // Endpoint is unavailable on Zen; the Go row cites the same-model
+        // Go probe (research/opencode-thinking/raw/zen-deepseek-v4-flash-vision-exp.json).
         "deepseek-v4-flash-vision-exp",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // The route retired this model
+        // (research/opencode-thinking/raw/zen-exo-free.json).
         "exo-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // Model is unavailable on Go; FreeUsageLimitError on Zen
+        // (research/opencode-thinking/raw/go-iceman-free.json and
+        // raw/zen-iceman-free.json).
         "iceman-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // Endpoint is unavailable on Zen, unavailable on Go
+        // (research/opencode-thinking/raw/zen-kimi-k2.5.json and
+        // raw/go-kimi-k2.5.json).
         "kimi-k2.5",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // Upstream reports these models unavailable
+        // (research/opencode-thinking/raw/zen-ling-3.0-flash-fin-free.json
+        // and raw/zen-ling-3.1-flash-free.json).
         "ling-3.0-flash-fin-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
         "ling-3.1-flash-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // FreeTierError outside OpenCode; the Go row cites the same-model
+        // Go probe
+        // (research/opencode-thinking/raw/zen-longcat-2.5-preview-free.json).
         "longcat-2.5-preview-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // FreeTierError outside OpenCode
+        // (research/opencode-thinking/raw/zen-mimo-v2.6-flash-free.json).
         "mimo-v2.6-flash-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // FreeTierError outside OpenCode
+        // (research/opencode-thinking/raw/zen-muse-spark-1.3-contributor-free.json).
         "muse-spark-1.3-contributor-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // FreeTierError outside OpenCode
+        // (research/opencode-thinking/raw/zen-nemotron-3-ultra-free.json
+        // and raw/zen-nemotron-3.5-lightning-free.json).
         "nemotron-3-ultra-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
         "nemotron-3.5-lightning-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // FreeTierError outside OpenCode
+        // (research/opencode-thinking/raw/zen-space-bunny-free.json).
         "space-bunny-free",
-        // Unprobed: reasoning per models.dev, levels unknown.
+        // FreeTierError outside OpenCode; the Go row cites the same-model
+        // Go probe
+        // (research/opencode-thinking/raw/zen-step-5-preview-free.json).
         "step-5-preview-free",
         // Unprobed: reasoning per models.dev, levels unknown.
         "gemini-4-neon",
