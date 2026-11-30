@@ -78,3 +78,15 @@ xtask/src/models_dev_table/	fiber-5098	plan	2026-11-30T13:12:32Z	roundhouse-7010
 .github/workflows/models-catalog.yml	fiber-5098	plan	2026-11-30T13:12:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
 docs/ci.md	fiber-5098	plan	2026-11-30T13:12:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
 docs/ci.md	fiber-5039	plan	2026-11-30T13:12:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5039-nightly-check-rate-limit	
+crates/main/tests/support/mod.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/extension_host/hooks.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/extension_host/hooks_entries.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/extension_host/opening.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/providers/bedrock.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/providers/databricks.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/providers/provider_request_builtin_tools.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/providers/vertex.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/timings/alloc_stats.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/timings/dhat_heap.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/timings/log_search_timing.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/timings/tool_timing.rs	fiber-4732	plan	2026-11-30T13:52:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
