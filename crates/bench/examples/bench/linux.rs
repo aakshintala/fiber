@@ -205,11 +205,20 @@ fn threads_in(dir: &Path) -> Result<BTreeMap<u32, Counts>, String> {
         let Some(tid) = name.to_str().and_then(|name| name.parse().ok()) else {
             continue;
         };
-        let mut counts = switches(&read(&entry.path().join("status"))?)?;
+        let status_path = entry.path().join("status");
+        let status = match fs::read_to_string(&status_path) {
+            Ok(status) => status,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(format!("reading {}: {err}", status_path.display())),
+        };
+        let mut counts = switches(&status)?;
         counts.name = read(&entry.path().join("comm"))
             .and_then(|text| comm(&text))
             .ok();
         threads.insert(tid, counts);
+    }
+    if threads.is_empty() {
+        return Err(format!("no readable thread statuses in {}", dir.display()));
     }
     Ok(threads)
 }
