@@ -174,7 +174,6 @@ fn first_party_hosted_searches_are_the_marked_models() {
         ("muse/muse-spark-1.3", "web_search"),
         ("muse/muse-spark-1.3-contributor", "web_search"),
         ("muse/muse-wonder-1.0", "web_search"),
-        ("gemini/gemini-3.1-flash-lite", "google_search"),
         ("gemini/gemini-3.1-pro-preview", "google_search"),
         ("gemini/gemini-3.1-pro-preview-customtools", "google_search"),
         ("gemini/gemini-3.5-flash", "google_search"),
