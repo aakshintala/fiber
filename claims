@@ -146,8 +146,6 @@ crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5169	plan	2026-11-30T
 crates/tools/src/shell/sandbox/protected.rs	fiber-5169	plan	2026-11-30T23:46:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/parts.rs	fiber-5169	plan	2026-11-30T23:46:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/parts_tests.rs	fiber-5169	plan	2026-11-30T23:46:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/architecture.md	fiber-5134	plan	2026-11-30T23:46:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
-docs/adr/0002-module-boundaries-are-crate-boundaries.md	fiber-5134	plan	2026-11-30T23:46:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
 scripts/check-docs	fiber-5134	plan	2026-11-30T23:46:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
 providers/models-corrections.toml	fiber-5136	plan	2026-11-30T23:47:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/models_dev_corrections.rs	fiber-5136	plan	2026-11-30T23:47:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -164,3 +162,6 @@ crates/bench/examples/bench/home.rs	fiber-5171	plan	2026-11-30T23:49:09Z	roundho
 crates/bench/examples/bench/home_tests.rs	fiber-5171	plan	2026-11-30T23:49:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5169	plan	2026-11-30T23:50:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/loop/src/calls.rs	fiber-5130	plan	2026-11-30T23:51:01Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/adr/0002-module-boundaries-are-crate-boundaries.md:41-41	fiber-5134	plan	2026-11-30T23:51:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
+docs/architecture.md:84-84	fiber-5134	plan	2026-11-30T23:51:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
+docs/architecture.md:169-170	fiber-5134	plan	2026-11-30T23:51:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5134-drop-fakes-devdeps	
