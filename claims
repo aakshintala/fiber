@@ -105,3 +105,13 @@ docs/testing/screens.md	fiber-4981	plan	2026-11-30T13:57:59Z	roundhouse-7010-plu
 docs/user/reporting.md	fiber-4981	plan	2026-11-30T13:57:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/databricks/thinking.lua	fiber-5098	plan	2026-11-30T14:04:14Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/feedback_view.rs	fiber-4981	grant	2026-11-30T14:07:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4981-feedback-overlay	
+providers	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+xtask/src/models_dev_table.rs	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+xtask/src/models_dev_table	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+xtask/tests/models-dev.json	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+crates/config/tests/provider_deferral.rs	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+crates/config/tests/providers_data.rs	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+crates/extensions/tests/first_party_providers.rs	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+crates/main/tests/delegation/ask.rs	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+.github/workflows/models-catalog.yml	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
+docs/ci.md	fiber-5098	plan	2026-11-30T14:09:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
