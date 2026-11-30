@@ -3005,7 +3005,7 @@ fn recv_answer_skips_a_leading_status_and_keeps_it_for_the_next_recv() {
 #[test]
 fn detached_shell_writer_survives_dropped_pipe_read_ends() {
     let wait_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
-    let hub_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN * 2);
+    let hub_deadline = Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN);
     let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub-stdio");
     let go = root.path().join("go");
     let done = root.path().join("done");
