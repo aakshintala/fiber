@@ -1531,6 +1531,29 @@ fn cut_spots(spots: Vec<(u16, u16, Spot)>, width: usize) -> Vec<(u16, u16, Spot)
     super::cut_row(joined, width).spots
 }
 
+/// At exact fit, the row is kept whole with no ellipsis introduced. The lone
+/// combining mark renders blank in the buffer; the mutant would put an ellipsis
+/// in cell 0 instead.
+#[test]
+fn cut_row_keeps_exact_fit_before_a_zero_width_span() {
+    use ratatui::text::Span;
+    use ratatui::widgets::Widget;
+
+    let row = super::cut_row(
+        super::Joined {
+            spans: vec![Span::raw("a"), Span::raw("\u{301}")],
+            spots: Vec::new(),
+        },
+        2,
+    );
+    let area = Rect::new(0, 0, 2, 1);
+    let mut buffer = Buffer::empty(area);
+    row.line.render(area, &mut buffer);
+
+    assert_eq!(buffer[(0, 0)].symbol(), "a");
+    assert_eq!(buffer[(1, 0)].symbol(), " ");
+}
+
 #[test]
 fn cut_row_with_zero_room_is_an_empty_line() {
     use ratatui::text::Span;
