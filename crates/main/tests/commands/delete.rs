@@ -23,11 +23,39 @@ use std::sync::mpsc;
 use std::thread;
 
 use serde_json::{Value, json};
-use support::pty::Run;
 use support::*;
 
 const FORK: &str = "s_00000000000000d2";
 const MOVED: &str = "s_00000000000000d3";
+
+type DetachedPty = support::DetachedTerminal;
+
+fn recent_rows(answer: &Value) -> Vec<String> {
+    answer["payload"]["result"]["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some(format!(
+                "{}@{}",
+                row["session_id"].as_str()?,
+                row["ts"].as_u64()?
+            ))
+        })
+        .collect()
+}
+
+fn ask_recent(feed: &Socket, setup: &Setup, id: &str, what: &str) -> Vec<String> {
+    feed.send(
+        &json!({"id": id, "command": "recent",
+        "args": {"project": project(setup).to_string_lossy()}})
+        .to_string(),
+    );
+    let answer = recv_answer(feed, id, what);
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
+    assert_eq!(answer["payload"]["command_id"], id);
+    recent_rows(&answer)
+}
 
 /// Appends a `moved` last line to `dir`'s log naming `next`: the parent's
 /// post-move state, as `fiber sessions delete` meets it.
@@ -62,10 +90,7 @@ fn moved_child(setup: &Setup, id: &str, from: &str) -> PathBuf {
 /// lingers past the test.
 fn setup() -> Setup {
     let setup = Setup::new();
-    write_json(
-        &setup.home().join("config.json"),
-        &json!({"hub": {"idle_exit_ms": 200}}),
-    );
+    write_json(&setup.home().join("config.json"), &json!({}));
     setup
 }
 
@@ -108,25 +133,9 @@ fn delete(setup: &Setup, args: &[&str]) -> std::process::Output {
     run_to_exit(setup.deadline, "fiber sessions delete", command)
 }
 
-/// Waits under the test's [`Deadline`] until `socket` is gone, naming
-/// `what`: the hub holds the `run/` flock until `serve` returns, after
-/// unlinking the socket, so a returned flock means the hub is gone.
-#[track_caller]
-fn until_absent(deadline: Deadline, socket: &Path, what: &str) {
-    let run = socket.parent().map(Path::to_owned);
-    let socket = socket.to_owned();
-    let what = what.to_owned();
-    bounded(deadline, &what.clone(), move || {
-        if let Some(run) = run
-            && let Ok(file) = File::open(&run)
-        {
-            file.lock().unwrap();
-        }
-        assert!(
-            !socket.exists(),
-            "{what}: the hub exited but left its socket"
-        );
-    });
+fn stop_hub(setup: &Setup) {
+    let output = run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -224,7 +233,7 @@ fn a_delete_that_meets_an_exiting_hub_waits_and_starts_a_new_one() {
         setup.hub_log().contains("hub_started"),
         "a real hub started: {stderr}"
     );
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 #[test]
@@ -249,7 +258,7 @@ fn yes_starts_a_hub_that_removes_the_session_and_keeps_its_worktree_and_row() {
         "{}",
         setup.hub_log()
     );
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 #[test]
@@ -265,7 +274,7 @@ fn a_held_session_exits_one_and_stays() {
     assert!(dir.join("events.jsonl").is_file());
     assert_eq!(text(&output.stdout), "");
     drop(lock);
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 #[test]
@@ -283,7 +292,7 @@ fn dependents_exit_one_naming_the_fork_and_cascade_removes_both() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), format!("{ROOT}\n{FORK}\n"));
     assert!(!root.exists() && !fork.exists());
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 #[test]
@@ -304,7 +313,7 @@ fn dependents_exit_one_naming_the_moved_child_and_cascade_removes_both() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(text(&output.stdout), format!("{ROOT}\n{MOVED}\n"));
     assert!(!root.exists() && !moved.exists());
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 #[test]
@@ -338,7 +347,7 @@ fn scripted(setup: &Setup, steps: Value) {
     write_json(
         &setup.home().join("config.json"),
         &json!({"model": "scripted/s.json",
-            "session": {"idle_exit_ms": 60000}, "hub": {"idle_exit_ms": 200}}),
+            "session": {"idle_exit_ms": 60000}}),
     );
 }
 
@@ -405,7 +414,7 @@ fn allow_shell(setup: &Setup, command: &str) {
 fn launch_blocked(
     setup: &Setup,
     tail: &[Value],
-) -> (Run, SessionGuard, String, File, fakes::Watchdog) {
+) -> (DetachedPty, SessionGuard, String, File, fakes::Watchdog) {
     let held = setup.workspace().join("held");
     fakes::fifo(&held);
     // Held read-write, the FIFO always has a writer: opening it never
@@ -431,7 +440,7 @@ fn launch_blocked(
     allow_shell(setup, &command);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(setup, COLS, ROWS, &[], &[]);
+    let mut run = DetachedPty::spawn(setup, COLS, ROWS, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     run.wait_screen("the running shell job", |grid| {
@@ -446,10 +455,10 @@ fn launch_blocked(
 /// Quits the terminal from any screen and reaps what remains: Ctrl-C
 /// twice leaves an attached session for the resume line, and quits from
 /// home; either way the run exits cleanly.
-fn quit_pty(run: Run, guard: SessionGuard) {
-    let mut run = run;
+fn quit_pty(mut run: DetachedPty, guard: SessionGuard) {
     run.write(b"\x03\x03\r");
-    let output = run.wait();
+    run.stop_hub();
+    let output = run.run.wait();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
 }
@@ -462,7 +471,7 @@ fn no_session_delete_shows_the_shared_notice() {
     scripted(&setup, json!([]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = DetachedPty::spawn(&setup, COLS, ROWS, &[], &[]);
     run.ready();
     // `ready` means the first frame drew, not that the Hub link is up;
     // offline `/delete` is deliberately a no-op and preserves the draft.
@@ -480,7 +489,7 @@ fn no_session_delete_shows_the_shared_notice() {
     });
     assert!(notice.contents.contains("No session on screen."));
     quit_pty(run, guard);
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 /// Esc cancels `/delete` and the live session answers a distinct second
@@ -494,7 +503,7 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
     scripted(&setup, json!([{"text": ["first."]}, {"text": ["second."]}]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = DetachedPty::spawn(&setup, COLS, ROWS, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     let first = run.wait_screen("the first reply", |grid| grid.contents.contains("first."));
@@ -671,7 +680,7 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
         turn_completed[0] < turn_started[1],
         "the second turn starts after the first completes: {kinds:?}"
     );
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 /// `/delete` on the live parent stops it through the app and deletes the
@@ -704,12 +713,65 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
             && line["payload"]["session_id"] == leaving.as_str()
             && line["payload"]["how"] == "exited"
     });
-    // Home only shows after the delete answers, and the hub removes the
-    // directories before answering, so by the time home is empty the
-    // exact set is gone: no polling, no race with a loaded machine.
-    run.wait_screen("home after delete", |grid| {
-        grid.contents.contains("No sessions yet.")
-    });
+    let expected = [a.clone(), b.to_owned(), c.to_owned()];
+    let mut feed_lines = Vec::new();
+    let mut recent_answers = Vec::new();
+    run.wait_screen_leading(
+        "home after delete",
+        |grid| grid.contents.contains("No sessions yet."),
+        || {
+            // The feed transcript proves nothing by itself; the screen proves
+            // the terminal refreshed. Collect the feed only to explain a
+            // screen timeout, and never let this diagnostic become a gate.
+            let diagnostic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                until(&feed_watch, "delete feed diagnostics", |line| {
+                    feed_lines.push(line.clone());
+                    if line["kind"] == "session_deleted" {
+                        let id = format!("c_recent_{}", recent_answers.len());
+                        let rows = ask_recent(
+                            &feed_watch,
+                            &setup,
+                            &id,
+                            "the test's recent answer after session_deleted",
+                        );
+                        recent_answers.push((line["ts"].clone(), rows));
+                    }
+                    expected.iter().all(|expected_id| {
+                        feed_lines.iter().any(|seen| {
+                            seen["kind"] == "session_deleted"
+                                && seen["payload"]["session_id"] == expected_id.as_str()
+                        })
+                    })
+                });
+                let id = "c_recent_timeout";
+                let rows = ask_recent(
+                    &feed_watch,
+                    &setup,
+                    id,
+                    "the test's recent answer at the home wait expiry",
+                );
+                recent_answers.push((Value::String("home timeout".to_owned()), rows));
+                String::new()
+            }));
+            let feed = feed_lines
+                .iter()
+                .map(|line| format!("ts={} {line}", line["ts"]))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let recents = recent_answers
+                .iter()
+                .map(|(at, rows)| format!("at {at}: {rows:?}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            let failure = diagnostic
+                .err()
+                .map(|panic| panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "feed diagnostic failed".to_owned()))
+                .unwrap_or_default();
+            format!(
+                "delete diagnostics; feed after delete:\n{feed}\nrecent answers: {recents}\n{failure}\n"
+            )
+        },
+    );
     assert!(
         !session_dir(&setup, &a).exists()
             && !session_dir(&setup, b).exists()
@@ -718,7 +780,7 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
     );
     drop(feed_watch);
     quit_pty(run, guard);
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 /// A fork held at confirm time refuses the whole delete at its stop: the
@@ -781,7 +843,7 @@ fn held_fork_refusal_keeps_both_sessions() {
         "no retry deletes the parent after"
     );
     assert!(b_dir.exists(), "no retry deletes the fork after");
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 /// A real live fork delegate is in a cascading delete set but absent from
@@ -789,8 +851,6 @@ fn held_fork_refusal_keeps_both_sessions() {
 /// completes without waiting for a delegate feed row.
 #[test]
 fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
-    const COLS: u16 = 160;
-    const ROWS: u16 = 48;
     let setup = Setup::new();
     let hold = setup.workspace().join("delegate.hold.fifo");
     fakes::fifo(&hold);
@@ -845,7 +905,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     write_json(
         &setup.home().join("config.json"),
         &json!({"model": "pa/m", "reviewer": {"model": "pa/m"},
-            "session": {"idle_exit_ms": 3600000}, "hub": {"idle_exit_ms": 200}}),
+            "session": {"idle_exit_ms": 3600000}}),
     );
     fs::write(
         setup.home().join("rules"),
@@ -859,7 +919,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = Run::spawn(
+    let mut run = DetachedPty::spawn(
         &setup,
         COLS,
         ROWS,
@@ -953,7 +1013,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     drop(hold_writer);
     drop(feed_watch);
     quit_pty(run, guard);
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }
 
 /// A cascade that changes between the dry run and the confirm refuses as
@@ -1013,5 +1073,5 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
     assert!(session_dir(&setup, c).exists(), "the kept fork stays");
     drop(feed_watch);
     quit_pty(run, guard);
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
+    stop_hub(&setup);
 }

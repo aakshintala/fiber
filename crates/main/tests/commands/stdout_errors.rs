@@ -2,6 +2,7 @@
 
 #![allow(
     clippy::unwrap_used,
+    clippy::expect_used,
     clippy::panic,
     reason = "test helpers; a failure is the test's"
 )]
@@ -9,8 +10,9 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 
-use crate::support::{self, Setup};
+use crate::support::{self, DetachedHub, Setup, connect_detached_hub};
 use fakes::{ProviderServer, Watchdog};
 
 use crate::hub_start;
@@ -54,9 +56,18 @@ fn ask_with_stdout(stdout: Stdio) -> std::process::Output {
     let setup = Setup::new();
     let server = ProviderServer::start([support::hello()]).unwrap();
     setup.provider(&server);
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
+    let (client, _) = connect_detached_hub(&setup, &hub);
     let mut command = setup.fiber(&["ask", "say hello"]);
     command.stdout(stdout);
-    support::run_to_exit(setup.deadline, "ask with redirected stdout", command)
+    let output = support::run_to_exit(setup.deadline, "ask with redirected stdout", command);
+    drop(client);
+    hub.lock()
+        .unwrap()
+        .take()
+        .expect("the detached hub started")
+        .stop();
+    output
 }
 
 fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
