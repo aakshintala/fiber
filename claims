@@ -192,3 +192,5 @@ crates/doors/src/session.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010
 crates/hub/src/connection.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/support/src/peer.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/doors/tests/support/mod.rs	fiber-5016	plan	2026-11-30T20:15:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/contract/src/codes.rs	fiber-5111	plan	2026-11-30T20:20:34Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/errors.md	fiber-5111	plan	2026-11-30T20:20:34Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
