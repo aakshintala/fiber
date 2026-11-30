@@ -325,7 +325,6 @@ crates/main/tests/delegation/delegates.rs	fiber-4954	plan	2026-11-29T11:03:10Z	r
 crates/tui/src/event_loop_tests.rs	fiber-4703	plan	2026-11-29T11:43:08Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/main/tests/session_turns/from_session.rs	fiber-4954	plan	2026-11-29T11:44:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/tests/commands/archive.rs	fiber-4954	plan	2026-11-29T11:48:26Z	roundhouse-7010-plus-1:/home/aakshintala	
-crates/jobs/src/tool_tests.rs	fiber-4988	plan	2026-11-29T12:01:41Z	roundhouse-7010-plus-1:/home/aakshintala	
 scripts/check	fiber-4988	plan	2026-11-29T12:23:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/view/panel.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/tui/src/view/panel_tests.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
@@ -428,3 +427,13 @@ crates/main/tests/support/mod.rs:16-17	fiber-4954	plan	2026-11-30T00:27:52Z	roun
 crates/main/tests/support/mod.rs:982-983	fiber-4954	plan	2026-11-30T00:27:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4954-ancestry-own-home	
 crates/main/tests/support/mod.rs:1115-1116	fiber-4954	plan	2026-11-30T00:27:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4954-ancestry-own-home	
 crates/main/tests/session_turns/from_session.rs	fiber-4042	plan	2026-11-30T00:32:41Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/jobs/src/tool_tests.rs:2304-2305	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2309-2309	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2414-2415	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2419-2419	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2435-2437	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2442-2446	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2451-2451	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2465-2465	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2483-2487	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
+crates/jobs/src/tool_tests.rs:2502-2502	fiber-4988	plan	2026-11-30T00:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4988-reused-number-test	
