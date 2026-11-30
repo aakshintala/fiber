@@ -2106,7 +2106,12 @@ fn hosted_retry_backoff_doubles_after_each_refusal() {
             watched: (_, Some(actual)),
             ..
         }) => {
-            rig.clock.advance(actual.duration_since(rig.clock.now()));
+            rig.clock.advance_when_parked(
+                Some(actual),
+                None,
+                actual.duration_since(rig.clock.now()),
+                &Deadline::after(MUST_SUCCEED_WITHIN),
+            );
             wait_calls(&rig, 3);
             (actual, rig.script.calls().len())
         }
@@ -2132,8 +2137,19 @@ fn hosted_retry_comparison_launches_after_the_deadline() {
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&decision_reached)
         .expect("the initial launch decision is reached");
-    rig.clock.advance(Duration::from_nanos(1));
     let _released = decision_release.send(());
+    let retry_deadline = rig.clock.now() + super::START_BACKOFF;
+    assert!(
+        rig.clock
+            .await_parked(retry_deadline, Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the hosted runner parks until its retry deadline"
+    );
+    rig.clock.advance_when_parked(
+        Some(retry_deadline),
+        None,
+        Duration::from_nanos(1),
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
     let launched = rig.script.await_calls(1, MUST_SUCCEED_WITHIN);
     finish_hosted(&rig, events, done);
     assert!(
