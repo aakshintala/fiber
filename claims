@@ -103,3 +103,4 @@ crates/tui/src/view/overlay.rs	fiber-4981	plan	2026-11-30T13:57:59Z	roundhouse-7
 crates/tui/src/view.rs	fiber-4981	plan	2026-11-30T13:57:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/testing/screens.md	fiber-4981	plan	2026-11-30T13:57:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/user/reporting.md	fiber-4981	plan	2026-11-30T13:57:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+providers/databricks/thinking.lua	fiber-5098	plan	2026-11-30T14:04:14Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
