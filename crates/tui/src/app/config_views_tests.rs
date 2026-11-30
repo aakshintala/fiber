@@ -3448,3 +3448,42 @@ fn esc_on_a_login_inner_step_reads_but_restores_no_blocker() {
     assert_eq!(blocker_keys(&app), [false]);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn panel_cards_opens_checklist() {
+    // `tui.panel.cards` opens the panel-cards checklist, not the generic
+    // string-list entries page (`docs/tui.md`, "Swapped views",
+    // `/settings`). The saved list ticks `delegates` and `session`, in
+    // that order; the other built-in cards are unticked.
+    let seam = Arc::new(Fake::new(vec![appearance(controlled(
+        "tui.panel.cards",
+        Shown::Value(r#"["delegates", "session"]"#.to_owned()),
+        "global",
+        WriteScope::Any { repo: false },
+        SettingControl::StringList,
+    ))]));
+    let mut app = connected(seam);
+    app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+    app.on_key(Key::Enter, now());
+    let frame = app.config_view_screen().expect("panel cards checklist");
+    // The page kind first: today's generic string-list page stands in
+    // here, with its own footer.
+    assert_eq!(
+        frame.footer, "Enter/Space tick · ⌥↑⌥↓ move",
+        "generic entries page stands in for the checklist",
+    );
+    // Every built-in card is listed, the ticked entries first in the
+    // saved list's order, then the unticked ones in the launch default's
+    // order (`docs/tui.md`, "The panel").
+    let rows = frame_text(&app);
+    assert_eq!(
+        rows,
+        vec![
+            "[x] delegates",
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ],
+    );
+}
