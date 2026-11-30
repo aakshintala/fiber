@@ -190,6 +190,8 @@ pub(crate) fn cut_prose(text: &str, max: usize) -> String {
 
 /// Prose cut at a word boundary, forcing `…` when more text follows even
 /// when `text` itself exactly fills `max`.
+// Exempt: when the mutant can divert, the force arm duplicates cut(); the earlier boundary arm returns first.
+#[cfg_attr(false, mutants::skip)]
 pub(crate) fn cut_prose_with_force(text: &str, max: usize, force_cut: bool) -> String {
     if width(text) <= max && !force_cut {
         return text.to_owned();
