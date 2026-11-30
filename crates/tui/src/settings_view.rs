@@ -519,11 +519,6 @@ impl CardRow {
     fn listed(&self) -> bool {
         matches!(self.kind, RowKind::Saved { .. } | RowKind::Hidden { .. })
     }
-
-    /// Whether the row is a `-` entry hiding an installed widget.
-    fn hidden(&self) -> bool {
-        matches!(self.kind, RowKind::Hidden { .. })
-    }
 }
 
 /// The checklist's rows: the saved entries in order, each once at its
@@ -2706,8 +2701,6 @@ impl Settings {
             } else {
                 row.name.clone()
             });
-        } else if row.hidden() {
-            candidate.retain(|name| name != &row.name);
         } else if row.pair() {
             let Some(at) = candidate.iter().position(|name| name == &row.name) else {
                 return;
@@ -2816,9 +2809,11 @@ impl Settings {
             .unwrap_or(candidate.len());
         let target = rows.get(to);
         // The target row's own slot in the saved list, when the target
-        // is a listed ticked row.
+        // is a ticked row: the slot lookup itself is `Some` exactly for
+        // listed rows, whose names are the saved entries, so no listed
+        // check is needed.
         let slot = target
-            .filter(|row| row.listed() && row.ticked())
+            .filter(|row| row.ticked())
             .and_then(|row| candidate.iter().position(|entry| entry == &row.name));
         if let Some(slot) = slot {
             candidate.insert(

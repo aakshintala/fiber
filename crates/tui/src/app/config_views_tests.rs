@@ -4239,6 +4239,56 @@ fn panel_cards_widget_alt_move_writes_the_name_into_the_list() {
 }
 
 #[test]
+fn panel_cards_widget_alt_move_up_onto_a_listed_card_writes_it_before_that_card() {
+    // ⌥↑ on an unnamed widget below a listed ticked card writes the
+    // widget into the list at that card's own slot, one ticked place up
+    // (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","changed_files","delegates","jobs","quota"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","jobs","one/tasks","quota"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] one/tasks",
+            "[x] quota",
+            "[x] two/list",
+        ]
+    );
+    // ⌥↓ swaps it back below that card, like any listed entry.
+    app.on_key(Key::AltDown, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","jobs","quota","one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+        ]
+    );
+}
+
+#[test]
 fn panel_cards_widget_alt_move_up_with_no_ticked_row_above_saves_nothing() {
     // ⌥↑ on an unnamed widget with no ticked row above the target does
     // nothing: past the start of the ticked run, nothing moves and

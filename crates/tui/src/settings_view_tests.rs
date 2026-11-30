@@ -3173,6 +3173,22 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
 }
 
 #[test]
+fn panel_cards_top_row_cuts_the_label_to_leave_room_for_esc_back() {
+    // `Esc back` takes 8 columns plus one space: at width 20 the room is
+    // 19, so a longer label cuts to 10 columns with one pad space before
+    // `Esc back` (`docs/tui.md`, "Swapped views").
+    assert_eq!(
+        super::cards_top_row("abcdefghijklmnopqrstuvwxyz", 20),
+        "abcdefghi… Esc back"
+    );
+    // A label that fits keeps the pad space before `Esc back`.
+    assert_eq!(
+        super::cards_top_row("Panel cards", 80),
+        format!("Panel cards{}Esc back", " ".repeat(60))
+    );
+}
+
+#[test]
 fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
