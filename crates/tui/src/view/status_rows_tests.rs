@@ -926,7 +926,7 @@ fn a_status_segment_at_the_row_width_has_no_target() {
     // A segment starting beyond the row's width has no target either.
     assert!(waiting_spots(&app, start).is_empty(), "start {start}");
     // A row ending exactly past the segment keeps its full width.
-    assert_eq!(waiting_spots(&app, start + wide + 1), vec![(start, wide)]);
+    assert_eq!(waiting_spots(&app, start + wide + 1), vec![(start, 2)]);
 }
 
 #[test]
@@ -1097,13 +1097,12 @@ fn row_two_spots_cover_each_running_segment() {
         row.line.to_string(),
         "\u{25c6} 2 delegates running  \u{2502}  \u{2699} 1 job running"
     );
-    // A cut row keeps only the visible part: the whole row is wider
-    // than 22, so the job segment leaves no target while the delegate
-    // segment keeps its width.
+    // The full row is wider than 22, so the job segment leaves no target.
+    // The cut ends at a word boundary and marks omitted text with an ellipsis.
     let rows = crate::view::status_rows::status(&app, 22);
     let row = rows.last().unwrap_or_else(|| panic!("row two"));
-    assert_eq!(row.line.to_string(), "\u{25c6} 2 delegates runnin\u{2026}");
-    assert_eq!(row.spots, [(0, 21, Spot::DelegateList)]);
+    assert_eq!(row.line.to_string(), "◆ 2 delegates…");
+    assert_eq!(row.spots, [(0, 14, Spot::DelegateList)]);
     let rows = crate::view::status_rows::status(&app, 30);
     let row = rows.last().unwrap_or_else(|| panic!("row two"));
     assert_eq!(
@@ -1532,20 +1531,54 @@ fn cut_spots(spots: Vec<(u16, u16, Spot)>, width: usize) -> Vec<(u16, u16, Spot)
     super::cut_row(joined, width).spots
 }
 
+/// At exact fit, the row is kept whole with no ellipsis introduced. The lone
+/// combining mark renders blank in the buffer; the mutant would put an ellipsis
+/// in cell 0 instead.
+#[test]
+fn cut_row_keeps_exact_fit_before_a_zero_width_span() {
+    use ratatui::text::Span;
+    use ratatui::widgets::Widget;
+
+    let row = super::cut_row(
+        super::Joined {
+            spans: vec![Span::raw("a"), Span::raw("\u{301}")],
+            spots: Vec::new(),
+        },
+        2,
+    );
+    let area = Rect::new(0, 0, 2, 1);
+    let mut buffer = Buffer::empty(area);
+    row.line.render(area, &mut buffer);
+
+    assert_eq!(buffer[(0, 0)].symbol(), "a");
+    assert_eq!(buffer[(1, 0)].symbol(), " ");
+}
+
+#[test]
+fn cut_row_with_zero_room_is_an_empty_line() {
+    use ratatui::text::Span;
+
+    let row = super::cut_row(
+        super::Joined {
+            spans: vec![Span::raw("workspace")],
+            spots: vec![(0, 9, Spot::Usage)],
+        },
+        1,
+    );
+    assert_eq!(row.line.width(), 0);
+    assert!(row.spots.is_empty());
+}
+
 /// cut_row drops a zero-width spot: it covers no column.
 #[test]
 fn cut_row_drops_a_zero_width_spot() {
     assert!(cut_spots(vec![(5, 0, Spot::Usage)], 100).is_empty());
 }
 
-/// cut_row keeps a spot ending one column past the text's last column:
-/// it still covers that column.
+/// cut_row drops a spot beyond the rendered text.
 #[test]
-fn cut_row_keeps_a_spot_covering_the_last_column() {
-    assert_eq!(
-        cut_spots(vec![(98, 5, Spot::Usage)], 100),
-        vec![(98, 1, Spot::Usage)]
-    );
+fn cut_row_drops_a_spot_beyond_the_rendered_text() {
+    assert!(cut_spots(vec![(98, 5, Spot::Usage)], 100).is_empty());
 }
 
 /// cut_row drops a spot starting at the text edge: past it covers

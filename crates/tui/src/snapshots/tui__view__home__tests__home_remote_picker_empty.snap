@@ -25,4 +25,4 @@ expression: remote_picker_frame(false)
 ▌
 ▌ [no workspace]  [test/model]  [thinking: high]  Enter starts a session
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                     F1 the key map · Ctrl+C twice to quit
+        Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit

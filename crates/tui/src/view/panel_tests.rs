@@ -1648,6 +1648,25 @@ fn the_top_five_by_lines_changed_ties_by_path() {
     );
 }
 
+/// At a 30-column card width, a changed-file path is cut at a slash and
+/// the counts stay right-aligned (`docs/tui.md`, "The panel",
+/// Changed files).
+#[test]
+fn changed_files_card_cuts_paths_at_slashes_at_30_columns() {
+    let mut app = attached_cards(160, 40, &["changed_files"]);
+    fold_changes(&mut app, &[("crates/tui/src/view/panel.rs", 1, 0)]);
+
+    let file = texts(&app, 30)
+        .into_iter()
+        .find(|row| row.starts_with("…/src/"))
+        .unwrap_or_else(|| panic!("a slash-cut file row in {:?}", texts(&app, 30)));
+    assert!(file.starts_with("…/src/view/panel.rs"), "{file:?}");
+    assert!(
+        file.ends_with("+1 \u{2212}0"),
+        "counts stay at the right: {file:?}"
+    );
+}
+
 /// Five paths all show with no "more" row (`docs/tui.md`, "The panel",
 /// Changed files: the five files with the most lines changed).
 #[test]

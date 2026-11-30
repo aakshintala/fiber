@@ -616,19 +616,18 @@ fn cut_left_keeps_the_file_name() {
     // A fitting path keeps every cell and its start.
     assert_eq!(cut_left("a/b.rs", 24), ("a/b.rs".to_owned(), 0));
     assert_eq!(cut_left("ab/cd", 5), ("ab/cd".to_owned(), 0));
-    // Past the width, the cut starts at the first `/` whose remainder
-    // fits, with the ellipsis drawn in front of it.
+    // Past the width, the shared path rule keeps the last component and
+    // adds the ellipsis before it when the separator fits.
     assert_eq!(
         cut_left("crates/doors/tests/serve_attach.rs", 24),
         ("/tests/serve_attach.rs".to_owned(), 12)
     );
-    // With no fitting remainder, the last cells stay, two cells wide
-    // or one.
+    // An oversized basename is cut at its end; a fitting basename stays whole.
     assert_eq!(cut_left("ab/cdef", 5), ("cdef".to_owned(), 3));
-    assert_eq!(cut_left("abcdef", 5), ("cdef".to_owned(), 2));
+    assert_eq!(cut_left("abcdef", 5), ("abcd…".to_owned(), 0));
     assert_eq!(
         cut_left("\u{65e5}\u{672c}\u{8a9e}/notes.rs", 8),
-        ("otes.rs".to_owned(), 11)
+        ("notes.rs".to_owned(), 10)
     );
 }
 

@@ -42,9 +42,65 @@ fn home_foot_width(parts: &[&HomeFootPart]) -> usize {
     total
 }
 
+fn cut_home_foot_line(line: &Line<'static>, max_width: usize, force_cut: bool) -> Line<'static> {
+    let text = line.to_string();
+    let shown = crate::text::cut_prose_with_force(&text, max_width, force_cut);
+    if shown == text {
+        return line.clone();
+    }
+    let prefix = shown.strip_suffix('…').unwrap_or(&shown);
+    let mut remaining = prefix.len();
+    let mut spans = Vec::new();
+    for span in &line.spans {
+        if remaining == 0 {
+            break;
+        }
+        let text = span.content.as_ref();
+        let take = remaining.min(text.len());
+        spans.push(Span::styled(text[..take].to_owned(), span.style));
+        remaining -= take;
+    }
+    if shown.ends_with('…') {
+        spans.push(Span::styled("…", Style::new().add_modifier(Modifier::DIM)));
+    }
+    Line::from(spans)
+}
+
 fn fit_home_foot(parts: &[HomeFootPart], max_width: u16) -> Line<'static> {
+    let max_width = usize::from(max_width);
+    if max_width == 0 {
+        return Line::default();
+    }
     let mandatory: Vec<&HomeFootPart> = parts.iter().filter(|part| part.mandatory).collect();
     let mandatory_width = home_foot_width(&mandatory);
+    if mandatory_width > max_width {
+        let Some(first) = mandatory.first() else {
+            return Line::default();
+        };
+        let first_width = first.line.width();
+        if mandatory.len() > 1 && (17..=20).contains(&max_width) {
+            let mut spans = first.line.spans.clone();
+            spans.push(Span::styled(
+                " · ",
+                Style::new().add_modifier(Modifier::DIM),
+            ));
+            let room = max_width.saturating_sub(first_width.saturating_add(width(" · ")));
+            if let Some(last) = mandatory.last() {
+                spans.extend(cut_home_foot_line(&last.line, room, false).spans);
+            }
+            return Line::from(spans);
+        }
+        if first_width.saturating_add(width("…")) <= max_width {
+            let mut line = first.line.clone();
+            line.spans
+                .push(Span::styled("…", Style::new().add_modifier(Modifier::DIM)));
+            return line;
+        }
+        if max_width <= 2 {
+            return Line::from(Span::styled("…", Style::new().add_modifier(Modifier::DIM)));
+        }
+        return cut_home_foot_line(&first.line, max_width, true);
+    }
     let mut retained: Vec<HomeFootPart> = Vec::new();
     let mut retained_width = 0;
     for part in parts.iter().filter(|part| !part.mandatory) {
@@ -52,7 +108,7 @@ fn fit_home_foot(parts: &[HomeFootPart], max_width: u16) -> Line<'static> {
         let next_width = retained_width + separator_width + part.line.width();
         let mandatory_separator_width =
             usize::from(!retained.is_empty() || !mandatory.is_empty()) * width(" · ");
-        if next_width + mandatory_width + mandatory_separator_width <= usize::from(max_width) {
+        if next_width + mandatory_width + mandatory_separator_width <= max_width {
             retained.push(part.clone());
             retained_width = next_width;
         } else {
@@ -259,6 +315,8 @@ struct ListRow {
     spot: Option<Spot>,
     stop: bool,
     plus: Option<(u64, u16)>,
+    /// Leading identity text that must not be cut.
+    reserved: usize,
 }
 
 fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
@@ -271,18 +329,24 @@ fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
             spot: None,
             stop: false,
             plus: None,
+            reserved: 0,
         };
         match line {
             ListLine::Head {
                 start,
                 name,
+                dim_name,
                 live,
                 spend,
                 waiting,
             } => {
                 row.left.push(Span::styled(
                     name.clone(),
-                    style(Role::Accent).add_modifier(Modifier::BOLD),
+                    if *dim_name {
+                        dim
+                    } else {
+                        style(Role::Accent).add_modifier(Modifier::BOLD)
+                    },
                 ));
                 if let Some(key) = start {
                     row.plus = Some((*key, to_u16(width(name).saturating_add(1))));
@@ -326,18 +390,22 @@ fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
                     Span::styled(format!("  {since}"), dim),
                 ];
                 rows.push(row);
-                let mut segments = vec![id.clone()];
+                let mut remaining = Vec::new();
                 if let Some(turns) = turns {
-                    segments.push(crate::format::count(*turns, "turn", "turns"));
+                    remaining.push(crate::format::count(*turns, "turn", "turns"));
                 }
                 if let Some(branch) = branch {
-                    segments.push(format!("⎇ {branch}"));
+                    remaining.push(format!("⎇ {branch}"));
                 }
-                segments.push(spend.clone());
+                remaining.push(spend.clone());
                 if let Some(context) = context {
-                    segments.push(format!("{context}%"));
+                    remaining.push(format!("{context}%"));
                 }
-                let mut left = vec![Span::styled(format!("    {}", segments.join(" · ")), dim)];
+                let prefix = format!("    {id}");
+                let mut left = vec![Span::styled(prefix.clone(), dim)];
+                if !remaining.is_empty() {
+                    left.push(Span::styled(format!(" · {}", remaining.join(" · ")), dim));
+                }
                 if let Some(wait) = wait {
                     left.push(Span::styled(format!(" · {wait}"), style(Role::Attention)));
                 }
@@ -347,6 +415,7 @@ fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
                     spot: Some(Spot::Entry(*key)),
                     stop: false,
                     plus: None,
+                    reserved: width(&prefix),
                 });
                 continue;
             }
@@ -365,8 +434,10 @@ fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
             } => {
                 row.spot = Some(Spot::Entry(*key));
                 row.stop = *stop;
-                row.left
-                    .push(Span::styled(format!("   {glyph} {name}"), dim));
+                row.left = vec![
+                    Span::styled(format!("   {glyph} "), dim),
+                    Span::styled(name.clone(), dim),
+                ];
                 let mut segments = vec![id.clone()];
                 if let Some(turns) = turns {
                     segments.push(crate::format::count(*turns, "turn", "turns"));
@@ -438,12 +509,16 @@ struct BuiltHomeLine {
 /// The built-in list row's aligned and cut spans, and its copyable text.
 fn home_row_line(row: &ListRow, width: u16) -> BuiltHomeLine {
     let body = width.saturating_sub(if row.stop { 2 } else { 0 });
-    let right_width = to_u16(Line::from(row.right.clone()).width()).min(body);
-    let left_width = body.saturating_sub(right_width);
-    let mut spans = cut_home_spans(&row.left, left_width);
+    let gap_width = if row.right.is_empty() { 0 } else { 2.min(body) };
+    let right_width =
+        to_u16(Line::from(row.right.clone()).width()).min(body.saturating_sub(gap_width));
+    let left_width = body.saturating_sub(right_width.saturating_add(gap_width));
+    let mut spans = cut_home_prose_spans(&row.left, left_width, row.reserved);
     let left_text: String = spans.iter().map(|span| span.content.as_ref()).collect();
     let left_used = crate::format::width(&left_text);
-    let gap = usize::from(left_width).saturating_sub(left_used);
+    let gap = usize::from(left_width)
+        .saturating_sub(left_used)
+        .saturating_add(usize::from(gap_width));
     if gap != 0 {
         spans.push(Span::raw(" ".repeat(gap)));
     }
@@ -456,6 +531,28 @@ fn home_row_line(row: &ListRow, width: u16) -> BuiltHomeLine {
     }
     spans.extend(right);
     BuiltHomeLine { spans, text }
+}
+
+fn cut_home_prose_spans(spans: &[Span<'_>], width: u16, mut reserved: usize) -> Vec<Span<'static>> {
+    let mut remaining = usize::from(width);
+    let mut at = 0;
+    let mut kept = Vec::new();
+    while reserved > 0 {
+        let Some(span) = spans.get(at) else {
+            break;
+        };
+        let text = span.content.to_string();
+        let used = crate::format::width(&text);
+        kept.push(Span::styled(text, span.style));
+        reserved = reserved.saturating_sub(used);
+        remaining = remaining.saturating_sub(used);
+        at += 1;
+    }
+    kept.extend(crate::text::cut_prose_spans(
+        spans.get(at..).unwrap_or_default(),
+        remaining,
+    ));
+    kept
 }
 
 /// The home row's spans, cut to `width` without losing their theme roles.
@@ -1092,15 +1189,10 @@ pub(super) fn render(
     token_targets(app, area, &placed, &mut targets);
     let mut bottom = placed.foot;
     crate::view::banner::draw(app, area, buf, &mut bottom);
-    // At 80 columns, keep the mandatory tail and whole leading parts; below it,
-    // preserve the original left-cut path.
-    let trimmed_foot = if area.width >= 80 {
-        match &screen.foot {
-            Foot::Parts { parts, .. } => Some(fit_home_foot(parts, area.width)),
-            Foot::Text(_) => None,
-        }
-    } else {
-        None
+    // Preserve the mandatory footer parts at every width where they fit.
+    let trimmed_foot = match &screen.foot {
+        Foot::Parts { parts, .. } => Some(fit_home_foot(parts, area.width)),
+        Foot::Text(_) => None,
     };
     let fallback_foot = screen.foot.line();
     let foot = trimmed_foot.as_ref().unwrap_or(&fallback_foot);

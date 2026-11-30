@@ -12,6 +12,6 @@ expression: text(&rail(&app))
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ▌ 2 ! NEEDS INPUT                  16s
 ▌ fix flaky lock test
-▌ question: which branch do I rebase o
+▌ question: which branch do I rebase…
 ▌ $1.35 ▆▆▆░░░░░░░░░░░░░░░░░░░░░░░ 12%
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
