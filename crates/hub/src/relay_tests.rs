@@ -6684,3 +6684,208 @@ fn a_history_window_ignores_lines_past_to() {
     drop(relays);
     drop(held);
 }
+
+#[cfg(test)]
+mod shell_parent_refusal_tests {
+    use std::collections::HashMap;
+
+    use serde_json::json;
+
+    const TARGET: support::peer::Pid = support::peer::Pid(50);
+    const KEEPER: support::peer::Pid = support::peer::Pid(40);
+    const SHELL: support::peer::Pid = support::peer::Pid(30);
+    const PEER: support::peer::Pid = support::peer::Pid(20);
+    const HOST: support::peer::Pid = support::peer::Pid(10);
+    const INIT: support::peer::Pid = support::peer::Pid(1);
+    const OWNED: &str = "s_0123456789abcdef";
+
+    #[derive(Default)]
+    struct Script {
+        parents: HashMap<support::peer::Pid, support::peer::Pid>,
+        euids: HashMap<support::peer::Pid, support::peer::EffectiveUid>,
+        argvs: HashMap<support::peer::Pid, Vec<Vec<u8>>>,
+    }
+
+    impl support::peer::ProcessRead for Script {
+        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            Ok(support::peer::EffectiveUid(1000))
+        }
+
+        fn euid(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            self.euids
+                .get(&pid)
+                .copied()
+                .ok_or(support::peer::ReadError::Unreadable { pid, what: "euid" })
+        }
+
+        fn parent(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::Pid, support::peer::ReadError> {
+            self.parents
+                .get(&pid)
+                .copied()
+                .ok_or(support::peer::ReadError::Unreadable {
+                    pid,
+                    what: "parent",
+                })
+        }
+
+        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
+            self.argvs
+                .get(&pid)
+                .cloned()
+                .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
+        }
+    }
+
+    fn session_argv() -> Vec<Vec<u8>> {
+        ["/path/fiber", "session", "--id=s_0123456789abcdef"]
+            .iter()
+            .map(|part| part.as_bytes().to_vec())
+            .collect()
+    }
+
+    fn build(
+        parents: &[(support::peer::Pid, support::peer::Pid)],
+        keeper: Option<support::peer::Pid>,
+        shell: Option<support::peer::Pid>,
+    ) -> Script {
+        let mut script = Script::default();
+        for (child, parent) in parents {
+            script.parents.insert(*child, *parent);
+            script
+                .euids
+                .insert(*child, support::peer::EffectiveUid(1000));
+            script
+                .euids
+                .insert(*parent, support::peer::EffectiveUid(1000));
+            script.argvs.insert(*parent, vec![b"/bin/sh".to_vec()]);
+        }
+        script.parents.insert(INIT, support::peer::Pid(0));
+        script.euids.insert(INIT, support::peer::EffectiveUid(0));
+        script.argvs.insert(INIT, vec![b"/sbin/init".to_vec()]);
+        script.argvs.insert(HOST, session_argv());
+        script.argvs.insert(PEER, session_argv());
+        if let Some(pid) = keeper {
+            script
+                .argvs
+                .insert(pid, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]);
+        }
+        if let Some(pid) = shell {
+            script.argvs.insert(pid, vec![b"/bin/sh".to_vec()]);
+        }
+        script
+    }
+
+    fn local(peer: support::peer::Pid) -> crate::connection::Attribution {
+        crate::connection::Attribution::Local {
+            peer_pid: peer,
+            session_process_pids: vec![peer, PEER, HOST],
+        }
+    }
+
+    fn refusal(
+        attribution: &crate::connection::Attribution,
+        script: &Script,
+    ) -> Option<crate::connection::Refused> {
+        crate::relay::session_command_refusal(
+            attribution,
+            json!({"id":"c_1", "command":"steer", "args":{}})
+                .as_object()
+                .unwrap(),
+            &contract::SessionId(OWNED.to_owned()),
+            crate::relay::RelayTarget::Live { pid: TARGET },
+            script,
+        )
+    }
+
+    #[test]
+    fn shell_direct_parent_is_refused() {
+        let script = build(
+            &[(TARGET, SHELL), (SHELL, PEER), (PEER, HOST), (HOST, INIT)],
+            None,
+            Some(SHELL),
+        );
+        let denied = refusal(&local(SHELL), &script).expect("a shell parent is not exempt");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn a_process_cannot_forge_the_keeper_parent_exemption_for_itself() {
+        let script = build(
+            &[
+                (TARGET, KEEPER),
+                (KEEPER, SHELL),
+                (SHELL, PEER),
+                (PEER, HOST),
+                (HOST, INIT),
+            ],
+            Some(KEEPER),
+            Some(SHELL),
+        );
+        let denied = refusal(&local(KEEPER), &script)
+            .expect("a keeper argv match alone is not an exemption");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn a_keeper_below_a_shell_does_not_exempt_the_session_grandparent() {
+        let script = build(
+            &[
+                (TARGET, KEEPER),
+                (KEEPER, SHELL),
+                (SHELL, PEER),
+                (PEER, HOST),
+                (HOST, INIT),
+            ],
+            Some(KEEPER),
+            Some(SHELL),
+        );
+        let denied =
+            refusal(&local(PEER), &script).expect("the keeper parent is the shell, not the peer");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn the_session_parent_reaches_a_keeper_child() {
+        let script = build(
+            &[(TARGET, KEEPER), (KEEPER, PEER), (PEER, HOST), (HOST, INIT)],
+            Some(KEEPER),
+            None,
+        );
+        assert!(
+            refusal(&local(PEER), &script).is_none(),
+            "the live owner reaches its delegate"
+        );
+    }
+
+    #[test]
+    fn incomplete_caller_may_use_only_the_keeper_grandparent_exception() {
+        let script = build(
+            &[(TARGET, KEEPER), (KEEPER, PEER), (PEER, HOST), (HOST, INIT)],
+            Some(KEEPER),
+            None,
+        );
+        let valid = crate::connection::Attribution::Incomplete {
+            peer_pid: Some(PEER),
+            pid: Some(SHELL),
+            peer_error: None,
+        };
+        assert!(
+            refusal(&valid, &script).is_none(),
+            "the fully read keeper chain admits the known peer"
+        );
+        let bare = build(&[(TARGET, PEER), (PEER, HOST), (HOST, INIT)], None, None);
+        let invalid = crate::connection::Attribution::Incomplete {
+            peer_pid: Some(PEER),
+            pid: Some(SHELL),
+            peer_error: None,
+        };
+        let denied = refusal(&invalid, &bare).expect("an incomplete bare parent is refused");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+}

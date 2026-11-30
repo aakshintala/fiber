@@ -450,8 +450,8 @@ mod refusal_tests {
         }
     }
 
-    /// The target's readable walk with the peer as its kernel parent: the
-    /// direct-parent exception admits every command but an approval answer.
+    /// The target's direct parent is the peer, but a bare shell parent
+    /// does not satisfy the keeper parent-of-parent exception.
     fn parent_target() -> Script {
         let own = ::support::peer::Pid(std::process::id());
         Script {
@@ -696,7 +696,7 @@ mod refusal_tests {
     }
 
     #[test]
-    fn the_direct_parent_reaches_despite_an_incomplete_walk() {
+    fn the_direct_parent_is_refused_despite_an_incomplete_walk() {
         reset();
         let opened = super::support::Opened::open(Vec::new());
         let gate = Arc::clone(&opened.session.gate);
@@ -708,13 +708,11 @@ mod refusal_tests {
         };
         let (mut conn, rx) = attributed(&gate, attribution);
         crate::client::dispatch(&mut conn, steered("c_1"), "steer");
-        // The exception allowed the steer: without a running loop the idle
-        // inbox ends delivery `Closing`, never `from_session`.
         let answer = Deadline::after(super::support::DEADLINE)
             .recv(&rx)
-            .expect("delivery ends the command");
+            .expect("the refusal is answered");
         let rejection = rejected(answer);
-        assert_eq!(rejection.code, ErrorCode::Closing);
+        assert_eq!(rejection.code, ErrorCode::FromSession);
         super::support::close_within(opened.session, opened.log);
     }
 
