@@ -1889,6 +1889,21 @@ fn feedback_sends_the_description_and_lands_path_plus_link() {
 }
 
 #[test]
+fn feedback_success_opens_feedback_overlay() {
+    let mut app = attached();
+    app.set_feedback(Some(feedback_writer(feedback_done())));
+    app.on_feedback(Ok(feedback_done()));
+    let screen = screen_text(&app);
+    assert!(screen.contains("Feedback"), "{screen}");
+    assert!(screen.contains("Wrote /w/fiber-feedback-7.md"), "{screen}");
+    assert!(
+        screen.contains("Open this link to file the issue:"),
+        "{screen}"
+    );
+    assert!(screen.contains("y copy link · Esc close"), "{screen}");
+}
+
+#[test]
 fn feedback_failure_keeps_the_draft_with_the_error() {
     let mut app = attached();
     app.set_feedback(Some(feedback_writer(feedback_done())));
