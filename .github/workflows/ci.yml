@@ -350,19 +350,21 @@ jobs:
       - name: Install fish
         if: runner.os == 'macOS'
         run: brew install fish
-      - name: Key the Part 1 binary cache
+      - &older-key
+        name: Key the Part 1 binary cache
         id: older-key
-        if: runner.os == 'Linux' && contains(format(' {0} ', needs.select.outputs.packages), ' main ')
         run: |
-          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | sha256sum | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
-      - name: Restore the Part 1 binary
+          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+      - &older-restore
+        name: Restore the Part 1 binary
         id: older-cache
         if: steps.older-key.outcome == 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/older-bin/fiber
           key: ${{ steps.older-key.outputs.key }}
-      - name: Build Part 1 binary for cross-version test
+      - &older-build
+        name: Build Part 1 binary for cross-version test
         if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
         run: |
           git worktree add --detach "$RUNNER_TEMP/older-source" ad0aa27eff8521eed48565b298ad7d1db611fdf9
@@ -370,13 +372,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/older-bin"
           cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
           git worktree remove "$RUNNER_TEMP/older-source"
-      - name: Save the Part 1 binary
+      - &older-save
+        name: Save the Part 1 binary
         if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/older-bin/fiber
           key: ${{ steps.older-key.outputs.key }}
-      - name: Export the Part 1 binary
+      - &older-export
+        name: Export the Part 1 binary
         if: steps.older-key.outcome == 'success'
         run: |
           test -x "$RUNNER_TEMP/older-bin/fiber"
@@ -875,6 +879,11 @@ jobs:
       - *shell-debs-key
       - *shell-debs-restore
       - *install-shells
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - name: Find the touched tests
         id: plan
         env:
@@ -1329,6 +1338,11 @@ jobs:
       - *shell-debs-restore
       - *install-shells
       - *shell-debs-save
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - name: cargo mutants --in-diff
         run: |
           git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
@@ -1425,6 +1439,11 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-nextest
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - id: red
         run: scripts/bug-red --report "$BASE" "$HEAD_SHA"
 
@@ -1449,6 +1468,11 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-nextest
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - id: red
         run: scripts/bug-red --report "$BASE" "$HEAD_SHA"
 
