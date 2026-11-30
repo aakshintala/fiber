@@ -445,3 +445,8 @@ crates/bench/examples/bench/keeper_tests.rs	fiber-5126	plan	2026-11-30T23:11:04Z
 xtask/src/bench/judge.rs	fiber-5126	plan	2026-11-30T23:11:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/bench_tests.rs	fiber-5126	plan	2026-11-30T23:11:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/performance.md	fiber-5126	plan	2026-11-30T23:11:04Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/contract/Cargo.toml	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/picture/Cargo.toml	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+Cargo.lock	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/architecture.md	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/adr/0002-module-boundaries-are-crate-boundaries.md	fiber-5134	plan	2026-11-30T23:24:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
