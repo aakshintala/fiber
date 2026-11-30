@@ -56,10 +56,6 @@ crates/main/tests/hub_daemon/stop_cross_version.rs	fiber-4481	plan	2026-11-29T09
 crates/tui/src/configure.rs	fiber-4796	plan	2026-11-29T09:18:17Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/tui/src/configure_fake.rs	fiber-4796	plan	2026-11-29T09:18:17Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/config/src/keys.rs	fiber-4796	plan	2026-11-29T09:18:17Z	roundhouse-7010-plus-1:/home/aakshintala	
-research/site-prototype/fiber-tui.png	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
-research/site-prototype/index.html	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
-research/site-prototype/style.css	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
-research/site-prototype/README.md	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/doors/src/client.rs	fiber-4993	plan	2026-11-30T09:52:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/src/client_tests.rs	fiber-4993	plan	2026-11-30T09:52:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/permissions.md	fiber-4993	plan	2026-11-30T09:57:49Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
