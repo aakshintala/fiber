@@ -2110,6 +2110,16 @@ fn feedback_esc_closes_only_the_overlay() {
 }
 
 #[test]
+fn feedback_other_keys_leave_the_draft_untouched() {
+    let mut app = attached();
+    type_text(&mut app, "keep this draft");
+    app.on_feedback(Ok(feedback_done()));
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.draft(), "keep this draft");
+    assert!(app.feedback_overlay_open());
+}
+
+#[test]
 fn feedback_clicking_close_dismisses_it() {
     let mut app = attached();
     app.on_feedback(Ok(feedback_done()));

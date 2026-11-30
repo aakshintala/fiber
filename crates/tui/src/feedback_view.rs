@@ -119,7 +119,7 @@ impl App {
     }
 
     /// Handles the feedback overlay's keys. Ctrl+C remains global; all
-    /// other unlisted keys are consumed without changing the draft.
+    /// other keys are consumed without changing the draft.
     pub(crate) fn feedback_overlay_key(&mut self, key: &Key) -> Option<Effect> {
         match key {
             Key::Char('y') => self
@@ -131,7 +131,32 @@ impl App {
                 Some(Effect::None)
             }
             Key::CtrlC => None,
-            _ => Some(Effect::None),
+            Key::Char(_)
+            | Key::Backspace
+            | Key::Enter
+            | Key::CtrlO
+            | Key::PageUp
+            | Key::PageDown
+            | Key::End
+            | Key::Up
+            | Key::Down
+            | Key::AltA
+            | Key::Tab
+            | Key::BackTab
+            | Key::F1
+            | Key::CtrlG
+            | Key::CtrlR
+            | Key::CtrlF
+            | Key::AltUp
+            | Key::AltDown
+            | Key::ShiftUp
+            | Key::ShiftDown
+            | Key::AltX
+            | Key::AltP
+            | Key::AltR
+            | Key::AltDigit(_)
+            | Key::CtrlV
+            | Key::CtrlL => Some(Effect::None),
         }
     }
 }
@@ -141,6 +166,6 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     let Some(feedback) = app.feedback_overlay.as_ref() else {
         return Rect::default();
     };
-    let inner = usize::from(overlay::question_inner(area.width));
+    let inner = overlay::question_inner(area.width);
     overlay::draw(buf, area, &feedback.frame(inner), Place::Centre, targets)
 }
