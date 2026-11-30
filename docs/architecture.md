@@ -81,7 +81,8 @@ extension talks to `contract`, not to `loop`.
 
 `support` depends on nothing in the workspace, and every crate may depend on
 it; the rules below leave it out because it holds no domain knowledge.
-`contract` depends on nothing and everything but `picture` depends on it.
+`contract` depends on `support` (and on `fakes` only for tests), and
+everything but `picture` depends on it.
 `picture` depends on nothing in the workspace. `config`
 depends only on `contract`. `diag` depends only on `contract`. `log` depends
 on `contract` and `diag`. `provider`, `tools`, `mcp`, `jobs` and
@@ -166,7 +167,7 @@ comment. The rationale is
 [Module boundaries are crate boundaries](adr/0002-module-boundaries-are-crate-boundaries.md);
 the measurements are on
 [issue #7](https://github.com/aakshintala/fiber/issues/7#issuecomment-5756970986).
-This is why `contract` depends on nothing: a cycle between crates is a
+This is why `contract` depends only on `support`: a cycle between crates is a
 build failure, so the module holding the shared types has to sit at the
 bottom.
 

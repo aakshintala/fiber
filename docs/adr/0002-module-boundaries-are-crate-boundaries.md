@@ -38,7 +38,8 @@ with one crate per module, ten crates, so that every call rule in
   `loop` is not in its manifest, so the rules on `docs/architecture.md`
   need no lint and no reviewer to hold.
 - A circular dependency becomes a build failure rather than a design smell,
-  which is why `contract` depends on nothing and everything depends on it.
+  which is why `contract` depends only on `support` and everything but
+  `picture` depends on it.
 - CI job scoping comes from the dependency graph rather than a maintained
   path classifier. `cargo test -p` and `cargo check -p` are real
   compile-scope knobs. A path classifier is still needed for anything finer
