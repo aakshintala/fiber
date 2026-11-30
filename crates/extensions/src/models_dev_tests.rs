@@ -241,3 +241,43 @@ fn large_catalogue_read_count_is_buffered() {
     assert!(count <= bound, "read calls {count} exceeded bound {bound}");
 }
 
+#[test]
+fn large_cached_catalogue_admission_finishes_before_start_deadline() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = fakes::TempDir::new("fiber-models-dev-large-admission");
+    let home = root.path().join("home");
+    let extension_dir = root.path().join("extension");
+    std::fs::create_dir_all(extension_dir.join("providers")).unwrap();
+    std::fs::write(
+        extension_dir.join("providers/fake.json"),
+        r#"{"models_dev":{"source":"fake"},"models":[]}"#,
+    )
+    .unwrap();
+
+    let padding = "x".repeat(4 * 1024 * 1024);
+    let catalog = format!(
+        r#"{{"fake":{{"m":{{"modalities":{{"output":["text"]}},"tool_call":true}}}},"other":{{"padding":"{padding}"}}}}"#
+    );
+    config::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    let model = serde_json::from_value(json!({
+        "id": "m", "protocol": "openai-responses", "base_url": "https://example.test"
+    }))
+    .unwrap();
+
+    let (done, result) = mpsc::channel();
+    std::thread::spawn(move || {
+        let admitted = super::merge_admission(&home, &extension_dir, "fake", vec![model], true);
+        let _sent = done.send(admitted);
+    });
+    let admitted = fakes::Deadline::after(Duration::from_secs(30))
+        .recv(&result)
+        .expect("provider admission to finish within START_DEADLINE");
+    assert_eq!(
+        admitted.len(),
+        1,
+        "the cached catalogue model remains admitted"
+    );
+    assert_eq!(admitted[0].id, "m");
+}
