@@ -2009,6 +2009,7 @@ fn feedback_fallback_notice_tells_the_person_to_attach_the_file() {
     assert!(app.draft().is_empty());
     let screen = screen_text(&app);
     let visible = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+    // `docs/tui.md`, "Feedback report": the attach instruction is on its own line under the link.
     assert!(
         visible.contains("Wrote /w/fiber-feedback-7.md."),
         "{screen}"
@@ -2036,6 +2037,7 @@ fn feedback_fallback_notice_tells_the_person_to_attach_the_file() {
 
 #[test]
 fn feedback_wraps_full_path_and_link_and_copies_the_complete_link() {
+    // `docs/tui.md`, "Feedback report": the path precedes the prompt and full link, each on subsequent rows.
     let mut app = attached();
     let mut done = feedback_done();
     let path = format!("/w/{}", "report-component-".repeat(6));
@@ -2097,6 +2099,7 @@ fn feedback_success_refreshes_the_open_overlay() {
 
 #[test]
 fn feedback_esc_closes_only_the_overlay() {
+    // `docs/tui.md`, "Feedback report": Esc closes only the overlay.
     let mut app = attached();
     app.notices
         .push(ErrorCode::ExtensionFailed, "Existing notice".to_owned());

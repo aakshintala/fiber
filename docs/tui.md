@@ -2749,7 +2749,9 @@ widening it. Esc goes back to the provider list.
 ### Feedback report
 
 A successful `/feedback` opens a shared-frame overlay titled `Feedback`. A
-second success refreshes the overlay with the latest result. The first line is
+second success refreshes the overlay with the latest result. It stacks above
+Notice and below Picker and ConfigView, and can remain open with ConfigView,
+Picker or Notice. The first line is
 `Wrote {path}.`, followed by `Open this link to file the issue:` and the full
 issue link. Long paths and links wrap across rows while the content fits. The
 footer is `y copy link · Esc close`; `y` copies the complete original link.

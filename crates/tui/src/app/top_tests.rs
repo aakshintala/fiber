@@ -34,7 +34,8 @@ pub(in crate::app) const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 /// offer asserts apart below: see #3000's `overlay integration` ruling
 /// (the offer takes precedence over background questions) for its place
 /// above the delete question and the input box; `docs/tui.md`, "Keys",
-/// "Rules" names the Overlay context but promises no order past that.
+/// "Rules" names the Overlay context. `docs/tui.md`, "Feedback report"
+/// specifies Feedback above Notice and below Picker and ConfigView.
 const ORDER: [Surface; 20] = [
     Surface::Quit,
     Surface::Report,
@@ -424,7 +425,8 @@ fn two_surfaces_list_in_the_declared_order_whichever_opened_first() {
     }
 }
 
-/// The pairs `docs/tui.md` lets co-occur, from the ticket's pair table;
+/// The pairs `docs/tui.md`, "Feedback report" lets co-occur, alongside
+/// the other documented surface pairs, from the ticket's pair table;
 /// the table's pairs with the draft are single surfaces and the panel
 /// hides a tty job, so neither is a pair here. Opening the import
 /// report closes the completion panels, so the report pairs with none.

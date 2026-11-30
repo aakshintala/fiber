@@ -16,6 +16,8 @@ use crate::mouse::{Target, TargetId};
 use crate::view::overlay::{self, Overlay, Place, Row};
 
 const PREFER: u16 = 71;
+// Keep room for the `Wrote ` prefix and final period when wrapping the path.
+const WRITTEN_DECORATION_WIDTH: usize = 7;
 
 /// The successful result displayed until the person closes it.
 #[derive(Debug, Clone)]
@@ -61,7 +63,9 @@ impl Feedback {
 }
 
 fn written_rows(path: &str, inner: usize) -> Vec<Row> {
-    let lines = crate::format::wrap_joined(path, inner.saturating_sub(7).max(1));
+    // debt: one helper is the ceiling; upgrade trigger: login_view's row helper is in-fence.
+    let lines =
+        crate::format::wrap_joined(path, inner.saturating_sub(WRITTEN_DECORATION_WIDTH).max(1));
     let line_count = lines.len();
     let mut rows = Vec::with_capacity(line_count);
     for (at, (line, join)) in lines.into_iter().enumerate() {
