@@ -509,7 +509,7 @@ fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
     let mut hidden: Vec<String> = Vec::new();
     let mut out = Vec::new();
     for name in saved {
-        if seen.contains(&name) {
+        if seen.contains(name) {
             continue;
         }
         seen.push(name.clone());
@@ -2688,7 +2688,10 @@ impl Settings {
             let Some(at) = candidate.iter().position(|name| name == &row.name) else {
                 return;
             };
-            candidate[at] = format!("-{}", row.name);
+            let Some(slot) = candidate.get_mut(at) else {
+                return;
+            };
+            *slot = format!("-{}", row.name);
         } else {
             candidate.retain(|name| name != &row.name);
         }
