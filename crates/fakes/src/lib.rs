@@ -25,6 +25,7 @@ mod process_extension;
 mod process_group;
 pub mod process_read;
 mod provider_server;
+pub mod pty;
 mod raw_http_server;
 mod record;
 pub mod refused;
