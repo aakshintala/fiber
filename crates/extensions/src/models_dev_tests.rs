@@ -221,10 +221,10 @@ fn large_catalogue_read_count_is_buffered() {
     let path = config::models_dev_cache_file(&home).unwrap();
     let file = std::fs::File::open(path).unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
-    let reader = CountReads {
+    let reader = std::io::BufReader::new(CountReads {
         inner: file,
         reads: Arc::clone(&reads),
-    };
+    });
     let models: Vec<config::ModelData> = serde_json::from_value(json!([
         {"id": "m", "protocol": "openai-responses", "base_url": "https://example.test"}
     ]))
