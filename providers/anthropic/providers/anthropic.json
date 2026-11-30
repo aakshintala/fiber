@@ -174,66 +174,6 @@
     },
     {
       "base_url": "https://api.anthropic.com/v1",
-      "compat": {
-        "thinking_budget": true
-      },
-      "context_window": 200000,
-      "cost": {
-        "cache_read": 0.5,
-        "cache_write": 6.25,
-        "input": 5,
-        "output": 25
-      },
-      "deferred_tools": true,
-      "id": "claude-opus-4-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 64000,
-      "name": "Claude Opus 4.5 (latest)",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high"
-      ],
-      "web_search": "web_search_20250305"
-    },
-    {
-      "base_url": "https://api.anthropic.com/v1",
-      "compat": {
-        "thinking_budget": true
-      },
-      "context_window": 200000,
-      "cost": {
-        "cache_read": 0.5,
-        "cache_write": 6.25,
-        "input": 5,
-        "output": 25
-      },
-      "deferred_tools": true,
-      "id": "claude-opus-4-5-20251101",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 64000,
-      "name": "Claude Opus 4.5",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high"
-      ],
-      "web_search": "web_search_20250305"
-    },
-    {
-      "base_url": "https://api.anthropic.com/v1",
       "context_window": 1000000,
       "cost": {
         "cache_read": 0.5,
@@ -475,16 +415,6 @@
         "web_search"
       ],
       "claude-haiku-5-5": [
-        "deferred_tools",
-        "web_search"
-      ],
-      "claude-opus-4-5": [
-        "compat",
-        "deferred_tools",
-        "web_search"
-      ],
-      "claude-opus-4-5-20251101": [
-        "compat",
         "deferred_tools",
         "web_search"
       ],

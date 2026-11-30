@@ -269,7 +269,6 @@ const OPENAI: Package = Package {
         ("gpt-5.2", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.2-pro", MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.3-codex", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
-        ("gpt-5.3-codex-spark", LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.4", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.4-mini", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.4-nano", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
@@ -293,7 +292,6 @@ const OPENAI: Package = Package {
             OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
-        ("gpt-realtime-2.1", MINIMAL_LOW_MEDIUM_HIGH_XHIGH, None),
         ("o3", LOW_MEDIUM_HIGH, None),
         ("o3-pro", LOW_MEDIUM_HIGH, None),
     ],
@@ -389,7 +387,16 @@ const OPENCODE_GO: Package = Package {
     protocol: ProtocolRule::ByNpm,
     base_url: "https://opencode.ai/zen/go/v1",
     drop_deprecated: true,
-    skip: &[],
+    skip: &[
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "hungerg-free",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "longcat-2.5",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "hy4-flash-free",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "qwen4-max",
+    ],
     only: &[],
     // No overrides: minimax-m2.7 speaks anthropic-messages on this route
     // (raw/go-minimax-m2.7.json 200s every level there, while
@@ -566,6 +573,20 @@ const OPENCODE_ZEN: Package = Package {
         // Go probe
         // (research/opencode-thinking/raw/zen-step-5-preview-free.json).
         "step-5-preview-free",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "gemini-4-neon",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "gpt-6.2-astra",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "gpt-6.2-sol",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "hy4-flash-free",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "kimi-k3.1-pro",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "seaglass-alpha-free",
+        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        "tidepool-alpha-free",
     ],
     only: &[],
     protocol_overrides: &[],
@@ -745,6 +766,8 @@ const OPENCODE_ZEN: Package = Package {
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/zen-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // Carries the inherited openai row over unchanged (#5098, RULING-5098-1).
+        ("gpt-5.3-codex-spark", LOW_MEDIUM_HIGH_XHIGH, None),
     ],
 };
 
