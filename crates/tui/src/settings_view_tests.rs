@@ -3100,6 +3100,114 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
     assert_eq!(text, frame.footer);
 }
 
+/// The checklist over `fake`'s `tui.panel.cards` row, opened with Enter.
+fn cards_settings(fake: &Fake) -> Settings {
+    let mut settings = at(fake, "tui.panel.cards");
+    one(&mut settings, fake, Key::Enter);
+    assert!(settings.cards.is_some(), "panel cards opens no checklist");
+    settings
+}
+
+/// A call's context over `fake` at `width` by `height`, with the two
+/// widgets the checklist tests list.
+fn widgets_ctx(fake: &Fake, width: usize, height: usize) -> Ctx<'_> {
+    Ctx {
+        seam: fake,
+        workspace: Path::new("/w"),
+        canonical_workspace: None,
+        home: None,
+        widgets: vec![
+            ("one".to_owned(), "tasks".to_owned()),
+            ("two".to_owned(), "list".to_owned()),
+        ],
+        height,
+        width,
+        usage: None,
+    }
+}
+
+#[test]
+fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let settings = cards_settings(&fake);
+    // The top row is the key's label with `Esc back` at its right, and
+    // the shared `Esc returns` gives way (`docs/tui.md`, "Swapped
+    // views").
+    expect(
+        &drawn(&settings, None, 80, 24),
+        r#"
+| Panel cards                                                            Esc back
+|› [x] session
+|  [ ] changed_files
+|  [ ] delegates
+|  [ ] jobs
+|  [ ] quota
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|Enter/Space tick · ⌥↑⌥↓ move
+"#,
+    );
+}
+
+#[test]
+fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session","delegates","changed_files","jobs","quota","one/tasks","two/list"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = at(&fake, "tui.panel.cards");
+    let ctx = widgets_ctx(&fake, 80, 24);
+    settings.key(&Key::Enter, &ctx);
+    assert!(settings.cards.is_some(), "panel cards opens no checklist");
+    // Unticking a listed card saves and lands the focus on its unticked
+    // row, last: the screen then has a saved line and a scrolled body.
+    for _ in 0..4 {
+        settings.key(&Key::Down, &ctx);
+    }
+    settings.key(&Key::Char(' '), &ctx);
+    // At six rows the saved line still shows, and the scrolled body
+    // starts with the last ticked rows (`docs/tui.md`, "Swapped views").
+    expect(
+        &drawn(&settings, None, 80, 6),
+        r#"
+| Panel cards                                                            Esc back
+|  [x] one/tasks
+|  [x] two/list
+|› [ ] quota
+|Saved to global config.
+|Enter/Space tick · ⌥↑⌥↓ move
+"#,
+    );
+}
+
 #[test]
 fn adding_saves_the_whole_list_once_at_the_layer_the_value_comes_from() {
     let fake = Fake::new(vec![on(

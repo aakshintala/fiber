@@ -46,6 +46,39 @@ pub(crate) enum Card {
     Widget(usize),
 }
 
+/// The name a saved entry uses for installed pair `(extension, widget)`:
+/// `"<extension>/<widget>"`. One entry names every pair its form equals,
+/// so when a `/` sits inside an id one entry can name two pairs.
+///
+/// debt: structured card entries, drop the formatted-string match once
+/// `host.widget` rejects `/` in widget ids.
+pub(crate) fn pair_name(extension: &str, widget: &str) -> String {
+    format!("{extension}/{widget}")
+}
+
+/// The installed pairs saved entry `name` stands for, by index: every
+/// pair whose `"<extension>/<widget>"` form `name` equals, in arrival
+/// order.
+pub(crate) fn named_pairs<E: AsRef<str>, W: AsRef<str>>(
+    name: &str,
+    widgets: &[(E, W)],
+) -> Vec<usize> {
+    widgets
+        .iter()
+        .enumerate()
+        .filter(|(_, (extension, widget))| pair_name(extension.as_ref(), widget.as_ref()) == name)
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// Whether saved entry `name` hides an installed widget: it starts with
+/// `-` and the rest names an installed pair's
+/// `"<extension>/<widget>"` form.
+pub(crate) fn hides_pair<E: AsRef<str>, W: AsRef<str>>(name: &str, widgets: &[(E, W)]) -> bool {
+    name.strip_prefix('-')
+        .is_some_and(|target| !named_pairs(target, widgets).is_empty())
+}
+
 /// The cards the panel draws, in order: `list`'s names first, then every
 /// present widget the list does not name, in arrival order. A name that
 /// places no card places nothing, and a card placed once is not placed
@@ -53,24 +86,15 @@ pub(crate) enum Card {
 /// widget hides it while the entry stays to keep it hidden on reinstall.
 /// Pairs, not formatted strings: one entry names every installed pair
 /// whose `"<extension>/<widget>"` form equals it.
-///
-/// debt: structured card entries, drop the formatted-string match once
-/// `host.widget` rejects `/` in widget ids.
 pub(crate) fn cards(list: &[String], widgets: &[(&str, &str)]) -> Vec<Card> {
-    let placed = |name: &str| {
-        widgets
-            .iter()
-            .enumerate()
-            .filter(|(_, (extension, widget))| format!("{extension}/{widget}") == name)
-            .map(|(at, _)| at)
-            .collect::<Vec<_>>()
-    };
-    let hidden = |at: usize| {
-        widgets.get(at).is_some_and(|(extension, widget)| {
-            list.iter()
-                .any(|name| *name == format!("-{extension}/{widget}"))
-        })
-    };
+    // The installed pairs a `-` entry hides, by index: one entry names
+    // every pair its form equals, so a hidden pair stays hidden on
+    // reinstall.
+    let hidden: Vec<usize> = list
+        .iter()
+        .filter_map(|name| name.strip_prefix('-'))
+        .flat_map(|target| named_pairs(target, widgets))
+        .collect();
     let mut out = Vec::new();
     for name in list {
         if name.starts_with('-') {
@@ -96,14 +120,14 @@ pub(crate) fn cards(list: &[String], widgets: &[(&str, &str)]) -> Vec<Card> {
             out.push(Card::Delegates);
             continue;
         }
-        for at in placed(name) {
+        for at in named_pairs(name, widgets) {
             if !out.contains(&Card::Widget(at)) {
                 out.push(Card::Widget(at));
             }
         }
     }
     for (at, _) in widgets.iter().enumerate() {
-        if !out.contains(&Card::Widget(at)) && !hidden(at) {
+        if !out.contains(&Card::Widget(at)) && !hidden.contains(&at) {
             out.push(Card::Widget(at));
         }
     }

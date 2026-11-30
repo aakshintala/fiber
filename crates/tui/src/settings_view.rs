@@ -19,6 +19,7 @@ use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_
 use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
 use crate::text;
 use crate::theme::Role;
+use crate::view::panel::{hides_pair, named_pairs, pair_name};
 
 mod paths_and_origins;
 
@@ -459,37 +460,68 @@ const PANEL_CARDS: &str = "tui.panel.cards";
 const BUILTIN_CARDS: &[&str] = &["session", "changed_files", "delegates", "jobs", "quota"];
 
 /// One row of the panel-cards checklist (`docs/tui.md`, "Swapped views",
-/// `/settings`): the row's label, whether it is ticked, whether it names
-/// a built-in card or an installed widget, and what toggling or moving
-/// the row writes.
+/// `/settings`): the row's label and its kind. Whether the row is ticked
+/// and whether it names a built-in card or an installed widget come from
+/// the kind, so no row can tick an unlisted card or know a missing one
+/// (`docs/code-quality.md`, "Types").
 struct CardRow {
     /// The row's label: the entry as the saved list writes it, or
     /// `"<extension>/<widget>"` for a widget the list neither names
     /// nor hides.
     name: String,
-    ticked: bool,
-    known: bool,
+    kind: RowKind,
+}
+
+/// What a checklist row stands for: four mutually exclusive kinds
+/// (`docs/code-quality.md`, "Types").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowKind {
+    /// A saved entry, shown ticked.
+    Saved { pair: bool, known: bool },
+    /// A built-in card the list does not name, shown unticked.
+    UnlistedCard,
+    /// An installed widget the list neither names nor hides, shown
+    /// ticked.
+    UnlistedWidget,
+    /// A `-` entry, shown unticked.
+    Hidden { known: bool },
+}
+
+impl CardRow {
+    /// Whether the row is ticked: a saved entry or an unlisted widget.
+    fn ticked(&self) -> bool {
+        matches!(self.kind, RowKind::Saved { .. } | RowKind::UnlistedWidget)
+    }
+
+    /// Whether the row names a built-in card or an installed widget:
+    /// anything else draws dim with "(not installed)" after it.
+    fn known(&self) -> bool {
+        match self.kind {
+            RowKind::Saved { known, .. } | RowKind::Hidden { known } => known,
+            RowKind::UnlistedCard | RowKind::UnlistedWidget => true,
+        }
+    }
+
     /// Whether the row stands for installed widget pairs: a named pair,
     /// or a widget the list neither names nor hides.
-    pair: bool,
+    fn pair(&self) -> bool {
+        match self.kind {
+            RowKind::Saved { pair, .. } => pair,
+            RowKind::UnlistedWidget => true,
+            RowKind::UnlistedCard | RowKind::Hidden { .. } => false,
+        }
+    }
+
     /// Whether the row stands for a saved entry, rather than an
     /// unlisted card or widget.
-    listed: bool,
-}
+    fn listed(&self) -> bool {
+        matches!(self.kind, RowKind::Saved { .. } | RowKind::Hidden { .. })
+    }
 
-/// Whether `name` matches an installed pair's
-/// `"<extension>/<widget>"` form.
-fn pairs_named(name: &str, widgets: &[(String, String)]) -> bool {
-    widgets
-        .iter()
-        .any(|(extension, widget)| format!("{extension}/{widget}") == name)
-}
-
-/// Whether `name` hides a widget: it starts with `-` and the rest
-/// matches an installed pair's `"<extension>/<widget>"` form.
-fn hides_pair(name: &str, widgets: &[(String, String)]) -> bool {
-    name.strip_prefix('-')
-        .is_some_and(|target| pairs_named(target, widgets))
+    /// Whether the row is a `-` entry hiding an installed widget.
+    fn hidden(&self) -> bool {
+        matches!(self.kind, RowKind::Hidden { .. })
+    }
 }
 
 /// The checklist's rows: the saved entries in order, each once at its
@@ -500,10 +532,7 @@ fn hides_pair(name: &str, widgets: &[(String, String)]) -> bool {
 /// neither a built-in card nor an installed widget shows ticked, dim
 /// with "(not installed)" after it. Rows are keyed by (extension,
 /// widget) pair, displayed as `"extension/widget"`: one config entry
-/// names every pair its form equals.
-///
-/// debt: structured card entries, drop the formatted-string match once
-/// `host.widget` rejects `/` in widget ids.
+/// names every pair its form equals (`crate::view::panel::named_pairs`).
 fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
     let mut seen: Vec<String> = Vec::new();
     let mut hidden: Vec<String> = Vec::new();
@@ -517,13 +546,13 @@ fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
             hidden.push(name.clone());
             continue;
         }
-        let pair = pairs_named(name, widgets);
+        let pair = !named_pairs(name, widgets).is_empty();
         out.push(CardRow {
             name: name.clone(),
-            ticked: true,
-            known: BUILTIN_CARDS.contains(&name.as_str()) || pair,
-            pair,
-            listed: true,
+            kind: RowKind::Saved {
+                known: BUILTIN_CARDS.contains(&name.as_str()) || pair,
+                pair,
+            },
         });
     }
     for builtin in BUILTIN_CARDS {
@@ -533,35 +562,28 @@ fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
         if !named {
             out.push(CardRow {
                 name: (*builtin).to_owned(),
-                ticked: false,
-                known: true,
-                pair: false,
-                listed: false,
+                kind: RowKind::UnlistedCard,
             });
         }
     }
     for (extension, widget) in widgets {
-        let name = format!("{extension}/{widget}");
+        let name = pair_name(extension, widget);
         let named = seen
             .iter()
             .any(|known| *known == name || *known == format!("-{name}"));
         if !named {
             out.push(CardRow {
                 name,
-                ticked: true,
-                known: true,
-                pair: true,
-                listed: false,
+                kind: RowKind::UnlistedWidget,
             });
         }
     }
     for name in hidden {
         out.push(CardRow {
             name: name.clone(),
-            ticked: false,
-            known: hides_pair(&name, widgets),
-            pair: false,
-            listed: true,
+            kind: RowKind::Hidden {
+                known: hides_pair(&name, widgets),
+            },
         });
     }
     out
@@ -2674,17 +2696,17 @@ impl Settings {
             return;
         };
         let mut candidate = deduped(&cards.saved);
-        if !row.listed {
+        if !row.listed() {
             // An unlisted card joins the list; an unlisted widget hides
             // behind a `-` entry.
-            candidate.push(if row.pair {
+            candidate.push(if row.pair() {
                 format!("-{}", row.name)
             } else {
                 row.name.clone()
             });
-        } else if row.name.starts_with('-') {
+        } else if row.hidden() {
             candidate.retain(|name| name != &row.name);
-        } else if row.pair {
+        } else if row.pair() {
             let Some(at) = candidate.iter().position(|name| name == &row.name) else {
                 return;
             };
@@ -2712,8 +2734,11 @@ impl Settings {
     /// nothing moves and nothing saves: an unticked entry is not in the
     /// saved list, so a move would be undone the next time the page
     /// opens. On a widget the list does not name, the move writes its
-    /// name into the list at the new place, so it then moves like any
-    /// listed entry.
+    /// name into the list at the target row's own slot: past a listed
+    /// row, before it going up and after it going down; past another
+    /// unnamed widget, the two enter the list swapped; past anything
+    /// else, at the end of the ticked run. Either way the widget then
+    /// moves like any listed entry.
     fn cards_move(&mut self, down: bool, ctx: &Ctx<'_>) {
         let Some(cards) = self.cards.as_ref() else {
             return;
@@ -2734,17 +2759,17 @@ impl Settings {
         if rows.get(to).is_none() {
             return;
         }
-        if !row.ticked {
+        if !row.ticked() {
             return;
         }
-        if !row.listed {
-            self.cards_list_at(&row.name, to, ctx);
+        if !row.listed() {
+            self.cards_list_at(&row.name, to, down, ctx);
             return;
         }
         let Some(next) = rows.get(to) else {
             return;
         };
-        if !next.ticked || !next.listed {
+        if !next.ticked() || !next.listed() {
             return;
         }
         let mut candidate = deduped(&cards.saved);
@@ -2762,28 +2787,48 @@ impl Settings {
     }
 
     /// Writes unlisted widget `name` into the list at display row `to`'s
-    /// listed place, and saves: the target's listed predecessors are the
-    /// ticked run's first rows, so the name lands after that many saved
-    /// entries. The widget then moves like any listed entry.
-    fn cards_list_at(&mut self, name: &str, to: usize, ctx: &Ctx<'_>) {
+    /// own slot, and saves. Past a listed ticked row, the name goes
+    /// before it going up and after it going down; past another unnamed
+    /// widget, both names enter the list swapped, so the two change order
+    /// by one place in the ticked order. Past anything else, the name
+    /// joins the end of the ticked run, ahead of any `-` entries. The
+    /// widget then moves like any listed entry.
+    fn cards_list_at(&mut self, name: &str, to: usize, down: bool, ctx: &Ctx<'_>) {
         let Some(cards) = self.cards.as_ref() else {
             return;
         };
         let rows = card_rows(&cards.saved, &cards.widgets);
-        let ticked = rows.iter().take_while(|row| row.ticked).count();
         let mut candidate = deduped(&cards.saved);
-        let mut seen = 0;
-        let mut at = candidate.len();
-        for (index, entry) in candidate.iter().enumerate() {
-            if seen == to.min(ticked) {
-                at = index;
-                break;
-            }
-            if !entry.starts_with('-') {
-                seen = seen.saturating_add(1);
-            }
+        // The end of the ticked run: past any `-` entries, which draw
+        // last whatever the list says.
+        let end = candidate
+            .iter()
+            .position(|entry| entry.starts_with('-'))
+            .unwrap_or(candidate.len());
+        let target = rows.get(to);
+        // The target row's own slot in the saved list, when the target
+        // is a listed ticked row.
+        let slot = target
+            .filter(|row| row.listed() && row.ticked())
+            .and_then(|row| candidate.iter().position(|entry| entry == &row.name));
+        if let Some(slot) = slot {
+            candidate.insert(
+                if down { slot.saturating_add(1) } else { slot },
+                name.to_owned(),
+            );
+        } else if let Some(target) = target.filter(|row| !row.listed() && row.ticked()) {
+            // Another unnamed widget: both enter the list, swapped, so
+            // the moved widget changes order by one ticked place.
+            let (first, second) = if down {
+                (target.name.clone(), name.to_owned())
+            } else {
+                (name.to_owned(), target.name.clone())
+            };
+            candidate.insert(end, first);
+            candidate.insert(end.saturating_add(1), second);
+        } else {
+            candidate.insert(end, name.to_owned());
         }
-        candidate.insert(at, name.to_owned());
         let focus = name.to_owned();
         if self.cards_commit(candidate, ctx) {
             self.cards_select(&focus, ctx);
@@ -2898,6 +2943,20 @@ fn footer(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
         spans.push(((*what).to_owned(), Ink::Muted.style()));
     }
     (plain, spans)
+}
+
+/// The panel-cards checklist's top row, rendered locally: the key's
+/// label with `Esc back` at its right (`docs/tui.md`, "Swapped views",
+/// `/settings`). It is the frame's title, padded to the draw width so
+/// the shared top row draws it whole: with no room left, the shared
+/// row's own `Esc returns` gives way, as it does on a narrow screen.
+/// Every other view keeps the shared row.
+fn cards_top_row(label: &str, width: usize) -> String {
+    const ESC: &str = "Esc back";
+    let room = width.saturating_sub(1);
+    let label = text::cut(label, room.saturating_sub(ESC.len() + 1), "…");
+    let pad = room.saturating_sub(text::width(&label) + ESC.len());
+    format!("{label}{}Esc back", " ".repeat(pad))
 }
 
 impl Settings {
@@ -3289,22 +3348,23 @@ impl Settings {
     /// unticked, as on `/scoped-models`. A name that is neither a
     /// built-in card nor an installed widget shows ticked in its place,
     /// dim with "(not installed)" after it. The top row is the key's
-    /// label; Esc goes back to `/settings` with the key's row focused.
+    /// label with `Esc back` at its right; Esc goes back to `/settings`
+    /// with the key's row focused.
     fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
         let rows_data = card_rows(&cards.saved, &cards.widgets);
         let rows = rows_data
             .iter()
             .enumerate()
             .map(|(at, row)| {
-                let mut text = format!("[{}] {}", if row.ticked { 'x' } else { ' ' }, row.name);
-                if !row.known {
+                let mut text = format!("[{}] {}", if row.ticked() { 'x' } else { ' ' }, row.name);
+                if !row.known() {
                     text.push_str(" (not installed)");
                 }
                 let text = text::cut(&text, width.saturating_sub(GUTTER), "…");
                 // The focused row's mark draws in `accent`, bold.
                 let ink = if at == cards.list.selected() {
                     Ink::Bold(Role::Accent)
-                } else if !row.ticked || !row.known {
+                } else if !row.ticked() || !row.known() {
                     Ink::Muted
                 } else {
                     Ink::Plain
@@ -3323,7 +3383,7 @@ impl Settings {
         );
         Frame {
             joins: Vec::new(),
-            title: cards.label.clone(),
+            title: cards_top_row(&cards.label, width),
             command: "/settings".to_owned(),
             rows,
             list,

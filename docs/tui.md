@@ -1245,14 +1245,21 @@ install still running.
       an id one entry can name two pairs. Each row's label is the entry
       as the list writes it. Enter and Space both tick or untick the
       focused row; ⌥↑ and ⌥↓ move a ticked row one place within the
-      ticked rows, and do nothing on an unticked row. A newly ticked
+      ticked rows, and do nothing on an unticked row. On a widget the
+      list does not name, the move writes its name into the list at the
+      target row's own slot: past a listed ticked row, before it going
+      up and after it going down; past another unnamed widget, both
+      names enter the list swapped, so the two change order by one
+      ticked place; past anything else, at the end of the ticked run.
+      A newly ticked
       entry joins the end of the ticked rows. Each change saves the list
       at once, to the layer the value comes from. Tab and Delete do
       nothing inside the checklist. A key set by `-c` for this run is
       read-only, so the checklist does not open on it; a `tui.*` key
       offers only the client's global layer, so the checklist saves
       there. Esc goes back to `/settings` with the key's row focused.
-      The page has no search. The top row is the key's label; the footer
+      The page has no search. The top row is the key's label with
+      "Esc back" at its right; the footer
       is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
       starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
