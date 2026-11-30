@@ -891,9 +891,9 @@ fn serve_from(
 /// carries the kernel peer pid and every session-process pid on its walk,
 /// a remote websocket or port connection carries nothing, and a local
 /// connection whose peer credential or walk could not be read carries what
-/// is known. An incomplete walk keeps a known peer pid so the direct-parent
-/// exception can still be checked; `None` never stands for a remote
-/// connection.
+/// is known. An incomplete walk keeps a known peer pid so the keeper
+/// parent-of-parent exception can be checked; `None` never stands for a
+/// remote connection.
 #[derive(Clone)]
 pub(crate) enum Attribution {
     /// A local connection with its kernel peer pid and matching
