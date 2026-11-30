@@ -879,9 +879,7 @@ re-reads the child's parent once and continues only from a changed parent,
 which proves the child was reparented. When the walk is incomplete — a parent pid cannot
 be read, an effective uid other than PID 1's cannot be read, or this
 account's process's arguments cannot be read — the refusals above still apply, and the rejection message names the
-unreadable pid. The second refusal still admits
-its parent-process exemption on an incomplete caller walk, when the peer pid
-was read and the target session's own parent walk reads fully. A live target
+unreadable pid. The second refusal still admits its keeper exemption on an incomplete caller walk, when the target's direct parent is a keeper whose kernel parent is the peer pid, and the target session's own parent walk reads fully. A bare direct parent gets no exemption on an incomplete walk. A live target
 whose process, parent, or parent walk cannot be read fails the second
 refusal closed: the command is refused naming the target session. A
 synthetic replay of an exited delegate has no target process, so no refusal
