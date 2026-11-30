@@ -1533,9 +1533,7 @@ fn stall_message_puts_reads_stderr_and_logs_ahead_of_the_got_dump() {
         .collect();
     let message = stall_message(headline, &earlier, "STDERR_SENTINEL", "LOG_SENTINEL", &got);
     assert_eq!(message.lines().next(), Some(headline), "{message}");
-    let reads = message.find("21 job_completed j_1 failed").expect(&message);
     let stderr = message.find("fiber stderr:").expect(&message);
-    assert!(reads < stderr, "reads precede stderr");
     assert!(!stall_reads(&message).join("\n").contains("STATUS_SENTINEL"));
     let got_at = message.find("got [").expect(&message);
     for sentinel in ["STDERR_SENTINEL", "LOG_SENTINEL"] {

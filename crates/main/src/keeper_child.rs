@@ -235,8 +235,6 @@ struct Runtime {
     #[cfg(test)]
     hooks: Hooks,
 }
-// A session may die with starts queued or replies unread. Losing its
-// control transport must not bypass the lifeline's crash/shutdown decision.
 fn session_peer_is_live(stream: &UnixStream) -> bool {
     let mut byte = [0];
     match rustix::net::recv(
@@ -250,6 +248,8 @@ fn session_peer_is_live(stream: &UnixStream) -> bool {
     }
 }
 
+// A session may die with starts queued or replies unread. Losing its
+// control transport must not bypass the lifeline's crash/shutdown decision.
 fn disconnected(error: &io::Error) -> bool {
     matches!(
         error.kind(),
