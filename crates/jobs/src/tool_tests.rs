@@ -2512,7 +2512,7 @@ fn group_holds_original_keeps_the_legacy_verdict_without_the_sleep() {
 fn fixture_group() -> GroupFixture {
     let mut command = Command::new("sh");
     command
-        .args(["-c", "sleep 60"])
+        .args(["-c", "sleep 60 & wait"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
