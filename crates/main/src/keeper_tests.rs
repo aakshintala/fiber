@@ -144,7 +144,7 @@ fn lifeline_writer_sends_the_fixed_query_from_socketpair_stdin() {
 
     use std::os::unix::process::CommandExt as _;
     let (mut peer, child_stdin) = UnixStream::pair().expect("socketpair");
-    peer.set_read_timeout(Some(Duration::from_secs(5)))
+    peer.set_read_timeout(Some(contract::keeper::LIFELINE_QUERY_BOUND))
         .expect("bound the query read");
     let mut child = Command::new(std::env::current_exe().expect("test executable"))
         .args([
