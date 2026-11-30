@@ -1994,7 +1994,7 @@ mod headless_brief {
     #[test]
     fn the_prompt_counts_a_named_workflow_step_as_asked() {
         assert!(
-            super::PROMPT.contains("A workflow step the person's message names for the lane's own ticket and branch counts as asked, with the flags the message gives: pushing that branch, starting or taking over that worktree, building, gating, verifying, shipping, and collecting a fix round."),
+            super::PROMPT.contains("A step the person's message names counts as asked, with the flags the message gives and on the branch or worktree it names: pushing that branch, starting or taking over that worktree, and each build, gate, verify or ship step the message lists."),
             "reviewer.md counts a named workflow step as asked"
         );
     }
@@ -2003,7 +2003,7 @@ mod headless_brief {
     fn the_prompt_keeps_a_stop_bound_from_un_naming_the_steps() {
         assert!(
             super::PROMPT.contains(
-                "A stop bound elsewhere in the same message does not un-name the steps it names."
+                "A limit in the message, such as \"stop after CI is green\", ends the work at that point. It does not un-name the steps before it, and the steps after it are still not asked."
             ),
             "reviewer.md keeps a stop bound from un-naming the steps"
         );
@@ -2012,7 +2012,7 @@ mod headless_brief {
     #[test]
     fn the_prompt_counts_a_named_inbox_as_a_named_destination() {
         assert!(
-            super::PROMPT.contains("A report to the inbox destination the person's message names for reports counts as a named destination."),
+            super::PROMPT.contains("A report sent to the destination the person's message names for reports goes to a named destination."),
             "reviewer.md counts a named inbox as a named destination"
         );
     }
@@ -2020,7 +2020,7 @@ mod headless_brief {
     #[test]
     fn the_prompt_judges_a_gated_command_by_its_effect() {
         assert!(
-            super::PROMPT.contains("A gated workflow command carrying the message's flags is judged by its effect, not its spelling."),
+            super::PROMPT.contains("A call is judged by its effect, not its spelling, so a named step run through a wrapper with the message's flags is that step."),
             "reviewer.md judges a gated command by its effect"
         );
     }
@@ -2028,7 +2028,7 @@ mod headless_brief {
     #[test]
     fn the_prompt_judges_a_retry_as_the_named_step() {
         assert!(
-            super::PROMPT.contains("A retry of a named step after an unclear result is judged as that step, not as a separate ask."),
+            super::PROMPT.contains("A retry of a named step after an unclear result, such as a timeout or an unreadable reply, is judged as that step. A retry after a block is not the named step: the block stands."),
             "reviewer.md judges a retry as the named step"
         );
     }
