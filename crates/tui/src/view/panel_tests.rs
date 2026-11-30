@@ -1,6 +1,6 @@
 //! Tests for the panel's card order and widget cards.
 
-use super::{cards, rows};
+use super::{cards, hide_entry, hide_target, hides_pair, is_hide_entry, rows};
 use crate::app::App;
 use crate::home::Launch;
 use crate::link::Line;
@@ -1471,6 +1471,38 @@ fn a_name_listed_twice_places_one_card() {
     assert_eq!(
         cards(&list(&["plan/tasks", "plan/tasks"]), &widgets),
         vec![super::Card::Widget(0)]
+    );
+}
+
+#[test]
+fn hide_target_strips_the_dash_from_hide_entries() {
+    assert_eq!(hide_target("-plan/tasks"), Some("plan/tasks"));
+    assert_eq!(hide_target("plan/tasks"), None);
+    assert_eq!(hide_target("-"), Some(""));
+}
+
+#[test]
+fn hide_entries_round_trip_through_their_target() {
+    assert_eq!(hide_entry("plan/tasks"), "-plan/tasks");
+    assert!(is_hide_entry("-plan/tasks"));
+    assert!(!is_hide_entry("plan/tasks"));
+    assert_eq!(hide_target(&hide_entry("plan/tasks")), Some("plan/tasks"));
+    let widgets = [("plan", "tasks")];
+    assert!(hides_pair("-plan/tasks", &widgets));
+    assert!(!hides_pair("plan/tasks", &widgets));
+    assert!(!hides_pair("-other/list", &widgets));
+}
+
+#[test]
+fn a_hide_entry_keeps_its_widget_off_the_panel() {
+    let widgets = [("plan", "tasks"), ("other", "list")];
+    assert_eq!(
+        cards(&list(&["-plan/tasks"]), &widgets),
+        vec![super::Card::Widget(1)]
+    );
+    assert_eq!(
+        cards(&list(&["session", "-other/list"]), &widgets),
+        vec![super::Card::Session, super::Card::Widget(0)]
     );
 }
 

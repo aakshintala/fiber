@@ -19,7 +19,9 @@ use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_
 use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
 use crate::text;
 use crate::theme::Role;
-use crate::view::panel::{hide_entry, hides_pair, is_hide_entry, named_pairs, pair_name};
+use crate::view::panel::{
+    hide_entry, hide_target, hides_pair, is_hide_entry, named_pairs, pair_name,
+};
 
 mod paths_and_origins;
 
@@ -2719,11 +2721,9 @@ impl Settings {
         }
         // A ticked hide entry stands for its target once the `-` entry
         // is gone; anything else keeps its own row.
-        let focus = if is_hide_entry(&row.name) {
-            row.name.get(1..).map(str::to_owned).unwrap_or_default()
-        } else {
-            row.name.clone()
-        };
+        let focus = hide_target(&row.name)
+            .map(str::to_owned)
+            .unwrap_or_else(|| row.name.clone());
         if self.cards_commit(candidate, ctx) {
             self.cards_select(&focus, ctx);
         }

@@ -75,8 +75,7 @@ pub(crate) fn named_pairs<E: AsRef<str>, W: AsRef<str>>(
 /// `-` and the rest names an installed pair's
 /// `"<extension>/<widget>"` form.
 pub(crate) fn hides_pair<E: AsRef<str>, W: AsRef<str>>(name: &str, widgets: &[(E, W)]) -> bool {
-    name.strip_prefix('-')
-        .is_some_and(|target| !named_pairs(target, widgets).is_empty())
+    hide_target(name).is_some_and(|target| !named_pairs(target, widgets).is_empty())
 }
 
 /// The saved entry that hides widget `name`: `-<name>`.
@@ -87,6 +86,12 @@ pub(crate) fn hide_entry(name: &str) -> String {
 /// Whether saved entry `name` is a hide entry: a leading `-`.
 pub(crate) fn is_hide_entry(name: &str) -> bool {
     name.starts_with('-')
+}
+
+/// The widget name saved hide entry `name` hides: `name` without its
+/// leading `-`, or `None` when `name` is not a hide entry.
+pub(crate) fn hide_target(name: &str) -> Option<&str> {
+    name.strip_prefix('-')
 }
 
 /// The cards the panel draws, in order: `list`'s names first, then every
@@ -102,7 +107,7 @@ pub(crate) fn cards(list: &[String], widgets: &[(&str, &str)]) -> Vec<Card> {
     // reinstall.
     let hidden: Vec<usize> = list
         .iter()
-        .filter_map(|name| name.strip_prefix('-'))
+        .filter_map(|name| hide_target(name))
         .flat_map(|target| named_pairs(target, widgets))
         .collect();
     let mut out = Vec::new();
