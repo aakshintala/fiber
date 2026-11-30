@@ -121,7 +121,7 @@ impl App {
     /// Handles the feedback overlay's keys. Ctrl+C remains global; all
     /// other keys are consumed without changing the draft.
     pub(crate) fn feedback_overlay_key(&mut self, key: &Key) -> Option<Effect> {
-        if self.top_surface() != Surface::Feedback {
+        if self.top_surface() != Surface::Feedback && *key != Key::Esc {
             return None;
         }
 
