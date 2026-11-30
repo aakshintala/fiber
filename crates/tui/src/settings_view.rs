@@ -290,6 +290,10 @@ pub(crate) struct Ctx<'a> {
     pub(crate) workspace: &'a Path,
     pub(crate) canonical_workspace: Option<PathBuf>,
     pub(crate) home: Option<PathBuf>,
+    /// The attached session's widgets as (extension, widget) pairs, in
+    /// arrival order, read from `panel_state()` once when the checklist
+    /// opens; the panel-cards checklist lists them.
+    pub(crate) widgets: Vec<(String, String)>,
     pub(crate) height: usize,
     pub(crate) width: usize,
     pub(crate) usage: Option<u64>,
@@ -446,6 +450,84 @@ struct Page {
     field: Option<PageField>,
 }
 
+/// The key the panel-cards checklist edits.
+const PANEL_CARDS: &str = "tui.panel.cards";
+
+/// The built-in cards in the launch default's order: the order
+/// `docs/configuration.md` documents for `tui.panel.cards` and
+/// `docs/tui.md`, "The panel", draws.
+const BUILTIN_CARDS: &[&str] = &["session", "changed_files", "delegates", "jobs", "quota"];
+
+/// One row of the panel-cards checklist (`docs/tui.md`, "Swapped views",
+/// `/settings`): the entry as the saved list writes it, whether it is
+/// ticked, and whether it names a built-in card or an installed widget.
+struct CardRow {
+    name: String,
+    ticked: bool,
+    known: bool,
+}
+
+/// The checklist's rows: the saved entries in order, each once at its
+/// first place, ticked; then the built-in cards the list does not name,
+/// in the launch default's order, unticked (`docs/tui.md`, "The panel").
+/// A widget the list does not name shows after the listed cards, in the
+/// order widgets arrived; those rows land with the widget universe.
+fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for name in saved {
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name.clone());
+        let known = BUILTIN_CARDS.contains(&name.as_str())
+            || widgets
+                .iter()
+                .any(|(extension, widget)| format!("{extension}/{widget}") == *name);
+        out.push(CardRow {
+            name: name.clone(),
+            ticked: true,
+            known,
+        });
+    }
+    for builtin in BUILTIN_CARDS {
+        if !seen.iter().any(|name| name == builtin) {
+            out.push(CardRow {
+                name: (*builtin).to_owned(),
+                ticked: false,
+                known: true,
+            });
+        }
+    }
+    out
+}
+
+/// `saved` with each name kept once, at its first place.
+fn deduped(saved: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in saved {
+        if !out.contains(name) {
+            out.push(name.clone());
+        }
+    }
+    out
+}
+
+/// The panel-cards checklist: the committed entries, the installed
+/// widgets snapshotted when it opened, and the focused row. Every change
+/// saves the whole list at once, through the same path as
+/// `fiber config set`, to the layer the value comes from. Widgets that
+/// arrive while it is open appear on the next open.
+#[derive(Debug)]
+struct Cards {
+    key: String,
+    label: String,
+    layer: Layer,
+    saved: Vec<String>,
+    widgets: Vec<(String, String)>,
+    list: List,
+}
+
 /// A canonical directory browser for one entry in a settings path list.
 #[derive(Debug)]
 struct Browser {
@@ -532,6 +614,8 @@ pub(crate) struct Settings {
     list: List,
     mode: Mode,
     page: Option<Page>,
+    /// The panel-cards checklist, while it is open.
+    cards: Option<Cards>,
     browser: Option<Browser>,
     /// The entry `tui.theme`, resolved once when the view opened: a
     /// cancel of the theme choices restores this, whatever a preview
@@ -559,6 +643,7 @@ impl Settings {
             list: List::gutter(),
             mode: Mode::Rows,
             page: None,
+            cards: None,
             browser: None,
             entry_theme: ThemeSetting::Follow,
             said: Vec::new(),
@@ -1065,6 +1150,10 @@ impl Settings {
             self.browser_key(key, ctx);
             return Act::Stay;
         }
+        if self.cards.is_some() {
+            self.cards_key(key, ctx);
+            return Act::Stay;
+        }
         if self.page.is_some() {
             self.page_key(key, ctx);
             return Act::Stay;
@@ -1270,6 +1359,11 @@ impl Settings {
             return Act::Stay;
         }
         let shown = self.shown(ctx);
+        if let Some(cards) = &mut self.cards {
+            let rows = card_rows(&cards.saved, &cards.widgets).len();
+            cards.list.wheel(up, rows, shown, 3);
+            return Act::Stay;
+        }
         if let Some(page) = &mut self.page {
             if page.field.is_none() {
                 let rows = page.entries.len().saturating_add(1);
@@ -1318,6 +1412,12 @@ impl Settings {
     pub(crate) fn edit_key(&mut self, edit: Edit, ctx: &Ctx<'_>) -> Act {
         if self.browser.is_some() {
             self.browser_edit(edit, ctx);
+            return Act::Stay;
+        }
+        // Tab and Delete do nothing inside the panel-cards checklist:
+        // unticking is how an entry is removed, and the layer is chosen
+        // on the key's row.
+        if self.cards.is_some() {
             return Act::Stay;
         }
         if let Some(page) = &mut self.page {
@@ -1408,6 +1508,21 @@ impl Settings {
     /// A click: the ✕ closes, a row is focused, and a theme choice is
     /// chosen.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
+        // A click on a checklist row does what Enter does on it.
+        if self.cards.is_some() {
+            if let Spot::Row(at) = spot {
+                let rows = self
+                    .cards
+                    .as_ref()
+                    .map(|cards| card_rows(&cards.saved, &cards.widgets).len())
+                    .unwrap_or(0);
+                if at < rows {
+                    self.cards_select_at(at, ctx);
+                    self.cards_toggle(ctx);
+                }
+            }
+            return Act::Stay;
+        }
         if let Some(page) = &self.page {
             if let (Spot::Row(at), None) = (spot, &page.field)
                 && at <= page.entries.len()
@@ -1601,6 +1716,30 @@ impl Settings {
                     layer,
                     number: row.control == SettingControl::Number,
                     draft,
+                });
+                Act::Stay
+            }
+            (SettingControl::StringList | SettingControl::RepositoryExtensions, value)
+                if row.key == PANEL_CARDS =>
+            {
+                // The panel-cards checklist, not the generic entries page:
+                // the committed entries with the installed widgets
+                // snapshotted from the Ctx once, at open.
+                let saved = match value {
+                    Shown::Value(text) => serde_json::from_str::<Vec<Value>>(text)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|entry| entry_path(&entry))
+                        .collect(),
+                    Shown::Unset | Shown::Union { .. } | Shown::Redacted(_) => Vec::new(),
+                };
+                self.cards = Some(Cards {
+                    key: row.key.clone(),
+                    label: row.presentation.label.clone(),
+                    layer,
+                    saved,
+                    widgets: ctx.widgets.clone(),
+                    list: List::gutter(),
                 });
                 Act::Stay
             }
@@ -2419,6 +2558,150 @@ impl Settings {
     }
 }
 
+// The panel-cards checklist.
+
+impl Settings {
+    /// A key on the panel-cards checklist: Esc goes back to `/settings`
+    /// with the key's row focused, Enter and Space tick or untick the
+    /// focused row, and ⌥↑ and ⌥↓ move a ticked row one place within the
+    /// ticked rows. Tab and Delete do nothing here; the page has no
+    /// search.
+    fn cards_key(&mut self, key: &Key, ctx: &Ctx<'_>) {
+        if *key == Key::Esc {
+            self.cards = None;
+            self.said.clear();
+            return;
+        }
+        if key.is_enter_or_space() {
+            self.cards_toggle(ctx);
+            return;
+        }
+        if *key == Key::AltUp {
+            self.cards_move(false, ctx);
+            return;
+        }
+        if *key == Key::AltDown {
+            self.cards_move(true, ctx);
+            return;
+        }
+        let shown = self.shown(ctx);
+        let Some(cards) = self.cards.as_mut() else {
+            return;
+        };
+        let rows = card_rows(&cards.saved, &cards.widgets).len();
+        if cards.list.key(key, rows, shown) {
+            self.said.clear();
+        }
+    }
+
+    /// Enter or Space on the focused checklist row: ticks an unticked
+    /// entry, which joins the end of the ticked rows, or unticks a ticked
+    /// one, which leaves the list for its place among the unticked rows.
+    /// Either way saves the whole list at once.
+    fn cards_toggle(&mut self, ctx: &Ctx<'_>) {
+        let Some(cards) = self.cards.as_ref() else {
+            return;
+        };
+        let rows = card_rows(&cards.saved, &cards.widgets);
+        let Some(row) = rows.get(cards.list.selected().min(rows.len().saturating_sub(1))) else {
+            return;
+        };
+        let mut candidate = deduped(&cards.saved);
+        if row.ticked {
+            candidate.retain(|name| name != &row.name);
+        } else {
+            candidate.push(row.name.clone());
+        }
+        let focus = row.name.clone();
+        if self.cards_commit(candidate, ctx) {
+            self.cards_select(&focus, ctx);
+        }
+    }
+
+    /// ⌥↑ and ⌥↓ move a ticked row one place within the ticked rows, and
+    /// save. On an unticked row, or past either end of the ticked run,
+    /// nothing moves and nothing saves: an unticked entry is not in the
+    /// saved list, so a move would be undone the next time the page
+    /// opens.
+    fn cards_move(&mut self, down: bool, ctx: &Ctx<'_>) {
+        let Some(cards) = self.cards.as_ref() else {
+            return;
+        };
+        let rows = card_rows(&cards.saved, &cards.widgets);
+        let at = cards.list.selected().min(rows.len().saturating_sub(1));
+        let to = if down {
+            at.saturating_add(1)
+        } else {
+            at.saturating_sub(1)
+        };
+        if to == at {
+            return;
+        }
+        let (Some(row), Some(next)) = (rows.get(at), rows.get(to)) else {
+            return;
+        };
+        if !row.ticked || !next.ticked {
+            return;
+        }
+        let mut candidate = deduped(&cards.saved);
+        let (Some(from), Some(into)) = (
+            candidate.iter().position(|name| name == &row.name),
+            candidate.iter().position(|name| name == &next.name),
+        ) else {
+            return;
+        };
+        candidate.swap(from, into);
+        let focus = next.name.clone();
+        if self.cards_commit(candidate, ctx) {
+            self.cards_select(&focus, ctx);
+        }
+    }
+
+    /// Saves `candidate` as the whole card list; on success it becomes
+    /// the checklist's entries. Whether it saved.
+    fn cards_commit(&mut self, candidate: Vec<String>, ctx: &Ctx<'_>) -> bool {
+        let Some(cards) = &self.cards else {
+            return false;
+        };
+        let (layer, key) = (cards.layer, cards.key.clone());
+        let text = Value::Array(
+            candidate
+                .iter()
+                .map(|name| Value::String(name.clone()))
+                .collect(),
+        )
+        .to_string();
+        if !self.save(ctx, layer, &key, &text) {
+            return false;
+        }
+        if let Some(cards) = &mut self.cards {
+            cards.saved = candidate;
+        }
+        true
+    }
+
+    /// Puts the checklist's focus on the row naming `name`, or the first
+    /// row when it is gone.
+    fn cards_select(&mut self, name: &str, ctx: &Ctx<'_>) {
+        let at = self
+            .cards
+            .as_ref()
+            .map(|cards| card_rows(&cards.saved, &cards.widgets))
+            .and_then(|rows| rows.iter().position(|row| row.name == name))
+            .unwrap_or(0);
+        self.cards_select_at(at, ctx);
+    }
+
+    /// Puts the checklist's focus on row `at`.
+    fn cards_select_at(&mut self, at: usize, ctx: &Ctx<'_>) {
+        let shown = self.shown(ctx);
+        if let Some(cards) = &mut self.cards {
+            let rows = card_rows(&cards.saved, &cards.widgets).len();
+            cards.list.select(at, rows, shown);
+        }
+    }
+}
+
 fn is_path_list(key: &str) -> bool {
     matches!(
         key,
@@ -2495,6 +2778,9 @@ impl Settings {
     ) -> Frame {
         if let Some(browser) = &self.browser {
             return self.browser_frame(browser, width, height);
+        }
+        if let Some(cards) = &self.cards {
+            return self.cards_frame(cards, width, height);
         }
         if let Some(page) = &self.page {
             return self.page_frame(page, width, height);
@@ -2860,6 +3146,64 @@ impl Settings {
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft,
+                footer: spans,
+            }),
+        }
+    }
+
+    /// The panel-cards checklist: one row per entry, marked `[x]` when
+    /// ticked and `[ ]` when not, bold on the focused row and dim when
+    /// unticked, as on `/scoped-models`. A name that is neither a
+    /// built-in card nor an installed widget shows ticked in its place,
+    /// dim with "(not installed)" after it. The top row is the key's
+    /// label; Esc goes back to `/settings` with the key's row focused.
+    fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
+        let rows_data = card_rows(&cards.saved, &cards.widgets);
+        let rows = rows_data
+            .iter()
+            .enumerate()
+            .map(|(at, row)| {
+                let mut text = format!("[{}] {}", if row.ticked { 'x' } else { ' ' }, row.name);
+                if !row.known {
+                    text.push_str(" (not installed)");
+                }
+                let text = text::cut(&text, width.saturating_sub(GUTTER), "…");
+                // The focused row's mark draws in `accent`, bold.
+                let ink = if at == cards.list.selected() {
+                    Ink::Bold(Role::Accent)
+                } else if !row.ticked || !row.known {
+                    Ink::Muted
+                } else {
+                    Ink::Plain
+                };
+                vec![(text, None, ink)]
+            })
+            .collect();
+        let room = height.saturating_sub(2 + MIN_BODY);
+        let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
+        let (plain, spans) = footer(&[("Enter/Space", " tick · "), ("⌥↑⌥↓", " move")]);
+        let mut list = cards.list;
+        list.select(
+            cards.list.selected(),
+            rows_data.len(),
+            height.saturating_sub(2 + below.len()),
+        );
+        Frame {
+            joins: Vec::new(),
+            title: cards.label.clone(),
+            command: "/settings".to_owned(),
+            rows,
+            list,
+            // The focused row's mark draws in `accent`, bold.
+            gutter_mark: Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            below,
+            field: None,
+            footer: plain,
+            chrome: Some(Chrome {
+                top: Vec::new(),
+                draft: None,
                 footer: spans,
             }),
         }

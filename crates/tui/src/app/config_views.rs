@@ -585,11 +585,21 @@ impl App {
             .as_ref()
             .and_then(|workspace| std::fs::canonicalize(workspace).ok());
         let home = workspace_here.and(self.home_path.clone());
+        // The attached session's widgets, in arrival order: the
+        // panel-cards checklist lists them. A remote terminal's panel
+        // already holds the widgets it was sent.
+        let widgets = self
+            .panel_state()
+            .widgets()
+            .iter()
+            .map(|widget| (widget.extension.clone(), widget.widget.clone()))
+            .collect();
         Ctx {
             seam,
             workspace,
             canonical_workspace,
             home,
+            widgets,
             height,
             width,
             usage,

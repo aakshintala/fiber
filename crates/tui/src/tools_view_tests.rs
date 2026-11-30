@@ -93,6 +93,7 @@ fn ctx(fake: &Fake, usage: Option<u64>) -> Ctx<'_> {
         workspace: Path::new("/w"),
         canonical_workspace: None,
         home: None,
+        widgets: Vec::new(),
         height: 22,
         width: 80,
         usage,
