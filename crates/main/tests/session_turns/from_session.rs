@@ -2150,3 +2150,161 @@ fn root_ancestor_prompt_to_another_session_is_accepted() {
     assert_eq!(answer["kind"], "command_accepted", "{answer}");
     finish(hub, client, guard, &[&session], &[&sub]);
 }
+
+/// A session shell that is the ask's direct kernel parent cannot steer it.
+#[test]
+fn shell_that_is_its_asks_parent_is_refused_from_session() {
+    const PROBE: &str = r#"import json, os, socket, sys, threading
+fifo_path = sys.argv[1]
+run_dir = sys.argv[2]
+fifo = open(fifo_path)
+ask_id = None
+for line in fifo:
+    try:
+        value = json.loads(line)
+    except Exception:
+        continue
+    if isinstance(value, dict) and value.get("session_id"):
+        ask_id = value["session_id"]
+        break
+print(json.dumps({"ask_session": ask_id}), flush=True)
+threading.Thread(target=lambda: [line for line in fifo], daemon=True).start()
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect(os.path.join(run_dir, ask_id))
+f = s.makefile("r")
+def wait_for(cid):
+    while True:
+        value = json.loads(f.readline())
+        if value.get("payload", {}).get("command_id") == cid:
+            return value
+sub = {"id": "c_fifo_sub", "command": "subscribe", "args": {"level": "full"}}
+s.sendall((json.dumps(sub) + "\n").encode())
+wait_for("c_fifo_sub")
+steer = {"id": "c_fifo_steer", "command": "steer", "args": {"content": [{"type": "text", "text": "from the shell"}]}}
+s.sendall((json.dumps(steer) + "\n").encode())
+print(json.dumps(wait_for("c_fifo_steer")), flush=True)
+"#;
+    let setup = Setup::new();
+    let fiber = env!("CARGO_BIN_EXE_fiber");
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n{}",
+            json!({"decision": "allow", "tool": "shell", "prefix": fiber}),
+            json!({"decision": "allow", "tool": "shell", "prefix": "python3"}),
+        ),
+    )
+    .unwrap();
+    let ask_output = setup.workspace().join("ask-output.fifo");
+    let ready = setup.workspace().join("ask-ready.fifo");
+    let hold = setup.workspace().join("ask-hold.fifo");
+    fakes::fifo(&ask_output);
+    fakes::fifo(&ready);
+    fakes::fifo(&hold);
+    let ready_arg = ready.to_string_lossy().into_owned();
+    let hold_arg = hold.to_string_lossy().into_owned();
+    let held = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let server = fakes::ProviderServer::start_responding({
+        let held = Arc::clone(&held);
+        move |request: &fakes::Request| {
+            let text = String::from_utf8_lossy(&request.body);
+            if text.contains("hold-the-ask")
+                && !held.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                stream(&[function_call(
+                    "call_hold",
+                    "shell",
+                    &json!({"command": format!("python3 -c \"open('{ready_arg}','w').write('ready'); open('{hold_arg}').read()\"")}),
+                )])
+            } else {
+                hello()
+            }
+        }
+    })
+    .unwrap();
+    setup.provider(&server);
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let probe_path = setup.workspace().join("probe_fifo_session.py");
+    fs::write(&probe_path, PROBE).unwrap();
+    let probe = probe_path.to_string_lossy().into_owned();
+    let run_dir = setup.home().join("run").to_string_lossy().into_owned();
+    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
+    let (client, _) = connect_hub(&setup, &hub);
+    let parent = start_session(&client, &workspace, "hello");
+    let parent_sub = subscribe(&client, &parent);
+    let output_arg = ask_output.to_string_lossy().into_owned();
+    let shell_id = "c_shell_ask_parent";
+    let command = format!(
+        "{fiber} ask --model fake/m 'hold-the-ask run it in {workspace}' > {output_arg} 2>&1 & exec python3 {probe} {output_arg} {run_dir}"
+    );
+    client.send(
+        &json!({
+            "id": shell_id,
+            "session_id": parent,
+            "command": "shell",
+            "args": {"command": command, "send": false},
+        })
+        .to_string(),
+    );
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the ask reaches its provider while the shell is its parent"
+    );
+    let ready_path = ready.clone();
+    let started = support::bounded(
+        setup.deadline.within(fakes::MUST_SUCCEED_WITHIN),
+        "the ask to hold",
+        move || fs::read_to_string(ready_path).unwrap_or_default(),
+    );
+    assert!(started.contains("ready"), "the ask is held before steering");
+    let shell_lines = until(&client, "the shell probe's steer refusal", |line| {
+        line["kind"] == "shell_command_delta"
+            && line["payload"]["text"].as_str().is_some_and(|text| {
+                text.lines().any(|line| {
+                    serde_json::from_str::<Value>(line.trim())
+                        .ok()
+                        .is_some_and(|value| value["payload"]["command_id"] == "c_fifo_steer")
+                })
+            })
+    });
+    let mut ask_id = None;
+    let mut answer = None;
+    for text in shell_lines.iter().filter_map(|line| {
+        (line["kind"] == "shell_command_delta")
+            .then(|| line["payload"]["text"].as_str())
+            .flatten()
+    }) {
+        for line in text
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('{'))
+        {
+            let value: Value = serde_json::from_str(line).unwrap_or(Value::Null);
+            if value.get("ask_session").is_some() {
+                ask_id = value["ask_session"].as_str().map(str::to_owned);
+            }
+            if value["payload"]["command_id"] == "c_fifo_steer" {
+                answer = Some(value);
+            }
+        }
+    }
+    let ask_id = ask_id.expect("the probe reports the ask session");
+    let answer = answer.expect("the probe prints the steer answer");
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+
+    let hold_release = hold.clone();
+    support::bounded(setup.deadline, "the ask shell to release", move || {
+        fs::write(hold_release, "go\n").unwrap();
+    });
+    let ask_sub = subscribe(&client, &ask_id);
+    close_all(&client, &[&ask_id], &[&ask_sub]);
+    let ack = recv_answer(
+        &client,
+        shell_id,
+        "the shell acknowledgement after ask close",
+    );
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    finish(hub, client, guard, &[&parent], &[&parent_sub]);
+}

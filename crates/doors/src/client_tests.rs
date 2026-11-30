@@ -1432,26 +1432,58 @@ mod refusal_tests {
         }
     }
 
-    /// The target's readable walk with the peer as its kernel parent: the
-    /// direct-parent exception admits every command but an approval answer.
+    /// The target's direct parent is the peer, but a bare shell parent
+    /// does not satisfy the keeper parent-of-parent exception.
     fn parent_target() -> Script {
         Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, PEER),
-                (PEER, support::peer::Pid(1)),
+                (PEER, HOST),
+                (HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
             euids: [
                 (PEER, support::peer::EffectiveUid(1000)),
-                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
             ]
             .into_iter()
             .collect(),
             argvs: [
                 (PEER, vec![b"/bin/sh".to_vec()]),
+                (HOST, session_argv(OWNED)),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+        }
+    }
+
+    /// A keeper-parented target whose keeper's kernel parent is the peer.
+    fn keeper_grandparent_target() -> Script {
+        Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET_PID, HOST),
+                (HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (HOST, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (PEER, session_argv(OWNED)),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
@@ -1805,7 +1837,7 @@ mod refusal_tests {
     }
 
     #[test]
-    fn the_direct_parent_reaches_its_session_but_never_an_approval() {
+    fn the_direct_parent_does_not_reach_its_session_or_an_approval() {
         let script = parent_target();
         for command in [
             prompt(),
@@ -1814,10 +1846,9 @@ mod refusal_tests {
             labels_reply(),
             sandbox(true),
         ] {
-            assert!(
-                refused(&local(PEER, &[HOST]), &command, &other_id(), &script).is_none(),
-                "the delegate's own client reaches it"
-            );
+            let denied = refused(&local(PEER, &[HOST]), &command, &other_id(), &script)
+                .expect("a shell that directly parents a session is refused");
+            assert_eq!(denied.code, contract::ErrorCode::FromSession);
         }
         let refused = refused(
             &local(PEER, &[HOST]),
@@ -1848,8 +1879,21 @@ mod refusal_tests {
     }
 
     #[test]
-    fn an_incomplete_caller_with_the_parent_exception_still_reaches() {
+    fn an_incomplete_caller_cannot_use_a_bare_parent_exception() {
         let script = parent_target();
+        let denied = refused(
+            &incomplete(Some(PEER), Some(UNREADABLE)),
+            &steer(),
+            &other_id(),
+            &script,
+        )
+        .expect("an incomplete caller's bare parent is refused");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn an_incomplete_caller_keeps_the_keeper_grandparent_exception() {
+        let script = keeper_grandparent_target();
         assert!(
             refused(
                 &incomplete(Some(PEER), Some(UNREADABLE)),
@@ -1858,8 +1902,43 @@ mod refusal_tests {
                 &script
             )
             .is_none(),
-            "the exception holds on an incomplete walk"
+            "a complete target keeper chain admits the known peer"
         );
+    }
+
+    #[test]
+    fn a_keeper_below_a_shell_does_not_exempt_its_session_grandparent() {
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET_PID, HOST),
+                (HOST, UNREADABLE),
+                (UNREADABLE, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (HOST, support::peer::EffectiveUid(1000)),
+                (UNREADABLE, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (HOST, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (UNREADABLE, vec![b"/bin/sh".to_vec()]),
+                (PEER, session_argv(OWNED)),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let denied = refused(&local(PEER, &[PEER, HOST]), &steer(), &other_id(), &script)
+            .expect("the keeper's shell parent is not the session peer");
+        assert_eq!(denied.code, contract::ErrorCode::FromSession);
     }
 
     #[test]
