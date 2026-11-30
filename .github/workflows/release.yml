@@ -919,8 +919,8 @@ jobs:
         run: |
           set -o pipefail
           logs="$RUNNER_TEMP/nightly-logs"
+          export FIBER_HOME="$RUNNER_TEMP/nightly-home"
           if ! (
-            export FIBER_HOME="$RUNNER_TEMP/nightly-home"
             bin="$RUNNER_TEMP/nightly-prev/fiber"
             "$bin" update --channel nightly < /dev/null
           ) 2>&1 | tee "$logs/update.log"; then
@@ -941,7 +941,6 @@ jobs:
                   printf 'wait_seconds=%s reset_epoch=%s\n' "$wait_seconds" "$reset"
                   sleep "$wait_seconds"
                   if ! (
-                    export FIBER_HOME="$RUNNER_TEMP/nightly-home"
                     bin="$RUNNER_TEMP/nightly-prev/fiber"
                     "$bin" update --channel nightly < /dev/null
                   ) 2>&1 | tee -a "$logs/update.log"; then
