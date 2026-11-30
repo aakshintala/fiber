@@ -3009,22 +3009,25 @@ fn detached_shell_writer_survives_dropped_pipe_read_ends() {
     let root = fakes::TempDir::under(&std::env::temp_dir(), "fiber-detached-hub-stdio");
     let go = root.path().join("go");
     let done = root.path().join("done");
+    fs::write(&done, "").unwrap();
+    let done_watch = HubLogWatch::register(&done).unwrap();
     let mut serve = Command::new("/bin/sh");
     serve
         .arg("-c")
-        .arg("while [ ! -f \"$1\" ]; do sleep 0.01; done; printf 'writer alive\\n'; : > \"$2\"; while :; do sleep 1; done")
+        .arg("while [ ! -f \"$1\" ]; do sleep 0.01; done; printf 'writer alive\\n'; printf 'done\\n' >> \"$2\"; while :; do sleep 1; done")
         .arg("detached-writer")
         .arg(&go)
         .arg(&done);
     let mut hub = DetachedHub::spawn_command(hub_deadline, &mut serve);
     fs::write(&go, "go").unwrap();
-
-    while !done.exists() && !wait_deadline.left().is_zero() {
-        thread::sleep(Duration::from_millis(10));
-    }
+    done_watch
+        .wait_until(wait_deadline, "the detached writer's done marker", |text| {
+            text.contains("done")
+        })
+        .unwrap();
     hub.stop();
     assert!(
-        done.exists(),
+        fs::read_to_string(&done).unwrap().contains("done"),
         "detached writer did not finish after stdout write"
     );
 }
