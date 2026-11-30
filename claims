@@ -98,10 +98,6 @@ crates/loop/prompt/reviewer.md:86-86	fiber-5109	plan	2026-11-30T18:28:38Z	roundh
 crates/loop/prompt/reviewer.md:88-88	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
 crates/loop/src/prompt_tests.rs:243-244	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
 crates/loop/src/reviewer_tests.rs:1811-1812	fiber-5109	plan	2026-11-30T18:28:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
-.github/workflows/release.yml:818-819	fiber-5039	plan	2026-11-30T19:08:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5039-nightly-update-retry	
-.github/workflows/release.yml:920-921	fiber-5039	plan	2026-11-30T19:08:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5039-nightly-update-retry	
-.github/workflows/release.yml:922-925	fiber-5039	plan	2026-11-30T19:08:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5039-nightly-update-retry	
-.github/workflows/release.yml:928-929	fiber-5039	plan	2026-11-30T19:08:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5039-nightly-update-retry	
 crates/tui/src/app.rs:287-288	fiber-4981	plan	2026-11-30T19:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4981-feedback-overlay	
 crates/tui/src/app.rs:500-501	fiber-4981	plan	2026-11-30T19:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4981-feedback-overlay	
 crates/tui/src/app/commands.rs:329-329	fiber-4981	plan	2026-11-30T19:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4981-feedback-overlay	
