@@ -172,3 +172,6 @@ crates/tools/src/shell/detached.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-M
 crates/tools/src/shell/detached_tests.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/start.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/start_tests.rs	fiber-5140	plan	2026-11-30T23:54:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/cli/src/lib.rs	fiber-5138	plan	2026-11-30T23:56:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/cli/src/error.rs	fiber-5138	plan	2026-11-30T23:56:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/cli/src/error_tests.rs	fiber-5138	plan	2026-11-30T23:56:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
