@@ -49,10 +49,33 @@ pub(crate) enum Card {
 /// The cards the panel draws, in order: `list`'s names first, then every
 /// present widget the list does not name, in arrival order. A name that
 /// places no card places nothing, and a card placed once is not placed
-/// again.
+/// again. A widget draws unless a `-` entry names it, so unticking a
+/// widget hides it while the entry stays to keep it hidden on reinstall.
+/// Pairs, not formatted strings: one entry names every installed pair
+/// whose `"<extension>/<widget>"` form equals it.
+///
+/// debt: structured card entries, drop the formatted-string match once
+/// `host.widget` rejects `/` in widget ids.
 pub(crate) fn cards(list: &[String], widgets: &[(&str, &str)]) -> Vec<Card> {
+    let placed = |name: &str| {
+        widgets
+            .iter()
+            .enumerate()
+            .filter(|(_, (extension, widget))| format!("{extension}/{widget}") == name)
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    let hidden = |at: usize| {
+        widgets.get(at).is_some_and(|(extension, widget)| {
+            list.iter()
+                .any(|name| *name == format!("-{extension}/{widget}"))
+        })
+    };
     let mut out = Vec::new();
     for name in list {
+        if name.starts_with('-') {
+            continue;
+        }
         if name == "quota" && !out.contains(&Card::Quota) {
             out.push(Card::Quota);
             continue;
@@ -73,16 +96,14 @@ pub(crate) fn cards(list: &[String], widgets: &[(&str, &str)]) -> Vec<Card> {
             out.push(Card::Delegates);
             continue;
         }
-        if let Some(at) = widgets
-            .iter()
-            .position(|(extension, widget)| format!("{extension}/{widget}") == *name)
-            && !out.contains(&Card::Widget(at))
-        {
-            out.push(Card::Widget(at));
+        for at in placed(name) {
+            if !out.contains(&Card::Widget(at)) {
+                out.push(Card::Widget(at));
+            }
         }
     }
     for (at, _) in widgets.iter().enumerate() {
-        if !out.contains(&Card::Widget(at)) {
+        if !out.contains(&Card::Widget(at)) && !hidden(at) {
             out.push(Card::Widget(at));
         }
     }

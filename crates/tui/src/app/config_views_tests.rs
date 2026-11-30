@@ -3896,3 +3896,230 @@ fn panel_cards_checklist_saves_to_the_client_global_layer_on_remote() {
         },
     );
 }
+
+/// An `extension_ui` widget's latest lines, on the attached session.
+fn widget_line(extension: &str, widget: &str) -> Line {
+    session_line(
+        "extension_ui",
+        serde_json::json!({"extension": extension, "widget": widget, "lines": ["line"]}),
+    )
+}
+
+#[test]
+fn panel_cards_widget_lists_unnamed_widgets_ticked_in_arrival_order() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    // Every installed extension's widget is listed after the cards, in
+    // arrival order; a widget the list does not name shows ticked, not
+    // hidden (`docs/tui.md`, "The panel").
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_untick_writes_a_hide_entry() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Unticking a widget hides it by writing a `-ext/widget` entry.
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","-one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[ ] -one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_tick_removes_the_hide_entry() {
+    let seam = panel_cards_fake(r#"["session","-one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Ticking a hidden widget removes its `-` entry; the widget then
+    // sits with the other widgets the list does not name, in arrival
+    // order.
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, r#"["session"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_hidden_absent_from_panel() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    // The saved list hides the widget: the panel draws every widget
+    // unless a `-` entry names it.
+    let saved: Vec<String> = serde_json::from_str(&last_write(&seam).2).expect("saved list");
+    let names: Vec<(&str, &str)> = app
+        .panel_state()
+        .widgets()
+        .iter()
+        .map(|widget| (widget.extension.as_str(), widget.widget.as_str()))
+        .collect();
+    let drawn = crate::view::panel::cards(&saved, &names);
+    assert!(
+        !drawn.contains(&crate::view::panel::Card::Widget(0)),
+        "hidden widget draws: {drawn:?}"
+    );
+}
+
+#[test]
+fn panel_cards_widget_new_widget_listed_on_the_next_open() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // Arrivals while open appear on the next open, not this one.
+    app.on_line(widget_line("one", "tasks"));
+    assert!(
+        checklist_rows(&app)
+            .iter()
+            .all(|row| !row.contains("one/tasks")),
+        "arrival listed while open"
+    );
+    app.on_key(Key::Esc, now());
+    open_panel_cards(&mut app);
+    assert!(
+        checklist_rows(&app).contains(&"[x] one/tasks".to_owned()),
+        "new widget listed"
+    );
+}
+
+#[test]
+fn panel_cards_widget_hidden_then_uninstalled_kept_unticked_dim() {
+    let seam = panel_cards_fake(r#"["-one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // The widget is gone, but its `-` entry is kept so a reinstall
+    // restores the hidden state: unticked and dim.
+    let rows = checklist_rows(&app);
+    assert!(
+        rows.contains(&"[ ] -one/tasks (not installed)".to_owned()),
+        "{rows:?}"
+    );
+    let frame = app.config_view_screen().expect("checklist open");
+    let at = rows
+        .iter()
+        .position(|row| row.contains("-one/tasks"))
+        .expect("hide row");
+    assert!(
+        matches!(frame.rows[at][0].2, crate::swapped::Ink::Muted),
+        "hide row draws dim: {frame:?}"
+    );
+    // Ticking it removes the entry.
+    for _ in 0..at {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, "[]".to_owned());
+}
+
+#[test]
+fn panel_cards_widget_pair_collision_names_both_pairs() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    // `a/b` + `c` and `a` + `b/c` share one `"<extension>/<widget>"`
+    // form: rows are keyed by the pair, so both list.
+    app.on_line(widget_line("a/b", "c"));
+    app.on_line(widget_line("a", "b/c"));
+    open_panel_cards(&mut app);
+    let rows = checklist_rows(&app);
+    assert_eq!(
+        rows.iter().filter(|row| *row == "[x] a/b/c").count(),
+        2,
+        "{rows:?}"
+    );
+    // One entry naming both pairs lists once, at its first place.
+    let seam = panel_cards_fake(r#"["a/b/c"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("a/b", "c"));
+    app.on_line(widget_line("a", "b/c"));
+    open_panel_cards(&mut app);
+    let rows = checklist_rows(&app);
+    assert_eq!(
+        rows.iter().filter(|row| *row == "[x] a/b/c").count(),
+        1,
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_writes_the_name_into_the_list() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    // ⌥↑ on an unnamed widget writes its name into the list at the new
+    // place, so it then moves like any listed entry, and saves.
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(last_write(&seam).2, r#"["session","one/tasks"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] one/tasks",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] two/list",
+        ]
+    );
+    // ⌥↓ on the last row has no new place: nothing saves.
+    let writes = seam.writes().len();
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert_eq!(seam.writes().len(), writes);
+}
