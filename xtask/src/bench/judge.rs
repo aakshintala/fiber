@@ -749,8 +749,8 @@ const RSS_SPLIT: &[(&str, (&str, &str))] = &[
         ("session_idle_rss_anon_kib", "session_idle_rss_file_kib"),
     ),
     (
-        "Terminal, idle",
-        ("terminal_idle_rss_anon_kib", "terminal_idle_rss_file_kib"),
+        "Keeper, one running job",
+        ("keeper_rss_anon_kib", "keeper_rss_file_kib"),
     ),
 ];
 
