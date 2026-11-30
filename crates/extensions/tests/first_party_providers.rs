@@ -159,8 +159,6 @@ fn first_party_hosted_searches_are_the_marked_models() {
         ("anthropic/claude-haiku-4-5", "web_search_20250305"),
         ("anthropic/claude-haiku-4-5-20251001", "web_search_20250305"),
         ("anthropic/claude-haiku-5-5", "web_search_20250305"),
-        ("anthropic/claude-opus-4-5", "web_search_20250305"),
-        ("anthropic/claude-opus-4-5-20251101", "web_search_20250305"),
         ("anthropic/claude-opus-4-6", "web_search_20250305"),
         ("anthropic/claude-opus-4-7", "web_search_20250305"),
         ("anthropic/claude-opus-4-8", "web_search_20250305"),

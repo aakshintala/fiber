@@ -2254,7 +2254,7 @@ fn gemini_installed_by_path_completes_a_turn_on_its_recorded_streams() {
         &[
             "ask",
             "--model",
-            "gemini/gemini-3.1-flash-lite",
+            "gemini/gemini-3.8-flash",
             "Plot point x=3 y=4 with v \"a\".",
         ],
         &[("GEMINI_API_KEY", "sk-test-gemini")],
@@ -2302,7 +2302,7 @@ fn gemini_installed_by_path_completes_a_turn_on_its_recorded_streams() {
     for request in &requests {
         assert_eq!(
             request.path,
-            "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse"
+            "/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse"
         );
         assert_fingerprint(request, "x-goog-api-key", "sk-test-gemini");
     }
