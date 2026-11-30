@@ -689,9 +689,16 @@ fn the_changed_files_hunk_row_is_dim() {
     run.write(b"go\r");
     run.turn_finished(from);
     let grid = run.wait_screen("the changed files card", |grid| {
-        find_row(grid, "f.txt +1").is_some()
+        grid.rows
+            .iter()
+            .any(|row| row.contains("f.txt") && row.contains("+1 −1"))
     });
-    let y = row_with(&grid, "f.txt +1");
+    let y = grid
+        .rows
+        .iter()
+        .position(|row| row.contains("f.txt") && row.contains("+1 −1"))
+        .map(|y| y as u16)
+        .expect("the file row");
     click(&mut run, col_at(&grid, y, "f.txt") + 2, y);
     let grid = run.wait_screen("the file diff", |grid| {
         find_row(grid, "+call bar(a);").is_some() && find_row(grid, "@@ -1 +1 @@").is_some()
