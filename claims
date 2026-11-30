@@ -427,3 +427,4 @@ crates/main/tests/delegation/supervised.rs:691-695	fiber-4954	plan	2026-11-30T00
 crates/main/tests/support/mod.rs:16-17	fiber-4954	plan	2026-11-30T00:27:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4954-ancestry-own-home	
 crates/main/tests/support/mod.rs:982-983	fiber-4954	plan	2026-11-30T00:27:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4954-ancestry-own-home	
 crates/main/tests/support/mod.rs:1115-1116	fiber-4954	plan	2026-11-30T00:27:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4954-ancestry-own-home	
+crates/main/tests/session_turns/from_session.rs	fiber-4042	plan	2026-11-30T00:32:41Z	roundhouse-7010-plus-1:/home/aakshintala	
