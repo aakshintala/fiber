@@ -388,13 +388,13 @@ const OPENCODE_GO: Package = Package {
     base_url: "https://opencode.ai/zen/go/v1",
     drop_deprecated: true,
     skip: &[
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
         "hungerg-free",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Unprobed: reasoning per models.dev, levels unknown.
         "longcat-2.5",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
         "hy4-flash-free",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Unprobed: reasoning per models.dev, levels unknown.
         "qwen4-max",
     ],
     only: &[],
@@ -529,63 +529,47 @@ const OPENCODE_ZEN: Package = Package {
     base_url: "https://opencode.ai/zen/v1",
     drop_deprecated: true,
     skip: &[
-        // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-big-pickle.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "big-pickle",
-        // Endpoint is unavailable on Zen; the Go row cites the same-model
-        // Go probe (research/opencode-thinking/raw/zen-deepseek-v4-flash-vision-exp.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "deepseek-v4-flash-vision-exp",
-        // The route retired this model
-        // (research/opencode-thinking/raw/zen-exo-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "exo-free",
-        // Model is unavailable on Go; FreeUsageLimitError on Zen
-        // (research/opencode-thinking/raw/go-iceman-free.json and
-        // raw/zen-iceman-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "iceman-free",
-        // Endpoint is unavailable on Zen, unavailable on Go
-        // (research/opencode-thinking/raw/zen-kimi-k2.5.json and
-        // raw/go-kimi-k2.5.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "kimi-k2.5",
-        // Upstream reports these models unavailable
-        // (research/opencode-thinking/raw/zen-ling-3.0-flash-fin-free.json
-        // and raw/zen-ling-3.1-flash-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "ling-3.0-flash-fin-free",
+        // Unprobed: reasoning per models.dev, levels unknown.
         "ling-3.1-flash-free",
-        // FreeTierError outside OpenCode; the Go row cites the same-model
-        // Go probe
-        // (research/opencode-thinking/raw/zen-longcat-2.5-preview-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "longcat-2.5-preview-free",
-        // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-mimo-v2.6-flash-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "mimo-v2.6-flash-free",
-        // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-muse-spark-1.3-contributor-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "muse-spark-1.3-contributor-free",
-        // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-nemotron-3-ultra-free.json
-        // and raw/zen-nemotron-3.5-lightning-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "nemotron-3-ultra-free",
+        // Unprobed: reasoning per models.dev, levels unknown.
         "nemotron-3.5-lightning-free",
-        // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-space-bunny-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "space-bunny-free",
-        // FreeTierError outside OpenCode; the Go row cites the same-model
-        // Go probe
-        // (research/opencode-thinking/raw/zen-step-5-preview-free.json).
+        // Unprobed: reasoning per models.dev, levels unknown.
         "step-5-preview-free",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Unprobed: reasoning per models.dev, levels unknown.
         "gemini-4-neon",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Unprobed: reasoning per models.dev, levels unknown.
         "gpt-6.2-astra",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Unprobed: reasoning per models.dev, levels unknown.
         "gpt-6.2-sol",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
         "hy4-flash-free",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Unprobed: reasoning per models.dev, levels unknown.
         "kimi-k3.1-pro",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
         "seaglass-alpha-free",
-        // Unprobed: reasoning per models.dev, levels unknown (#5098, RULING-5098-1); the probe follow-up adds its row and removes this entry.
+        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
         "tidepool-alpha-free",
     ],
     only: &[],
