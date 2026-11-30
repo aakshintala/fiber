@@ -112,10 +112,3 @@ crates/hub/src/connection.rs	fiber-4993	plan	2026-11-30T10:38:35Z	roundhouse-701
 crates/hub/src/relay/	fiber-4993	plan	2026-11-30T11:05:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/tests/session_turns/from_session.rs	fiber-4993	plan	2026-11-30T11:05:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/settings_view_tests.rs	fiber-4904	plan	2026-11-30T11:35:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-providers	fiber-5098	plan	2026-11-30T12:51:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-xtask/src/models_dev_table.rs	fiber-5098	plan	2026-11-30T12:51:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-xtask/src/models_dev_table	fiber-5098	plan	2026-11-30T12:51:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-.github/workflows/models-catalog.yml	fiber-5098	plan	2026-11-30T12:51:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/ci.md	fiber-5098	plan	2026-11-30T12:51:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-providers/	fiber-5098	plan	2026-11-30T12:56:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
-xtask/src/models_dev_table/	fiber-5098	plan	2026-11-30T12:56:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5098-models-catalog	
