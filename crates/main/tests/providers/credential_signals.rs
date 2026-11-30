@@ -21,25 +21,13 @@ use fakes::MUST_SUCCEED_WITHIN;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::OnceLock;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
 use fakes::children::Ready;
-use fakes::{Deadline, ProviderServer, Response, Watchdog};
+use fakes::{Deadline, Watchdog, models_dev_url};
 
-fn models_dev_url() -> String {
-    static SERVER: OnceLock<ProviderServer> = OnceLock::new();
-    format!(
-        "{}/api.json",
-        SERVER
-            .get_or_init(|| {
-                ProviderServer::start_with_fallback([], Response::status(200, "{}")).unwrap()
-            })
-            .url()
-    )
-}
 use serde_json::json;
 use support::pty::{Grid, Run};
 
@@ -140,11 +128,11 @@ impl Setup {
             .args(args)
             .current_dir(self.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
-            .env("FIBER_MODELS_DEV_URL", models_dev_url())
+            .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -331,7 +319,7 @@ fn observe_group_members(deadline: Deadline, pgid: u32) -> Result<Vec<GroupMembe
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default());
     let (child, watchdog) = support::spawn_watched(&mut command);
     let ps_group = child.id();
