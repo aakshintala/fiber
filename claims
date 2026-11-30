@@ -106,8 +106,6 @@ crates/config/src/keys.rs	fiber-4796	plan	2026-11-29T09:18:17Z	roundhouse-7010-p
 crates/hub/src/relay.rs	fiber-4954	plan	2026-11-29T10:26:50Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/support/src/peer.rs	fiber-4954	plan	2026-11-29T10:26:50Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/contract/src/session_process.rs	fiber-4954	plan	2026-11-29T10:26:50Z	roundhouse-7010-plus-1:/home/aakshintala	
-Cargo.toml	fiber-5065	plan	2026-11-29T10:32:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/fakes/src/finished.rs	fiber-5065	plan	2026-11-29T10:32:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 research/site-prototype/fiber-tui.png	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
 research/site-prototype/index.html	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
 research/site-prototype/style.css	fiber-3082	plan	2026-11-29T10:44:20Z	roundhouse-7010-plus-1:/home/aakshintala	
@@ -120,10 +118,6 @@ crates/main/tests/session_turns/from_session.rs	fiber-4954	plan	2026-11-29T11:44
 crates/main/tests/commands/archive.rs	fiber-4954	plan	2026-11-29T11:48:26Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/tui/src/view/panel.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/tui/src/view/panel_tests.rs	fiber-4703	plan	2026-11-29T12:34:55Z	roundhouse-7010-plus-1:/home/aakshintala	5087
-crates/main/tests/hub_daemon/support_helpers.rs:3019-3020	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
-crates/main/tests/hub_daemon/support_helpers.rs:3033-3034	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
-crates/main/tests/support/mod.rs:992-993	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
-crates/main/tests/support/mod.rs:1077-1078	fiber-5065	plan	2026-11-29T12:50:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5065-ancestry-diagnostic	
 crates/main/tests/screen_looks/panel_look.rs	fiber-4703	plan	2026-11-29T13:13:48Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 crates/main/tests/screens/rail_focus.rs	fiber-4703	plan	2026-11-29T15:01:40Z	roundhouse-7010-plus-1:/home/aakshintala	5087
 15	fiber-4042	grant	2026-11-29T19:12:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-4042-keeper-delegates	
