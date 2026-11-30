@@ -123,10 +123,10 @@ crates/doors/src/session_tests.rs	fiber-5094	plan	2026-11-30T16:09:37Z	roundhous
 crates/main/src/keeper.rs	fiber-5094	plan	2026-11-30T16:09:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/support/src/peer.rs	fiber-5094	plan	2026-11-30T16:09:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/src/signals.rs	fiber-5094	plan	2026-11-30T16:09:37Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/tests/screen_looks/opened_call_look.rs:697-698	fiber-5104	plan	2026-11-30T16:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
-crates/main/tests/screen_looks/opened_call_look.rs:703-703	fiber-5104	plan	2026-11-30T16:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
-crates/main/tests/screen_looks/opened_call_look.rs:705-705	fiber-5104	plan	2026-11-30T16:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
-crates/main/tests/screen_looks/swapped_panels_look.rs:690-691	fiber-5104	plan	2026-11-30T16:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
-crates/main/tests/screen_looks/swapped_panels_look.rs:692-692	fiber-5104	plan	2026-11-30T16:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
-crates/main/tests/screen_looks/swapped_panels_look.rs:694-694	fiber-5104	plan	2026-11-30T16:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
-crates/main/tests/support/mod.rs:31-32	fiber-5104	plan	2026-11-30T16:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
+crates/main/tests/screen_looks/opened_call_look.rs:697-698	fiber-5104	plan	2026-11-30T16:29:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
+crates/main/tests/screen_looks/opened_call_look.rs:703-703	fiber-5104	plan	2026-11-30T16:29:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
+crates/main/tests/screen_looks/opened_call_look.rs:705-705	fiber-5104	plan	2026-11-30T16:29:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
+crates/main/tests/screen_looks/swapped_panels_look.rs:690-691	fiber-5104	plan	2026-11-30T16:29:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
+crates/main/tests/screen_looks/swapped_panels_look.rs:692-692	fiber-5104	plan	2026-11-30T16:29:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
+crates/main/tests/screen_looks/swapped_panels_look.rs:694-694	fiber-5104	plan	2026-11-30T16:29:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
+crates/main/tests/support/mod.rs:31-32	fiber-5104	plan	2026-11-30T16:29:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5104-changed-files-card	
