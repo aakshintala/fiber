@@ -1250,7 +1250,9 @@ install still running.
       target row's own slot: past a listed ticked row, before it going
       up and after it going down; past another unnamed widget, both
       names enter the list swapped, so the two change order by one
-      ticked place; past anything else, at the end of the ticked run.
+      ticked place; past an unticked row going up, before the nearest
+      ticked row above it; past the end of the ticked run, nothing moves
+      and nothing saves.
       A newly ticked
       entry joins the end of the ticked rows. Each change saves the list
       at once, to the layer the value comes from. Tab and Delete do

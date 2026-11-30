@@ -79,6 +79,16 @@ pub(crate) fn hides_pair<E: AsRef<str>, W: AsRef<str>>(name: &str, widgets: &[(E
         .is_some_and(|target| !named_pairs(target, widgets).is_empty())
 }
 
+/// The saved entry that hides widget `name`: `-<name>`.
+pub(crate) fn hide_entry(name: &str) -> String {
+    format!("-{name}")
+}
+
+/// Whether saved entry `name` is a hide entry: a leading `-`.
+pub(crate) fn is_hide_entry(name: &str) -> bool {
+    name.starts_with('-')
+}
+
 /// The cards the panel draws, in order: `list`'s names first, then every
 /// present widget the list does not name, in arrival order. A name that
 /// places no card places nothing, and a card placed once is not placed
@@ -97,7 +107,7 @@ pub(crate) fn cards(list: &[String], widgets: &[(&str, &str)]) -> Vec<Card> {
         .collect();
     let mut out = Vec::new();
     for name in list {
-        if name.starts_with('-') {
+        if is_hide_entry(name) {
             continue;
         }
         if name == "quota" && !out.contains(&Card::Quota) {

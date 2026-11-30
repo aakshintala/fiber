@@ -3772,7 +3772,8 @@ fn panel_cards_row_set_by_dash_c_opens_no_checklist() {
     let mut app = connected(Arc::clone(&seam));
     app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
     app.on_key(Key::Enter, now());
-    // A key set by `-c` for this run is read-only: Enter does nothing.
+    // A key set by `-c` for this run is read-only: Enter does nothing
+    // (`docs/tui.md`, "Swapped views").
     let frame = app.config_view_screen().expect("settings open");
     assert_eq!(frame.title, "Settings");
     assert!(seam.writes().is_empty());
@@ -3857,7 +3858,8 @@ fn panel_cards_checklist_tab_and_delete_do_nothing() {
     let mut app = connected(Arc::clone(&seam));
     open_panel_cards(&mut app);
     // Tab moves layers on the key's row, never inside the checklist:
-    // unticking is how an entry is removed.
+    // unticking is how an entry is removed. Tab and Delete do nothing
+    // here (`docs/tui.md`, "Swapped views").
     app.on_key(Key::Tab, now());
     app.on_edit(Edit::Delete);
     assert!(seam.writes().is_empty());
@@ -3875,7 +3877,8 @@ fn panel_cards_checklist_tab_and_delete_do_nothing() {
 fn panel_cards_checklist_saves_to_the_client_global_layer_on_remote() {
     use serde_json::json;
     // Client-owned keys live in the client's own global file: the hub
-    // never sees the write, whatever the schema scope says.
+    // never sees the write, whatever the schema scope says (`docs/tui.md`,
+    // "Swapped views").
     let seam = panel_cards_fake(r#"["session"]"#);
     let empty = || {
         (
@@ -4116,18 +4119,19 @@ fn panel_cards_widget_alt_move_writes_the_name_into_the_list() {
     app.on_line(widget_line("one", "tasks"));
     app.on_line(widget_line("two", "list"));
     open_panel_cards(&mut app);
-    // ⌥↑ on an unnamed widget writes its name into the list at the new
-    // place, so it then moves like any listed entry, and saves.
+    // ⌥↑ on an unnamed widget writes its name into the list one ticked
+    // place up, before the nearest ticked row above the target, and
+    // saves (`docs/tui.md`, "Swapped views").
     for _ in 0..5 {
         app.on_key(Key::Down, now());
     }
     app.on_key(Key::AltUp, now());
-    assert_eq!(last_write(&seam).2, r#"["session","one/tasks"]"#.to_owned());
+    assert_eq!(last_write(&seam).2, r#"["one/tasks","session"]"#.to_owned());
     assert_eq!(
         checklist_rows(&app),
         vec![
-            "[x] session",
             "[x] one/tasks",
+            "[x] session",
             "[ ] changed_files",
             "[ ] delegates",
             "[ ] jobs",
@@ -4203,6 +4207,60 @@ fn panel_cards_widget_alt_move_writes_the_name_into_the_list() {
             "[ ] delegates",
             "[ ] jobs",
             "[ ] quota",
+        ]
+    );
+    // ⌥↓ on the last ticked unnamed widget, with a hide entry below
+    // it, does nothing: past the end of the ticked run, nothing moves
+    // and nothing saves (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","-x/y"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    app.on_line(widget_line("x", "y"));
+    open_panel_cards(&mut app);
+    for _ in 0..6 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+            "[ ] -x/y",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_up_with_no_ticked_row_above_saves_nothing() {
+    // ⌥↑ on an unnamed widget with no ticked row above the target does
+    // nothing: past the start of the ticked run, nothing moves and
+    // nothing saves (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"[]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[ ] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
         ]
     );
 }

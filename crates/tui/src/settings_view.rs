@@ -19,7 +19,7 @@ use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_
 use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
 use crate::text;
 use crate::theme::Role;
-use crate::view::panel::{hides_pair, named_pairs, pair_name};
+use crate::view::panel::{hide_entry, hides_pair, is_hide_entry, named_pairs, pair_name};
 
 mod paths_and_origins;
 
@@ -542,7 +542,7 @@ fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
             continue;
         }
         seen.push(name.clone());
-        if name.starts_with('-') {
+        if is_hide_entry(name) {
             hidden.push(name.clone());
             continue;
         }
@@ -558,7 +558,7 @@ fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
     for builtin in BUILTIN_CARDS {
         let named = seen
             .iter()
-            .any(|name| name == builtin || *name == format!("-{builtin}"));
+            .any(|name| name == builtin || *name == hide_entry(builtin));
         if !named {
             out.push(CardRow {
                 name: (*builtin).to_owned(),
@@ -570,7 +570,7 @@ fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
         let name = pair_name(extension, widget);
         let named = seen
             .iter()
-            .any(|known| *known == name || *known == format!("-{name}"));
+            .any(|known| *known == name || *known == hide_entry(&name));
         if !named {
             out.push(CardRow {
                 name,
@@ -2700,7 +2700,7 @@ impl Settings {
             // An unlisted card joins the list; an unlisted widget hides
             // behind a `-` entry.
             candidate.push(if row.pair() {
-                format!("-{}", row.name)
+                hide_entry(&row.name)
             } else {
                 row.name.clone()
             });
@@ -2713,17 +2713,17 @@ impl Settings {
             let Some(slot) = candidate.get_mut(at) else {
                 return;
             };
-            *slot = format!("-{}", row.name);
+            *slot = hide_entry(&row.name);
         } else {
             candidate.retain(|name| name != &row.name);
         }
         // A ticked hide entry stands for its target once the `-` entry
         // is gone; anything else keeps its own row.
-        let focus = row
-            .name
-            .strip_prefix('-')
-            .map(str::to_owned)
-            .unwrap_or_else(|| row.name.clone());
+        let focus = if is_hide_entry(&row.name) {
+            row.name.get(1..).map(str::to_owned).unwrap_or_default()
+        } else {
+            row.name.clone()
+        };
         if self.cards_commit(candidate, ctx) {
             self.cards_select(&focus, ctx);
         }
@@ -2735,10 +2735,11 @@ impl Settings {
     /// saved list, so a move would be undone the next time the page
     /// opens. On a widget the list does not name, the move writes its
     /// name into the list at the target row's own slot: past a listed
-    /// row, before it going up and after it going down; past another
-    /// unnamed widget, the two enter the list swapped; past anything
-    /// else, at the end of the ticked run. Either way the widget then
-    /// moves like any listed entry.
+    /// ticked row, before it going up and after it going down; past
+    /// another unnamed widget, the two enter the list swapped; past an
+    /// unticked row going up, before the nearest ticked row above it;
+    /// past the end of the ticked run, nothing moves and nothing saves.
+    /// Either way the widget then moves like any listed entry.
     fn cards_move(&mut self, down: bool, ctx: &Ctx<'_>) {
         let Some(cards) = self.cards.as_ref() else {
             return;
@@ -2763,6 +2764,11 @@ impl Settings {
             return;
         }
         if !row.listed() {
+            // Past the end of the ticked run going down, nothing moves
+            // and nothing saves (`docs/tui.md`, "Swapped views").
+            if down && rows.get(to).is_some_and(|target| !target.ticked()) {
+                return;
+            }
             self.cards_list_at(&row.name, to, down, ctx);
             return;
         }
@@ -2790,9 +2796,12 @@ impl Settings {
     /// own slot, and saves. Past a listed ticked row, the name goes
     /// before it going up and after it going down; past another unnamed
     /// widget, both names enter the list swapped, so the two change order
-    /// by one place in the ticked order. Past anything else, the name
-    /// joins the end of the ticked run, ahead of any `-` entries. The
-    /// widget then moves like any listed entry.
+    /// by one place in the ticked order. Past an unticked row going up,
+    /// the name goes before the nearest ticked row above the target; with
+    /// no ticked row above, past the start of the ticked run, nothing
+    /// moves and nothing saves. Going down cannot reach an unticked row:
+    /// `cards_move` returns past the end of the ticked run. The widget
+    /// then moves like any listed entry.
     fn cards_list_at(&mut self, name: &str, to: usize, down: bool, ctx: &Ctx<'_>) {
         let Some(cards) = self.cards.as_ref() else {
             return;
@@ -2803,7 +2812,7 @@ impl Settings {
         // last whatever the list says.
         let end = candidate
             .iter()
-            .position(|entry| entry.starts_with('-'))
+            .position(|entry| is_hide_entry(entry))
             .unwrap_or(candidate.len());
         let target = rows.get(to);
         // The target row's own slot in the saved list, when the target
@@ -2827,7 +2836,17 @@ impl Settings {
             candidate.insert(end, first);
             candidate.insert(end.saturating_add(1), second);
         } else {
-            candidate.insert(end, name.to_owned());
+            // Past an unticked row going up: before the nearest ticked
+            // row above the target, one ticked place up. With none
+            // above, past the start of the ticked run: nothing moves and
+            // nothing saves (`docs/tui.md`, "Swapped views").
+            let Some(above) = rows.iter().take(to).rfind(|row| row.ticked()) else {
+                return;
+            };
+            let Some(slot) = candidate.iter().position(|entry| entry == &above.name) else {
+                return;
+            };
+            candidate.insert(slot, name.to_owned());
         }
         let focus = name.to_owned();
         if self.cards_commit(candidate, ctx) {
