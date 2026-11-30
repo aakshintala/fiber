@@ -240,8 +240,8 @@ fn messages_md_bytes_are_pinned() {
 fn reviewer_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/reviewer.md"),
-        11861,
-        0xfa8e7da2862df582,
+        11969,
+        0x6630357d7417d2d3,
     );
 }
 

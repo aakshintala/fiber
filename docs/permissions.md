@@ -325,7 +325,15 @@ its own purpose: a pipeline run uses its build service, and `tkt-build --from
 gate` marks its draft PR ready and runs its review; these are not new targets
 or destinations. A flag, a target, a branch or a send the action does not imply
 on its own is still not covered. A delete, a push or a send that the plan didn't
-name is not. A reply with no human message after it is not
+name is not. A workflow step the person's message names for the lane's own
+ticket and branch counts as asked, with the flags the message gives: pushing
+that branch, starting or taking over that worktree, building, gating,
+verifying, shipping, and collecting a fix round. A stop bound elsewhere in the
+same message does not un-name the steps it names. A gated workflow command
+carrying the message's flags is judged by its effect, not its spelling. A retry
+of a named step after an unclear result is judged as that step, not as a
+separate ask. A report to the inbox destination the person's message names for
+reports counts as a named destination. A reply with no human message after it is not
 shown, so a proposal the person never answered approves nothing.
 
 **A person's answer to a question counts as a person message, and the question
