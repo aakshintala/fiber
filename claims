@@ -181,3 +181,12 @@ crates/config/src/write.rs	fiber-5115	plan	2026-11-30T19:43:14Z	roundhouse-7010-
 crates/config/src/layout.rs	fiber-5115	plan	2026-11-30T19:43:14Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/config/tests	fiber-5115	plan	2026-11-30T19:43:14Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/commands/config.rs	fiber-5115	plan	2026-11-30T19:43:14Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/src/reviewer/selection.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/src/compaction/carry.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/src/reviewer/shown.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/contract/src/events/context.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/src/conversation_tests.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/src/reviewer/shown_tests.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/contract/src/events_tests.rs	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/permissions.md	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/events.md	fiber-5111	plan	2026-11-30T19:58:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
