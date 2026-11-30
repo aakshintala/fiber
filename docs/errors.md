@@ -392,6 +392,7 @@ the lines that carry it.
 | `rate_limited` | extension call, model call, turn | the provider rate-limited the request | — |
 | `refused` | model call, turn | the provider declined on policy grounds | — |
 | `repository_code_skipped` | notice | an extension, hook or MCP server the repository declares was skipped, because nobody approved it and nobody could be asked (`docs/extensions.md`, "Code a repository ships") | event |
+| `reviewer_prompt_dropped` | notice | a session where no answer is possible had its first person message dropped at a compaction, because that message alone exceeds the reviewer model's context window (`docs/permissions.md`, "At a compaction") | event |
 | `reviewer_selection_failed` | notice | the reviewer could not choose which of the person's messages still bind at a compaction, so it kept every one | event |
 | `reviewer_setup` | notice | the reviewer blocked a call while both layers of the reviewer notes are empty; the notice names the `reviewer-setup` skill (`docs/permissions.md`, "Setting up the notes") | event |
 | `sandbox` | notice | `/sandbox` reports the session sandbox switch (`docs/tui.md`, "Slash commands") | event |
@@ -448,7 +449,8 @@ code: its message gives the count and lists each item.
 | `no_model` | event | nothing chose the reviewer's model; set `reviewer.model` (`docs/permissions.md`, "How it runs") |
 | `protected_paths_restored` | event | a protected path changed while a confined call ran; startup recovery restored it, and the message names each path |
 | `repository_code_skipped` | event | an extension, hook or MCP server the repository declares was skipped, unapproved, with nobody to ask; the message names it and says to run `fiber approve` |
-| `reviewer_selection_failed` | event | the reviewer could not choose which of the person's messages still bind at a compaction, so it kept every one; the message names the cause |
+| `reviewer_prompt_dropped` | event | a session where no answer is possible had its first person message dropped at a compaction, because that message alone exceeds the reviewer model's context window (`docs/permissions.md`, "At a compaction") |
+| `reviewer_selection_failed` | event | the reviewer could not choose which of the person's messages still bind at a compaction, so it kept every one; the message names the cause | |
 | `reviewer_setup` | event | the reviewer blocked a call while both layers of the reviewer notes are empty; the message names the `reviewer-setup` skill (`docs/permissions.md`, "Setting up the notes") |
 | `sandbox` | event | `/sandbox` reports the session sandbox switch (`docs/sandbox.md`, "The rule") |
 | `skill_invalid` | event | a skill's `SKILL.md` header does not parse or lacks `name` or `description`, so it is left out; the message names its path (`docs/system-prompt.md`, "Skills") |

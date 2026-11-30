@@ -223,17 +223,45 @@ impl Loop {
         let Some(numbers) = numbers else {
             return self.selection_fallback(turn, &persons, window, &why);
         };
-        let mut kept: Vec<KeptMessage> = Vec::with_capacity(numbers.len());
-        let mut sizes: Vec<u64> = Vec::with_capacity(numbers.len());
-        for number in &numbers {
-            let Some((message, _, size)) = persons.get(number.saturating_sub(1)) else {
-                continue;
+        let force_first = self.no_answer_possible();
+        let first_fits = persons.first().is_some_and(|(_, _, size)| *size <= window);
+        let drop_prompt = force_first && !first_fits;
+        let mut kept: Vec<KeptMessage> =
+            Vec::with_capacity(numbers.len() + usize::from(force_first));
+        let omit_first = force_first;
+        let mut selected: Vec<(KeptMessage, u64)> = numbers
+            .iter()
+            .filter_map(|number| {
+                let index = number.saturating_sub(1);
+                (!omit_first || index != 0)
+                    .then(|| persons.get(index))
+                    .flatten()
+            })
+            .map(|(message, _, size)| (*message, *size))
+            .collect();
+        let remaining_window = if force_first && first_fits {
+            let Some((message, _, size)) = persons.first() else {
+                unreachable!("persons is nonempty")
             };
             kept.push(*message);
-            sizes.push(*size);
+            window.saturating_sub(*size)
+        } else {
+            window
+        };
+        let sizes: Vec<u64> = selected.iter().map(|(_, size)| *size).collect();
+        let dropped = dropped_oldest(&sizes, remaining_window);
+        kept.extend(selected.drain(dropped..).map(|(message, _)| message));
+        if drop_prompt {
+            self.append(
+                &Event::Notice(Notice {
+                    code: ErrorCode::ReviewerPromptDropped,
+                    message: "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused.".into(),
+                    extension: None,
+                }),
+                turn,
+                None,
+            )?;
         }
-        let dropped = dropped_oldest(&sizes, window);
-        let kept: Vec<KeptMessage> = kept.into_iter().skip(dropped).collect();
         self.append(
             &Event::ReviewerKept(ReviewerKept { kept, failed: None }),
             turn,
@@ -252,13 +280,39 @@ impl Loop {
         window: u64,
         why: &str,
     ) -> Result<(), Error> {
-        let sizes: Vec<u64> = persons.iter().map(|(_, _, size)| *size).collect();
-        let dropped = dropped_oldest(&sizes, window);
-        let kept: Vec<KeptMessage> = persons
+        let no_answer = self.no_answer_possible();
+        let first_fits = persons.first().is_some_and(|(_, _, size)| *size <= window);
+        let drop_prompt = no_answer && !first_fits;
+        let sizes: Vec<u64> = persons
             .iter()
-            .skip(dropped)
-            .map(|(message, _, _)| *message)
+            .enumerate()
+            .filter(|(index, _)| !no_answer || !first_fits || *index != 0)
+            .map(|(_, (_, _, size))| *size)
             .collect();
+        let first_size = persons.first().map_or(0, |(_, _, size)| *size);
+        let dropped = dropped_oldest(
+            &sizes,
+            if no_answer && first_fits {
+                window.saturating_sub(first_size)
+            } else {
+                window
+            },
+        );
+        let mut kept: Vec<KeptMessage> = Vec::new();
+        if no_answer && first_fits {
+            let Some((message, _, _)) = persons.first() else {
+                unreachable!("first_fits requires a first person message")
+            };
+            kept.push(*message);
+        }
+        kept.extend(
+            persons
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !no_answer || !first_fits || *index != 0)
+                .skip(dropped)
+                .map(|(_, (message, _, _))| *message),
+        );
         self.append(
             &Event::ReviewerKept(ReviewerKept {
                 kept,
@@ -267,6 +321,17 @@ impl Loop {
             turn,
             None,
         )?;
+        if drop_prompt {
+            self.append(
+                &Event::Notice(Notice {
+                    code: ErrorCode::ReviewerPromptDropped,
+                    message: "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused.".into(),
+                    extension: None,
+                }),
+                turn,
+                None,
+            )?;
+        }
         self.append(
             &Event::Notice(Notice {
                 code: ErrorCode::ReviewerSelectionFailed,

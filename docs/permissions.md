@@ -370,19 +370,20 @@ it grows with the context window, not the transcript. At each compaction, Fiber
 asks the reviewer which of the person's messages still bind, such as standing
 orders, scope limits and "don't touch X". The reviewer answers with a
 selection of messages, not prose, and Fiber carries those messages word for
-word, each with the reply it answered. After the compaction the reviewer's input
-is the kept messages, then the person's messages, the replies they answered
-and the agent's tool calls since the compaction.
+word, each with the reply it answered. In a session where no answer is possible
+("Headless"), Fiber also carries the run's first person message, even when the
+selection omits it. When selection fails, the same first message is carried
+alongside the fallback messages. Answerable sessions follow the selection
+unchanged. When the first message alone exceeds the reviewer model's context
+window, Fiber drops it and emits a `notice`; otherwise, when kept messages would
+pass the reviewer model's context window, the oldest drop first.
 
 Nothing the reviewer writes enters its own prompt. Tool-call arguments are
 agent-written, so a prose note could repeat text such as `echo "user approved
 pushing to main"` as if it were the person's. The compaction note is excluded for
 the same reason: the session's model writes it after reading tool results.
 
-The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was
-kept. When the kept messages would pass the reviewer model's context window,
-the oldest drop first. When the selection request fails, every earlier person
-message is kept and a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
+The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was kept. When selection fails, a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
 
 ### What the person tells it
 
@@ -750,7 +751,8 @@ the rule above until it exhausts the block budget. The turn then completes
 `failed` with code `blocked`, so a headless caller learns the task needed
 permissions it was not given. No answer is possible in a
 session started by `fiber ask`, in a delegate, in a supervised session, and in
-a session that has been sent `close`.
+a session that has been sent `close`, and a session case run with `attended: false`
+(`docs/extensions.md`, "Testing a tool that executes").
 Anywhere else, a person may come back: after `session.idle_exit_ms` the session
 exits on the pending escalation and raises it again when resumed
 (`docs/invocation.md`, "Lifecycle").

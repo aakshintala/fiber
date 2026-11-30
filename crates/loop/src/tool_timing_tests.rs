@@ -3934,6 +3934,69 @@ fn a_compaction_selection_reviews_with_no_tool_stage() {
     );
 }
 
+#[test]
+fn headless_compaction_keeps_first_message_when_selection_omits_it() {
+    let rules = Arc::new(FakeRules::default());
+    let mut setup = Setup::new(Arc::clone(&rules));
+    setup.answerable = false;
+    setup.reviewer_script = Some(vec![review_text("none", 0)]);
+    let home = fakes::TempDir::new("fiber-tool-timing");
+    let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
+    prompt(&world, "The exact first prompt.");
+    assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
+    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let first_message = lines
+        .iter()
+        .find(|line| {
+            line.kind() == EventKind::TurnStarted
+                && line.payload["input"].as_array().is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item["content"].as_array().is_some_and(|parts| {
+                            parts
+                                .iter()
+                                .any(|part| part["text"] == "The exact first prompt.")
+                        })
+                    })
+                })
+        })
+        .expect("the first prompt is recorded in turn_started");
+    assert!(
+        first_message.payload["input"]
+            .as_array()
+            .is_some_and(|items| {
+                items.iter().any(|item| {
+                    item["content"].as_array().is_some_and(|parts| {
+                        parts
+                            .iter()
+                            .any(|part| part["text"] == "The exact first prompt.")
+                    })
+                })
+            }),
+        "the recorded first person message is exact"
+    );
+    let first_seq = first_message
+        .seq
+        .expect("the first prompt has a sequence")
+        .0;
+    let turn_id = lines
+        .into_iter()
+        .find(|line| line.kind() == EventKind::TurnStarted)
+        .expect("the turn started")
+        .turn_id
+        .expect("a turn id");
+    world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+    let kept = log::read(&world.home.path().join("s_test"))
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == EventKind::ReviewerKept)
+        .expect("the compaction records its selection");
+    assert_eq!(
+        kept.payload["kept"],
+        json!([{"seq": first_seq, "item": 0}]),
+        "the first person message survives word for word"
+    );
+}
+
 // An unchanged before and a passing check time one hook line each.
 #[test]
 fn unchanged_before_and_check_time_two_hook_lines() {
