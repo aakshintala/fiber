@@ -1001,8 +1001,8 @@ impl DetachedHub {
         shell
             .env_clear()
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .arg("-c")
             .arg("\"$@\" & echo $! > \"$0\"")
             .arg(&pidfile)
@@ -1023,8 +1023,6 @@ impl DetachedHub {
             .spawn()
             .unwrap_or_else(|error| panic!("could not start detached hub shell: {error}"));
         let group = child.id();
-        let _ = child.stdout.take();
-        let _ = child.stderr.take();
         let watchdog = Watchdog::group(group);
         let (done, exited) = mpsc::channel();
         thread::spawn(move || done.send(child.wait()).unwrap_or(()));
