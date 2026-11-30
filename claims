@@ -467,3 +467,6 @@ crates/loop/src/reviewer_tests.rs:1686-1686	fiber-5109	plan	2026-11-30T22:40:51Z
 crates/loop/src/reviewer_tests.rs:1811-1812	fiber-5109	plan	2026-11-30T22:40:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
 docs/permissions.md:316-318	fiber-5109	plan	2026-11-30T22:40:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
 docs/permissions.md:328-328	fiber-5109	plan	2026-11-30T22:40:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5109-reviewer-headless-brief	
+crates/tui/src/settings_view.rs	fiber-5084	plan	2026-11-30T22:54:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/tui/src/settings_view_tests.rs	fiber-5084	plan	2026-11-30T22:54:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/tui.md	fiber-5084	plan	2026-11-30T22:54:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
