@@ -2060,6 +2060,17 @@ fn feedback_wraps_full_path_and_link_and_copies_the_complete_link() {
         .expect("link prompt row");
     let shown_path = rows[path_start..prompt].join("");
     assert!(shown_path.contains(&path), "{screen}");
+    let path_rows = &rows[path_start..prompt];
+    assert!(
+        path_rows.last().is_some_and(|row| row.ends_with(".")),
+        "{screen}"
+    );
+    assert!(
+        path_rows[..path_rows.len() - 1]
+            .iter()
+            .all(|row| !row.ends_with('.')),
+        "{screen}"
+    );
     let link_start = rows
         .iter()
         .position(|row| row.contains("https://"))

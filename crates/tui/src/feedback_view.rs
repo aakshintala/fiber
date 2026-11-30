@@ -63,7 +63,6 @@ impl Feedback {
 }
 
 fn written_rows(path: &str, inner: usize) -> Vec<Row> {
-    // debt: one helper is the ceiling; upgrade trigger: login_view's row helper is in-fence.
     let lines =
         crate::format::wrap_joined(path, inner.saturating_sub(WRITTEN_DECORATION_WIDTH).max(1));
     let line_count = lines.len();
@@ -87,6 +86,7 @@ fn written_rows(path: &str, inner: usize) -> Vec<Row> {
     rows
 }
 
+// debt: only two overlays wrap rows this way; a third overlay needs wrapped rows — extract one shared helper in `view/overlay.rs`.
 fn text_rows(text: &str, inner: usize) -> Vec<Row> {
     crate::format::wrap_joined(text, inner.saturating_sub(1).max(1))
         .into_iter()
