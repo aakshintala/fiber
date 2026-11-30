@@ -7,7 +7,7 @@
 )]
 
 use super::*;
-use contract::keeper::{HostStdin, KeptJob, Stream};
+use contract::keeper::{HostStdin, KeptJob, LIFELINE_QUERY, Stream};
 use fakes::clock::FakeClock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use support::peer::Pid;
@@ -129,6 +129,55 @@ fn reply(peer: &mut UnixStream, value: serde_json::Value) {
 }
 fn started(peer: &mut UnixStream, id: &str) {
     reply(peer, serde_json::json!({"started":{"id":id,"pgid":4242}}));
+}
+
+#[test]
+fn lifeline_writer_sends_the_fixed_query_from_socketpair_stdin() {
+    const CHILD_MODE: &str = "FIBER_TEST_LIFELINE_WRITER_CHILD";
+    if std::env::var_os(CHILD_MODE).is_some() {
+        super::lifeline_writer()
+            .expect("stdin is the keeper-owned socketpair endpoint")
+            .write_all(LIFELINE_QUERY)
+            .expect("write the fixed query through stdin");
+        return;
+    }
+
+    use std::os::unix::process::CommandExt as _;
+    let (mut peer, child_stdin) = UnixStream::pair().expect("socketpair");
+    peer.set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("bound the query read");
+    let mut child = Command::new(std::env::current_exe().expect("test executable"))
+        .args([
+            "--exact",
+            "keeper::tests::lifeline_writer_sends_the_fixed_query_from_socketpair_stdin",
+            "--nocapture",
+        ])
+        .env(CHILD_MODE, "1")
+        .stdin(Stdio::from(std::os::fd::OwnedFd::from(child_stdin)))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .expect("start the isolated test process with socketpair stdin");
+    let mut query = [0; LIFELINE_QUERY.len()];
+    if let Err(error) = peer.read_exact(&mut query) {
+        let _killed = child.kill();
+        let _reaped = child.wait();
+        panic!("the child writes its lifeline query through stdin: {error}");
+    }
+    assert_eq!(query, *LIFELINE_QUERY);
+    let deadline = deadline();
+    loop {
+        if let Some(status) = child.try_wait().expect("check helper process") {
+            assert!(status.success(), "the helper process succeeds: {status}");
+            break;
+        }
+        assert!(
+            deadline.left() > Duration::ZERO,
+            "the isolated lifeline helper exits"
+        );
+        thread::yield_now();
+    }
 }
 
 #[test]

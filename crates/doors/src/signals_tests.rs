@@ -665,6 +665,75 @@ fn current_parent_pid_reports_the_kernel_parent_without_substitution() {
 }
 
 #[test]
+fn lifeline_query_expires_at_its_deadline() {
+    struct BoundaryClock {
+        origin: std::time::Instant,
+        calls: std::sync::atomic::AtomicUsize,
+        at_expiry: Sender<()>,
+    }
+    impl contract::clock::Clock for BoundaryClock {
+        fn now(&self) -> std::time::Instant {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call == 0 {
+                self.origin
+            } else {
+                if call == 1 {
+                    let _sent = self.at_expiry.send(());
+                }
+                self.origin + contract::keeper::LIFELINE_QUERY_BOUND
+            }
+        }
+        fn wall(&self) -> std::time::SystemTime {
+            std::time::UNIX_EPOCH
+        }
+        fn sleep(&self, _: Duration) {}
+        fn wait_until(
+            &self,
+            _: Option<std::time::Instant>,
+            wait: &mut dyn FnMut(Option<Duration>),
+        ) {
+            wait(Some(Duration::ZERO));
+        }
+        fn subscribe(&self, _: std::sync::Weak<dyn contract::clock::Wake>) {}
+    }
+
+    let origin = FakeClock::new().now();
+    let (at_expiry, expired) = mpsc::channel();
+    let clock: Arc<dyn contract::clock::Clock> = Arc::new(BoundaryClock {
+        origin,
+        calls: std::sync::atomic::AtomicUsize::new(0),
+        at_expiry,
+    });
+    let writer = Arc::new(Mutex::new(Some(
+        Box::new(std::io::sink()) as Box<dyn std::io::Write + Send>
+    )));
+    let held = writer.lock().unwrap();
+    let query = super::LifelineQuery {
+        writer: Arc::clone(&writer),
+        pending: Arc::new(Mutex::new(None)),
+        clock,
+        scripted_reply: Arc::new(Mutex::new(Some([b'P', 1, 0, 0, 0]))),
+    };
+    let (result_tx, result_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let result = query.query_with_parent(|| Some(101));
+        let _sent = result_tx.send(result);
+    });
+
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&expired)
+        .expect("the query observes the exact deadline while its writer is held");
+    assert_eq!(
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&result_rx)
+            .expect("the exact deadline fails closed"),
+        None
+    );
+    drop(held);
+    worker.join().expect("the query worker exits");
+}
+
+#[test]
 fn lifeline_query_rejects_a_parent_change_while_waiting_for_reply() {
     let clock = FakeClock::new();
     let query = super::LifelineQuery::scripted_for_test(

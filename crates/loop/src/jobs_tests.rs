@@ -5853,6 +5853,53 @@ fn a_keeper_completed_job_gets_its_delegate_finish_after_its_end() {
 }
 
 #[test]
+fn mark_orphans_delivers_an_unowned_keeper_finish_to_the_next_turn() {
+    let mut world = World::new(vec![Scripted::text("Seen.")], Vec::new(), |_| Vec::new());
+    write_started(&mut world, JOB, Some("delegate"));
+    world
+        .looped
+        .as_mut()
+        .unwrap()
+        .write(&Event::JobCompleted(failed(JOB)), None, None)
+        .unwrap();
+    world
+        .looped
+        .as_mut()
+        .unwrap()
+        .mark_orphans(vec![OrphanEnd::FinishAfterCompleted(
+            delegate_finished(JOB, "held delegate result".into()),
+            Box::new(failed(JOB)),
+            JobStarted {
+                job_id: JobId(JOB.into()),
+                tool: Some("delegate".into()),
+                extension: None,
+                description: "test job".into(),
+                output_path: "artifacts/test.log".into(),
+                pgid: None,
+                start_time: None,
+                kind: None,
+            },
+        )])
+        .unwrap();
+
+    assert!(
+        world.looped.as_ref().unwrap().held.iter().any(|input| {
+            matches!(input, Input::User { text, .. } if text.contains("held delegate result"))
+        }),
+        "an unowned finish joins the resumed conversation"
+    );
+    let lines = log::read(&world.dir).unwrap();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.kind() == EventKind::DelegateFinished)
+            .count(),
+        1,
+        "the delivered finish is written once"
+    );
+}
+
+#[test]
 fn mark_orphans_runs_no_hook_and_writes_the_end_raw() {
     let hooks = Arc::new(RecordingHooks::default());
     hooks.answer_with(|seen| changed(&seen.content.replace("TOKEN-1234", "[redacted]")));

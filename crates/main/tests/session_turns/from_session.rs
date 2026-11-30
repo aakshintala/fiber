@@ -1206,6 +1206,173 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
     guard.wait_gone();
 }
 
+/// The parent session's `delegate_message` reaches its keeper-parented
+/// delegate, while a shell the session starts is refused `steer` to that
+/// same delegate. The child stays held across both paths so both observe a
+/// live delegate; this exercises the direct process-tree refusal, not a
+/// post-resume hub path.
+#[test]
+fn session_delegate_message_reaches_keeper_child_while_shell_steer_is_refused() {
+    const MARK: &str = "keeper-child-message-marker-4a62";
+    let setup = Setup::new();
+    let server_parent = fakes::ProviderServer::start_responding(|request: &fakes::Request| {
+        let text = String::from_utf8_lossy(&request.body);
+        if !text.contains(r#""name":"delegate_spawn""#) {
+            return text_reply("allow");
+        }
+        if text.contains("now-message") && !text.contains("call_keeper_child_message") {
+            let job = job_id_of(&text);
+            return stream(&[function_call(
+                "call_keeper_child_message",
+                "delegate_message",
+                &json!({"id": job, "message": MARK}),
+            )]);
+        }
+        if text.contains("Started delegate") {
+            return hello();
+        }
+        stream(&[spawn_call("fiber:pb/m")])
+    })
+    .unwrap();
+    let hold = setup.workspace().join("keeper-child-message.fifo");
+    fakes::fifo(&hold);
+    let hold_arg = hold.to_string_lossy().into_owned();
+    let (marked_tx, marked_rx) = mpsc::channel();
+    let server_child = fakes::ProviderServer::start_responding(move |request: &fakes::Request| {
+        let text = String::from_utf8_lossy(&request.body);
+        if text.contains(MARK) {
+            let _sent = marked_tx.send(());
+            return text_reply("message delivered");
+        }
+        stream(&[function_call(
+            "call_hold_keeper_child",
+            "shell",
+            &json!({"command": format!("read line < '{hold_arg}'")}),
+        )])
+    })
+    .unwrap();
+    install_model(&setup, "pa", &server_parent);
+    install_model(&setup, "pb", &server_child);
+    configure_delegates(&setup);
+    let probe = write_probe(&setup);
+    let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
+    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
+    let (client, _) = connect_hub(&setup, &hub);
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let parent = start_session(&client, &workspace, "run it");
+    let parent_sub = subscribe(&client, &parent);
+    let started = until(&client, "the keeper-parented delegate started", |line| {
+        line["kind"] == "delegate_started" && line["session_id"] == parent
+    });
+    let delegate = started.last().expect("the event arrived")["payload"]["delegate_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(delegate, parent);
+    until(&client, "the parent session's first turn to end", |line| {
+        line["kind"] == "turn_completed" && line["session_id"] == parent
+    });
+    assert!(
+        server_child.await_requests(1, setup.deadline),
+        "the keeper-parented delegate is running"
+    );
+    let hold_open = hold.clone();
+    let held = support::bounded(setup.deadline, "the delegate shell to hold", move || {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&hold_open)
+            .expect("the delegate shell opened the fifo")
+    });
+
+    let answer = probe_answer_to(
+        &client,
+        &parent,
+        &delegate,
+        &probe,
+        &hub_socket,
+        &json!({
+            "id": "c_keeper_child_shell_steer",
+            "session_id": delegate,
+            "command": "steer",
+            "args": {"content": [{"type": "text", "text": "from the session shell"}]},
+        }),
+    );
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert!(
+        answer["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(&delegate),
+        "the shell's steer is refused for its delegate target"
+    );
+
+    client.send(
+        &json!({
+            "id": "c_keeper_child_prompt",
+            "session_id": parent,
+            "command": "prompt",
+            "args": {"content": [{"type": "text", "text": "now-message please"}]},
+        })
+        .to_string(),
+    );
+    let prompted = recv_answer(
+        &client,
+        "c_keeper_child_prompt",
+        "the prompt acknowledgement",
+    );
+    assert_eq!(prompted["kind"], "command_accepted", "{prompted}");
+    let requested = until(&client, "the delegate_message call", |line| {
+        line["kind"] == "tool_call_requested"
+            && line["session_id"] == parent
+            && line["payload"]["name"] == "delegate_message"
+    });
+    let action = requested.last().expect("the call arrived")["action_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let done = until(&client, "the delegate_message completion", |line| {
+        line["kind"] == "tool_call_completed" && line["action_id"] == action
+    });
+    assert_eq!(
+        done.last().expect("the completion arrived")["payload"]["status"],
+        "completed"
+    );
+    assert_eq!(
+        server_child.requests().len(),
+        1,
+        "the delegate remains held through both commands"
+    );
+
+    support::bounded(setup.deadline, "the delegate shell to release", move || {
+        std::io::Write::write_all(&mut &held, b"go\n").unwrap();
+    });
+    assert!(
+        server_child.await_requests(2, setup.deadline),
+        "delegate_message reaches the keeper-parented delegate"
+    );
+    setup.deadline.recv_or_fail(
+        &marked_rx,
+        "the delegate_message reaches the delegate's next model call",
+    );
+    client.send(
+        &json!({"id": "c_close_keeper_child_parent", "session_id": parent, "command": "close", "args": {"now": true}}).to_string(),
+    );
+    let closed = recv_answer(
+        &client,
+        "c_close_keeper_child_parent",
+        "the close acknowledgement",
+    );
+    assert_eq!(closed["kind"], "command_accepted", "{closed}");
+    until_after(&client, &parent_sub, "the parent exited", |line| {
+        line["kind"] == "fiber_exited" && line["session_id"] == parent
+    });
+    drop(client);
+    hub.lock().unwrap().take().unwrap().kill_and_wait();
+    guard.wait_gone();
+}
+
 /// R starts D, D starts G: D's `delegate_message` to G is accepted and
 /// steers it, while D's shell child is refused `steer` to G and to R. G's
 /// first turn runs a shell the test holds on a fifo, so its run stays open

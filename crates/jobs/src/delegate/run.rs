@@ -285,6 +285,14 @@ static AFTER_DRAIN_DEADLINE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::ne
 /// sets it.
 #[cfg(test)]
 static AFTER_TAKE_RESULT: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+#[cfg(test)]
+type BeforeHostWatchDecision = Box<dyn FnOnce() + Send>;
+#[cfg(test)]
+static BEFORE_HOST_WATCH_DECISION: Mutex<Vec<(JobId, BeforeHostWatchDecision)>> =
+    Mutex::new(Vec::new());
+#[cfg(test)]
+static AFTER_HOST_RETRY_BASELINE: Mutex<Vec<(JobId, BeforeHostWatchDecision)>> =
+    Mutex::new(Vec::new());
 
 /// Test-only signal after the watcher stores each result: the test
 /// installs a hook the watcher runs once the fold lands, so the test can
@@ -550,6 +558,19 @@ impl Runner {
         let mut exited_seen = false;
         let mut backoff = START_BACKOFF;
         let mut next_retry = self.clock.now();
+        #[cfg(test)]
+        {
+            let hook = {
+                let mut hooks = lock(&AFTER_HOST_RETRY_BASELINE);
+                hooks
+                    .iter()
+                    .position(|(job_id, _)| job_id == &self.job_id)
+                    .map(|index| hooks.swap_remove(index).1)
+            };
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         let fold = Arc::new(Mutex::new(Fold {
             last_seq: self.after,
             ..Fold::default()
@@ -574,6 +595,19 @@ impl Runner {
             }
             let launch = {
                 let mut folded = lock(&fold);
+                #[cfg(test)]
+                {
+                    let hook = {
+                        let mut hooks = lock(&BEFORE_HOST_WATCH_DECISION);
+                        hooks
+                            .iter()
+                            .position(|(job_id, _)| job_id == &self.job_id)
+                            .map(|index| hooks.swap_remove(index).1)
+                    };
+                    if let Some(hook) = hook {
+                        hook();
+                    }
+                }
                 if exited_seen || folded.outstanding || now < next_retry {
                     false
                 } else {

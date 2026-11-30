@@ -4917,6 +4917,57 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn relay_refuses_session_command_for_different_target_pid() {
+        // The target is a keeper child. Its direct parent is the keeper,
+        // while its next session ancestor is the connecting session. The
+        // exception follows that non-parent ancestor, not the target pid.
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, PEER),
+                (PEER, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let command = steer("c_keeper_parent");
+        let attribution = Attribution::Local {
+            peer_pid: PEER,
+            session_process_pids: vec![PEER],
+        };
+        assert_ne!(TARGET, PEER, "the connected session is not the target");
+        assert!(
+            crate::relay::session_command_refusal(
+                &attribution,
+                command.as_object().unwrap(),
+                &contract::SessionId(OTHER.into()),
+                crate::relay::RelayTarget::Live { pid: TARGET },
+                &script,
+            )
+            .is_none(),
+            "the owning session's direct client may steer its keeper-parented delegate"
+        );
+    }
+
+    #[test]
     fn sandbox_to_a_synthetic_replay_is_not_refused() {
         let command = sandbox("c_1");
         let stripped = command.as_object().unwrap();

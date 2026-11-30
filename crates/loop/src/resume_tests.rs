@@ -8,9 +8,12 @@
 )]
 
 use contract::events::{
-    Event, JobCompleted, JobStarted, Outcome, SessionStarted, Variables, VariablesSource,
+    DelegateStarted, Event, FiberExited, FinalMessage, JobCompleted, JobStarted, Outcome, Parent,
+    SessionStarted, UsageRecorded, Variables, VariablesSource,
 };
-use contract::{JobId, SessionId};
+use contract::provider::Provider;
+use contract::shapes::{Tokens, Usage};
+use contract::{GenerationId, JobId, SessionId};
 
 use super::{Resumed, completed_delegates, resumed};
 
@@ -97,6 +100,221 @@ fn orphans(folded: &Resumed) -> std::collections::BTreeSet<&str> {
         .collect()
 }
 
+struct EmptyRules;
+impl contract::rules::Rules for EmptyRules {
+    fn read(&self) -> Result<contract::rules::StandingRules, contract::rules::RulesError> {
+        Ok(contract::rules::StandingRules::default())
+    }
+    fn remember(&self, _: &str, _: &str, _: &SessionId) -> Result<(), contract::rules::RulesError> {
+        Ok(())
+    }
+}
+
+/// Builds a resumed parent with the requested job-to-session mappings.
+/// Each tuple's final flag records whether the keeper already completed it.
+fn resume_fixture(
+    mappings: &[(&str, &str, bool)],
+    child_exists: bool,
+    child_exit: bool,
+) -> (fakes::TempDir, crate::Loop) {
+    let root = fakes::TempDir::new("fiber-resume-delegate-edge");
+    let workspace = root.path().join("workspace");
+    let credentials = root.path().join("credentials");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::create_dir_all(&credentials).unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let parent_id = SessionId("s_parent".into());
+    let parent_log = std::sync::Arc::new(
+        log::Log::create(
+            root.path(),
+            parent_id.clone(),
+            std::sync::Arc::clone(&clock) as std::sync::Arc<dyn contract::clock::Clock>,
+        )
+        .unwrap(),
+    );
+    parent_log
+        .append(
+            &Event::SessionStarted(SessionStarted {
+                workspace: workspace.display().to_string(),
+                variables: Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+                parent: None,
+                forked_from: None,
+                rewind: None,
+                worktree: None,
+                supervised: false,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+    for (job, child, completed) in mappings {
+        parent_log
+            .append(
+                &Event::JobStarted(JobStarted {
+                    job_id: JobId((*job).into()),
+                    tool: Some("delegate_spawn".into()),
+                    extension: None,
+                    description: "delegate".into(),
+                    output_path: format!("artifacts/{job}.log"),
+                    pgid: None,
+                    start_time: None,
+                    kind: None,
+                }),
+                None,
+                None,
+            )
+            .unwrap();
+        parent_log
+            .append(
+                &Event::DelegateStarted(DelegateStarted {
+                    job_id: JobId((*job).into()),
+                    delegate_session_id: SessionId((*child).into()),
+                    harness: "fiber".into(),
+                    model: "pb/m".into(),
+                    workspace: workspace.display().to_string(),
+                    worktree: None,
+                    forked_from: None,
+                }),
+                None,
+                None,
+            )
+            .unwrap();
+        if *completed {
+            parent_log
+                .append(
+                    &Event::JobCompleted(JobCompleted {
+                        job_id: JobId((*job).into()),
+                        status: Outcome::Completed,
+                        error: None,
+                        process: None,
+                        output_tail: None,
+                        notice: None,
+                        changed_by: None,
+                        protected_paths: None,
+                    }),
+                    None,
+                    None,
+                )
+                .unwrap();
+        }
+    }
+
+    if child_exists {
+        let child = mappings.first().expect("a child mapping");
+        let child_id = SessionId(child.1.into());
+        let child_log = log::Log::create(
+            root.path(),
+            child_id.clone(),
+            std::sync::Arc::clone(&clock) as std::sync::Arc<dyn contract::clock::Clock>,
+        )
+        .unwrap();
+        child_log
+            .append(
+                &Event::SessionStarted(SessionStarted {
+                    workspace: workspace.display().to_string(),
+                    variables: Variables {
+                        path: String::new(),
+                        names: Vec::new(),
+                        source: VariablesSource::Inherited,
+                    },
+                    parent: Some(Parent {
+                        session_id: parent_id.clone(),
+                        delegate_id: JobId(child.0.into()),
+                    }),
+                    forked_from: None,
+                    rewind: None,
+                    worktree: None,
+                    supervised: false,
+                }),
+                None,
+                None,
+            )
+            .unwrap();
+        child_log
+            .append(
+                &Event::UsageRecorded(UsageRecorded {
+                    generation_id: GenerationId("g_resume_edge".into()),
+                    model: "pb/m".into(),
+                    tokens: Tokens {
+                        input: 1,
+                        cache_read: 0,
+                        cache_write: Default::default(),
+                        output: 1,
+                    },
+                    input_bytes: 1,
+                    input_media: None,
+                    web_searches: None,
+                    cost: Some(0.01),
+                    subscription: None,
+                    extension: None,
+                    origin_session_id: None,
+                    warming: None,
+                    reviewer: None,
+                }),
+                None,
+                None,
+            )
+            .unwrap();
+        if child_exit {
+            child_log
+                .append(
+                    &Event::FiberExited(FiberExited {
+                        exit_code: 0,
+                        usage: Usage::default(),
+                        final_message: Some(FinalMessage {
+                            final_action_id: contract::ActionId("a_final".into()),
+                            text: "finished".into(),
+                        }),
+                        error: None,
+                        suspended_on: None,
+                        questions: None,
+                    }),
+                    None,
+                    None,
+                )
+                .unwrap();
+        }
+    }
+
+    let resumed = super::resumed(&root.path().join(&parent_id.0)).unwrap();
+    let (inbox, inbox_rx) = std::sync::mpsc::channel();
+    drop(inbox);
+    let session = crate::Session {
+        log: parent_log,
+        provider: std::sync::Arc::new(fakes::ScriptedProvider::new(Vec::new()))
+            as std::sync::Arc<dyn Provider>,
+        model: crate::Model {
+            reference: "pa/m".into(),
+            cost: None,
+            subscription: false,
+        },
+        prompt: crate::prompt::PromptInputs::new(
+            root.path().to_path_buf(),
+            "/bin/sh".into(),
+            root.path()
+                .join(&parent_id.0)
+                .join("events.jsonl")
+                .display()
+                .to_string(),
+            std::sync::Arc::clone(&clock) as std::sync::Arc<dyn contract::clock::Clock>,
+            fakes::CONTEXT_WINDOW,
+        ),
+        inbox: inbox_rx,
+        tools: Vec::new(),
+        permissions: crate::Permissions {
+            workspace: workspace.display().to_string(),
+            credentials,
+            credential_files: Vec::new(),
+            rules: std::sync::Arc::new(EmptyRules),
+        },
+    };
+    (root, crate::Loop::resume(session, resumed).unwrap())
+}
+
 #[test]
 fn keeper_resume_removes_only_the_named_orphan_candidates() {
     let (_root, mut folded) = folded();
@@ -155,6 +373,83 @@ fn keeper_completion_selects_only_unfinished_delegate_results_in_start_order() {
     assert_eq!(
         completed_delegates(&starts, &completed, &finished, &orphans),
         vec![(JobId("j_pending".into()), SessionId("s_pending".into()))]
+    );
+}
+
+#[test]
+fn prepare_backfill_deduplicates_orphan_and_completed_delegate() {
+    let (_root, looped) = resume_fixture(
+        &[
+            ("j_orphan", "s_delegate", false),
+            ("j_done", "s_delegate", true),
+        ],
+        true,
+        true,
+    );
+    assert_eq!(
+        looped.staged_orphans.backfill.len(),
+        1,
+        "the same ended delegate contributes one backfill"
+    );
+    assert_eq!(looped.staged_orphans.backfill[0].1.len(), 1);
+}
+
+#[test]
+fn prepare_backfill_keeps_usage_from_an_unended_orphan_delegate() {
+    let (_root, looped) = resume_fixture(&[("j_orphan", "s_delegate", false)], true, false);
+    assert_eq!(looped.staged_orphans.backfill.len(), 1);
+    assert_eq!(
+        looped.staged_orphans.backfill[0].1[0].generation_id,
+        GenerationId("g_resume_edge".into()),
+        "orphan backfill does not require a final fiber_exited"
+    );
+}
+
+#[test]
+fn prepare_backfill_does_not_read_usage_from_an_unended_completed_delegate() {
+    let (_root, looped) = resume_fixture(&[("j_done", "s_delegate", true)], true, false);
+    assert!(
+        looped.staged_orphans.backfill.is_empty(),
+        "a completed job without a final fiber_exited is not backfilled"
+    );
+}
+
+#[test]
+fn delegate_ended_detects_final_fiber_exited() {
+    let (_root, looped) = resume_fixture(&[("j_done", "s_delegate", true)], true, true);
+    assert_eq!(looped.staged_orphans.backfill.len(), 1);
+    assert_eq!(
+        looped.staged_orphans.backfill[0].1[0].generation_id,
+        GenerationId("g_resume_edge".into())
+    );
+}
+
+#[test]
+fn delegate_ended_rejects_log_without_fiber_exited() {
+    let (_root, looped) = resume_fixture(&[("j_done", "s_delegate", true)], true, false);
+    assert!(looped.staged_orphans.backfill.is_empty());
+}
+
+#[test]
+fn settle_orphans_keeps_missing_delegate_orphaned() {
+    let (_root, looped) = resume_fixture(&[("j_orphan", "s_missing", false)], false, false);
+    assert_eq!(looped.staged_orphans.settled.len(), 1);
+    assert!(
+        matches!(
+            looped.staged_orphans.settled.first(),
+            Some(super::OrphanEnd::Orphaned(_))
+        ),
+        "a missing delegate log leaves the keeper's orphan completion intact"
+    );
+}
+
+#[test]
+fn delegate_ended_returns_false_when_the_delegate_directory_is_missing() {
+    let (_root, looped) = resume_fixture(&[("j_done", "s_missing", true)], false, false);
+    assert!(looped.staged_orphans.backfill.is_empty());
+    assert!(
+        looped.staged_orphans.settled.is_empty(),
+        "a missing delegate directory is neither settled nor backfilled"
     );
 }
 
