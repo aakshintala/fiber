@@ -61,7 +61,7 @@ impl Feedback {
 }
 
 fn written_rows(path: &str, inner: usize) -> Vec<Row> {
-    let lines = crate::format::wrap_joined(path, inner.saturating_sub(6).max(1));
+    let lines = crate::format::wrap_joined(path, inner.saturating_sub(7).max(1));
     let line_count = lines.len();
     let mut rows = Vec::with_capacity(line_count);
     for (at, (line, join)) in lines.into_iter().enumerate() {
