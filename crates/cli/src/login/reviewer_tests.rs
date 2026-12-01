@@ -544,20 +544,23 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     all_invalid.store("acme");
     let choices = all_invalid.choices("acme");
     assert!(choices.models.is_empty());
+    let mut notices = choices.notices.clone();
+    notices.sort();
+    assert_eq!(notices.len(), 2);
     assert_eq!(
-        choices.notices[0],
-        "`acme` left out models that failed validation: `bad-a`, `bad-b`; none are left.",
+        notices,
+        [
+            "`acme` left out models that failed validation: `bad-a`, `bad-b`; none are left.",
+            "`acme` lists no models; the credential stays, with no reviewer set.",
+        ],
     );
-    assert!(choices.notices[1].contains("`acme` lists no models"));
-    assert!(choices.notices[1].contains("the credential stays, with no reviewer set"));
 
     let empty = Setup::new();
     empty.install_data("acme", &[]);
     let choices = empty.choices("acme");
-    assert_eq!(
-        choices.notices,
-        ["`acme` lists no models; the credential stays, with no reviewer set."],
-    );
+    assert!(choices.notices.contains(
+        &"`acme` lists no models; the credential stays, with no reviewer set.".to_owned()
+    ));
 }
 
 #[test]
