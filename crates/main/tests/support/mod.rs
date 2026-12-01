@@ -313,36 +313,24 @@ impl Setup {
     }
 
     fn install_test_provider(&self) {
-        let extension = self.home().join("extensions/fake");
-        write_json(
-            &extension.join("extension.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": ["http://127.0.0.1:1/v1"]}}),
-        );
-        write_json(
-            &extension.join("providers/fake.json"),
-            &json!({"name": "fake", "credential": {"env": "FIBER_TEST_FAKE_KEY"}, "models": [{"id": "m", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1", "context_window": 100000}]}),
-        );
-        // Updates revisit the recorded source, which must outlive the installed copy.
-        let source = self.root.path().join("test-provider");
-        fs::create_dir_all(source.join("providers")).unwrap();
-        fs::copy(
-            extension.join("extension.json"),
-            source.join("extension.json"),
-        )
-        .unwrap();
-        fs::copy(
-            extension.join("providers/fake.json"),
-            source.join("providers/fake.json"),
-        )
-        .unwrap();
-        write_json(
-            &extension.join(".fiber.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "requested": true, "source": {"path": source}}),
-        );
-        write_json(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
-        );
+        let server = ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
+        self.provider(&server);
+        let url = "http://127.0.0.1:1/v1";
+        for extension in [
+            self.home().join("extensions/fake"),
+            self.root.path().join("src"),
+        ] {
+            let manifest_path = extension.join("extension.json");
+            let mut manifest: Value =
+                serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+            manifest["providers"]["fake"][0] = json!(url);
+            write_json(&manifest_path, &manifest);
+            let provider_path = extension.join("providers/fake.json");
+            let mut provider: Value =
+                serde_json::from_slice(&fs::read(&provider_path).unwrap()).unwrap();
+            provider["models"][0]["base_url"] = json!(url);
+            write_json(&provider_path, &provider);
+        }
     }
 
     pub(crate) fn home(&self) -> PathBuf {
@@ -369,7 +357,14 @@ impl Setup {
                 "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000}]
             }),
         );
-        self.install_provider_package(&source, "0.0.0", None);
+        let request = extensions::Request::Path(source);
+        install_with_retry(
+            &self.home(),
+            self.deadline.start_wait(),
+            &request,
+            "0.0.0",
+            None,
+        );
         write_json(
             &self.home().join("config.json"),
             &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
@@ -381,46 +376,16 @@ impl Setup {
     /// provider with deferral on, and the no-deferral case with it off.
     /// Existing callers of [`Setup::provider`] are unchanged.
     pub(crate) fn provider_with_deferral(&self, server: &ProviderServer, deferred: bool) {
-        let mut model = json!({"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000});
+        self.provider(server);
         if deferred {
-            model["deferred_tools"] = json!(true);
+            let extension = self.home().join("extensions/fake");
+            let installed = extension.join("providers/fake.json");
+            let mut provider: Value =
+                serde_json::from_slice(&fs::read(&installed).unwrap()).unwrap();
+            provider["models"][0]["deferred_tools"] = json!(true);
+            write_json(&installed, &provider);
+            write_json(&self.root.path().join("src/providers/fake.json"), &provider);
         }
-        let source = self.root.path().join("src");
-        write_json(
-            &source.join("extension.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
-        );
-        write_json(
-            &source.join("providers/fake.json"),
-            &json!({
-                "name": "fake",
-                "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-                "models": [model]
-            }),
-        );
-        self.install_provider_package(&source, "0.0.0", None);
-        write_json(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
-        );
-    }
-
-    /// Installs a prepared local provider package on this setup's home using
-    /// its shared test deadline and the retry behavior for a busy extensions lock.
-    pub(crate) fn install_provider_package(
-        &self,
-        source: &Path,
-        version: &str,
-        probe: Option<mpsc::Sender<()>>,
-    ) {
-        let request = extensions::Request::Path(source.to_path_buf());
-        install_with_retry(
-            &self.home(),
-            self.deadline.start_wait(),
-            &request,
-            version,
-            probe,
-        );
     }
 
     /// One `fiber` invocation with `args`: the environment every test
