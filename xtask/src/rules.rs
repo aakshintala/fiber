@@ -100,7 +100,7 @@ pub(crate) const TUI: Isolation = Isolation {
 };
 
 const CONTRACT_QUOTE: &str =
-    "`contract` depends on nothing and everything but `picture` depends on it.";
+    "`contract` depends only on `support`. Every crate except `picture`, `support`, `fakes`, `bench` and `xtask` depends on it.";
 const PICTURE_QUOTE: &str = "`picture` depends on nothing in the workspace.";
 const CONTRACT_ONLY_QUOTE: &str = "`config` depends only on `contract`.";
 const DIAG_CONTRACT_QUOTE: &str = "`diag` depends only on `contract`.";
