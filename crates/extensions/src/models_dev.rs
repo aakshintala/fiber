@@ -432,6 +432,22 @@ pub(crate) fn provider_metadata(extension_dir: &Path, provider: &str) -> Option<
     })
 }
 
+pub(crate) fn provider_metadata_for_admission(
+    generated: Vec<ModelData>,
+    catalog_available: bool,
+    parse: impl FnOnce() -> Option<ProviderMetadata>,
+) -> Option<ProviderMetadata> {
+    if catalog_available {
+        parse()
+    } else {
+        Some(ProviderMetadata {
+            generated,
+            meta: CatalogMeta::default(),
+            has_meta: false,
+        })
+    }
+}
+
 pub(crate) fn merge_admission_prepared(
     models: Vec<ModelData>,
     metadata: Option<&ProviderMetadata>,

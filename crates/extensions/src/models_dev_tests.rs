@@ -57,6 +57,48 @@ fn shared_projection_reads_catalog_once_for_multiple_requests() {
 }
 
 #[test]
+fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "generated",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test",
+        "name": "Package model",
+        "context_window": 4096,
+    }]))
+    .unwrap();
+    let parse_calls = Cell::new(0);
+    let metadata = super::provider_metadata_for_admission(generated.clone(), false, || {
+        parse_calls.set(parse_calls.get() + 1);
+        None
+    })
+    .unwrap();
+    assert_eq!(parse_calls.get(), 0);
+    assert!(!metadata.has_meta);
+    assert_eq!(metadata.generated, generated);
+
+    let admitted = super::merge_admission_prepared(generated, Some(&metadata), None);
+    assert_eq!(admitted.len(), 1);
+    assert_eq!(admitted[0].name.as_deref(), Some("Package model"));
+    assert_eq!(admitted[0].context_window, Some(4096));
+
+    let parsed_meta = CatalogMeta {
+        source: Some("vendor".to_owned()),
+        ..Default::default()
+    };
+    let parsed = super::provider_metadata_for_admission(metadata.generated.clone(), true, || {
+        parse_calls.set(parse_calls.get() + 1);
+        Some(super::ProviderMetadata {
+            generated: metadata.generated.clone(),
+            meta: parsed_meta.clone(),
+            has_meta: true,
+        })
+    })
+    .unwrap();
+    assert_eq!(parse_calls.get(), 1);
+    assert_eq!(parsed.meta.source.as_deref(), Some("vendor"));
+}
+
+#[test]
 fn shared_projection_preserves_duplicate_keys_and_ignores_bad_siblings() {
     let model: Vec<config::ModelData> = serde_json::from_value(json!([
         {"id":"x", "protocol":"openai-responses", "base_url":"https://example.test"}

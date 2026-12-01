@@ -490,6 +490,12 @@ impl Providers {
             request_index: Option<usize>,
             rows: Option<serde_json::Value>,
         }
+        struct BufferedProvider {
+            data: ProviderData,
+            addenda: BTreeMap<String, String>,
+            metadata: Option<crate::models_dev::ProviderMetadata>,
+            rows: Option<serde_json::Value>,
+        }
         enum CandidateInput {
             Skipped,
             Incompatible,
@@ -544,6 +550,7 @@ impl Providers {
                                     });
                                     continue;
                                 }
+                                let generated = data.models.clone();
                                 let cache_error = match config::read_model_cache(home, &data.name) {
                                     Ok(Some(cached)) => {
                                         data.models = cached;
@@ -552,8 +559,11 @@ impl Providers {
                                     Ok(None) => None,
                                     Err(error) => Some(Error::Config(error)),
                                 };
-                                let metadata =
-                                    crate::models_dev::provider_metadata(dir, &data.name);
+                                let metadata = crate::models_dev::provider_metadata_for_admission(
+                                    generated,
+                                    catalog_reader.is_some(),
+                                    || crate::models_dev::provider_metadata(dir, &data.name),
+                                );
                                 let request_index = if catalog_reader.is_some() {
                                     metadata.as_ref().map(|metadata| {
                                         let index = requests.len();
@@ -679,12 +689,7 @@ impl Providers {
                 .declared
                 .insert(manifest.name.clone(), manifest.providers.clone());
             providers.record_code_candidates(&dir, &manifest, active);
-            let mut buffered: Vec<(
-                ProviderData,
-                BTreeMap<String, String>,
-                Option<crate::models_dev::ProviderMetadata>,
-                Option<serde_json::Value>,
-            )> = Vec::new();
+            let mut buffered: Vec<BufferedProvider> = Vec::new();
             let mut failed: Option<Notice> = None;
             // The built-in provider's name is reserved: a package that
             // claims it keeps none of its providers, with one
@@ -721,7 +726,12 @@ impl Providers {
                 // of its providers, with one notice, and other extensions
                 // load (`docs/system-prompt.md`, "Extension texts").
                 match read_addenda(&dir, &data.models) {
-                    Ok(addenda) => buffered.push((data, addenda, metadata, rows)),
+                    Ok(addenda) => buffered.push(BufferedProvider {
+                        data,
+                        addenda,
+                        metadata,
+                        rows,
+                    }),
                     Err(error) => {
                         if staged {
                             return Err(Error::Config(error));
@@ -738,7 +748,13 @@ impl Providers {
             if let Some(notice) = failed {
                 notices.push(notice);
             } else {
-                for (data, addenda, metadata, rows) in buffered {
+                for BufferedProvider {
+                    data,
+                    addenda,
+                    metadata,
+                    rows,
+                } in buffered
+                {
                     let name = data.name.clone();
                     providers.addenda.insert(name.clone(), addenda);
                     providers
