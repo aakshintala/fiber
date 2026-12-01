@@ -129,9 +129,10 @@ fn tabs_stay_on_one_row_at_100_columns() {
 #[test]
 fn tab_rows_start_without_a_gap_span() {
     use super::tabs_rows;
-    // At 20 inner columns the first row holds All and Sessions: the
-    // leading tab starts at the cursor, so `cell.start > used` draws
-    // no gap span before it, while `>=` would push an empty one.
+    // At 20 inner columns the first row holds All and Sessions (`docs/tui.md`,
+    // "Bindings": tabs stand "two columns apart"): the leading tab starts
+    // at the cursor, so `cell.start > used` draws no gap span before it,
+    // while `>=` would push an empty one.
     let rows = tabs_rows(0, 20);
     let first = rows.first().expect("a tab row");
     let texts: Vec<String> = first
