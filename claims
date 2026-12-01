@@ -370,3 +370,4 @@ xtask/src/bench_tests.rs	fiber-4969	plan	2026-12-01T03:35:58Z	roundhouse-7010-pl
 docs/performance.md	fiber-4969	plan	2026-12-01T03:35:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/tools.md	fiber-4969	plan	2026-12-01T03:35:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/architecture.md	fiber-4969	plan	2026-12-01T03:35:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/stdout_errors.rs	fiber-5093	plan	2026-12-01T03:38:12Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
