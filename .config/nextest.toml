@@ -25,8 +25,12 @@ priority = 100
 # These two e2e tests are its only killers; otherwise the suite reaches them
 # after the 120 s mutant timeout. Use package(main): the self-test scratch
 # package has no session_turns binary.
+# `session_command.rs` handover guard mutations: replace the match guard with
+# false (a running job is not restored) or true (an empty handover is restored).
+# These two keeper resume tests are the guard's killers; run them before the
+# integration binaries' longer waits can consume the 120 s mutant timeout.
 [[profile.mutants.overrides]]
-filter = 'package(main) & (test(=continue_session::continues_keeps_the_worktree_in_both_exit_orders) | test(=continue_session::continues_takes_supervised_from_the_new_request_only))'
+filter = 'package(main) & (test(=keeper::a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending) | test(=keeper::a_resume_with_an_empty_handover_starts_without_restoring))'
 priority = 50
 
 # docs/ci.md, "On every pull request that changes code": the stress job runs

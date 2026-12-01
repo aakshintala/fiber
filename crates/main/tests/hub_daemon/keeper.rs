@@ -953,6 +953,80 @@ fn a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending() {
         .stand_down(setup.deadline.cleanup_phase());
 }
 
+#[test]
+fn a_resume_with_an_empty_handover_starts_without_restoring() {
+    let mut fixture = bound_fixture();
+    fixture.setup.deadline = Deadline::after(Duration::from_secs(30));
+    let setup = &fixture.setup;
+    let id = fixture.id.clone();
+    let event_log = session_dir(setup, &id).join("events.jsonl");
+    let gate = fixture.gate.clone();
+    let crashed = crash_after(&fixture, None, |_| {
+        release(&gate, setup.deadline);
+        fakes::wait_until(
+            "the job to complete before the session crashes",
+            setup.deadline.start_wait(),
+            {
+                let event_log = event_log.clone();
+                move || {
+                    fs::read_to_string(&event_log).is_ok_and(|text| {
+                        complete_lines(&text)
+                            .iter()
+                            .any(|line| line["kind"] == "job_completed")
+                    })
+                }
+            },
+        );
+    });
+    assert!(fakes::group_empties(
+        crashed.job_group,
+        setup.deadline.start_wait()
+    ));
+
+    let before = log_lines(setup, &fixture.id);
+    let starts_before = before
+        .iter()
+        .filter(|line| line["kind"] == "job_started")
+        .count();
+    assert_eq!(starts_before, 1, "the finished fixture job started once");
+    assert!(
+        completions(&before)
+            .iter()
+            .any(|line| line["payload"]["job_id"].as_str() == Some(crashed.job.as_str()))
+    );
+
+    let serving = serve_resume(setup, &fixture.id, &["--model", "scripted/s.json"]);
+    let lines = log_lines(setup, &fixture.id);
+    let resumed_at = lines
+        .iter()
+        .rposition(|line| line["kind"] == "fiber_started")
+        .expect("the resumed session starts");
+    assert!(
+        resumed_at >= before.len(),
+        "resume appends its startup event"
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["kind"] == "job_started")
+            .count(),
+        starts_before,
+        "an empty handover restores no jobs"
+    );
+
+    serving.close();
+    assert!(fakes::matching_exits(
+        &fixture.keeper_pattern,
+        setup.deadline.start_wait()
+    ));
+    fixture
+        .keeper_watchdog
+        .stand_down(setup.deadline.cleanup_phase());
+    fixture
+        .job_watchdog
+        .stand_down(setup.deadline.cleanup_phase());
+}
+
 /// Whether process `pid` still exists.
 fn alive(pid: u32) -> bool {
     fakes::pid_alive(pid)

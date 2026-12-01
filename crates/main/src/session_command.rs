@@ -734,10 +734,6 @@ fn fresh_session_has_timing(is_fresh: bool, has_timing: bool) -> bool {
     is_fresh && has_timing
 }
 
-fn handover_has_running_jobs(no_running_jobs: bool) -> bool {
-    !no_running_jobs
-}
-
 pub(crate) fn assemble_session(
     mut parts: Parts,
     inputs: SessionInputs,
@@ -1119,7 +1115,7 @@ pub(crate) fn assemble_session(
             } => {
                 // Restore jobs the keeper still runs before this session's first turn.
                 match handover.take() {
-                    Some(handover) if handover_has_running_jobs(handover.running().is_empty()) => {
+                    Some(handover) if !handover.running().is_empty() => {
                         match crate::keeper_restore::take(
                             &keeper, &jobs, &dir, handover, &clock, folded,
                         ) {
