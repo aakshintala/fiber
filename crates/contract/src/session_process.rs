@@ -8,7 +8,7 @@
 //! whether it matches, with no session id.
 
 /// Whether `argv` is a session-hosting command: `fiber` with
-/// with `session`, `ask`, `extension-case` or `keeper` as its first argument,
+/// `session`, `ask`, `extension-case` or `keeper` as its first argument,
 /// or the `fiber-keeper` executable. Executables match by basename, and the
 /// `fiber` subcommand matches exactly; a fake with the same words only adds
 /// ancestors, never removes a refusal.
