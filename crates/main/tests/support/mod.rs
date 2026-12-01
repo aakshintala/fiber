@@ -369,14 +369,7 @@ impl Setup {
                 "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000}]
             }),
         );
-        let request = extensions::Request::Path(source);
-        install_with_retry(
-            &self.home(),
-            self.deadline.start_wait(),
-            &request,
-            "0.0.0",
-            None,
-        );
+        self.install_provider_package(&source, "0.0.0", None);
         write_json(
             &self.home().join("config.json"),
             &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
@@ -405,17 +398,28 @@ impl Setup {
                 "models": [model]
             }),
         );
-        let request = extensions::Request::Path(source);
+        self.install_provider_package(&source, "0.0.0", None);
+        write_json(
+            &self.home().join("config.json"),
+            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+        );
+    }
+
+    /// Installs a prepared local provider package on this setup's home using
+    /// its shared test deadline and the retry behavior for a busy extensions lock.
+    pub(crate) fn install_provider_package(
+        &self,
+        source: &Path,
+        version: &str,
+        probe: Option<mpsc::Sender<()>>,
+    ) {
+        let request = extensions::Request::Path(source.to_path_buf());
         install_with_retry(
             &self.home(),
             self.deadline.start_wait(),
             &request,
-            "0.0.0",
-            None,
-        );
-        write_json(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+            version,
+            probe,
         );
     }
 
@@ -449,6 +453,34 @@ impl Setup {
 
     pub(crate) fn hub_log(&self) -> String {
         fs::read_to_string(self.home().join("logs").join("hub.log")).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod provider_install_tests {
+    use super::*;
+
+    #[test]
+    fn installs_the_requested_provider_version_before_returning() {
+        let setup = Setup::without_provider();
+        let source = setup.root.path().join("provider-source");
+        fs::create_dir_all(source.join("providers")).unwrap();
+        write_json(
+            &source.join("extension.json"),
+            &json!({"name": "fixture", "version": "v2.3.4", "fiber": "0.0.0", "api": 1, "providers": {"fixture": ["http://127.0.0.1:1/v1"]}}),
+        );
+        write_json(
+            &source.join("providers/fixture.json"),
+            &json!({"name": "fixture", "credential": {"env": "FIBER_TEST_FIXTURE_KEY"}, "models": [{"id": "model", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1", "context_window": 1000}]}),
+        );
+
+        setup.install_provider_package(&source, "2.3.4", None);
+
+        let installed = setup.home().join("extensions/fixture/.fiber.json");
+        let request: Value = serde_json::from_slice(&fs::read(installed).unwrap()).unwrap();
+        assert_eq!(request["name"], "fixture");
+        assert_eq!(request["version"], "v2.3.4");
+        assert_eq!(request["requested"], true);
     }
 }
 
