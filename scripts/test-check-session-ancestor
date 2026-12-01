@@ -29,11 +29,7 @@ if [ -e "$done_file" ]; then
   wait "$gate_pid"
   exit $?
 fi
-# The launcher owns a fresh session, so its PID is its process-group ID.
-# Refuse unsafe group ids before stopping this fixture and its hung gate.
-fixture_group=$$
-[ "$fixture_group" -gt 1 ] || exit 1
-kill -TERM -- "-$fixture_group" 2>/dev/null || true
+exit 124
 SH
 done
 
@@ -141,15 +137,26 @@ export GIT_TOP="$top"
 export FAKE_PID_FILE="$work/fake.pid"
 export CARGO_TRACE="$work/cargo.calls"
 
-# Prove both stop paths with a stalled fake gate; the test creates a stop
-# file and sends no signal. The injected sleep advances Bash's SECONDS for
-# the 120 s cap case instead of waiting on the wall clock.
+# Prove both stop paths with a stalled fake gate. The test creates the stop
+# file only after the gate starts and sends no signal. For the cap case, the
+# injected sleep waits for gate startup before advancing Bash's SECONDS.
 cat >"$work/stalled-check" <<'SH'
 printf started >"$FAKE_GATE_STARTED"
-read -r ignored
+started_at=$SECONDS
+deadline=$((started_at + 120))
+while [ ! -e "$STOP_FILE" ] && [ "$SECONDS" -lt "$deadline" ]; do
+  sleep 0.05
+done
+printf done >"$FAKE_GATE_DONE"
 SH
 cat >"$work/fast-seconds" <<'SH'
-sleep() { SECONDS=2147483647; }
+sleep() {
+  local startup_deadline=$((SECONDS + 120))
+  while [ ! -e "$FAKE_GATE_STARTED" ] && [ "$SECONDS" -lt "$startup_deadline" ]; do
+    command sleep 0.01
+  done
+  [ ! -e "$FAKE_GATE_STARTED" ] || SECONDS=2147483647
+}
 SH
 export FAKE_GATE_STARTED="$work/stalled-check.started"
 python3 - "$work" "$work/stalled-check" "$work/session" "$work/fast-seconds" <<'PY'
@@ -162,19 +169,24 @@ work, check_script, fixture, fast_seconds = sys.argv[1:]
 started = os.path.join(work, "stalled-check.started")
 for mode in ("stop-file", "self-stop-cap"):
     stop_file = os.path.join(work, f"stalled-fixture-{mode}.stop")
-    try:
-        os.unlink(started)
-    except FileNotFoundError:
-        pass
+    gate_done = os.path.join(work, f"stalled-check-{mode}.done")
+    for path in (started, gate_done):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
     env = os.environ.copy()
-    env.update(CHECK_SCRIPT=check_script, STOP_FILE=stop_file)
+    env.update(
+        CHECK_SCRIPT=check_script,
+        STOP_FILE=stop_file,
+        FAKE_GATE_DONE=gate_done,
+    )
     if mode == "self-stop-cap":
         env["BASH_ENV"] = fast_seconds
     process = subprocess.Popen(
         ["fiber", fixture],
         cwd=work,
         executable="/bin/bash",
-        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
@@ -193,18 +205,24 @@ for mode in ("stop-file", "self-stop-cap"):
         process.wait(timeout=10)
         if process.returncode == 0:
             raise RuntimeError(f"{mode}: stalled fixture exited successfully")
+        deadline = time.monotonic() + 10
+        while not os.path.exists(gate_done):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{mode}: fake gate did not stop before the deadline")
+            time.sleep(0.05)
         if mode == "self-stop-cap" and os.path.exists(stop_file):
             raise RuntimeError("self-stop cap test unexpectedly created its stop file")
     except BaseException:
-        open(stop_file, "a").close()
+        if os.path.exists(started):
+            open(stop_file, "a").close()
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
             pass
         raise
     finally:
-        open(stop_file, "a").close()
-        process.stdin.close()
+        if os.path.exists(started):
+            open(stop_file, "a").close()
 PY
 
 # The full gate and platform-only gate both refuse before selection or tests.
