@@ -295,3 +295,4 @@ docs/permissions.md:818-819	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010
 docs/permissions.md:849-850	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
 crates/loop/src/jobs_tests.rs	fiber-5204	plan	2026-12-01T02:03:32Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/keyboard_tests.rs	fiber-5183	plan	2026-12-01T02:03:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5202
+docs/events.md	fiber-5194	plan	2026-12-01T02:09:44Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
