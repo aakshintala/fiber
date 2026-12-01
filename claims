@@ -647,3 +647,17 @@ xtask/src/select/runtime_read_tests.rs:1908-2004	fiber-5149	plan	2026-12-01T12:4
 xtask/src/select/runtime_read_tests.rs:2006-2010	fiber-5149	plan	2026-12-01T12:40:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5149-runtime-read-table	
 xtask/src/select/runtime_read_tests.rs:2011-2012	fiber-5149	plan	2026-12-01T12:40:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5149-runtime-read-table	
 xtask/src/select/runtime_read_tests.rs:2013-2018	fiber-5149	plan	2026-12-01T12:40:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5149-runtime-read-table	
+crates/doors/tests/attach.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/attended.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/connect_args.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/connect_jig.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/doors.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/hub.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/levels.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/sessions.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/socket.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/steer.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/tools_rate.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/watch.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/support/connect_args.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/tests/support/mod.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
