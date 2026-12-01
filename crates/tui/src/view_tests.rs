@@ -447,10 +447,10 @@ fn scrolled_up_the_view_stays_put_and_end_follows_again() {
     assert_eq!(
         kept_again
             .iter()
-            .map(|row| row.trim_end_matches(['┃', '│', '█']))
+            .map(|row| row.trim_end_matches(['┃', '│', '█', ' ']))
             .collect::<Vec<_>>(),
         kept.iter()
-            .map(|row| row.trim_end_matches(['┃', '│', '█']))
+            .map(|row| row.trim_end_matches(['┃', '│', '█', ' ']))
             .collect::<Vec<_>>()
     );
     assert!(after.contains("↓ New messages below"));
@@ -533,7 +533,7 @@ fn a_long_draft_shows_its_end() {
     let rows: Vec<&str> = shown.lines().collect();
     assert_eq!(rows.get(7).map(|row| row.chars().count()), Some(60));
     assert!(rows.get(7).is_some_and(|row| row.starts_with("⋮▌ › a")));
-    assert_eq!(rows.get(8).copied(), Some(" ▌   aaaaaaaaaaaaaaaend█"));
+    assert_eq!(rows.get(8).copied(), Some(" ▌   aaaaaaaaaaaaaaaend "));
 }
 
 #[test]
@@ -1042,15 +1042,15 @@ fn a_short_column_keeps_the_input_line_last() {
     // first, and the badge with the conversation. The edged input box
     // takes the notice's row before the hint's.
     let shown = |height| text(&column_stack(&app, 20, height).0);
-    assert_eq!(shown(1), "▌ › █\n");
-    assert_eq!(shown(2), "  ⚠ connection_fa… ✕\n▌ › █\n");
+    assert_eq!(shown(1), "▌ ›  \n");
+    assert_eq!(shown(2), "  ⚠ connection_fa… ✕\n▌ ›  \n");
     assert_eq!(
         shown(3),
-        "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ › █\n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
+        "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ ›  \n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
     );
     assert_eq!(
         shown(4),
-        "  ⚠ connection_fa… ✕\n▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ › █\n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
+        "  ⚠ connection_fa… ✕\n▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ ›  \n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
     );
 }
 
@@ -1063,10 +1063,10 @@ fn the_overlay_never_covers_the_input_line() {
     app.on_key(Key::PageUp, now);
     app.on_line(delta("s_aaaaaaaaaaaaaaaa", "a_1", "streamed"));
     assert!(app.has_new());
-    assert_eq!(text(&column_stack(&app, 30, 1).0), "▌ › █\n");
+    assert_eq!(text(&column_stack(&app, 30, 1).0), "▌ ›  \n");
     assert_eq!(
         text(&column_stack(&app, 30, 2).0),
-        " ▐ ↓ New messages below · End┃\n▌ › █\n"
+        " ▐ ↓ New messages below · End┃\n▌ ›  \n"
     );
 }
 
@@ -1079,20 +1079,20 @@ fn a_short_column_drops_the_badge_after_the_hint() {
     app.connect_failed("lost".to_owned());
     app.on_key(Key::CtrlC, now);
     let shown = |height| text(&column_stack(&app, 40, height).0);
-    assert_eq!(shown(1), "▌ › █\n");
+    assert_eq!(shown(1), "▌ ›  \n");
     assert_eq!(
         shown(2),
-        "  ⚠ connection_failed · lost           ✕\n▌ › █\n"
+        "  ⚠ connection_failed · lost           ✕\n▌ ›  \n"
     );
     // The input box's edges take the rows the hint and the badge lose.
     assert_eq!(
         shown(3),
-        format!("{}\n▌ › █\n{}\n", "▄".repeat(40), "▀".repeat(40))
+        format!("{}\n▌ ›  \n{}\n", "▄".repeat(40), "▀".repeat(40))
     );
     assert_eq!(
         shown(4),
         format!(
-            "  ⚠ connection_failed · lost           ✕\n{}\n▌ › █\n{}\n",
+            "  ⚠ connection_failed · lost           ✕\n{}\n▌ ›  \n{}\n",
             "▄".repeat(40),
             "▀".repeat(40)
         )
@@ -1101,7 +1101,7 @@ fn a_short_column_drops_the_badge_after_the_hint() {
     assert_eq!(
         shown(7),
         format!(
-            "  ⚠ 1 approvals waiting · click to reope\n  ⚠ connection_failed · lost           ✕\n{}\n▌ › █\n▌{}\n▌auto                ctx ▆▆▆▆▆▆▆▆ — · —\n{}\n",
+            "  ⚠ 1 approvals waiting · click to reope\n  ⚠ connection_failed · lost           ✕\n{}\n▌ ›  \n▌{}\n▌auto                ctx ▆▆▆▆▆▆▆▆ — · —\n{}\n",
             "▄".repeat(40),
             "─".repeat(38),
             "▀".repeat(40)
@@ -1258,7 +1258,7 @@ fn a_draft_wider_than_the_screen_wraps() {
     );
     assert_eq!(
         rows.get(8).copied(),
-        Some(format!(" ▌   {}█", "w".repeat(15)).as_str())
+        Some(format!(" ▌   {} ", "w".repeat(15)).as_str())
     );
     assert_eq!(cursor_at(&app), Some(Position::new(20, 8)));
 }

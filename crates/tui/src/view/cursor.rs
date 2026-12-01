@@ -46,6 +46,9 @@ pub(crate) fn covered_symbol(row: &str, col: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use ratatui::style::Color;
 
     #[test]
     fn covered_is_exactly_the_reversal_with_no_explicit_pair() {
@@ -55,11 +58,57 @@ mod tests {
     }
 
     #[test]
-    fn past_end_is_a_block_in_the_text_colour_with_no_background() {
-        let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
-        assert_eq!(symbol, "█");
-        assert_eq!(style, Style::new().fg(Role::Text.color()));
-        assert_eq!(style.bg, None);
+    fn past_end_is_a_reversed_space_after_theme_paint_in_both_themes() {
+        for (setting, text, surface) in [
+            (
+                super::super::super::look::ThemeSetting::Dark,
+                Color::Reset,
+                Color::Rgb(0x1a, 0x1a, 0x22),
+            ),
+            (
+                super::super::super::look::ThemeSetting::Light,
+                Color::Rgb(0x1f, 0x23, 0x28),
+                Color::Rgb(0xea, 0xee, 0xf2),
+            ),
+        ] {
+            let (look, notice) = super::super::super::look::Look::new(setting, &|_| None);
+            assert!(notice.is_none());
+            let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
+            assert_eq!(symbol, " ");
+            assert_eq!(style.fg, None);
+            assert_eq!(style.bg, None);
+            assert_eq!(style.add_modifier, Modifier::REVERSED);
+
+            let area = Rect::new(0, 0, 1, 1);
+            let mut buf = Buffer::empty(area);
+            buf.set_style(
+                area,
+                Style::new()
+                    .fg(Role::Text.color())
+                    .bg(Role::Background.color()),
+            );
+            crate::surface::draw_slab(
+                &mut buf,
+                area,
+                Role::Surface,
+                None,
+                crate::surface::Edges {
+                    top: false,
+                    bottom: false,
+                },
+            );
+            buf[(0, 0)].set_symbol(&symbol);
+            buf[(0, 0)].set_style(style);
+            assert_eq!(buf[(0, 0)].fg, Role::Text.color());
+            assert_eq!(buf[(0, 0)].bg, Role::Surface.color());
+            look.paint(&mut buf);
+
+            let cell = &buf[(0, 0)];
+            assert_eq!(cell.symbol(), " ");
+            assert_eq!(cell.modifier, Modifier::REVERSED);
+            assert_eq!(cell.fg, text);
+            assert_eq!(cell.bg, surface);
+        }
     }
 
     #[test]
