@@ -199,7 +199,6 @@ impl Wake for Parker {
     }
 }
 
-#[path = "manual_clock.rs"]
 mod manual_clock;
 
 pub use manual_clock::{Manual, Mark, Miss, Sleep};
