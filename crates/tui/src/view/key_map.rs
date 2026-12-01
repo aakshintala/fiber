@@ -69,8 +69,13 @@ fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
                 } else {
                     Style::new().add_modifier(Modifier::DIM)
                 };
-                row.spans
-                    .push(Span::styled(names[cell.tab].to_owned(), style));
+                // `names` and the layout cells come from the same tab
+                // iterator, so `cell.tab` is always in range; the `else`
+                // keeps the row instead of panicking.
+                let Some(name) = names.get(cell.tab) else {
+                    continue;
+                };
+                row.spans.push(Span::styled(name.to_owned(), style));
                 row.targets
                     .push((cell.start, cell.end, TargetId::KeymapTab(cell.tab)));
                 used = cell.end;

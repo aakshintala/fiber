@@ -53,9 +53,12 @@ pub(crate) fn tab_layout(inner: u16) -> Vec<Vec<TabCell>> {
         }
         let start = used;
         let end = start.saturating_add(wide);
-        rows.last_mut()
-            .expect("tab row")
-            .push(TabCell { start, end, tab });
+        match rows.last_mut() {
+            // `rows` starts with one row and only grows, so this is always
+            // `Some`; the `None` arm keeps the tab instead of panicking.
+            Some(row) => row.push(TabCell { start, end, tab }),
+            None => rows.push(vec![TabCell { start, end, tab }]),
+        }
         used = end;
     }
     rows
