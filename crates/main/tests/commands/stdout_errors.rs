@@ -56,7 +56,7 @@ fn installed_hub(setup: &Setup) -> (Socket, Arc<Mutex<Option<DetachedHub>>>) {
             marker: std::marker::PhantomData,
         },
     );
-    assert_eq!(hello["kind"], "hub_hello");
+    assert_eq!(hello.get("kind").and_then(Value::as_str), Some("hub_hello"));
     (client, hub)
 }
 
