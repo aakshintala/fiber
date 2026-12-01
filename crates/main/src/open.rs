@@ -306,7 +306,14 @@ pub(crate) fn in_project<'a>(
         if let Some(accepted) = seen.borrow().get(workspace) {
             return *accepted;
         }
-        let accepted = identity(Path::new(workspace)) == project;
+        let path = Path::new(workspace);
+        let accepted = if path.exists() {
+            identity(path) == project
+        } else {
+            path.ancestors()
+                .find(|ancestor| ancestor.exists())
+                .is_some_and(|ancestor| identity(ancestor) == project)
+        };
         seen.borrow_mut().insert(workspace.to_owned(), accepted);
         accepted
     }
