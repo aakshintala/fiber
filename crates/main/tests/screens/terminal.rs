@@ -2203,8 +2203,9 @@ fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> St
 // maximum of 24, so keep this predicate duplicated rather than add the helper.
 #[test]
 fn resume_refusal_is_shown_on_screen() {
-    // The bind-timeout route is #5235; the deleted-workspace selector failure
-    // is #5228.
+    // No product change is needed for this Bind::Exited refusal shape: it
+    // already renders. The red-before-fix bind-timeout route is #5235; the
+    // deleted-workspace selector failure is #5228.
     let setup = setup_within(Deadline::after(Duration::from_secs(45)));
     let server = ProviderServer::start([hello()]).unwrap();
     let id = socket_refusal_session(&setup, &server);
