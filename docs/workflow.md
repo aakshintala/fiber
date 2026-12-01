@@ -109,26 +109,22 @@ those.
 
 `crates/` and `xtask/`:
 
-- Before a push, for each crate changed: `cargo fmt --check -p <crate>`,
-  `cargo clippy -p <crate> --all-targets -- -D warnings` and
-  `cargo nextest run -p <crate>`, then `cargo xtask signal-sites`,
-  `cargo xtask compiled-in`, `cargo xtask image-isolation`,
-  `cargo xtask tui-isolation`, `cargo xtask crate-edges`,
-  `cargo xtask must-succeed` and
-  `cargo xtask dependency-list`. `main` has no library target, so its clippy and nextest take `--bins --tests` in place of
-  `--all-targets`. `--bins --tests` doesn't build `main`'s examples, the jigs
-  its tests run, and a jig older than its sources is refused
-  (`docs/testing/fakes.md`, "Jigs"). So every `main` nextest run here comes
-  after `cargo build -p main --examples`, with the same environment
-  variables. Each selected package other than `main` builds its examples with
-  `cargo build -p <package> --examples` before its narrowed test run, with the
-  same environment variables. This supplies plain jig binaries: `--all-targets`
-  builds hashed test harnesses instead. `log` shares its name with a dependency,
-  so its clippy, examples build and nextest take `-p log@0.0.0`; `cargo fmt` takes plain `-p log`.
-- A crate whose tests read a doc table, such as `contract`, runs its tests
-  when that doc changes.
-- A change to session, door or hub behaviour that `crates/main/tests`
-  exercises also runs `cargo nextest run -p main --bins --tests`.
+- Local checks are a speedup, not a gate. CI runs the full suite and gates
+  the merge ("The gate"). Before a push, run only the bare subset that
+  catches a broken push early:
+  - For each crate changed: `cargo fmt --check -p <crate>` and
+    `cargo clippy -p <crate> --all-targets -- -D warnings`. `main` has no
+    library target, so its clippy takes `--bins --tests` in place of
+    `--all-targets`. `log` shares its name with a dependency, so its clippy
+    takes `-p log@0.0.0`, while `cargo fmt` takes plain `-p log`.
+  - The tests the diff adds or changes, and the tests of the modules it
+    changes, selected with a nextest filter (`cargo nextest run -p <crate>
+    -E '<filter>'`). There's no whole-crate run and no `main` suite run. A
+    run that selects `main` tests comes after `cargo build -p main
+    --examples`, with the same environment variables, because a jig older
+    than its sources is refused (`docs/testing/fakes.md`, "Jigs").
+  - Nothing else: the `cargo xtask` checks, the full suite and the
+    benchmarks run in CI.
 - Mutation testing runs in CI only, never locally: a mutant that turns a
   process-group id into 1 signals every process the user owns. It runs the
   mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
@@ -138,8 +134,6 @@ those.
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never
   rewritten.
-- To run only these checks for the diff before a push:
-  `scripts/check --rules-by-path --base origin/main`.
 
 `research/tui-prototype/`, which is not a workspace member:
 
