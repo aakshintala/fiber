@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::Path;
 
 /// The most bytes read from a `.git` file: a longer file is `executes`.
-pub(super) const MAX_GITFILE_BYTES: usize = 512;
+const MAX_GITFILE_BYTES: usize = 512;
 
 /// Whether `dir` is a safe place to run a git read: every ancestor up to
 /// the filesystem root holds no bare repository, and the nearest `.git`
