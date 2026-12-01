@@ -1745,6 +1745,29 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
 }
 
 #[test]
+fn jobs_focus_only_job_rows_and_stay_at_their_boundaries() {
+    let mut app = attached(80, 24);
+    start_job(&mut app, "j_1");
+    start_job(&mut app, "j_2");
+    open_jobs(&mut app);
+
+    let frame = app.session_view_screen(0).unwrap();
+    assert_eq!(frame.title, "Running jobs");
+    assert_eq!(frame.command, "/jobs");
+    assert_eq!(frame.list.selected(), 1, "focus starts on the first job");
+    assert_eq!(frame.rows[0][0].2, crate::swapped::Ink::Heading);
+
+    app.on_key(Key::Up, now());
+    assert_eq!(selected(&app), 1, "the heading cannot take focus");
+    app.on_key(Key::Down, now());
+    assert_eq!(selected(&app), 2);
+    app.on_key(Key::Down, now());
+    assert_eq!(selected(&app), 2, "the trailing rows cannot take focus");
+    app.on_key(Key::Up, now());
+    assert_eq!(selected(&app), 1);
+}
+
+#[test]
 fn jobs_list_draws_one_row_per_job_and_opens_on_click() {
     let mut app = attached(80, 24);
     start_job(&mut app, "j_1");
