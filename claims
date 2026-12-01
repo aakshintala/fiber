@@ -628,3 +628,4 @@ crates/tui/src/app/home/open_at_tests.rs	fiber-5175	plan	2026-12-01T07:08:58Z	ro
 crates/main/tests/screens/terminal.rs	fiber-5175	plan	2026-12-01T07:08:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/hub_daemon/keeper.rs	fiber-5147	plan	2026-12-01T07:14:39Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5216
 .config/nextest.toml	fiber-5147	plan	2026-12-01T07:14:39Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5216
+crates/doors/src/client_tests.rs	fiber-5222	plan	2026-12-01T07:15:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
