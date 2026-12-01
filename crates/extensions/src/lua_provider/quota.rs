@@ -46,6 +46,8 @@ pub enum Quota {
 pub struct Window {
     /// The window's name, as the vendor reports it.
     pub name: String,
+    /// The window's length in milliseconds, where reported.
+    pub window_ms: Option<u64>,
     /// How used the window is. A stored value holds only `Percent`; `Reset`
     /// appears only in a read, once the reset time has passed.
     pub used: WindowUse,
@@ -80,6 +82,13 @@ pub enum QuotaEntry {
         /// The last value and its age on the monotonic clock, if any.
         last: Option<(Quota, Duration)>,
     },
+    /// A failed fetch, retaining its one-line reason and last value.
+    UnreachableWithReason {
+        /// The last value and its age on the monotonic clock, if any.
+        last: Option<(Quota, Duration)>,
+        /// Why the fetch failed, without credential values.
+        reason: String,
+    },
 }
 
 /// One label's cache: its last successful value with its fetch time, whether
@@ -91,6 +100,8 @@ struct Cache {
     fetched: Option<(Option<Quota>, Instant)>,
     /// The last fetch failed, and no fetch succeeded since.
     failed: bool,
+    /// The last fetch's safe, one-line failure reason.
+    failure_reason: Option<String>,
     /// The fetch in flight, if any: one flight per label at a time.
     flight: Option<Flight>,
     /// The next flight's id.
@@ -158,9 +169,9 @@ fn parse_quota(returned: &Value) -> Result<Option<Quota>, &'static str> {
 }
 
 /// Checks a `windows` list: each entry names a non-empty `name` and a finite
-/// `used_percent` at or above 0, with an optional `resets_at` in Unix
-/// seconds. A `resets_at` the epoch cannot hold is a bad return, not a
-/// panic.
+/// `used_percent` at or above 0, with optional `resets_at` in Unix seconds
+/// and `window_ms` as a non-negative integer. A `resets_at` the epoch cannot
+/// hold is a bad return, not a panic.
 fn parse_windows(value: &Value) -> Result<Vec<Window>, &'static str> {
     let Value::Array(list) = value else {
         return Err("`windows` that is not a list");
@@ -190,8 +201,17 @@ fn parse_windows(value: &Value) -> Result<Vec<Window>, &'static str> {
                         .ok_or("a window with a `resets_at` that is not Unix seconds")?,
                 ),
             };
+            let window_ms = match map.get("window_ms").filter(|value| !value.is_null()) {
+                None => None,
+                Some(value) => Some(
+                    value
+                        .as_u64()
+                        .ok_or("a window with a `window_ms` that is not a non-negative integer")?,
+                ),
+            };
             Ok(Window {
                 name: name.to_owned(),
+                window_ms,
                 used: WindowUse::Percent { used, resets_at },
             })
         })
@@ -224,6 +244,15 @@ fn parse_credit(value: &Value) -> Result<Quota, &'static str> {
 /// Marks an overdue flight failed, clears the in-flight slot and wakes the
 /// readers. A flight is overdue at exactly `FETCH_TIMEOUT`. True when it
 /// expired one.
+fn safe_quota_failure(error: &Error) -> String {
+    match error {
+        Error::Credential(_) => "credential read failed".into(),
+        Error::Timeout { .. } => "quota provider timed out".into(),
+        Error::BadReturn { .. } => "quota provider returned invalid data".into(),
+        _ => "quota fetch failed".into(),
+    }
+}
+
 fn expire_overdue(cache: &mut Cache, now: Instant, parker: &Parker) -> bool {
     let overdue = cache
         .flight
@@ -232,6 +261,7 @@ fn expire_overdue(cache: &mut Cache, now: Instant, parker: &Parker) -> bool {
     if overdue {
         cache.flight = None;
         cache.failed = true;
+        cache.failure_reason = Some("quota fetch timed out".into());
         parker.bump();
     }
     overdue
@@ -248,7 +278,13 @@ fn entry(cache: &Cache, now: Instant, wall: SystemTime) -> QuotaEntry {
                 .clone()
                 .map(|quota| (reset_view(&quota, wall), now.saturating_duration_since(*at)))
         });
-        return QuotaEntry::Unreachable { last };
+        return QuotaEntry::UnreachableWithReason {
+            last,
+            reason: cache
+                .failure_reason
+                .clone()
+                .unwrap_or_else(|| "quota fetch failed".into()),
+        };
     }
     match &cache.fetched {
         Some((Some(quota), _)) => QuotaEntry::Reported(reset_view(quota, wall)),
@@ -266,6 +302,7 @@ fn reset_view(quota: &Quota, wall: SystemTime) -> Quota {
                 .iter()
                 .map(|window| Window {
                     name: window.name.clone(),
+                    window_ms: window.window_ms,
                     used: match &window.used {
                         WindowUse::Percent {
                             resets_at: Some(at),
@@ -379,7 +416,7 @@ impl LuaProvider {
             let fetched = this
                 .fetch_quota(&pair, key.as_ref())
                 .map(|(quota, _)| quota)
-                .map_err(|_| ());
+                .map_err(|error| safe_quota_failure(&error));
             this.finish_quota(&pair, id, fetched);
         });
     }
@@ -499,7 +536,12 @@ impl LuaProvider {
     /// `unreachable`, never an error.
     pub fn quota(self: &Arc<Self>, pair: &CredentialPair, key: Option<&Secret>) -> QuotaEntry {
         match self.registers("quota") {
-            Err(_) => return QuotaEntry::Unreachable { last: None },
+            Err(_) => {
+                return QuotaEntry::UnreachableWithReason {
+                    last: None,
+                    reason: "provider quota could not start".into(),
+                };
+            }
             Ok(false) => return QuotaEntry::NoQuota,
             Ok(true) => {}
         }
@@ -594,7 +636,7 @@ impl LuaProvider {
     /// with no intervening reader or trigger needed. A success stores the
     /// value and clears the failure; a failure keeps the last value and its
     /// fetch time. Every flight end wakes the readers.
-    fn finish_quota(&self, pair: &CredentialPair, id: u64, fetched: Result<Option<Quota>, ()>) {
+    fn finish_quota(&self, pair: &CredentialPair, id: u64, fetched: Result<Option<Quota>, String>) {
         let now = self.extension.clock().now();
         {
             let mut states = lock(&self.quotas.state);
@@ -610,15 +652,18 @@ impl LuaProvider {
             if now.saturating_duration_since(flight.started) >= FETCH_TIMEOUT {
                 cache.flight = None;
                 cache.failed = true;
+                cache.failure_reason = Some("quota fetch timed out".into());
             } else {
                 cache.flight = None;
                 match fetched {
                     Ok(value) => {
                         cache.fetched = Some((value, now));
                         cache.failed = false;
+                        cache.failure_reason = None;
                     }
-                    Err(()) => {
+                    Err(reason) => {
                         cache.failed = true;
+                        cache.failure_reason = Some(reason);
                     }
                 }
             }

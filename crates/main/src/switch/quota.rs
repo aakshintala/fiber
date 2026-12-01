@@ -649,6 +649,7 @@ fn failed(provider: &str, label: &str) -> QuotaInfo {
         windows: None,
         credit: None,
         unreachable: Some(True),
+        reason: Some("provider or credential could not be read".into()),
     }
 }
 
@@ -703,20 +704,29 @@ fn silent(provider: &str, labels: &[String]) -> Vec<Silent> {
 /// timed out with nothing ever fetched. A label reporting no quota stays
 /// absent, as in the cached path.
 fn fetch_row(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
-    match entry {
-        QuotaEntry::Unreachable { last: None } => Some(failed(provider, label)),
-        QuotaEntry::Reported(_)
-        | QuotaEntry::NoQuota
-        | QuotaEntry::Unreachable { last: Some(_) } => info(provider, label, entry),
-    }
+    info(provider, label, entry)
 }
 
 fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
-    let (value, unreachable) = match entry {
-        QuotaEntry::Reported(value) => (value, None),
+    let (value, unreachable, reason) = match entry {
+        QuotaEntry::Reported(value) => (Some(value), None, None),
+        QuotaEntry::UnreachableWithReason {
+            last: Some((value, _)),
+            reason,
+        } => (Some(value), Some(True), Some(reason)),
+        QuotaEntry::UnreachableWithReason { last: None, reason } => {
+            return Some(QuotaInfo {
+                provider: provider.into(),
+                credential: label.into(),
+                windows: None,
+                credit: None,
+                unreachable: Some(True),
+                reason: Some(reason),
+            });
+        }
         QuotaEntry::Unreachable {
             last: Some((value, _)),
-        } => (value, Some(True)),
+        } => (Some(value), Some(True), None),
         QuotaEntry::NoQuota | QuotaEntry::Unreachable { last: None } => return None,
     };
     let mut info = QuotaInfo {
@@ -725,6 +735,10 @@ fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
         windows: None,
         credit: None,
         unreachable,
+        reason,
+    };
+    let Some(value) = value else {
+        return None;
     };
     match value {
         Quota::Windows(windows) => {
@@ -746,6 +760,7 @@ fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
                             percent_used,
                             reset,
                             resets_at,
+                            window_ms: window.window_ms,
                         }
                     })
                     .collect(),

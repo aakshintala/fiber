@@ -2264,6 +2264,26 @@ fn an_unreachable_row_prints_last_value_and_age_or_nothing() {
 }
 
 #[test]
+fn an_unreachable_reason_does_not_change_the_delegate_quota_view() {
+    let view = QuotaView::Loaded(vec![quota_row(
+        "p",
+        "a",
+        QuotaEntry::UnreachableWithReason {
+            last: Some((
+                Quota::Windows(vec![window("primary", 80.0, None)]),
+                Duration::from_secs(60),
+            )),
+            reason: "quota fetch failed".into(),
+        },
+        false,
+    )]);
+    assert_eq!(
+        quota_text(&view),
+        "Quota:\np/a: unreachable (last: primary 80% used, 1m ago)"
+    );
+}
+
+#[test]
 fn a_pending_label_prints_no_value_yet_and_a_failed_first_fetch_prints_unreachable() {
     let view = QuotaView::Loaded(vec![
         quota_row("p", "a", QuotaEntry::Unreachable { last: None }, true),

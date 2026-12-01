@@ -152,7 +152,7 @@ fn a_scripted_session_answers_every_codex_label_without_a_model_switch() {
     assert_eq!(
         answer,
         json!({"quota":[
-        {"provider":"codex", "credential":"broken", "unreachable":true},
+        {"provider":"codex", "credential":"broken", "unreachable":true, "reason":"provider or credential could not be read"},
         {"provider":"codex", "credential":"home", "windows":windows},
         {"provider":"codex", "credential":"work", "windows":windows}
     ], "notice_at":80.0})

@@ -8,6 +8,35 @@ use crate::{CommandId, ErrorCode, SessionId, TurnId};
 const DOC: &str = include_str!("../../../docs/events.md");
 
 #[test]
+fn quota_window_length_and_unreachable_reason_round_trip_and_omit_when_absent() {
+    let quota: QuotaInfo = serde_json::from_value(json!({
+        "provider": "codex",
+        "credential": "work",
+        "windows": [{"name": "weekly", "percent_used": 35.0, "window_ms": 604800000}],
+        "unreachable": true,
+        "reason": "HTTP 401 from /api/v1/key"
+    }))
+    .unwrap();
+    let encoded = serde_json::to_value(&quota).unwrap();
+    assert_eq!(encoded["windows"][0]["window_ms"], 604800000);
+    assert_eq!(encoded["reason"], "HTTP 401 from /api/v1/key");
+    assert_eq!(
+        serde_json::from_value::<QuotaInfo>(encoded.clone()).unwrap(),
+        quota
+    );
+
+    let absent: QuotaInfo = serde_json::from_value(json!({
+        "provider": "codex",
+        "credential": "work"
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(absent).unwrap(),
+        json!({"provider": "codex", "credential": "work"})
+    );
+}
+
+#[test]
 fn a_tool_call_completed_and_a_permission_resolved_omit_their_new_keys_when_empty() {
     for (kind, payload, key) in [
         (

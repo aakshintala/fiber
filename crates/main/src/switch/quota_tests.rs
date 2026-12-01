@@ -191,7 +191,7 @@ fn the_loader_keeps_successful_labels_orders_rows_and_never_reads_non_quota_keys
     );
     assert_eq!(
         serde_json::to_value(&rows[0]).unwrap(),
-        json!({"provider":"qp","credential":"broken","unreachable":true})
+        json!({"provider":"qp","credential":"broken","unreachable":true,"reason":"provider or credential could not be read"})
     );
     assert_eq!(store.answer().1, 70.0);
     assert_eq!(
@@ -437,6 +437,7 @@ fn mapping_keeps_values_but_no_age_and_omits_empty_caches() {
     let reset_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_760_000_000);
     let reset_window = Quota::Windows(vec![Window {
         name: "weekly".into(),
+        window_ms: Some(604_800_000),
         used: WindowUse::Percent {
             used: 35.0,
             resets_at: Some(reset_time),
@@ -445,11 +446,12 @@ fn mapping_keeps_values_but_no_age_and_omits_empty_caches() {
     assert_eq!(
         serde_json::to_value(info("p", "work", QuotaEntry::Reported(reset_window)).unwrap())
             .unwrap(),
-        json!({"provider":"p", "credential":"work", "windows":[{"name":"weekly", "percent_used":35.0, "resets_at":1760000000000_u64}]}),
+        json!({"provider":"p", "credential":"work", "windows":[{"name":"weekly", "percent_used":35.0, "resets_at":1760000000000_u64, "window_ms":604800000}]}),
     );
     let window = Quota::Windows(vec![
         Window {
             name: "weekly".into(),
+            window_ms: None,
             used: WindowUse::Percent {
                 used: 35.0,
                 resets_at: None,
@@ -457,6 +459,7 @@ fn mapping_keeps_values_but_no_age_and_omits_empty_caches() {
         },
         Window {
             name: "daily".into(),
+            window_ms: None,
             used: WindowUse::Reset,
         },
     ]);
@@ -471,11 +474,12 @@ fn mapping_keeps_values_but_no_age_and_omits_empty_caches() {
             ),
         ),
         (
-            QuotaEntry::Unreachable {
+            QuotaEntry::UnreachableWithReason {
                 last: Some((window, std::time::Duration::from_secs(999))),
+                reason: "quota fetch failed".into(),
             },
             Some(
-                json!({"provider":"p", "credential":"work", "windows":[{"name":"weekly", "percent_used":35.0}, {"name":"daily", "reset":true}], "unreachable":true}),
+                json!({"provider":"p", "credential":"work", "windows":[{"name":"weekly", "percent_used":35.0}, {"name":"daily", "reset":true}], "unreachable":true, "reason":"quota fetch failed"}),
             ),
         ),
         (
@@ -568,6 +572,7 @@ fn http_fixture(responses: Vec<fakes::Response>) -> HttpFixture {
 fn quota_value() -> Quota {
     Quota::Windows(vec![Window {
         name: "primary".to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used: 42.5,
             resets_at: None,
@@ -659,6 +664,7 @@ fn the_model_view_lists_a_no_quota_provider_and_an_unreachable_label_with_no_las
     let lua = store.held_instance("qp");
     let weekly = Quota::Windows(vec![Window {
         name: "weekly".to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used: 35.0,
             resets_at: None,
@@ -806,6 +812,7 @@ fn a_failed_provider_read_through_load_lists_unreachable_and_still_loads() {
     let zq = store.held_instance("zq");
     let weekly = Quota::Windows(vec![Window {
         name: "weekly".to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used: 35.0,
             resets_at: None,
@@ -892,6 +899,7 @@ fn the_model_view_is_loading_until_the_loader_has_checked_every_provider() {
     let lua = store.held_instance("qp");
     let weekly = Quota::Windows(vec![Window {
         name: "weekly".to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used: 35.0,
             resets_at: None,
@@ -978,6 +986,7 @@ fn both_readers_share_one_loader() {
         .unwrap();
     let weekly = Quota::Windows(vec![Window {
         name: "weekly".to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used: 35.0,
             resets_at: None,
@@ -1070,6 +1079,7 @@ fn the_door_reader_fetches_only_with_the_flag() {
             "work",
             QuotaEntry::Reported(Quota::Windows(vec![Window {
                 name: "primary".to_owned(),
+                window_ms: None,
                 used: WindowUse::Percent {
                     used: 11.0,
                     resets_at: None,
@@ -1118,6 +1128,7 @@ fn fetch_true_starts_a_fetch_on_a_fresh_cache() {
             "work",
             QuotaEntry::Reported(Quota::Windows(vec![Window {
                 name: "primary".to_owned(),
+                window_ms: None,
                 used: WindowUse::Percent {
                     used: 11.0,
                     resets_at: None,
@@ -1250,6 +1261,7 @@ fn fetch_true_waits_for_a_held_loader_then_answers() {
     assert_eq!(notice_at, 80.0);
     let weekly = Quota::Windows(vec![Window {
         name: "weekly".to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used: 35.0,
             resets_at: None,
