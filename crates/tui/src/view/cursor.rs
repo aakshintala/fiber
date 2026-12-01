@@ -21,7 +21,12 @@ pub(crate) fn cursor_cell(covered: Option<&str>, _slab: Role, text: Role) -> (St
             symbol.to_owned(),
             Style::new().add_modifier(Modifier::REVERSED),
         ),
-        None => ("█".to_owned(), Style::new().fg(text.color())),
+        None => (
+            "█".to_owned(),
+            Style::new()
+                .fg(text.color())
+                .add_modifier(Modifier::REVERSED),
+        ),
     }
 }
 
@@ -58,7 +63,12 @@ mod tests {
     fn past_end_is_a_block_in_the_text_colour_with_no_background() {
         let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
         assert_eq!(symbol, "█");
-        assert_eq!(style, Style::new().fg(Role::Text.color()));
+        assert_eq!(
+            style,
+            Style::new()
+                .fg(Role::Text.color())
+                .add_modifier(Modifier::REVERSED)
+        );
         assert_eq!(style.bg, None);
     }
 
