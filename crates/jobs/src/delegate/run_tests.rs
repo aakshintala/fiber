@@ -421,6 +421,25 @@ impl Rig {
         timeout: Option<Duration>,
         on_usage: Option<super::UsageForward>,
     ) -> (mpsc::Receiver<()>, Arc<Parker>) {
+        let (done, park, _) =
+            self.start_timeout_with_pgid(shell, bound, cap, after, timeout, on_usage);
+        (done, park)
+    }
+
+    fn start_with_pgid(&self, shell: &str, bound: Duration, cap: u64) -> (mpsc::Receiver<()>, u32) {
+        let (done, _park, pgid) = self.start_timeout_with_pgid(shell, bound, cap, None, None, None);
+        (done, pgid)
+    }
+
+    fn start_timeout_with_pgid(
+        &self,
+        shell: &str,
+        bound: Duration,
+        cap: u64,
+        after: Option<u64>,
+        timeout: Option<Duration>,
+        on_usage: Option<super::UsageForward>,
+    ) -> (mpsc::Receiver<()>, Arc<Parker>, u32) {
         let shell = shell.to_owned();
         let script = Arc::clone(&self.script);
         let watch = Arc::new(
@@ -464,6 +483,7 @@ impl Rig {
             }),
         };
         let (child, listing) = runner.spawn(&launch, &launched).unwrap();
+        let pgid = child.id();
         let (_started, finish) = self.registry.open_started(
             self.job.clone(),
             "delegate_spawn".into(),
@@ -481,7 +501,7 @@ impl Rig {
             runner.drive(child, Some(listing), finish);
             let _sent = done.send(());
         });
-        (waited, park)
+        (waited, park, pgid)
     }
 }
 
@@ -508,6 +528,20 @@ fn pause_before_host_watch_decision(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc
             let _released = release_rx.recv();
         }),
     ));
+    (reached_rx, release_tx)
+}
+
+fn pause_after_child_reap() -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let previous = super::AFTER_CHILD_REAP
+        .lock()
+        .unwrap()
+        .replace(Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }));
+    assert!(previous.is_none(), "one child-reap pause per test");
     (reached_rx, release_tx)
 }
 
@@ -1213,8 +1247,32 @@ fn wake_retry(rig: &Rig, at: std::time::Instant, gap: Duration, calls: usize) {
     wait_calls(rig, calls);
 }
 
-/// Waits until `shell` writes its readiness file: its traps are armed, so
-/// a stop from here cannot land before them.
+/// Waits until the test-owned member exits but stays unreaped in its group.
+#[track_caller]
+fn wait_unreaped_exit(pid: u32) {
+    use rustix::process::{Pid, WaitId, WaitIdOptions};
+
+    let id = Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
+    within(
+        "the test group member exits without being reaped",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || loop {
+            if rustix::process::waitid(
+                WaitId::Pid(id),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            )
+            .ok()
+            .flatten()
+            .is_some()
+            {
+                return;
+            }
+            thread::yield_now();
+        },
+    );
+}
+
+/// Waits for a fixture marker, with a deadline only to prevent a hang.
 #[track_caller]
 fn wait_ready(path: &std::path::Path) {
     let path = path.to_path_buf();
@@ -1224,37 +1282,6 @@ fn wait_ready(path: &std::path::Path) {
         move || {
             loop {
                 if std::fs::read_to_string(&path).is_ok_and(|text| !text.trim().is_empty()) {
-                    return;
-                }
-                thread::yield_now();
-            }
-        },
-    );
-}
-
-/// Waits until the group's sleeper is listed: the stop must land after
-/// the grandchild's `sleep` exists, not just after its trap is armed;
-/// without this the runner never reports. Lists every process with its
-/// numeric group (`ps -g` is not portable: Linux selects sessions where
-/// macOS selects groups) and matches the group and command columns.
-#[track_caller]
-fn wait_sleeper(pgid: u32) {
-    let want = pgid.to_string();
-    within(
-        "the grandchild execs its sleeper",
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-        move || {
-            loop {
-                let out = std::process::Command::new("ps")
-                    .args(["-e", "-o", "pgid=,comm="])
-                    .output()
-                    .expect("ps lists the processes");
-                let text = String::from_utf8_lossy(&out.stdout);
-                let listed = text.lines().any(|line| {
-                    let mut columns = line.split_whitespace();
-                    columns.next() == Some(want.as_str()) && columns.next() == Some("sleep")
-                });
-                if listed {
                     return;
                 }
                 thread::yield_now();
@@ -2864,68 +2891,82 @@ fn a_stop_on_a_term_trap_cancels_without_sigkill() {
             .and_then(|process| process.exit_code),
         Some(143)
     );
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.signal.as_deref()),
+        None,
+        "the trap exited normally rather than from SIGKILL"
+    );
     // Waiting for the runner to return rules out later watches and timer signals.
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&done)
         .expect("the runner returns after the trap's exit");
-    assert!(
-        !crate::delegate::group::sent_signals()
-            .iter()
-            .any(|(signalled, signal)| *signalled == pgid
-                && *signal == rustix::process::Signal::KILL),
-        "no SIGKILL went to the reaped group"
-    );
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
 #[test]
 fn a_stop_reaches_a_live_grandchild_without_sigkill() {
     let dir = TempDir::new("fiber-delegate-grandchild");
-    let pidfile = dir.path().join("pid");
     let ready = dir.path().join("ready");
     let termed = dir.path().join("termed");
-    let block = fifo(dir.path(), "block");
-    let done = fifo(dir.path(), "done");
-    let go = fifo(dir.path(), "go");
-    // The go fifo holds the grandchild's fork until the runner recorded
-    // the leader's group: a fork before `set_pgid` would keep the
-    // test's own group and never hear the stop. The leader arms its trap
-    // first, so no stop can land between the fork and the arming: the
-    // trap waits for the grandchild's done line, which the grandchild's
-    // own trap writes, so the grandchild's trap causally precedes the
-    // reap. Each trap then `wait`s: the grandchild reaps its sleeper
-    // and the leader reaps the grandchild, so no zombie outlives the
-    // exits to keep the retired group alive under `killpg` signal zero
-    // while the fake clock spins. No retire listing can catch it alive,
-    // and no SIGKILL can beat the trap. The recorded line proves the
-    // stop's SIGTERM reached past the leader.
+    let grandchild_exited = dir.path().join("grandchild-exited");
+    let leader_after_wait = dir.path().join("leader-after-wait");
+    let release = fifo(dir.path(), "release");
+    let mut release_writer = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&release)
+        .unwrap();
+    // The leader arms its trap before starting the grandchild. The
+    // grandchild arms its trap before starting a background sleeper and
+    // writing `ready`. TERM reaches both processes in the group. The
+    // grandchild's trap pauses on `release` and exits without a nested
+    // wait; the leader waits for that child before exiting.
+    let child_script = dir.path().join("grandchild.sh");
+    std::fs::write(
+        &child_script,
+        format!(
+            "trap 'echo termed > \"{termed}\"; read _ < \"{release}\"; echo x > \"{grandchild_exited}\"; exit 0' TERM\nsleep 300 &\necho ready > \"{ready}\"\nwait\n",
+            termed = termed.display(),
+            release = release.display(),
+            grandchild_exited = grandchild_exited.display(),
+            ready = ready.display(),
+        ),
+    )
+    .unwrap();
     let shell = format!(
-        "trap 'read _ < \"{done}\"; wait; exit 143' TERM; echo $$ > '{pid}'; read _ < '{go}'; sh -c \"trap 'echo termed > \\\"{termed}\\\"; echo x > \\\"{done}\\\"; wait; exit 0' TERM; echo ready > '{ready}'; sleep 300 & wait\" & read _ < '{block}'",
-        done = done.display(),
-        pid = pidfile.display(),
-        go = go.display(),
-        termed = termed.display(),
-        ready = ready.display(),
-        block = block.display(),
+        "trap 'wait; echo x > \"{leader_after_wait}\"; exit 143' TERM; /bin/sh '{}' & wait",
+        child_script.display(),
+        leader_after_wait = leader_after_wait.display(),
     );
     let rig = rig(vec![]);
-    let done = rig.start(&shell, BOUND, 1024);
-    let pgid = pid_in_file(&pidfile);
+    let (done, pgid) = rig.start_with_pgid(&shell, BOUND, 1024);
     let watchdog = Watchdog::group(pgid);
-    release_fifo(&go, b"go\n");
     wait_ready(&ready);
-    // The grandchild's `sleep` must exist, not just its armed trap: the
-    // stop waits for the sleeper itself.
-    wait_sleeper(pgid);
     // Fake time never reaches the stop bound, so the traps' own exits
     // cannot race the timer's SIGKILL (`docs/testing.md`, "Waits and
     // timeouts": deadlines are hang guards, never timing assertions).
     let kill_at = rig.clock.now() + BOUND;
     assert_eq!(rig.registry.stop_delegates(), 1);
+    wait_ready(&termed);
+    assert!(
+        !grandchild_exited.exists(),
+        "the grandchild is paused before exiting"
+    );
+    assert!(
+        !leader_after_wait.exists(),
+        "the leader waits for the grandchild"
+    );
+    std::io::Write::write_all(&mut release_writer, b"go\n").unwrap();
+    wait_ready(&grandchild_exited);
+    wait_ready(&leader_after_wait);
     // The driver stays up until the runner returns, not just until it
-    // reports: retire waits for the emptied group after the report, and
-    // a reparented zombie can outlive the report, so stopping the driver
-    // at the notice would park retire on a clock that never moves again.
+    // reports: retire waits for the emptied group after the report, so
+    // stopping the driver at the notice could park retire on a clock that
+    // never moves again.
     let driver_stop = Arc::new(AtomicBool::new(false));
     let driver_clock = Arc::clone(&rig.clock);
     let driver_script = Arc::clone(&rig.script);
@@ -2962,20 +3003,20 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
             .and_then(|process| process.exit_code),
         Some(143)
     );
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.signal.as_deref()),
+        None,
+        "the leader's TERM trap exited normally"
+    );
     // The runner already returned inside the scope above, which rules
     // out later watches and timer signals.
-    assert_eq!(
-        std::fs::read_to_string(&termed).unwrap(),
-        "termed\n",
-        "the grandchild's TERM trap ran: no SIGKILL beat it"
-    );
-    assert!(
-        !crate::delegate::group::sent_signals()
-            .iter()
-            .any(|(signalled, signal)| *signalled == pgid
-                && *signal == rustix::process::Signal::KILL),
-        "no SIGKILL went to the reaped group"
-    );
+    assert_eq!(std::fs::read_to_string(&termed).unwrap(), "termed\n");
+    assert_eq!(std::fs::read_to_string(&grandchild_exited).unwrap(), "x\n");
+    assert_eq!(std::fs::read_to_string(&leader_after_wait).unwrap(), "x\n");
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
@@ -3150,40 +3191,78 @@ fn a_stop_before_the_cap_keeps_cancelled() {
 }
 
 #[test]
-fn a_child_that_exits_in_the_stop_timer_sends_no_kill() {
+fn a_group_kill_attempt_does_not_change_a_reaped_leaders_status() {
     let dir = TempDir::new("fiber-delegate-quick-stop");
-    let pidfile = dir.path().join("pid");
     let ready = dir.path().join("ready");
-    let fifo = fifo(dir.path(), "block");
     let shell = format!(
-        "echo $$ > '{}'; trap 'exit 0' TERM; echo ready > '{}'; read _ < '{}'",
-        pidfile.display(),
-        ready.display(),
-        fifo.display()
+        "trap 'exit 0' TERM; echo ready > '{}'; read _",
+        ready.display()
     );
     let rig = rig(vec![]);
-    let done = rig.start(&shell, BOUND, 1024);
-    let pgid = pid_in_file(&pidfile);
+    let (reaped, release) = pause_after_child_reap();
+    let (done, pgid) = rig.start_with_pgid(&shell, BOUND, 1024);
     let watchdog = Watchdog::group(pgid);
     wait_ready(&ready);
-    // Fake time never reaches the stop bound, so the quick exit cannot
-    // race the timer's SIGKILL (`docs/testing.md`, "Waits and timeouts":
-    // deadlines are hang guards, never timing assertions).
+
+    // This test-owned child exits in the runner's group but stays unreaped.
+    // Once the runner reaps its own leader, the pause below leaves only
+    // this zombie in the group, forcing the cleanup probe positive.
+    let mut member_command = Command::new("sh");
+    member_command
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(i32::try_from(pgid).unwrap());
+    let mut member = member_command.spawn().unwrap();
+    wait_unreaped_exit(member.id());
+
+    // Fake time never reaches the stop bound. The pause makes the bad
+    // observation deterministic: the leader is reaped while its group
+    // still probes positive because of the exited, unreaped member.
     let kill_at = rig.clock.now() + BOUND;
     assert_eq!(rig.registry.stop_delegates(), 1);
-    let notice = reported_before(&rig, Some(kill_at));
-    assert_eq!(notice.completed.status, Outcome::Cancelled);
-    // Waiting for the runner to return rules out later watches and timer signals.
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        .recv(&done)
-        .expect("the runner returns after the quick exit");
+        .recv(&reaped)
+        .expect("the runner reaps its leader before probing the group");
     assert!(
-        !crate::delegate::group::sent_signals()
+        support::group::alive(pgid),
+        "the unreaped member keeps the reaped leader's group present"
+    );
+    release.send(()).unwrap();
+
+    let notice = reported_before(&rig, Some(kill_at));
+    assert!(rig.clock.now() < kill_at, "the stop timer did not advance");
+    assert_eq!(notice.completed.status, Outcome::Cancelled);
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(0)
+    );
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.signal.as_deref()),
+        None,
+        "the reaped leader exited normally despite a group KILL attempt"
+    );
+    assert!(
+        super::group::sent_signals()
             .iter()
             .any(|(signalled, signal)| *signalled == pgid
                 && *signal == rustix::process::Signal::KILL),
-        "the timer found the group retired"
+        "the forced positive group probe records its cleanup attempt"
     );
+    assert!(member.wait().unwrap().success());
+    wait_retired(&rig.clock, pgid);
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&done)
+        .expect("the runner returns after the group member is reaped");
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 

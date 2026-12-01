@@ -295,6 +295,22 @@ static AFTER_DRAIN_DEADLINE: Mutex<Option<TestHook>> = Mutex::new(None);
 /// sets it.
 #[cfg(test)]
 static AFTER_TAKE_RESULT: Mutex<Option<TestHook>> = Mutex::new(None);
+
+/// Test-only pause after the leader is reaped and before its group is
+/// probed. A test can keep an exited member in the group to force the
+/// cleanup signal attempt without making that attempt proof the leader
+/// received it. Empty means no effect and production never sets it.
+#[cfg(test)]
+static AFTER_CHILD_REAP: Mutex<Option<TestHook>> = Mutex::new(None);
+
+#[cfg(test)]
+fn take_after_child_reap(child: &mut Child) -> Option<TestHook> {
+    if lock(&AFTER_CHILD_REAP).is_none() || child.try_wait().ok().flatten().is_none() {
+        return None;
+    }
+    take_test_hook(&AFTER_CHILD_REAP)
+}
+
 #[cfg(test)]
 type BeforeHostWatchDecision = Box<dyn FnOnce() + Send>;
 #[cfg(test)]
@@ -834,6 +850,10 @@ impl Runner {
                     Err(mpsc::TryRecvError::Disconnected) => drained = Some(None),
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
+            }
+            #[cfg(test)]
+            if let Some(hook) = take_after_child_reap(&mut child) {
+                hook();
             }
             if let Some(status) = group::reap_locked(&mut child, &mut listing) {
                 // The socket misses a delegate that exits before the
