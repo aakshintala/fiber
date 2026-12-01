@@ -199,6 +199,19 @@ impl ProtectedPaths {
         ))
     }
 
+    /// Opens existing protected state for startup recovery, or defers identity
+    /// discovery when the home has no project state yet.
+    pub fn open_or_defer(
+        home: &Path,
+        workspace: &Path,
+    ) -> Result<(Arc<Self>, Option<Report>), ProtectedPathsOpenError> {
+        if home.join("projects").is_dir() {
+            Self::open(home, workspace)
+        } else {
+            Self::deferred(home, workspace).map(|handle| (handle, None))
+        }
+    }
+
     /// Creates a session handle without resolving project identity. The
     /// first confined call initializes and caches protected-path state.
     pub fn deferred(home: &Path, workspace: &Path) -> Result<Arc<Self>, ProtectedPathsOpenError> {
@@ -755,4 +768,22 @@ fn sorted(values: &[u64]) -> Vec<u64> {
     ordered.sort_unstable();
     ordered.dedup();
     ordered
+}
+
+#[cfg(test)]
+mod deferred_tests {
+    use super::*;
+
+    #[test]
+    fn deferred_rejects_a_home_that_is_a_file() {
+        let temp = fakes::TempDir::new("fiber-protected-deferred-file-home");
+        let home = temp.path().join("home");
+        std::fs::write(&home, b"not a directory").expect("home file created");
+        let error = ProtectedPaths::deferred(&home, temp.path())
+            .expect_err("a file cannot be a protected-path home");
+        assert!(matches!(
+            error,
+            ProtectedPathsOpenError::HomeNotDirectory { .. }
+        ));
+    }
 }

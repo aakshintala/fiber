@@ -11,6 +11,23 @@ use contract::ErrorCode;
 use contract::commands::ModelArgs;
 
 #[test]
+fn protected_path_notice_distinguishes_empty_and_restored_reports() {
+    let empty = contract::shapes::ProtectedPaths {
+        restored: Vec::new(),
+        failed: Vec::new(),
+    };
+    assert!(super::protected_paths_notice(Some(empty)).is_none());
+
+    let restored = contract::shapes::ProtectedPaths {
+        restored: vec![".fiber".to_owned()],
+        failed: Vec::new(),
+    };
+    let notice = super::protected_paths_notice(Some(restored)).expect("restoration is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestored);
+    assert!(notice.message.contains(".fiber"));
+}
+
+#[test]
 fn session_composition_defers_protected_git_discovery() {
     let temp = fakes::TempDir::new("fiber-session-deferred-protection");
     let home = temp.path().join("home");

@@ -355,6 +355,17 @@ fn load_session_extensions(
     clippy::type_complexity,
     reason = "one composition carries shared session inputs with its launch identity and recorded executable"
 )]
+fn protected_paths_notice(
+    report: Option<contract::shapes::ProtectedPaths>,
+) -> Option<contract::events::Notice> {
+    let report = report.filter(|report| !report.is_empty())?;
+    Some(contract::events::Notice {
+        code: ErrorCode::ProtectedPathsRestored,
+        message: format!("restored protected paths: {}", report.restored.join(", ")),
+        extension: None,
+    })
+}
+
 fn parts_inner(
     home: PathBuf,
     workspace: PathBuf,
@@ -381,34 +392,26 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
-    // Resolve protected-path identity at session start only when project
-    // state already exists, so stale baselines are recovered before the
-    // next session. Fresh homes still defer git discovery until a confined call.
-    let protection_open = if home.join("projects").is_dir() {
-        tools::ProtectedPaths::open(&home, &workspace)
-    } else {
-        tools::ProtectedPaths::deferred(&home, &workspace).map(|handle| (handle, None))
-    };
-    let (protection, recovered_protection) = protection_open.map_err(|error| match error {
-        tools::ProtectedPathsOpenError::Project(message) => failed(ErrorCode::IoFailed, message),
-        tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
-            ErrorCode::IoFailed,
-            format!(
-                "{} is not a directory, so protected-path state cannot be recorded",
-                path.display()
+    // The protected-path module owns the home-state check and startup recovery.
+    let (protection, recovered_protection) =
+        tools::ProtectedPaths::open_or_defer(&home, &workspace).map_err(|error| match error {
+            tools::ProtectedPathsOpenError::Project(message) => {
+                failed(ErrorCode::IoFailed, message)
+            }
+            tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
+                ErrorCode::IoFailed,
+                format!(
+                    "{} is not a directory, so protected-path state cannot be recorded",
+                    path.display()
+                ),
             ),
-        ),
-        tools::ProtectedPathsOpenError::Recovery(source) => failed(
-            ErrorCode::IoFailed,
-            format!("protected-path recovery failed: {source}"),
-        ),
-    })?;
-    if let Some(report) = recovered_protection.filter(|report| !report.is_empty()) {
-        startup_notices.push(contract::events::Notice {
-            code: ErrorCode::ProtectedPathsRestored,
-            message: format!("restored protected paths: {}", report.restored.join(", ")),
-            extension: None,
-        });
+            tools::ProtectedPathsOpenError::Recovery(source) => failed(
+                ErrorCode::IoFailed,
+                format!("protected-path recovery failed: {source}"),
+            ),
+        })?;
+    if let Some(notice) = protected_paths_notice(recovered_protection) {
+        startup_notices.push(notice);
     }
     // A live session starts pending MCP before extension/provider waits,
     // so the two startups overlap; other callers compose with no pending
