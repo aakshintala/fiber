@@ -90,6 +90,8 @@ pub(super) const COMPILED_IN: &[(&str, &str)] = &[
     ("providers/codex/providers/codex.json", "extensions"),
     ("providers/gemini/providers/gemini.json", "extensions"),
     ("providers/muse/providers/muse.json", "extensions"),
+    ("providers/muse/providers/muse.lua", "extensions"),
+    ("providers/muse/tests/models-listed.json", "extensions"),
     ("providers/openai/providers/openai.json", "extensions"),
     (
         "providers/opencode/providers/opencode-go.json",
