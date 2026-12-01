@@ -244,9 +244,27 @@ fn a_refused_clear_start_keeps_the_old_session_on_screen() {
     let moved = workspace.with_file_name("w-moved");
     fs::rename(&workspace, &moved).unwrap();
     run.write(b"/clear\r");
-    let refused = run.wait_screen("the refused clear start", |grid| {
-        grid.contents.contains("not an existing directory")
-    });
+    let refused = run.wait_screen_reporting(
+        "the refused clear start",
+        |grid| grid.contents.contains("not an existing directory"),
+        || {
+            let ids = stored_at(&sessions);
+            let session_paths = ids.as_deref().map_or_else(
+                || "<session directory unavailable>".to_owned(),
+                |ids| {
+                    ids.iter()
+                        .map(|id| format!("{id}: {}", session_dir(&setup, id).display()))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            );
+            format!(
+                "hub log / start reply if any:\n{}\nhub stored session IDs: {ids:?}\nsession paths:\n{session_paths}\nsession event tails:\n{}",
+                setup.hub_log(),
+                support::session_logs_tail(&sessions),
+            )
+        },
+    );
     assert!(refused.contents.contains("ready."));
     assert_eq!(stored_at(&sessions).unwrap(), vec![old]);
     fs::rename(&moved, &workspace).unwrap();
