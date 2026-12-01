@@ -380,9 +380,11 @@ impl Rig {
             crate::support::identity(),
             crate::support::delegate_started("s_child"),
         );
-        let host = crate::delegate::test_rig::test_host(
-            Arc::new(Mutex::new(Vec::new())),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        let host = Arc::new(
+            fakes::CommandHost::new()
+                .with_actions(Arc::new(Mutex::new(Vec::new())))
+                .with_fail_adopt(Arc::new(std::sync::atomic::AtomicBool::new(false)))
+                .with_piped_stdin(),
         );
         runner.set_hosted(host, "c_hosted_fixture".into(), 0);
         let (events_tx, events_rx) = mpsc::sync_channel(4);
@@ -1935,9 +1937,11 @@ fn hosted_disconnect_before_exit_reports_indeterminate() {
     );
     let (tx, events) = mpsc::sync_channel(1);
     drop(tx);
-    let host = crate::delegate::test_rig::test_host(
-        Arc::new(Mutex::new(Vec::new())),
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    let host = Arc::new(
+        fakes::CommandHost::new()
+            .with_actions(Arc::new(Mutex::new(Vec::new())))
+            .with_fail_adopt(Arc::new(std::sync::atomic::AtomicBool::new(false)))
+            .with_piped_stdin(),
     );
     runner.set_hosted(host, "c_disconnected".into(), 0);
     runner.drive_host(events, finish);
