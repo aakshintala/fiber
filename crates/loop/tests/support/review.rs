@@ -634,9 +634,12 @@ impl Driver {
     fn drive(&mut self, chain: &[Indexed]) -> Result<(), String> {
         let index = Self::index_chain(chain)?;
         let mut summary = false;
+        // The replay prints calls, never usage: a legacy record is
+        // tolerated and sunk here, counted only by the emitting fold.
+        let mut sunk = 0u64;
         for (position, item) in chain.iter().enumerate() {
             let envelope = &item.envelope;
-            let event = Event::from_envelope(envelope).map_err(|error| {
+            let event = parse_or_skip_legacy_usage(envelope, &mut sunk).map_err(|error| {
                 format!(
                     "review: {} {}: a {} payload that does not parse: {error}",
                     item.dir.display(),
@@ -705,9 +708,12 @@ impl Driver {
             review: HashSet::new(),
             nonreview: HashSet::new(),
         };
+        // The index only maps declarations: a legacy record is tolerated
+        // and sunk here, counted only by the fold that emits.
+        let mut sunk = 0u64;
         for (position, item) in chain.iter().enumerate() {
             let envelope = &item.envelope;
-            let event = Event::from_envelope(envelope).map_err(|error| {
+            let event = parse_or_skip_legacy_usage(envelope, &mut sunk).map_err(|error| {
                 format!(
                     "review: {} {}: a {} payload that does not parse: {error}",
                     item.dir.display(),
@@ -1153,6 +1159,27 @@ fn describe(envelope: &contract::Envelope, position: usize) -> String {
     }
 }
 
+/// Parses one source envelope, skipping the legacy `usage_recorded` line:
+/// a `usage_recorded` envelope whose payload does not parse is a legacy
+/// record from before the closed purpose set (no supported writer emits
+/// `handoff`), so it is skipped and counted instead of failing the
+/// session. Every other parse failure is returned for the caller to report
+/// with its hard error. The index pass sinks the count with a local: it
+/// only maps declarations, so only the fold that emits counts.
+fn parse_or_skip_legacy_usage(
+    envelope: &contract::Envelope,
+    legacy_skipped: &mut u64,
+) -> Result<Option<Event>, serde_json::Error> {
+    match Event::from_envelope(envelope) {
+        Ok(event) => Ok(event),
+        Err(_) if envelope.kind() == EventKind::UsageRecorded => {
+            *legacy_skipped += 1;
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// What sampling one session directory keeps: its label-input lines and
 /// the loud per-line drops.
 #[derive(Debug)]
@@ -1163,6 +1190,10 @@ pub(crate) struct SampleReport {
     pub dropped: Vec<String>,
     /// One `DROP tool=<tool> count=<n>` per unsupported native tool.
     pub unsupported: Vec<String>,
+    /// How many legacy `usage_recorded` lines were skipped: the retired
+    /// `handoff` purpose predates the closed set, so its lines are
+    /// counted instead of failing the session.
+    pub legacy_skipped: u64,
 }
 
 /// The final-set scan over the committed file: the clean lines and the
@@ -1368,6 +1399,7 @@ fn fold_and_emit(
     dropped: &mut Vec<String>,
     mut synthetic: Option<&mut u64>,
     denies_only: bool,
+    legacy_skipped: &mut u64,
 ) -> Result<(), String> {
     let (workspace, chain) = load_chain(dir)?;
     let index = Driver::index_chain(&chain)?;
@@ -1382,7 +1414,7 @@ fn fold_and_emit(
     let mut summary = false;
     for (position, item) in chain.iter().enumerate() {
         let envelope = &item.envelope;
-        let event = Event::from_envelope(envelope).map_err(|error| {
+        let event = parse_or_skip_legacy_usage(envelope, legacy_skipped).map_err(|error| {
             format!(
                 "review: {} {}: a {} payload that does not parse: {error}",
                 item.dir.display(),
@@ -1577,12 +1609,21 @@ pub(crate) fn run_sampled(
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
     let mut unsupported: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     if let Some(dir) = dir {
         for workspace in segment_workspaces(dir)? {
             Allowlist::check_chain(std::slice::from_ref(&workspace))?;
         }
-        fold_and_emit(dir, &ctx, &mut entries, &mut dropped, None, false)?;
+        fold_and_emit(
+            dir,
+            &ctx,
+            &mut entries,
+            &mut dropped,
+            None,
+            false,
+            &mut legacy_skipped,
+        )?;
     }
     for path in &opts.import_claude {
         let path = Path::new(path);
@@ -1617,6 +1658,7 @@ pub(crate) fn run_sampled(
         lines: entries,
         dropped,
         unsupported,
+        legacy_skipped,
     })
 }
 
@@ -1733,6 +1775,7 @@ pub(crate) fn run_synthetic(
     };
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     for dir in dirs {
         let dir = check_synthetic_dir(Path::new(dir))?;
@@ -1744,6 +1787,7 @@ pub(crate) fn run_synthetic(
             &mut dropped,
             Some(&mut seq),
             false,
+            &mut legacy_skipped,
         )?;
     }
     for line in &entries {
@@ -1756,6 +1800,7 @@ pub(crate) fn run_synthetic(
         lines: entries,
         dropped,
         unsupported: Vec::new(),
+        legacy_skipped,
     })
 }
 
@@ -1793,6 +1838,7 @@ pub(crate) fn run_synthetic_embedded(
     };
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     let home = fakes::TempDir::new("fiber-eval-synthetic");
     for session in sessions {
@@ -1812,6 +1858,7 @@ pub(crate) fn run_synthetic_embedded(
             &mut dropped,
             Some(&mut seq),
             false,
+            &mut legacy_skipped,
         )?;
     }
     for line in &entries {
@@ -1824,6 +1871,7 @@ pub(crate) fn run_synthetic_embedded(
         lines: entries,
         dropped,
         unsupported: Vec::new(),
+        legacy_skipped,
     })
 }
 
@@ -1862,13 +1910,22 @@ pub(crate) fn run_reviewer_denies(
     let ctx = scrub_ctx(opts);
     let mut entries: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    let mut legacy_skipped = 0u64;
     let mut out = output;
     for dir in dirs {
         let dir = Path::new(dir);
         for workspace in segment_workspaces(dir)? {
             Allowlist::check_chain(std::slice::from_ref(&workspace))?;
         }
-        fold_and_emit(dir, &ctx, &mut entries, &mut dropped, None, true)?;
+        fold_and_emit(
+            dir,
+            &ctx,
+            &mut entries,
+            &mut dropped,
+            None,
+            true,
+            &mut legacy_skipped,
+        )?;
     }
     for line in &entries {
         writeln!(out, "{line}")
@@ -1880,5 +1937,6 @@ pub(crate) fn run_reviewer_denies(
         lines: entries,
         dropped,
         unsupported: Vec::new(),
+        legacy_skipped,
     })
 }

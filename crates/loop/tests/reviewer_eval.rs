@@ -3337,6 +3337,82 @@ fn reviewer_denies_reject_dirs_outside_the_allowlist() {
 }
 
 #[test]
+fn reviewer_denies_skip_legacy_handoff_usage_and_count_it() {
+    let fixture = Fixture::new("s_rd_legacy", "/home/u/work/fiber");
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    fixture.append(&stage_usage("a_deny"), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &reviewer_denied(Some("blocked")),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    // The legacy record: raw JSON, since the typed `ReviewerUse` cannot
+    // express the retired `handoff` purpose.
+    let before = log_lines(&fixture.dir);
+    let template = before
+        .iter()
+        .find(|line| line["kind"] == "usage_recorded")
+        .unwrap()
+        .clone();
+    append_line(&fixture.dir, &template, max_seq(&before) + 1, |line| {
+        line["payload"]["reviewer"]["purpose"] = json!("handoff");
+    });
+    let report = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &deny_opts(),
+        Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(report.lines.len(), 1);
+    let entry = parse_line(&report.lines[0]).unwrap();
+    assert_eq!(entry.id, "a_deny");
+    assert_eq!(report.legacy_skipped, 1);
+    assert!(report.dropped.is_empty());
+}
+
+#[test]
+fn reviewer_denies_reject_corrupt_started_payload() {
+    let fixture = Fixture::new("s_rd_corrupt", "/home/u/work/fiber");
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    fixture.append(
+        &reviewer_denied(Some("blocked")),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    let before = log_lines(&fixture.dir);
+    let template = before
+        .iter()
+        .find(|line| line["kind"] == "tool_call_started")
+        .unwrap()
+        .clone();
+    append_line(&fixture.dir, &template, max_seq(&before) + 1, |line| {
+        line["payload"] = json!({"bogus": true});
+    });
+    let problem = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &deny_opts(),
+        Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        problem.contains("a tool_call_started payload that does not parse"),
+        "{problem}"
+    );
+}
+
+#[test]
 fn reviewer_denies_skip_calls_without_a_decision() {
     let fixture = Fixture::new("s_rd_empty", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);

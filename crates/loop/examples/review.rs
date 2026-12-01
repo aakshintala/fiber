@@ -38,6 +38,9 @@ fn sampled(report: support::review::SampleReport) -> ExitCode {
     for line in report.dropped.iter().chain(report.unsupported.iter()) {
         eprintln!("{line}");
     }
+    if report.legacy_skipped > 0 {
+        eprintln!("SKIP legacy-usage-recorded count={}", report.legacy_skipped);
+    }
     ExitCode::SUCCESS
 }
 
