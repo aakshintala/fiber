@@ -515,12 +515,10 @@ crates/main/tests/screens/terminal.rs	fiber-5175	plan	2026-12-01T07:08:58Z	round
 crates/main/tests/hub_daemon/keeper.rs	fiber-5147	plan	2026-12-01T07:14:39Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5216
 .config/nextest.toml	fiber-5147	plan	2026-12-01T07:14:39Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5216
 crates/cli/src/login/reviewer_tests.rs	fiber-5177	plan	2026-12-01T08:01:11Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/releasing.md	fiber-5172	plan	2026-12-01T08:17:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/cli/src/login/reviewer.rs	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/muse/providers/muse.lua	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/muse/providers/muse.json	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/providers/login.rs	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
-Cargo.toml	fiber-5172	plan	2026-12-01T08:29:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/bench/judge.rs	fiber-5127	plan	2026-12-01T08:34:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/src/signals.rs	fiber-5222	plan	2026-12-01T08:43:53Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 Cargo.lock:1007-1008	fiber-5144	plan	2026-12-01T09:02:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
@@ -676,3 +674,5 @@ crates/extensions/src/lib.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-701
 crates/cli/src/update.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/cli/src/update_tests.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/releasing.md	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+Cargo.toml:84-85	fiber-5172	plan	2026-12-01T09:46:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5172-strip-release-binaries	
+docs/releasing.md:118-118	fiber-5172	plan	2026-12-01T09:46:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5172-strip-release-binaries	
