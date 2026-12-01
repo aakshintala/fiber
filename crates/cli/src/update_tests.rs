@@ -291,10 +291,11 @@ fn stable_update_without_a_release() {
         error.to_string(),
         "The stable channel has no release yet. Run `fiber update --channel nightly`."
     );
-    let CliError::Forwarded(failure) = error else {
-        panic!("the no-release result is a forwarded CLI failure");
-    };
-    assert_eq!(failure.code, ErrorCode::NotFound);
+    assert_eq!(error.code(), ErrorCode::ExtensionNotFound);
+    assert!(matches!(
+        error,
+        CliError::Extensions(extensions::Error::StableNoRelease)
+    ));
     let requests = world.server.requests();
     assert_eq!(
         requests[requests_before..]

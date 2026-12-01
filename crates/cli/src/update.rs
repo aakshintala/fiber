@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use contract::ErrorCode;
 use contract::clock::Clock;
-use contract::shapes::Failure;
 
 use crate::error::CliError;
 use crate::extension::Io;
@@ -185,13 +184,7 @@ fn run(
         )?),
     };
     let Some(tag) = tag else {
-        return Err(CliError::Forwarded(Failure {
-            code: ErrorCode::NotFound,
-            message: "The stable channel has no release yet. Run `fiber update --channel nightly`."
-                .into(),
-            provider: None,
-            retry_after_ms: None,
-        }));
+        return Err(CliError::Extensions(extensions::Error::StableNoRelease));
     };
     let (target, bare) = target_key(&tag)?;
     let running = extensions::version_key(fiber_version)?;
