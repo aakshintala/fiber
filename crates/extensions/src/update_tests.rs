@@ -1139,7 +1139,7 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
     fs::write(&installed_keeper, b"old keeper").unwrap();
     let blocked_parent = setup.root.path().join("not-a-directory");
     fs::write(&blocked_parent, b"not a directory").unwrap();
-    let keeper_destination = blocked_parent.join("fiber-keeper");
+    let blocked_fiber_destination = blocked_parent.join("fiber");
     let server = serve_binary(
         b"new fiber",
         Some(b"new keeper"),
@@ -1158,8 +1158,8 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
         clock.as_ref(),
         false,
         BinaryDestinations {
-            fiber: Some(&installed_fiber),
-            keeper: Some(&keeper_destination),
+            fiber: Some(&blocked_fiber_destination),
+            keeper: Some(&installed_keeper),
         },
         &Observe {
             debug: None,
@@ -1168,7 +1168,7 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
     )
     .unwrap();
     let err = match staged.commit() {
-        Ok(_) => panic!("a keeper staging destination whose parent is not a directory fails"),
+        Ok(_) => panic!("a fiber staging destination whose parent is not a directory fails"),
         Err(err) => err,
     };
     assert!(
@@ -1263,6 +1263,15 @@ fn keeper_archive_member_errors_before_any_rename(
 fn a_non_file_keeper_archive_member_errors_before_any_rename() {
     keeper_archive_member_errors_before_any_rename(
         header("fiber-keeper", b'5', 0, 0o755, ""),
+        b"",
+        "fiber-keeper",
+    );
+}
+
+#[test]
+fn a_dangling_symlink_keeper_archive_member_errors_before_any_rename() {
+    keeper_archive_member_errors_before_any_rename(
+        header("fiber-keeper", b'2', 0, 0o777, "missing-target"),
         b"",
         "fiber-keeper",
     );

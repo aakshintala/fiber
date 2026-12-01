@@ -209,6 +209,7 @@ fn run(
     // The docs stage with the rest and swap after checks and approval,
     // so a failure up to that point changes nothing.
     let stage_docs = !already || fs::symlink_metadata(config::docs_dir(home)).is_err();
+    let keeper = binary.with_file_name("fiber-keeper");
     let staged = extensions::stage_update_observed(
         home,
         &extensions::Target {
@@ -221,7 +222,7 @@ fn run(
         stage_docs,
         extensions::BinaryDestinations {
             fiber: (!already).then_some(binary),
-            keeper: Some(&binary.with_file_name("fiber-keeper")),
+            keeper: Some(&keeper),
         },
         &observe,
     )?;
@@ -244,7 +245,6 @@ fn run(
         let directory = binary.parent().unwrap_or(Path::new("/"));
         check_writable(directory)?;
     }
-    let keeper = binary.with_file_name("fiber-keeper");
     let (staged_binary, staged_keeper) = staged.commit()?;
     for name in &names {
         writeln!(io.err, "fiber: updated {name}").unwrap_or(());
