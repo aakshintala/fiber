@@ -261,3 +261,4 @@ xtask/tests/models_dev.rs:359-359	fiber-5136	plan	2026-12-01T00:56:25Z	Amoghs-Ma
 xtask/tests/models_dev.rs:371-394	fiber-5136	plan	2026-12-01T00:56:25Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5136-drop-models-corrections	
 crates/main/src/session_command.rs	fiber-5147	grant	2026-12-01T01:12:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
 crates/main/src/session_command_tests.rs	fiber-5147	grant	2026-12-01T01:12:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
+xtask/src/rules.rs	fiber-5171	plan	2026-12-01T01:14:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5184
