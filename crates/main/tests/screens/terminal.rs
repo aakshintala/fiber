@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use fakes::{ProviderServer, Response, fingerprint};
 use serde_json::{Value, json};
@@ -2187,6 +2188,11 @@ fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> St
         kinds_of_bytes(&events).contains(&"fiber_exited".to_owned()),
         "the seeded session exited before the socket refusal"
     );
+    assert_eq!(
+        ask(setup, &["stop"]).status.code(),
+        Some(0),
+        "stop the seeding hub before placing the socket-path directory"
+    );
     let socket = setup.home().join("run").join(&id);
     fs::create_dir_all(&socket).unwrap();
     assert!(socket.is_dir(), "the session socket path is a directory");
@@ -2195,7 +2201,7 @@ fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> St
 
 #[test]
 fn resume_refusal_is_shown_on_screen() {
-    let setup = support::Setup::new();
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
     let server = ProviderServer::start([hello()]).unwrap();
     let id = socket_refusal_session(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &["resume", &id], &[]);
@@ -2216,7 +2222,7 @@ fn resume_refusal_is_shown_on_screen() {
 
 #[test]
 fn home_row_resume_refusal_is_shown_on_screen() {
-    let setup = support::Setup::new();
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
     let server = ProviderServer::start([hello()]).unwrap();
     let id = socket_refusal_session(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
