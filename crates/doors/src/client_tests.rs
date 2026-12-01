@@ -1587,20 +1587,21 @@ mod refusal_tests {
         );
         let script = keeper_parent_target(parent);
         let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-        let signals = crate::signals::Signals::install(clock, None).expect("install signals");
+        let signals = Arc::new(crate::signals::Signals::new(clock, Box::new(|_| {}), None));
         let (reader, mut keeper) = std::os::unix::net::UnixStream::pair().expect("lifeline pair");
         let reader_clone = reader.try_clone().expect("lifeline writer");
         let _query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
         let query = signals.lifeline_query().expect("installed lifeline query");
         let server = std::thread::spawn(move || {
             use std::io::Write as _;
-            let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
-            std::io::Read::read_exact(&mut keeper, &mut request).expect("query frame");
-            assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
-            let mut reply = [b'P', 0, 0, 0, 0];
-            reply[1..].copy_from_slice(&parent.0.to_le_bytes());
-            keeper.write_all(&reply).expect("query reply");
-            keeper
+            for reply_pid in [PEER.0, PEER.0 + 1] {
+                let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+                std::io::Read::read_exact(&mut keeper, &mut request).expect("query frame");
+                assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+                let mut reply = [b'P', 0, 0, 0, 0];
+                reply[1..].copy_from_slice(&reply_pid.to_le_bytes());
+                keeper.write_all(&reply).expect("query reply");
+            }
         });
         let allowed_with_live_keeper = session_command_refusal_inner(
             &local(PEER, &[PEER]),
@@ -1611,15 +1612,6 @@ mod refusal_tests {
             Some(&query),
             &[],
         );
-        let keeper = server.join().expect("keeper query server");
-        static KEEPER_ENDPOINTS: std::sync::OnceLock<
-            std::sync::Mutex<Vec<std::os::unix::net::UnixStream>>,
-        > = std::sync::OnceLock::new();
-        KEEPER_ENDPOINTS
-            .get_or_init(|| std::sync::Mutex::new(Vec::new()))
-            .lock()
-            .expect("keeper endpoint lock")
-            .push(keeper);
         assert!(
             allowed_with_live_keeper.is_none(),
             "a live matching keeper query grants the exception"
@@ -1648,6 +1640,19 @@ mod refusal_tests {
         );
         assert!(shell.is_some(), "a shell under the keeper stays refused");
 
+        let mismatched_query = session_command_refusal_inner(
+            &local(PEER, &[PEER]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            Some(&query),
+            &[],
+        );
+        let mismatched_query =
+            mismatched_query.expect("a mismatched live keeper reply fails closed");
+        assert_eq!(mismatched_query.code, contract::ErrorCode::FromSession);
+        server.join().expect("keeper query server");
         assert!(
             session_command_refusal_inner(
                 &local(PEER, &[PEER]),

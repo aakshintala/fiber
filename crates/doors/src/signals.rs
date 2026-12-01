@@ -284,7 +284,7 @@ impl Signals {
         Ok(handling)
     }
 
-    fn new(
+    pub(crate) fn new(
         clock: Arc<dyn Clock>,
         exit: Box<dyn Fn(i32) + Send + Sync>,
         diag: Option<Arc<Diag>>,
