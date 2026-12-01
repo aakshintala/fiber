@@ -677,3 +677,7 @@ crates/cli/src/login/reviewer.rs:200-200	fiber-5177	plan	2026-12-01T09:53:48Z	Am
 crates/cli/src/login/reviewer_tests.rs:484-484	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
 crates/cli/src/login/reviewer_tests.rs:488-494	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
 crates/main/tests/providers/login.rs:1244-1245	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+docs/performance.md	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+scripts/class-data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+scripts/test-class-data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/tests/class_data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
