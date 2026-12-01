@@ -2425,6 +2425,41 @@ fn add_lua_leaves_out_an_invalid_model_with_a_notice() {
 }
 
 #[test]
+fn add_lua_detailed_carries_the_rejected_model_id() {
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+    );
+    let lua = lua_acme(
+        &setup,
+        "ext",
+        "{{id = \"bad\", protocol = \"openai-responses\", \\
+         base_url = \"http://127.0.0.1:1/v1\"}}",
+    );
+    let notices = providers.add_lua_detailed(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    let rejected: Vec<_> = notices
+        .iter()
+        .filter_map(|discovery| discovery.rejected_model_id.as_deref())
+        .collect();
+    assert_eq!(rejected, ["bad"]);
+    let notice = notices
+        .iter()
+        .find(|discovery| discovery.rejected_model_id.is_some())
+        .unwrap();
+    assert_eq!(notice.notice.code, ErrorCode::ModelInvalid);
+}
+
+#[test]
 fn add_lua_filters_a_cached_list_without_running_lua() {
     let setup = Setup::new();
     let mut providers = lua_only(

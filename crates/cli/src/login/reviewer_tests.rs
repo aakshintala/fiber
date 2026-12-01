@@ -518,6 +518,41 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     setup.store("acme");
     let choices = setup.choices("acme");
     assert_eq!(choices.models, ["good-m"]);
+    // `docs/errors.md`, "Notices, for a failure outside any action or a login a person must finish":
+    // one notice covers several problems of one code.
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        choices.notices[0].contains("bad-a"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(
+        choices.notices[0].contains("bad-b"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(!choices.notices[0].contains("lists no models"));
+
+    let all_invalid = Setup::new();
+    all_invalid.install(
+        "acme",
+        "acme",
+        json!({"name": "acme", "models": []}),
+        &["http://x/v1"],
+        Some(&models_lua(
+            "acme",
+            &format!(
+                "return {{{}, {}}}",
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+            ),
+        )),
+    );
+    all_invalid.store("acme");
+    let choices = all_invalid.choices("acme");
+    assert!(choices.models.is_empty());
+    // `docs/errors.md`, "Notices, for a failure outside any action or a login a person must finish":
+    // one notice covers several problems of one code.
     assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
     assert!(
         choices.notices[0].contains("bad-a"),
@@ -534,6 +569,8 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     let empty = Setup::new();
     empty.install_data("acme", &[]);
     let choices = empty.choices("acme");
+    // `docs/errors.md`, "Notices, for a failure outside any action or a login a person must finish":
+    // one notice covers several problems of one code.
     assert_eq!(choices.notices.len(), 1);
     assert!(choices.notices[0].contains("lists no models"));
 }

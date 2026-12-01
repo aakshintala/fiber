@@ -109,28 +109,11 @@ fn run_command(
     }
 }
 
-/// The discovery diagnostic with its secret-bearing text replaced: the
-/// typed code stays, so a caller can still tell a failed callback from a
-/// rejected model, but no callback text, path or value reaches a notice,
-/// an error or a log. Only the requested provider and its admitted
-/// extension are named.
-fn redacted(code: contract::ErrorCode, provider: &str, owner: &str) -> String {
-    if code == contract::ErrorCode::ModelInvalid {
-        format!(
-            "`{provider}` left out a model from `{owner}` that failed validation; \
-             keeping the listed ones."
-        )
-    } else {
-        format!("`{provider}`'s model list from `{owner}` is unavailable; keeping the stored list.")
-    }
-}
-
-/// The validated provider notice carries the rejected ID in Fiber's own
-/// message. Extract only that field; callback text is never part of a notice.
-fn invalid_model_id<'a>(message: &'a str, provider: &str) -> Option<&'a str> {
-    let prefix = format!("The model `{provider}/");
-    let id = message.strip_prefix(&prefix)?.split_once('`')?.0;
-    (!id.is_empty()).then_some(id)
+/// A provider error with its secret-bearing text replaced: no callback
+/// text, path or value reaches a notice, an error or a log. Only the
+/// requested provider and its admitted extension are named.
+fn redacted(provider: &str, owner: &str) -> String {
+    format!("`{provider}`'s model list from `{owner}` is unavailable; keeping the stored list.")
 }
 
 /// Reads the reviewer choice for the installed provider `name`: its models
@@ -182,11 +165,11 @@ pub fn reviewer_models(
         Arc::clone(&clock),
     ) {
         Ok(lua) => lua,
-        Err(e) => {
+        Err(_) => {
             return Ok(ReviewerModels {
                 models: fallback,
                 selected,
-                notices: vec![redacted(e.code(), name, &owner)],
+                notices: vec![redacted(name, &owner)],
             });
         }
     };
@@ -194,13 +177,12 @@ pub fn reviewer_models(
     // stay as loaded, and the VM drops with this return.
     let mut temp = providers.clone();
     let run = |command: &mut Command, timeout: Duration| run_command(command, timeout, &clock);
-    let discovery_notices = temp.add_lua(&owner, &lua, &config, &run, &|name| {
+    let discovery_notices = temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
         std::env::var(name).ok()
     });
     let rejected_ids: Vec<String> = discovery_notices
         .iter()
-        .filter(|notice| notice.code == contract::ErrorCode::ModelInvalid)
-        .filter_map(|notice| invalid_model_id(&notice.message, name))
+        .filter_map(|discovery| discovery.rejected_model_id.as_deref())
         .map(str::to_owned)
         .fold(Vec::new(), |mut ids, id| {
             if !ids.contains(&id) {
@@ -210,26 +192,26 @@ pub fn reviewer_models(
         });
     let had_invalid_models = discovery_notices
         .iter()
-        .any(|notice| notice.code == contract::ErrorCode::ModelInvalid);
+        .any(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid);
     let mut notices: Vec<String> = discovery_notices
         .into_iter()
-        .filter(|notice| notice.code != contract::ErrorCode::ModelInvalid)
-        .map(|notice| redacted(notice.code, name, &owner))
+        .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
+        .map(|_| redacted(name, &owner))
         .collect();
     if had_invalid_models {
-        let message = if rejected_ids.is_empty() {
-            format!("`{name}` left out models that failed validation; keeping the listed ones.")
+        let names = rejected_ids
+            .iter()
+            .map(|id| format!("`{id}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let suffix = if names.is_empty() {
+            String::new()
         } else {
-            let names = rejected_ids
-                .iter()
-                .map(|id| format!("`{id}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!(
-                "`{name}` left out models that failed validation: {names}; keeping the listed ones."
-            )
+            format!(": {names}")
         };
-        notices.push(message);
+        notices.push(format!(
+            "`{name}` left out models that failed validation{suffix}; keeping the listed ones."
+        ));
     }
     let models: Vec<String> = temp
         .get(name)
