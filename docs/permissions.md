@@ -813,10 +813,11 @@ When a process connects to the hub's local socket or a session's socket, the
 operating system says which process it is (`LOCAL_PEERPID` on macOS,
 `SO_PEERCRED` on Linux). The hub, or the session, walks that process's
 parents. When the walk passes a session process, the connection is treated
-as coming from inside a session. A session process is a `fiber` process
+as coming from inside a session. A session process is a Fiber process
 running a command that hosts a session in that process: the internal session
-command, `fiber ask`, the case runner's child, or that session's keeper. Which
-session it is, Fiber reads from the process tree, never from the arguments.
+command, `fiber ask`, the case runner's child, or that session's keeper,
+invoked either as `fiber keeper` or as the standalone `fiber-keeper` executable.
+Which session it is, Fiber reads from the process tree, never from the arguments.
 Every session process on the walk counts, including a Fiber delegate's keeper.
 The kernel's process tree is the record; no marker file, environment variable
 or pid table is kept.
@@ -846,8 +847,9 @@ session process; after handover, the session's live lifeline peer does.
 The target's direct kernel parent keeps its exception only when it is the
 owning session process or that session's keeper; a shell that is the target's
 kernel parent, such as one that ran `fiber ask`, is refused like any process
-below the session. A keeper is recognised by its arguments, so a shell that
-names itself `fiber keeper` lets its own parent reach the sessions that shell
+below the session. A keeper is recognised by its arguments, whether invoked
+as `fiber keeper` or as the standalone `fiber-keeper` executable, so a shell
+that names itself `fiber keeper` lets its own parent reach the sessions that shell
 starts; the shell itself stays refused, and it gains no reach it didn't
 already have by starting them. The lifeline reply
 carries the live session-control peer pid, and `getppid()` independently
