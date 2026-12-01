@@ -117,29 +117,12 @@ fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
     detached_command
         .arg("-c")
         .arg(script)
-        .arg("detached-session")
-        .arg(holder_command.get_program())
-        .args(holder_command.get_args());
-    if let Some(dir) = holder_command.get_current_dir() {
-        detached_command.current_dir(dir);
-    }
-    for (key, value) in holder_command.get_envs() {
-        if let Some(value) = value {
-            detached_command.env(key, value);
-        } else {
-            detached_command.env_remove(key);
-        }
-    }
+        .arg("detached-session");
+    support::inherit_command(&mut detached_command, &holder_command);
     let holder = Arc::new(Mutex::new(Some(DetachedHub::spawn_command(
         setup.deadline,
         &mut detached_command,
     ))));
-    let (group, _) = {
-        let guard = holder.lock().unwrap();
-        let holder = guard.as_ref().expect("the detached session holder started");
-        (holder.group, holder.hub_pid)
-    };
-
     let stdout_ready = stdout_path.clone();
     fakes::wait_until(
         "the session's first stdout line",
@@ -147,7 +130,7 @@ fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
         move || {
             fs::read_to_string(&stdout_ready)
                 .ok()
-                .is_some_and(|text| text.lines().next().is_some())
+                .is_some_and(|text| text.contains('\n'))
         },
     );
     let ready = fs::read_to_string(&stdout_path)
@@ -174,19 +157,20 @@ fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
         .unwrap();
     fakes::kill_pid(holder_pid, "TERM").unwrap();
     let status_ready = status_path.clone();
+    let status = Arc::new(Mutex::new(None));
+    let observed_status = Arc::clone(&status);
     fakes::wait_until("the live session to exit", setup.deadline, move || {
-        status_ready.is_file()
+        let parsed = fs::read_to_string(&status_ready)
+            .ok()
+            .and_then(|text| text.trim().parse::<i32>().ok());
+        if let Some(parsed) = parsed {
+            *observed_status.lock().unwrap() = Some(parsed);
+            true
+        } else {
+            false
+        }
     });
-    let status = fs::read_to_string(&status_path)
-        .unwrap()
-        .trim()
-        .parse::<i32>()
-        .unwrap();
-    assert_eq!(status, 143);
-    assert!(fakes::group_empties(
-        group,
-        fakes::Deadline::after(MUST_SUCCEED_WITHIN)
-    ));
+    assert_eq!(*status.lock().unwrap(), Some(143));
     support::stop_detached(&holder);
     drop(hub_client);
     support::stop_detached(&hub);

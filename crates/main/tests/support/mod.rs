@@ -1080,6 +1080,22 @@ impl std::ops::DerefMut for DetachedTerminal {
     }
 }
 
+/// Copies a command's program, arguments, working directory and environment
+/// into a shell command that invokes it through `"$@"`.
+pub(crate) fn inherit_command(shell: &mut Command, command: &Command) {
+    shell.arg(command.get_program()).args(command.get_args());
+    if let Some(dir) = command.get_current_dir() {
+        shell.current_dir(dir);
+    }
+    for (key, value) in command.get_envs() {
+        if let Some(value) = value {
+            shell.env(key, value);
+        } else {
+            shell.env_remove(key);
+        }
+    }
+}
+
 /// A hub started below a short-lived shell, so its process tree no longer
 /// shares the test process's session ancestry after the shell exits.
 pub(crate) struct DetachedHub {
@@ -1106,19 +1122,8 @@ impl DetachedHub {
             .arg("-c")
             .arg("\"$@\" & echo $! > \"$0\"")
             .arg(&pidfile)
-            .arg(serve.get_program())
-            .args(serve.get_args())
             .process_group(0);
-        if let Some(dir) = serve.get_current_dir() {
-            shell.current_dir(dir);
-        }
-        for (key, value) in serve.get_envs() {
-            if let Some(value) = value {
-                shell.env(key, value);
-            } else {
-                shell.env_remove(key);
-            }
-        }
+        inherit_command(&mut shell, serve);
         let mut child = shell
             .spawn()
             .unwrap_or_else(|error| panic!("could not start detached hub shell: {error}"));
