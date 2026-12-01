@@ -824,10 +824,12 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         .take(shown)
     {
         let line = Rect::new(area.x, y, area.width, 1);
-        targets.push(Target {
-            id: TargetId::View(Spot::Row(at)),
-            rect: line,
-        });
+        if frame.command != "/jobs" {
+            targets.push(Target {
+                id: TargetId::View(Spot::Row(at)),
+                rect: line,
+            });
+        }
         let gutter = frame.list.is_gutter();
         // The rebinding screen notes how its wrapped lines join: its
         // focused action reads barred on every display line, with the

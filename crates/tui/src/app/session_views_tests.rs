@@ -1719,9 +1719,15 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
     let mut app = attached(80, 24);
     start_job(&mut app, "j_1");
     open_jobs(&mut app);
-    app.on_key(Key::Down, now());
-    let (before, _) = screen(&app, 80, 24);
+    assert_eq!(selected(&app), 1, "the first job starts focused");
+    let (before, targets) = screen(&app, 80, 24);
     assert!(before.contains("task j_1"), "{before}");
+    assert!(before.contains("a row opens that item's view"), "{before}");
+    assert!(
+        !targets
+            .iter()
+            .any(|target| { matches!(target.id, TargetId::View(ViewSpot::Row(_))) })
+    );
     assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
     assert!(app.item_open());
     assert!(!app.session_view_open());
@@ -1729,19 +1735,6 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
         app.item_view().map(|view| view.description),
         Some("task j_1".to_owned())
     );
-
-    let mut app = attached(80, 24);
-    start_job(&mut app, "j_1");
-    open_jobs(&mut app);
-    app.on_key(Key::Down, now());
-    app.on_key(Key::Down, now());
-    assert_eq!(selected(&app), 2, "the blank tail follows the job row");
-    let (before, _) = screen(&app, 80, 24);
-    assert!(before.contains("a row opens that item's view"), "{before}");
-    assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
-    assert!(!app.item_open());
-    assert!(app.session_view_open());
-    assert_eq!(selected(&app), 2);
 }
 
 #[test]
@@ -2605,7 +2598,7 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     let shown_top = app.session_view_screen(0).expect("a list frame").list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2616,7 +2609,7 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         selected(&app),
-        3,
+        4,
         "a selection still on screen stays where it was"
     );
 }

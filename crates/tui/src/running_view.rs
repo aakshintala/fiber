@@ -139,14 +139,30 @@ pub(crate) fn jobs_frame(app: &App, list: List) -> Frame {
             )]
         })
         .collect();
-    frame(
+    let mut frame = frame(
         "Running jobs",
         "Jobs",
         count,
         rows,
         list,
         "Nothing running.",
-    )
+    );
+    frame.command = "/jobs".to_owned();
+    let takes = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(row, cells)| {
+            cells
+                .iter()
+                .any(|(_, spot, _)| matches!(spot, Some(Spot::Item(_))))
+                .then_some(row)
+        })
+        .collect::<Vec<_>>();
+    frame
+        .list
+        .rest_on(&takes, frame.rows.len(), frame.rows.len().max(1));
+    frame
 }
 
 fn append_cost(line: &mut String, cost: Option<(Option<f64>, f64)>) {

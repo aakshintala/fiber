@@ -346,9 +346,62 @@ impl App {
             return Some(Effect::None);
         }
         let (rows, height) = self.session_view_list_metrics()?;
+        if matches!(self.session_views.open, Some(Open::Jobs(_))) {
+            // The heading and trailing help rows are presentation, not
+            // actions. Keep keyboard focus on the job rows and clamp at
+            // either end instead of wrapping through those rows.
+            let frame = self.session_view_screen(0)?;
+            let takes = frame
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(row, cells)| {
+                    cells
+                        .iter()
+                        .any(|(_, spot, _)| matches!(spot, Some(crate::swapped::Spot::Item(_))))
+                        .then_some(row)
+                })
+                .collect::<Vec<_>>();
+            let Some(Open::Jobs(list)) = self.session_views.open.as_mut() else {
+                return Some(Effect::None);
+            };
+            list.rest_on(&takes, rows, height);
+            if key.is_enter_or_space() {
+                return Some(self.session_view_open_selected());
+            }
+            let steps = height.saturating_sub(1).max(1);
+            let direction = if *key == Key::Up || *key == Key::PageUp {
+                Some(false)
+            } else if *key == Key::Down || *key == Key::PageDown {
+                Some(true)
+            } else {
+                None
+            };
+            if let Some(down) = direction {
+                for _ in 0..if matches!(key, Key::PageUp | Key::PageDown) {
+                    steps
+                } else {
+                    1
+                } {
+                    let current = list.selected();
+                    if (!down && takes.first() == Some(&current))
+                        || (down && takes.last() == Some(&current))
+                    {
+                        break;
+                    }
+                    list.key_over(
+                        if down { &Key::Down } else { &Key::Up },
+                        rows,
+                        height,
+                        &takes,
+                    );
+                }
+            }
+            return Some(Effect::None);
+        }
         if matches!(
             self.session_views.open,
-            Some(Open::Delegates(_)) | Some(Open::Jobs(_)) | Some(Open::AllDelegates(_))
+            Some(Open::Delegates(_)) | Some(Open::AllDelegates(_))
         ) {
             // Enter resolves the selected row to its serial at key time,
             // where no press/release race exists; opening the item's view
@@ -356,7 +409,7 @@ impl App {
             if key.is_enter_or_space() {
                 return Some(self.session_view_open_selected());
             }
-            if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
+            if let Some(Open::Delegates(list) | Open::AllDelegates(list)) =
                 self.session_views.open.as_mut()
             {
                 list.key(key, rows, height);
