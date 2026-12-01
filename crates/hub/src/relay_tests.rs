@@ -5128,9 +5128,8 @@ fn an_exiting_hub_sends_no_hello_before_the_connection_ends() {
 
 /// The production parser reads a valid acknowledgement and returns its typed value.
 fn acknowledgement_present(line: &[u8]) {
-    let old = super::ack::acknowledgement_and_seq(line).0;
-    assert!(old.is_some(), "setup: the line acknowledges");
-    assert_eq!(super::ack::acknowledgement_and_seq(line).0, old);
+    let acknowledgement = super::ack::acknowledgement_and_seq(line).0;
+    assert!(acknowledgement.is_some(), "setup: the line acknowledges");
 }
 
 /// The production parser returns no acknowledgement for an invalid line.
@@ -5140,7 +5139,6 @@ fn acknowledgement_absent(line: &[u8]) {
         None,
         "setup: the line stays unread"
     );
-    assert_eq!(super::ack::acknowledgement_and_seq(line).0, None);
 }
 
 /// Pin the acknowledgement values the production parser exposes.

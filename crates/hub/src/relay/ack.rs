@@ -144,8 +144,6 @@ struct RawAck {
     payload: Value,
     #[serde(default)]
     seq: Value,
-    #[serde(flatten)]
-    _extra: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -156,8 +154,6 @@ struct RawPayload {
     code: Value,
     #[serde(default)]
     result: Value,
-    #[serde(flatten)]
-    _extra: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -166,8 +162,6 @@ struct RawResult {
     last_seq: Value,
     #[serde(default)]
     new_session_id: Value,
-    #[serde(flatten)]
-    _extra: Map<String, Value>,
 }
 
 impl RawAck {
@@ -191,7 +185,11 @@ impl RawAck {
         } else {
             Verdict::Rejected
         };
-        let result = serde_json::from_value::<RawResult>(payload.result).ok();
+        let result = if payload.result.is_object() {
+            serde_json::from_value::<RawResult>(payload.result).ok()
+        } else {
+            None
+        };
         let rewound = if matches!(kind, AckKind::CommandAccepted) {
             result
                 .as_ref()
