@@ -83,9 +83,7 @@ The following call rules describe workspace dependencies only.
 
 `support` depends on nothing in the workspace, and every crate may depend on
 it; the rules below leave it out because it holds no domain knowledge.
-`contract` depends on `support` as its only normal workspace dependency (and on
-`fakes` only for tests). Every crate except `picture`, `support`, `fakes`,
-`bench` and `xtask` depends on it.
+`contract` depends only on `support`. Every crate except `picture`, `support`, `fakes`, `bench` and `xtask` depends on it.
 `picture` depends on nothing in the workspace. `config`
 depends only on `contract`. `diag` depends only on `contract`. `log` depends
 on `contract` and `diag`. `provider`, `tools`, `mcp`, `jobs` and
