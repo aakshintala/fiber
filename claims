@@ -555,3 +555,7 @@ docs/testing/fakes.md:105-106	fiber-5144	plan	2026-12-01T10:13:30Z	Amoghs-MacBoo
 crates/extensions/src/providers.rs	fiber-5177	plan	2026-12-01T10:27:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	5233
 crates/extensions/tests/models.rs	fiber-5177	plan	2026-12-01T10:27:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	5233
 crates/extensions/src/lib.rs	fiber-5177	plan	2026-12-01T10:27:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	5233
+crates/jobs/src/delegate/run.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/jobs/src/delegate/run_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/jobs/src/delegate/group.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/jobs/src/delegate/group_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
