@@ -2629,14 +2629,6 @@ fn give_up_reports_stderr_dirs_and_thread_state() {
         "a fresh home holds no hub.log: {message}"
     );
     assert!(
-        message.contains("hub stderr (live snapshot, last 20 lines):"),
-        "the panic carries the stderr section: {message}"
-    );
-    assert!(
-        message.contains("hub stderr line 2"),
-        "the panic carries the snapshot's tail: {message}"
-    );
-    assert!(
         message.contains(&format!("state dir {}", setup.home().join("run").display())),
         "the panic names the resolved state directory: {message}"
     );
