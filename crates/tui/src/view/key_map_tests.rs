@@ -73,6 +73,27 @@ fn rows(buf: &Buffer) -> Vec<String> {
 }
 
 #[test]
+fn footer_says_esc_close() {
+    let mut app = attached_screen(80, 24);
+    open(&mut app);
+    let shown = whole_screen(&app, 80, 24);
+    assert!(
+        shown
+            .lines()
+            .any(|line| line.trim_end().ends_with("· Esc close")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn wrapped_tabs_keep_the_last_tab_whole_at_80_columns() {
+    let mut app = attached_screen(80, 24);
+    open(&mut app);
+    let shown = whole_screen(&app, 80, 24);
+    assert!(shown.contains("Requests, models and help"), "{shown}");
+}
+
+#[test]
 fn key_map_160x48() {
     let mut app = attached_screen(160, 48);
     open(&mut app);
