@@ -129,6 +129,14 @@ enum AckKind {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AckCode {
+    Closing,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
 struct RawAck {
     #[serde(default)]
     kind: Value,
@@ -153,10 +161,13 @@ impl RawAck {
         }
         let payload = self.payload.as_object()?;
         let id = payload.get("command_id")?.as_str()?.to_owned();
-        let code = payload.get("code").and_then(Value::as_str);
+        let code = payload
+            .get("code")
+            .cloned()
+            .and_then(|code| serde_json::from_value::<AckCode>(code).ok());
         let verdict = if matches!(kind, AckKind::CommandAccepted) {
             Verdict::Accepted
-        } else if code == Some("closing") {
+        } else if matches!(code, Some(AckCode::Closing)) {
             Verdict::Closing
         } else {
             Verdict::Rejected
