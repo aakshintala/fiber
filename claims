@@ -181,10 +181,6 @@ crates/tui/src/view/input_box_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roun
 crates/tui/src/view/marks_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/home_view_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/screen_looks/look.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/tools/src/shell/sandbox/protected.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/main/src/parts.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/main/src/parts_tests.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/tui/src/app/keyboard_tests.rs	fiber-5183	plan	2026-12-01T02:03:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5202
 docs/events.md	fiber-5194	plan	2026-12-01T02:09:44Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/config/src/cache.rs:7-7	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
@@ -353,3 +349,25 @@ crates/loop/src/jobs_tests.rs:2195-2195	fiber-5204	plan	2026-12-01T03:04:45Z	rou
 crates/loop/src/prompt_tests.rs:234-235	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
 crates/main/src/tool_budget_tests.rs:21-21	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
 docs/tools.md:1138-1139	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+crates/main/src/parts.rs:384-401	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/main/src/parts.rs:403-411	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/main/src/parts_tests.rs:12-13	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:36-36	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:45-46	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:47-47	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:48-49	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:157-165	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:172-172	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:174-174	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:177-177	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:179-180	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:189-204	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:206-206	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:226-227	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected.rs:309-309	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected/baseline.rs:16-18	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected/baseline.rs:106-106	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected/baseline.rs:107-108	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected/baseline.rs:128-129	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected/baseline.rs:249-249	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+crates/tools/src/shell/sandbox/protected/baseline.rs:251-252	fiber-5169	plan	2026-12-01T03:10:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
