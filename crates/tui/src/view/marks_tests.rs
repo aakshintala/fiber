@@ -398,7 +398,7 @@ fn the_current_match_is_brighter() {
 }
 
 #[test]
-fn the_bar_cursor_sits_on_the_block_after_the_query() {
+fn the_bar_cursor_sits_on_a_blank_after_the_query() {
     let mut app = replied(40, 12, "needle");
     search(&mut app, "ab");
     let (buf, _) = draw(&app, 40, 12);
@@ -407,7 +407,7 @@ fn the_bar_cursor_sits_on_the_block_after_the_query() {
             .filter_map(|x| buf.cell((x, y)).map(|cell| cell.symbol().to_owned()))
             .collect()
     };
-    // The bar's content row: the block sits just past its query.
+    // The bar's content row: the blank sits just past its query.
     let (y, col) = (0..12u16)
         .find_map(|y| {
             row_text(y)
@@ -416,7 +416,9 @@ fn the_bar_cursor_sits_on_the_block_after_the_query() {
         })
         .expect("the bar is drawn");
     let x = u16::try_from(col + "⌕ ab".chars().count()).expect("a column");
-    assert_eq!(buf.cell((x, y)).map(|cell| cell.symbol()), Some("█"));
+    let cell = buf.cell((x, y)).expect("a cursor cell");
+    assert_eq!(cell.symbol(), " ");
+    assert!(cell.modifier.contains(ratatui::style::Modifier::REVERSED));
     assert_eq!(
         crate::view::cursor(&app, Rect::new(0, 0, 40, 12)),
         Some(ratatui::layout::Position::new(x, y))
@@ -433,12 +435,17 @@ fn the_cursor_hides_while_the_results_are_open() {
     assert_eq!(app.on_key(Key::CtrlF, now), Effect::None);
     assert!(app.results_open(), "the results are open");
     assert_eq!(crate::view::cursor(&app, Rect::new(0, 0, 40, 12)), None);
-    // Esc closes the view; the cursor sits on the bar's block again.
+    // Esc closes the view; the blank cursor sits on the bar again.
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     assert!(!app.results_open());
     let at = crate::view::cursor(&app, Rect::new(0, 0, 40, 12)).expect("the bar cursor");
     let (buf, _) = draw(&app, 40, 12);
-    assert_eq!(buf[(at.x, at.y)].symbol(), "█");
+    assert_eq!(buf[(at.x, at.y)].symbol(), " ");
+    assert!(
+        buf[(at.x, at.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
 }
 
 /// A bar with `query` and `count` for the direct draw tests.

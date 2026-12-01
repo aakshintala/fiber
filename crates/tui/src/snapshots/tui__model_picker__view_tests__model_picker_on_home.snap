@@ -5,7 +5,7 @@ expression: "screen(&app, 80, 24)"
  Models  /model                                                      Esc returns
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-  Type to search █
+  Type to search
   4 models                                                       ⟳ refresh all
   acme
   › m1 [deep] [review]

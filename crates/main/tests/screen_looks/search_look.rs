@@ -354,6 +354,7 @@ fn the_search_bar_matches_the_doc() {
     assert_eq!(grid.cell(query + 4, y).symbol, " ");
     assert_eq!(grid.cell(query + 4, y).fg, Colour::Default);
     assert!(!grid.cell(query + 4, y).dim);
+    // settled: the wait predicate checks this cursor cell's inverse bit.
     assert!(grid.cell(query + 4, y).inverse);
     let count = col_at(&grid, y, "1 of 5");
     for dx in 0..6 {
@@ -402,8 +403,8 @@ fn the_search_bar_matches_the_doc() {
     }
     assert!(plain > 0, "a match is marked");
     assert!(current > 0, "the current match is brighter");
-    // No cell takes the reverse attribute.
-    assert!(!has_reverse(&run.output()), "no cell is reversed");
+    // The search cursor takes the reverse attribute.
+    assert!(has_reverse(&run.output()), "the search cursor is reversed");
 }
 
 #[test]

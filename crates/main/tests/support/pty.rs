@@ -529,11 +529,12 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
         !code.is_empty(),
         "focus_notice needs a non-empty notice code"
     );
+    let mut grid = run.wait_screen("the notice row", |grid| grid.contents.contains(code));
+    let before = reversed_cells(&grid);
+    // The input cursor is reversed too; wait for Tab to move the focus,
+    // not for that existing cursor to satisfy the focus predicate.
     run.write(b"\x1b[Z");
-    let mut grid = run.wait_screen("a focused row", |grid| {
-        let (cols, rows) = grid.size();
-        (0..rows).any(|y| (0..cols).any(|x| grid.cell(x, y).inverse))
-    });
+    grid = run.wait_screen("a focused row", |next| reversed_cells(next) != before);
     let (_, rows) = grid.size();
     for _ in 0..=rows {
         let y = u16::try_from(
