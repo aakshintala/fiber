@@ -4519,11 +4519,22 @@ fn home_focus_entry() {
 
 #[test]
 fn home_focus_chip() {
+    use ratatui::style::Modifier;
+
     let mut app = focus_home();
     app.on_key(Key::Down, fakes::clock::FakeClock::new().now());
     check_chips(&app, Some(Spot::Workspace));
     let drawn = screen(&app, 80, 24);
-    assert!(drawn.contains('█'), "the entry bar keeps its cursor");
+    let buf = buffer(&app, 80, 24);
+    let entry = drawn
+        .lines()
+        .position(|line| line.contains('\u{203a}'))
+        .and_then(|row| u16::try_from(row).ok())
+        .expect("entry bar draws");
+    let cursor = (0..80)
+        .find(|x| buf[(*x, entry)].modifier.contains(Modifier::REVERSED))
+        .expect("the entry bar keeps its cursor");
+    assert_eq!(buf[(cursor, entry)].symbol(), " ", "{drawn}");
     insta::assert_snapshot!("home_focus_chip", drawn);
 }
 
@@ -4848,9 +4859,13 @@ fn the_typed_picker_row_styles() {
     );
     // Its cursor is a reversed space on the slab, with no dim and no
     // explicit foreground: the look resolves the text colour.
-    let row_text: String = (0..80).map(|x| buf[(x, typed)].symbol().to_owned()).collect();
+    let row_text: String = (0..80)
+        .map(|x| buf[(x, typed)].symbol().to_owned())
+        .collect();
     let prefix = "› /repo/fi";
-    let at = row_text.find(prefix).unwrap_or_else(|| panic!("{prefix} draws: {shown}"));
+    let at = row_text
+        .find(prefix)
+        .unwrap_or_else(|| panic!("{prefix} draws: {shown}"));
     let after = crate::format::width(&row_text[..at + prefix.len()]);
     let cursor = (u16::try_from(after).unwrap_or(u16::MAX)..80)
         .find(|x| {

@@ -1666,9 +1666,16 @@ fn tab_moves_the_caret_between_the_key_and_the_label() {
     assert!(dots.contains("••"), "{dots:?}");
     // The caret is back on the dots row: the cell after the dots is
     // the reversed cursor, with no visible glyph of its own.
-    let y = u16::try_from(rows.iter().position(|row| row.contains("••")).expect("dots row")).unwrap_or(u16::MAX);
+    let y = u16::try_from(
+        rows.iter()
+            .position(|row| row.contains("••"))
+            .expect("dots row"),
+    )
+    .unwrap_or(u16::MAX);
     let byte = dots.find("••").unwrap_or(usize::MAX);
-    let x = u16::try_from(crate::format::width(&dots[..byte.min(dots.len())])).unwrap_or(u16::MAX).saturating_add(2);
+    let x = u16::try_from(crate::format::width(&dots[..byte.min(dots.len())]))
+        .unwrap_or(u16::MAX)
+        .saturating_add(2);
     assert!(
         buf[(x, y)].symbol() == " " && buf[(x, y)].modifier.contains(Modifier::REVERSED),
         "reversed cursor after the dots: {dots:?}"

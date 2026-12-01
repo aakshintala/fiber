@@ -1080,10 +1080,7 @@ fn a_short_column_drops_the_badge_after_the_hint() {
     app.on_key(Key::CtrlC, now);
     let shown = |height| text(&column_stack(&app, 40, height).0);
     assert_eq!(shown(1), "▌ ›\n");
-    assert_eq!(
-        shown(2),
-        "  ⚠ connection_failed · lost           ✕\n▌ ›\n"
-    );
+    assert_eq!(shown(2), "  ⚠ connection_failed · lost           ✕\n▌ ›\n");
     // The input box's edges take the rows the hint and the badge lose.
     assert_eq!(
         shown(3),

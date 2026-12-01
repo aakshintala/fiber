@@ -231,7 +231,9 @@ fn the_box_fill_covers_empty_and_wrapped_drafts() {
         // No explicit foreground: the cell keeps the buffer's own
         // colours and only inverts them.
         assert!(
-            buf[(x, y)].modifier.contains(ratatui::style::Modifier::REVERSED),
+            buf[(x, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED),
             "draft {draft:?}"
         );
         assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "draft {draft:?}");
@@ -2245,7 +2247,9 @@ fn backspacing_the_bang_clears_the_marker_step_by_step() {
     assert_eq!(draft, "▌ ›", "plain prompt past '!', got {draft:?}");
     let y = u16::try_from(rule_row(&shown).saturating_sub(1)).unwrap_or(u16::MAX);
     assert!(
-        buf[(5, y)].modifier.contains(ratatui::style::Modifier::REVERSED),
+        buf[(5, y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED),
         "the caret cell reverses past '!'"
     );
 }
