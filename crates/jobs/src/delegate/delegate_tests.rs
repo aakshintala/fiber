@@ -1366,7 +1366,7 @@ fn a_role_credential_reaches_the_launcher() {
         panic!("a spawn launches fresh");
     };
     assert_eq!(model, "fake/m:high");
-    assert_eq!(credential, &Some("work".to_owned()));
+    assert_eq!(*credential, Some("work".to_owned()));
     assert_eq!(rig.registry.stop_delegates(), 1);
     assert_cancelled_notice(&rig);
 }
@@ -1391,7 +1391,7 @@ fn a_full_reference_launches_with_no_credential() {
         panic!("a spawn launches fresh");
     };
     assert_eq!(model, "fake/m");
-    assert_eq!(credential, &None);
+    assert_eq!(*credential, None);
     assert_eq!(rig.registry.stop_delegates(), 1);
     assert_cancelled_notice(&rig);
 }
