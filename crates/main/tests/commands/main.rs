@@ -4,7 +4,9 @@
 
 #![allow(
     clippy::unwrap_used,
-    reason = "the shared support modules unwrap as a failing test would"
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers; a failure is the test's"
 )]
 
 #[path = "../extension_harness/mod.rs"]
@@ -41,3 +43,52 @@ mod stdout_errors;
 mod tui_silent_exit;
 mod tui_startup_failure;
 mod update;
+
+#[test]
+fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
+    let setup = support::Setup::new();
+    let server = fakes::ProviderServer::start([support::hello()]).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
+    );
+
+    let repository = setup.workspace();
+    support::git(setup.deadline, &repository, &["init", "--quiet"]);
+    let workspace = repository.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let mut ask = setup.fiber(&["ask", "one"]);
+    ask.current_dir(&workspace);
+    let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
+    assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
+    let session = String::from_utf8(started.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
+        .expect("fiber ask emitted its session id");
+    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    std::fs::remove_dir_all(&workspace).unwrap();
+
+    let mut run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);
+    let refusal = run.wait_screen("the hub's missing-workspace refusal", |grid| {
+        grid.contents.contains("no longer exists")
+    });
+    let refusal_text = refusal
+        .contents
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        refusal_text.contains(&format!("`{}` no longer exists", workspace.display())),
+        "expected the hub's missing-workspace refusal: {refusal_text}"
+    );
+    run.write(b"\x03\x03\r");
+    run.wait_screen("the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    let exited = run.wait();
+    assert_eq!(exited.status.code(), Some(0));
+}
