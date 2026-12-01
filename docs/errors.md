@@ -110,7 +110,7 @@ forwarding that pre-session line (see “Before a session exists” here).
 | `credential_failed` | a stored credential is found but cannot be used, the provider's `credential()` call errors, or its `sign()` fails or returns unusable headers (`docs/model-routing.md`, "Credentials") | 1 |
 | `authentication_failed` | the startup OAuth refresh of the session model's token was rejected by the token endpoint, or its `credential()` needed a person to log in and nobody was attached (`docs/model-routing.md`, "Keys, tokens and OAuth"), or `fiber mcp login` got no callback in time, or a listed hub refused the client's device token | 1 |
 | `connection_failed` | the startup OAuth refresh could not reach the token endpoint, or a client could not reach a listed hub | 1 |
-| `not_found` | a requested resource does not exist, including when `fiber update` finds no release on the stable channel yet | 1 |
+| `not_found` | a requested resource does not exist | 1 |
 | `session_not_found` | a resume, or `fiber feedback --session`, names no session | 1 |
 | `session_held` | another process holds the session's lock, or runs it at a schema version this build cannot read | 1 |
 | `extension_missing` | the provider of a `provider/model` is not installed, or configuration declares hooks and the `hooks` extension is not installed (`docs/extensions.md`, "Hooks declared in configuration") | 1 |
@@ -381,7 +381,7 @@ the lines that carry it.
 | `no_model` | exit, notice, driver command (`rewind`), hub command | nothing chose a model, an installed provider lacks the named model, or no installed provider has a bare model id; or a hub `configure` operation sets `model` to one no installed provider has | event |
 | `nonzero_exit` | tool call, job | a process exited nonzero | — |
 | `not_available` | extension call | an extension made a host call its origin may not make: `host.tool`, `host.exec`, `host.model`, `host.drive`, `host.ask`, `host.oauth.callback`, `host.oauth.poll` or `host.oauth.refresh` while the entry script runs, or `host.tool` outside a running tool call (`docs/extensions.md`, "Host calls") | — |
-| `not_found` | extension call, tool call, hub command, driver command, exit | the path `read` or `edit` names no file (`docs/invocation.md`, "A session's files"), or `read_file` names no file, or `revoke` names no paired device (`docs/invocation.md`, "Remote clients"), or `artifact_page` names no file (`docs/invocation.md`, "Driver commands"), or `fiber update` finds no release on the stable channel yet | — |
+| `not_found` | extension call, tool call, hub command, driver command, exit | the path `read` or `edit` names no file (`docs/invocation.md`, "A session's files"), or `read_file` names no file, or `revoke` names no paired device (`docs/invocation.md`, "Remote clients"), or `artifact_page` names no file (`docs/invocation.md`, "Driver commands") | — |
 | `orphaned` | job | the job's keeper died before it wrote the job's end, or the session had no keeper (`docs/tools.md`, "The keeper") | — |
 | `output_cap` | job | a job's output file passed 5 GB | — |
 | `output_truncated` | tool call, turn, compaction | a reply was cut off by the output-token limit, so its calls did not run | — |
