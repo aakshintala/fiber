@@ -6,7 +6,7 @@ Fiber signs in per provider. The two sign-ins in the friends release are **codex
 
 ## codex
 
-`fiber login codex` signs in with the ChatGPT subscription through the browser. On a machine without a browser, add `--device` to sign in with a device code instead. The full flag list is [Commands and flags](../invocation.md).
+`fiber login codex` signs in with the ChatGPT subscription through the browser. On a machine without a browser, add `--device` to sign in with a device code instead. For a provider that logs in with a key, `--device` is refused before anything is asked. The full flag list is [Commands and flags](../invocation.md).
 
 codex is a subscription login: the only other login of that kind Fiber ships, and the reviewer prompt below still applies to it.
 
