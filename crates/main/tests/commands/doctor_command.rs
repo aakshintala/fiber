@@ -123,7 +123,7 @@ fn doctor_view_matches_headless_doctor_output() {
     // Clicking the visible Esc footer label closes the view.
     run.click_where("the doctor Esc close footer", |grid| {
         // settled: Run::click_where's frame lock supplies the row lookup frame.
-        let y = grid.rows.iter().position(|row| row.contains("Esc close"))? as u16;
+        let y = u16::try_from(grid.rows.iter().position(|row| row.contains("Esc close"))?).ok()?;
         // settled: Run::click_where's frame lock validates this cell in that frame.
         let x = (0..grid.size().0).find(|x| grid.cell(*x, y).symbol == "E")?;
         Some((x + 4, y))
