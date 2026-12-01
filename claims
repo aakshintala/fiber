@@ -648,3 +648,12 @@ xtask/src/select_tests.rs:654-654	fiber-5135	plan	2026-12-01T05:43:55Z	Amoghs-Ma
 xtask/src/select_tests.rs:665-665	fiber-5135	plan	2026-12-01T05:43:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5135	
 xtask/src/select_tests.rs:699-699	fiber-5135	plan	2026-12-01T05:43:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5135	
 xtask/src/select_tests.rs:1083-1084	fiber-5135	plan	2026-12-01T05:43:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5135	
+crates/main/tests/support/mod.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/change_workspace.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/exit_alias.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/pwd.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/delete.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/slash_aliases.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/changed_files_editor.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/clear.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/delegation/supervised.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
