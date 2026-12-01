@@ -350,11 +350,6 @@ fn load_session_extensions(
     Ok(set)
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    reason = "one composition carries shared session inputs with its launch identity and recorded executable"
-)]
 fn protected_paths_notice(
     report: Option<contract::shapes::ProtectedPaths>,
 ) -> Option<contract::events::Notice> {
@@ -366,6 +361,11 @@ fn protected_paths_notice(
     })
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "one composition carries shared session inputs with its launch identity and recorded executable"
+)]
 fn parts_inner(
     home: PathBuf,
     workspace: PathBuf,
