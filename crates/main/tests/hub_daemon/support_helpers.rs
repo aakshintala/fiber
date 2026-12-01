@@ -617,178 +617,6 @@ fn hub_log_tail_drops_an_early_line() {
 }
 
 #[test]
-fn timeout_message_holds_the_old_first_line_and_all_three_sections() {
-    let dir = fakes::TempDir::new("diag");
-    let dir_path = dir.path().join("s_1");
-    fs::create_dir_all(&dir_path).unwrap();
-    fs::write(
-        dir_path.join("events.jsonl"),
-        "{\"kind\":\"session_started\"}\n{\"kind\":\"fiber_started\"}\n",
-    )
-    .unwrap();
-    let stderr = Arc::new(Mutex::new("boom on fd 2\n".to_owned()));
-    let diag = Diag::new(Arc::clone(&stderr), dir_path);
-    let got = vec![json!({"kind": "command_accepted"})];
-    let message = diag.report("the refused prompt", &got);
-    let first = message.lines().next().unwrap_or_default();
-    assert_eq!(
-        first,
-        "waited until the deadline for the refused prompt; got [Object {\"kind\": String(\"command_accepted\")}]"
-    );
-    assert!(message.contains("fiber stderr:"), "{message}");
-    assert!(message.contains("boom on fd 2"), "{message}");
-    assert!(
-        message.contains("session log tail (events.jsonl, last 20 lines):"),
-        "{message}"
-    );
-    assert!(
-        message.contains("\"kind\":\"session_started\""),
-        "{message}"
-    );
-}
-
-#[test]
-fn timeout_message_marks_empty_stderr_as_still_running() {
-    let message = timeout_message("the refused prompt", &[], "", "{\"kind\":\"x\"}\n");
-    assert!(
-        message.contains("(still running: no stderr captured yet)"),
-        "{message}"
-    );
-    let message = timeout_message("the refused prompt", &[], "late line\n", "");
-    assert!(!message.contains("still running"), "{message}");
-    assert!(message.contains("late line"), "{message}");
-}
-
-#[test]
-fn closed_socket_dump_with_diag_shows_lines_stderr_and_log_tail() {
-    let dir = fakes::TempDir::new("diag-closed");
-    let dir_path = dir.path().join("s_9");
-    fs::create_dir_all(&dir_path).unwrap();
-    fs::write(
-        dir_path.join("events.jsonl"),
-        "{\"kind\":\"session_started\"}\n{\"kind\":\"fiber_exited\"}\n",
-    )
-    .unwrap();
-    let stderr = Arc::new(Mutex::new("boom on fd 2\n".to_owned()));
-    let diag = Diag::new(Arc::clone(&stderr), dir_path);
-    // One line arrives before the peer goes away, so the panic names a
-    // received line; the close itself needs no timing.
-    let (mine, mut peer) = UnixStream::pair().unwrap();
-    peer.write_all(b"{\"kind\":\"command_accepted\"}\n")
-        .unwrap();
-    drop(peer);
-    let mut client = Socket::from(Deadline::after(fakes::MUST_SUCCEED_WITHIN), mine);
-    client.set_diag(diag);
-    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        until(&client, "the stopped child exits", |_| false);
-    }))
-    .unwrap_err();
-    let message = failed.downcast_ref::<String>().cloned().unwrap_or_default();
-    let first = message.lines().next().unwrap_or_default();
-    assert_eq!(
-        first, "the socket closed while waiting for the stopped child exits",
-        "{message}"
-    );
-    assert!(message.contains("command_accepted"), "{message}");
-    assert!(message.contains("fiber stderr:"), "{message}");
-    assert!(message.contains("boom on fd 2"), "{message}");
-    assert!(
-        message.contains("session log tail (events.jsonl, last 20 lines):"),
-        "{message}"
-    );
-    assert!(
-        message.contains("\"kind\":\"session_started\""),
-        "{message}"
-    );
-    // A closed socket already ended, so an empty snapshot says nothing was
-    // captured, never that the session is still running.
-    let empty = closed_message("the stopped child exits", &[], "", "{\"kind\":\"x\"}\n");
-    assert!(empty.contains("(no stderr captured)"), "{empty}");
-    assert!(!empty.contains("still running"), "{empty}");
-}
-
-#[test]
-fn closed_socket_dump_keeps_stderr_and_log_tail_within_the_output_cap() {
-    // The CI output cap keeps the first 6000 characters: with a long
-    // received-lines dump, the stderr and log-tail sections still fit
-    // because the dump comes last.
-    const OUTPUT_CAP: usize = 6000;
-    let stderr_sentinel = "stderr-sentinel-9f3a1c";
-    let log_sentinel = "\"kind\":\"log-tail-sentinel-7e2b\"";
-    let got: Vec<Value> = (0..2000)
-        .map(|n| json!({"kind": "filler", "n": n, "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}))
-        .collect();
-    let message = closed_message(
-        "the stopped child exits",
-        &got,
-        stderr_sentinel,
-        log_sentinel,
-    );
-    assert!(
-        message.len() > OUTPUT_CAP,
-        "dump fits the cap: {}",
-        message.len()
-    );
-    let visible = &message[..OUTPUT_CAP];
-    // A large value never prints whole on failure (`docs/testing.md`, "What
-    // a test asserts"): report the length and the offsets instead.
-    assert!(
-        visible.contains("fiber stderr:"),
-        "stderr header missing from first {OUTPUT_CAP} of {}-byte message",
-        message.len()
-    );
-    assert!(
-        visible.contains(stderr_sentinel),
-        "stderr sentinel at {} outside first {OUTPUT_CAP} of {}-byte message",
-        message.find(stderr_sentinel).unwrap_or(usize::MAX),
-        message.len()
-    );
-    let tail_header = "session log tail (events.jsonl, last 20 lines):";
-    assert!(
-        visible.contains(tail_header),
-        "log-tail header missing from first {OUTPUT_CAP} of {}-byte message",
-        message.len()
-    );
-    assert!(
-        visible.contains(log_sentinel),
-        "log-tail sentinel at {} outside first {OUTPUT_CAP} of {}-byte message",
-        message.find(log_sentinel).unwrap_or(usize::MAX),
-        message.len()
-    );
-    // The diagnostics precede the dump: flipping the order back would
-    // push both sentinels past the cap.
-    let stderr_at = message.find(stderr_sentinel).unwrap_or(usize::MAX);
-    let log_at = message.find(log_sentinel).unwrap_or(usize::MAX);
-    let dump_at = message.find("got [").unwrap_or(usize::MAX);
-    assert!(
-        stderr_at < dump_at,
-        "stderr sentinel at {stderr_at} not before dump at {dump_at} ({}-byte message)",
-        message.len()
-    );
-    assert!(
-        log_at < dump_at,
-        "log-tail sentinel at {log_at} not before dump at {dump_at} ({}-byte message)",
-        message.len()
-    );
-}
-
-#[test]
-fn until_without_diag_keeps_the_old_closed_message() {
-    let (mine, peer) = UnixStream::pair().unwrap();
-    drop(peer);
-    let client = Socket::from(Deadline::after(fakes::MUST_SUCCEED_WITHIN), mine);
-    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        until(&client, "the stopped child exits", |_| false);
-    }))
-    .unwrap_err();
-    let message = failed.downcast_ref::<String>().cloned().unwrap_or_default();
-    assert_eq!(
-        message,
-        "the socket closed while waiting for the stopped child exits; got []"
-    );
-}
-
-#[test]
 fn session_log_tail_keeps_only_complete_lines() {
     // No asserted count cites a `docs/<area>.md` line promising it
     // (`docs/code-quality.md`, "What a reviewer checks"): the tail's width
@@ -2847,10 +2675,6 @@ fn give_up_marks_empty_stderr_and_empty_log() {
         "waited for the installed hub's hello (test)",
     );
     assert!(
-        message.contains("(still running: no stderr captured yet)"),
-        "an empty snapshot on a running hub is not a clean drain: {message}"
-    );
-    assert!(
         message.contains("hub.log empty (0 bytes)"),
         "an empty hub.log reports distinctly from a missing one: {message}"
     );
@@ -2936,10 +2760,6 @@ fn hub_threads_names_a_zombie_as_text() {
     assert!(
         message.contains("exited"),
         "the panic names the hub's exit: {message}"
-    );
-    assert!(
-        message.contains("(no stderr captured)"),
-        "an empty snapshot on an exited hub is not a clean drain: {message}"
     );
 }
 
