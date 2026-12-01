@@ -60,10 +60,27 @@ fn serve(
     shorts: &[(&str, &str)],
     nightlies: &str,
 ) -> fakes::ProviderServer {
-    let binary = gzip(&archive(&[(
+    serve_binary(marker, None, docs, shorts, nightlies)
+}
+
+fn serve_binary(
+    marker: &[u8],
+    keeper: Option<&[u8]>,
+    docs: &[u8],
+    shorts: &[(&str, &str)],
+    nightlies: &str,
+) -> fakes::ProviderServer {
+    let mut binary_members = vec![(
         header("fiber", b'0', marker.len() as u64, 0o755, ""),
         marker,
-    )]));
+    )];
+    if let Some(keeper) = keeper {
+        binary_members.push((
+            header("fiber-keeper", b'0', keeper.len() as u64, 0o755, ""),
+            keeper,
+        ));
+    }
+    let binary = gzip(&archive(&binary_members));
     let docs_archive = gzip(&archive(&[(
         header("v", b'0', docs.len() as u64, 0o644, ""),
         docs,
@@ -431,6 +448,46 @@ fn cross_device_commit_falls_back_to_copy() {
     let (binary, _) = staged.commit().unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     assert_eq!(binary.parent(), Some(shm.path()));
+}
+
+#[test]
+fn pair_archive_stages_both_binaries_beside_the_install() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let server = serve_binary(
+        b"fiber staged",
+        Some(b"keeper staged"),
+        b"new",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let bindir = setup.root.path().join("bin");
+    fs::create_dir(&bindir).unwrap();
+    let binary = bindir.join("fiber");
+    let keeper = bindir.join("fiber-keeper");
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        Some(&binary),
+        Some(&keeper),
+        &observe,
+    )
+    .unwrap();
+    let (staged_binary, staged_keeper) = staged.commit().unwrap();
+    let staged_keeper = staged_keeper.unwrap();
+    assert_eq!(fs::read(staged_binary).unwrap(), b"fiber staged");
+    assert_eq!(fs::read(staged_keeper).unwrap(), b"keeper staged");
 }
 
 #[test]

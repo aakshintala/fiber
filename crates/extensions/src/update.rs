@@ -188,6 +188,10 @@ pub fn stage_update<'c>(
 }
 
 /// As [`stage_update`], writing the downloads' lines on `observe`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the staging entry takes the release, filesystem destinations, and observation seam"
+)]
 pub fn stage_update_observed<'c>(
     home: &Path,
     release: &Target,
