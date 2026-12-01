@@ -1147,7 +1147,7 @@ fn macos_deny_inside_write_is_unavailable_with_a_generic_label() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_rejected_profile_runs_nothing_and_fails_closed() {
-    use super::super::command::{MovePolicy, SandboxApply, execute_confined};
+    use super::super::command::{MovePolicy, SandboxApply, execute_confined_with_session};
     let dir = fixture();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).expect("create workspace");
@@ -1155,7 +1155,7 @@ fn macos_rejected_profile_runs_nothing_and_fails_closed() {
     let command = format!("touch {}", side_effect.display());
     let clock = fakes::clock::FakeClock::new();
     let cancel = fakes::CancelToken::new();
-    let Err(error) = execute_confined(
+    let Err(error) = execute_confined_with_session(
         std::path::Path::new("/bin/sh"),
         &command,
         &workspace,
@@ -1171,6 +1171,7 @@ fn macos_rejected_profile_runs_nothing_and_fails_closed() {
         std::path::Path::new("ps"),
         "(version 1)\n(deny bogus-operation-for-fiber-test)",
         &[],
+        None,
     ) else {
         panic!("a rejected profile fails");
     };
@@ -1194,13 +1195,13 @@ fn macos_rejected_profile_runs_nothing_and_fails_closed() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_unavailable_settings_never_reach_spawn() {
-    use super::super::command::{MovePolicy, SandboxApply, execute};
+    use super::super::command::{MovePolicy, SandboxApply, execute_inner_with_session};
     let mut fixture = MacosFixture::new();
     let missing = fixture.dir.path().join("missing-write");
     fixture.settings.allow_write.push(missing.clone());
     let clock = fakes::clock::FakeClock::new();
     let cancel = fakes::CancelToken::new();
-    let Err(error) = execute(
+    let Err(error) = execute_inner_with_session(
         std::path::Path::new("/bin/sh"),
         "touch side-effect",
         &fixture.workspace,
@@ -1215,6 +1216,10 @@ fn macos_unavailable_settings_never_reach_spawn() {
         &fixture.settings,
         &fixture.workspace,
         None,
+        None,
+        support::group::alive,
+        std::path::Path::new("ps"),
+        super::super::sandbox::install,
     ) else {
         panic!("unavailable settings fail");
     };

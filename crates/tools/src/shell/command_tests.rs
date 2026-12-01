@@ -410,7 +410,7 @@ fn run(dir: &std::path::Path, command: String) -> mpsc::Receiver<super::Finished
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = super::execute_inner_with_session(
             std::path::Path::new("/bin/sh"),
             &command,
             &dir,
@@ -425,6 +425,10 @@ fn run(dir: &std::path::Path, command: String) -> mpsc::Receiver<super::Finished
             &sandbox,
             &dir,
             None,
+            None,
+            alive,
+            std::path::Path::new("ps"),
+            super::super::sandbox::install,
         )
         .unwrap();
         let super::Ran::Finished(finished, _) = ran else {
@@ -1269,7 +1273,7 @@ impl Job {
             fiber_home: std::path::PathBuf::new(),
         };
         let workspace = dir.path().to_path_buf();
-        let ran = super::execute(
+        let ran = super::execute_inner_with_session(
             std::path::Path::new("/bin/sh"),
             &command,
             dir.path(),
@@ -1284,6 +1288,10 @@ impl Job {
             &sandbox,
             &workspace,
             None,
+            None,
+            alive,
+            std::path::Path::new("ps"),
+            super::super::sandbox::install,
         )
         .unwrap();
         let super::Ran::Moved(mut moved) = ran else {
@@ -1500,7 +1508,7 @@ fn a_foreground_command_past_a_mebibyte_spills() {
                 fiber_home: std::path::PathBuf::new(),
             };
             let workspace = work.clone();
-            super::execute(
+            super::execute_inner_with_session(
                 std::path::Path::new("/bin/sh"),
                 "head -c 1048577 /dev/zero | tr '\\0' a",
                 &work,
@@ -1515,6 +1523,10 @@ fn a_foreground_command_past_a_mebibyte_spills() {
                 &sandbox,
                 &workspace,
                 None,
+                None,
+                support::group::alive,
+                std::path::Path::new("ps"),
+                super::super::sandbox::install,
             )
             .unwrap()
         },
@@ -1563,7 +1575,7 @@ fn a_command_moved_at_once_never_spills() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = super::execute_inner_with_session(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1578,6 +1590,10 @@ fn a_command_moved_at_once_never_spills() {
                     &sandbox,
                     &workspace,
                     None,
+                    None,
+                    support::group::alive,
+                    std::path::Path::new("ps"),
+                    super::super::sandbox::install,
                 )
                 .unwrap();
                 let super::Ran::Moved(moved) = ran else {
@@ -1640,7 +1656,7 @@ fn a_resumed_command_with_a_file_does_not_arm_the_spill() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = super::execute_inner_with_session(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1655,6 +1671,10 @@ fn a_resumed_command_with_a_file_does_not_arm_the_spill() {
                     &sandbox,
                     &workspace,
                     None,
+                    None,
+                    support::group::alive,
+                    std::path::Path::new("ps"),
+                    super::super::sandbox::install,
                 )
                 .unwrap();
                 let super::Ran::Moved(moved) = ran else {
@@ -1721,7 +1741,7 @@ fn a_resumed_command_arms_the_spill() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = super::execute_inner_with_session(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1736,6 +1756,10 @@ fn a_resumed_command_arms_the_spill() {
                     &sandbox,
                     &workspace,
                     None,
+                    None,
+                    support::group::alive,
+                    std::path::Path::new("ps"),
+                    super::super::sandbox::install,
                 )
                 .unwrap();
                 let super::Ran::Moved(moved) = ran else {
@@ -2171,7 +2195,7 @@ fn sandbox_enabled_runs_a_confined_echo() {
         "a confined echo",
         Deadline::after(JOB_DEADLINE),
         move || {
-            super::execute(
+            super::execute_inner_with_session(
                 std::path::Path::new("/bin/sh"),
                 "echo hi",
                 &work,
@@ -2186,6 +2210,10 @@ fn sandbox_enabled_runs_a_confined_echo() {
                 &sandbox,
                 &work,
                 None,
+                None,
+                support::group::alive,
+                std::path::Path::new("ps"),
+                super::super::sandbox::install,
             )
             .unwrap()
         },
@@ -2214,7 +2242,7 @@ fn sandbox_unavailable_fails_closed_without_running() {
     };
     let marker = work.join("marker");
     let command = format!("touch {} && echo hi", marker.display());
-    let result = super::execute(
+    let result = super::execute_inner_with_session(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2229,6 +2257,10 @@ fn sandbox_unavailable_fails_closed_without_running() {
         &sandbox,
         &work,
         None,
+        None,
+        support::group::alive,
+        std::path::Path::new("ps"),
+        super::super::sandbox::install,
     );
     let Err(error) = result else {
         panic!("an unavailable sandbox fails the call");
@@ -2262,7 +2294,7 @@ fn sandbox_setup_failure_aborts_spawn_without_running() {
         fiber_home,
     };
     let command = format!("touch {} && echo hi", marker.display());
-    let result = super::execute(
+    let result = super::execute_inner_with_session(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2277,6 +2309,10 @@ fn sandbox_setup_failure_aborts_spawn_without_running() {
         &sandbox,
         &work,
         None,
+        None,
+        support::group::alive,
+        std::path::Path::new("ps"),
+        super::super::sandbox::install,
     );
     let Err(error) = result else {
         panic!("a setup failure aborts spawn");
@@ -2400,7 +2436,7 @@ fn sandbox_denies_sockets_with_abi2_rules_on_this_host() {
         "a confined socket attempt",
         Deadline::after(JOB_DEADLINE),
         move || {
-            super::execute(
+            super::execute_inner_with_session(
                 std::path::Path::new("/bin/sh"),
                 &command,
                 &work,
@@ -2415,6 +2451,10 @@ fn sandbox_denies_sockets_with_abi2_rules_on_this_host() {
                 &sandbox,
                 &work,
                 None,
+                None,
+                support::group::alive,
+                std::path::Path::new("ps"),
+                super::super::sandbox::install,
             )
             .unwrap()
         },
@@ -2516,7 +2556,7 @@ fn an_unchanged_command_reports_a_transaction_only_with_enabled_protection() {
             "the unchanged command finishes",
             Deadline::after(Duration::from_secs(10)),
             move || {
-                super::execute(
+                super::execute_inner_with_session(
                     std::path::Path::new("/bin/sh"),
                     "printf unchanged",
                     &work,
@@ -2531,6 +2571,10 @@ fn an_unchanged_command_reports_a_transaction_only_with_enabled_protection() {
                     &sandbox,
                     &work,
                     installed.then_some(handle.as_ref()),
+                    None,
+                    support::group::alive,
+                    std::path::Path::new("ps"),
+                    super::super::sandbox::install,
                 )
                 .expect("the command starts")
             },
@@ -2559,7 +2603,7 @@ fn a_confined_call_restores_its_protected_paths_and_reports() {
     let (sandbox, handle) = protected_pair(home_dir.path(), &work, true);
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let ran = super::execute(
+    let ran = super::execute_inner_with_session(
         std::path::Path::new("/bin/sh"),
         "echo changed > .fiber/note.txt",
         &work,
@@ -2574,6 +2618,10 @@ fn a_confined_call_restores_its_protected_paths_and_reports() {
         &sandbox,
         &work,
         Some(&handle),
+        None,
+        support::group::alive,
+        std::path::Path::new("ps"),
+        super::super::sandbox::install,
     )
     .expect("a confined spawn succeeds");
     let super::Ran::Finished(finished, report) = ran else {
@@ -2603,7 +2651,7 @@ fn an_unconfined_call_takes_no_guard() {
     let (sandbox, handle) = protected_pair(home_dir.path(), &work, false);
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let ran = super::execute(
+    let ran = super::execute_inner_with_session(
         std::path::Path::new("/bin/sh"),
         "echo hi",
         &work,
@@ -2618,6 +2666,10 @@ fn an_unconfined_call_takes_no_guard() {
         &sandbox,
         &work,
         Some(&handle),
+        None,
+        support::group::alive,
+        std::path::Path::new("ps"),
+        super::super::sandbox::install,
     )
     .expect("an unconfined spawn succeeds");
     let super::Ran::Finished(_, report) = ran else {
@@ -2651,7 +2703,7 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
     let command = format!("touch {} && echo hi", marker.display());
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let result = super::execute(
+    let result = super::execute_inner_with_session(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2666,6 +2718,10 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
         &sandbox,
         &work,
         Some(&handle),
+        None,
+        support::group::alive,
+        std::path::Path::new("ps"),
+        super::super::sandbox::install,
     );
     let Err(error) = result else {
         panic!("an unrecordable baseline stops the call");
@@ -2713,7 +2769,7 @@ fn an_adopted_call_ends_its_guard_exactly_once() {
             let sandbox = sandbox.clone();
             let handle = Arc::clone(&handle);
             move || {
-                let ran = super::execute(
+                let ran = super::execute_inner_with_session(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -2728,6 +2784,10 @@ fn an_adopted_call_ends_its_guard_exactly_once() {
                     &sandbox,
                     &work,
                     Some(&handle),
+                    None,
+                    support::group::alive,
+                    std::path::Path::new("ps"),
+                    super::super::sandbox::install,
                 )
                 .expect("a confined spawn succeeds");
                 let super::Ran::Moved(moved) = ran else {
@@ -2821,7 +2881,7 @@ fn a_failed_job_open_preserves_the_guard_on_resume() {
             let sandbox = sandbox.clone();
             let handle = Arc::clone(&handle);
             move || {
-                let ran = super::execute(
+                let ran = super::execute_inner_with_session(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -2836,6 +2896,10 @@ fn a_failed_job_open_preserves_the_guard_on_resume() {
                     &sandbox,
                     &work,
                     Some(&handle),
+                    None,
+                    support::group::alive,
+                    std::path::Path::new("ps"),
+                    super::super::sandbox::install,
                 )
                 .expect("a confined spawn succeeds");
                 let super::Ran::Moved(moved) = ran else {
@@ -2962,7 +3026,7 @@ fn execute_hooked(
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = super::execute_inner_with_session(
             &program,
             &command,
             &work,
@@ -2977,6 +3041,10 @@ fn execute_hooked(
             &sandbox,
             &work,
             None,
+            None,
+            alive,
+            std::path::Path::new("ps"),
+            super::super::sandbox::install,
         );
         let _sent = tx.send(ran);
     });
@@ -3005,7 +3073,7 @@ fn execute_hooked_on(
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = super::execute_inner_with_session(
             &program,
             &command,
             &work,
@@ -3020,6 +3088,10 @@ fn execute_hooked_on(
             &sandbox,
             &work,
             None,
+            None,
+            alive,
+            std::path::Path::new("ps"),
+            super::super::sandbox::install,
         );
         let _sent = tx.send(ran);
     });

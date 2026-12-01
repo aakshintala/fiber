@@ -137,49 +137,6 @@ pub(crate) enum Ran {
 /// as `tool_call_delta` through `emit` while the call runs, text only
 /// (`docs/tools.md`, "Shell", "Result and output"): the drive loop below
 /// holds the emitter, so nothing emits after this returns.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "spawn, the deadline, the move policy and the spill are one call"
-)]
-#[cfg(test)]
-pub(crate) fn execute(
-    program: &Path,
-    command: &str,
-    workdir: &Path,
-    timeout: Option<Duration>,
-    clock: &dyn Clock,
-    cancel: &dyn Cancel,
-    emit: &dyn Emit,
-    policy: MovePolicy,
-    jobs: Option<&dyn Jobs>,
-    spill: Option<SpillConfig>,
-    matches: Option<&Path>,
-    sandbox_settings: &super::sandbox::Settings,
-    sandbox_workspace: &Path,
-    protection: Option<&ProtectedPaths>,
-) -> Result<Ran, std::io::Error> {
-    execute_inner_with_session(
-        program,
-        command,
-        workdir,
-        timeout,
-        clock,
-        cancel,
-        emit,
-        policy,
-        jobs,
-        spill,
-        matches,
-        sandbox_settings,
-        sandbox_workspace,
-        protection,
-        None,
-        support::group::alive,
-        Path::new("ps"),
-        super::sandbox::install,
-    )
-}
-
 /// The execution with the group probe and the member-query program
 /// injected, so a test can force the probe to lag the reap and point the
 /// listing at a fixture. Production passes the real probe and bare `ps`.
@@ -797,41 +754,6 @@ fn build_inner(
 /// `sandbox-exec` with the prepared profile and bindings, its reader strips
 /// the confinement marker, and the shared execution pipeline below hands off
 /// only after the marker. The same helper serves production and the
-/// rejected-profile test, which drives it with an intentionally invalid
-/// profile: the wrapper then exits without a marker, nothing runs, and the
-/// call fails closed with the wrapper's diagnostic. A spawn that never
-/// starts fails the same way.
-#[cfg(target_os = "macos")]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "spawn, the deadline, the move policy, the spill, the sandbox profile and the injected probe are one call"
-)]
-// mutants run on Linux, where this is not compiled.
-#[cfg_attr(false, mutants::skip)]
-#[cfg(test)]
-pub(crate) fn execute_confined(
-    program: &Path,
-    command: &str,
-    workdir: &Path,
-    timeout: Option<Duration>,
-    clock: &dyn Clock,
-    cancel: &dyn Cancel,
-    emit: &dyn Emit,
-    policy: MovePolicy,
-    jobs: Option<&dyn Jobs>,
-    spill: Option<SpillConfig>,
-    matches: Option<&Path>,
-    alive: fn(u32) -> bool,
-    ps: &Path,
-    profile: &str,
-    bindings: &[(String, String)],
-) -> Result<Ran, std::io::Error> {
-    execute_confined_with_session(
-        program, command, workdir, timeout, clock, cancel, emit, policy, jobs, spill, matches,
-        alive, ps, profile, bindings, None,
-    )
-}
-
 // Mutants run on Linux, where this is not compiled.
 #[cfg_attr(false, mutants::skip)]
 #[cfg(target_os = "macos")]
@@ -839,7 +761,7 @@ pub(crate) fn execute_confined(
     clippy::too_many_arguments,
     reason = "confined execution shares the shell spawn inputs"
 )]
-fn execute_confined_with_session(
+pub(super) fn execute_confined_with_session(
     program: &Path,
     command: &str,
     workdir: &Path,

@@ -1076,7 +1076,7 @@ fn execute_fails_when_the_program_does_not_exist() {
         fiber_home: std::path::PathBuf::new(),
     };
     let workspace = dir.path().to_path_buf();
-    let err = super::command::execute(
+    let err = super::command::execute_inner_with_session(
         Path::new("/no/such/fiber-shell"),
         "true",
         dir.path(),
@@ -1091,6 +1091,10 @@ fn execute_fails_when_the_program_does_not_exist() {
         &sandbox,
         &workspace,
         None,
+        None,
+        support::group::alive,
+        Path::new("ps"),
+        super::sandbox::install,
     );
     assert!(err.is_err());
 }
