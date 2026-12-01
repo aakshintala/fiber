@@ -19,6 +19,30 @@ const WIDTH: u16 = 60;
 const HEIGHT: u16 = 12;
 
 #[test]
+fn swapped_page_uncovered_cells_use_background() {
+    for setting in [crate::ThemeSetting::Dark, crate::ThemeSetting::Light] {
+        let mut app = empty();
+        app.open_config_view(crate::app::ConfigView::Settings);
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        render(&app, area, &mut buf, None);
+        let (look, notice) = crate::look::Look::new(setting.clone(), &|name| {
+            (name == "COLORTERM").then(|| "truecolor".to_owned())
+        });
+        assert_eq!(notice, None);
+        look.paint(&mut buf);
+        let mut expected = Buffer::empty(Rect::new(0, 0, 1, 1));
+        expected[(0, 0)].set_bg(Role::Background.color());
+        look.paint(&mut expected);
+        assert_eq!(
+            buf[(79, 23)].bg,
+            expected[(0, 0)].bg,
+            "uncovered bottom-right cell in {setting:?}"
+        );
+    }
+}
+
+#[test]
 fn zero_height_regions_are_absent_from_placement() {
     let app = empty();
     let area = Rect::new(0, 0, 60, 0);
