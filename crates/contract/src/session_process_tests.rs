@@ -1,5 +1,5 @@
-//! The session-host argv predicate: the `fiber` executable with exactly one
-//! of the session-hosting subcommands, and nothing else.
+//! The session-host argv predicate: Fiber session-hosting commands, including
+//! the `fiber-keeper` executable, and nothing else.
 
 #![allow(
     clippy::unwrap_used,
