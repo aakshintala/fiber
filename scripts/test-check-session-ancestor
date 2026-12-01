@@ -88,8 +88,8 @@ check_helper_count() {
     fail "$label built the ancestry helper"
 }
 
-# Order is promised by docs/ci.md, "Selection": refusal precedes selection
-# and test builds/runs. Keep these order assertions tied to that contract.
+# Order is promised by `docs/workflow.md`, "The gate": refusal precedes
+# selection and test builds/runs. Keep these assertions tied to that contract.
 check_refusal() {
   local label=$1 argv0=$2 fixture=$3
   local code pid expected

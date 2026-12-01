@@ -88,8 +88,8 @@ path").
 `scripts/check` runs what CI runs, for the crates `docs/ci.md`, "Selection",
 chooses. The list of checks is `docs/ci.md`, "On every pull request that
 changes code" and "The docs check". The gate refuses to run under a Fiber
-session because a gate inside the session is invalid; hand it to flywheel or
-the job-end gate.
+session because a gate inside the session is invalid. It refuses before it
+selects, builds or tests anything; hand it to flywheel or the job-end gate.
 
 Mutation testing runs in CI only.
 

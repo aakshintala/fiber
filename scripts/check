@@ -49,7 +49,7 @@ if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,15p' "$0" >&2; exit 2
 
 # rules-by-path drives no tests. Other scopes that select nextest must first
 # refuse an ancestor that hosts a Fiber session.
-# Keep this scope exclusion aligned with the nextest guard below: shared-only
+# Keep this exclusion aligned with the nextest guard below: shared-only
 # currently has no nextest step, so it does not need the refusal helper.
 if [ "$rules" != 1 ] && [ "$scope" != shared ]; then
   helper=$(cargo build -q -p contract --example session-ancestor-check --message-format=json \
