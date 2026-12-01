@@ -434,18 +434,19 @@ fn the_conversation_has_no_header_and_a_blank_column_each_side() {
         .cell((rail.right().saturating_add(1), y))
         .map(|cell| cell.bg)
         .unwrap_or(Color::Reset);
-    assert_ne!(tint, Color::Reset, "the reply's tint");
     assert_eq!(
         buf.cell((rail.right(), y)).map(|cell| cell.bg),
-        Some(Color::Reset)
+        Some(crate::theme::Role::Background.color())
     );
     assert_eq!(
         buf.cell((rail.right().saturating_add(1), y))
             .map(|cell| cell.bg),
         Some(tint)
     );
-    assert_eq!(buf.cell((124, y)).map(|cell| cell.bg), Some(tint));
-    assert_eq!(buf.cell((125, y)).map(|cell| cell.bg), Some(Color::Reset));
+    assert_eq!(
+        buf.cell((125, y)).map(|cell| cell.bg),
+        Some(crate::theme::Role::Background.color())
+    );
     // A second live session keeps the rail: the card starts one column
     // after the rail's edge.
     app.on_line(status(SESSION, "two"));
@@ -468,7 +469,7 @@ fn the_conversation_has_no_header_and_a_blank_column_each_side() {
     assert_ne!(tint, Color::Reset);
     assert_eq!(
         buf.cell((rail.right(), y)).map(|cell| cell.bg),
-        Some(Color::Reset)
+        Some(crate::theme::Role::Background.color())
     );
     assert_eq!(
         buf.cell((rail.right().saturating_add(1), y))
@@ -489,7 +490,10 @@ fn the_conversation_has_no_header_and_a_blank_column_each_side() {
         .expect("the reply row with the grip");
     let tint = buf.cell((2, y)).map(|cell| cell.bg).unwrap_or(Color::Reset);
     assert_ne!(tint, Color::Reset);
-    assert_eq!(buf.cell((1, y)).map(|cell| cell.bg), Some(Color::Reset));
+    assert_eq!(
+        buf.cell((1, y)).map(|cell| cell.bg),
+        Some(crate::theme::Role::Background.color())
+    );
     assert_eq!(buf.cell((2, y)).map(|cell| cell.bg), Some(tint));
 }
 

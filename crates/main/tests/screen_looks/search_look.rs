@@ -4,8 +4,8 @@
 //! with the scripted provider answering, draws the search bar as a
 //! `surface` slab with half-block edges, the selection on the `selection`
 //! tint, "Copied" in `info` below the search box when it is open, and
-//! every swapped view's top row as its name bold, its command dim and
-//! "Esc returns" dim right-aligned on the `surface` tint.
+//! every swapped view's top row as its name bold and its command dim,
+//! with close and back actions named by the visible footer.
 
 #![allow(
     clippy::unwrap_used,
@@ -524,10 +524,9 @@ fn top_run(grid: &Grid, name: &str) -> (u16, u16) {
     (first, last)
 }
 
-/// Asserts row 0 reads `" {name}  {command}"` then `"Esc returns"`
-/// ending at the run's last cell: the whole run on `surface`, the name
-/// bold, the command and `"Esc returns"` dim, and no ✕ anywhere in
-/// it. Returns the run for the click that closes the view.
+/// Asserts row 0 reads `" {name}  {command}"`: the whole run is on
+/// `surface`, the name is bold, the command is dim, and no close mark or
+/// Esc label appears on the top row.
 fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     let (first, last) = top_run(grid, name);
     assert!(last > first + 30, "the top row spans its row");
@@ -542,10 +541,7 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
         text.starts_with(&head),
         "the top row names its view: {text:?}"
     );
-    assert!(
-        text.ends_with("Esc returns"),
-        "Esc returns ends the row: {text:?}"
-    );
+    assert!(!text.contains("Esc"), "the top row has no Esc label: {text:?}");
     assert!(!text.contains('✕'), "no ✕ on the top row: {text:?}");
     let name_at = first + 1;
     for (dx, _cell) in name.chars().enumerate() {
@@ -556,20 +552,26 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     for dx in 0..command.chars().count() as u16 {
         assert!(grid.cell(command_at + dx, 0).dim, "the command is dim");
     }
-    let esc_at = last - 10;
-    for dx in 0..11 {
-        assert!(grid.cell(esc_at + dx, 0).dim, "Esc returns is dim");
-    }
     (first, last)
 }
 
 /// Opens the slash command `command` and waits for the conversation to
-/// give way to its view: the reply leaves the screen. The wait reads
-/// content only, so it passes at the base; the asserts after it fail
-/// there, which is what makes this test red before the fix.
+/// give way to its view: the reply leaves the screen.
 fn open_view(run: &mut Run, command: &str) -> Grid {
     run.write(format!("/{command}\r").as_bytes());
     run.wait_screen("the view", |grid| !grid.contents.contains(REPLY))
+}
+
+/// The centre of the visible `Esc close` footer label.
+fn footer_close_at(grid: &Grid) -> Option<(u16, u16)> {
+    grid.rows.iter().enumerate().find_map(|(y, row)| {
+        if !row.contains("Esc close") {
+            return None;
+        }
+        let y = u16::try_from(y).ok()?;
+        let x = col_at_or(grid, y, "Esc close")?;
+        Some((x + 4, y))
+    })
 }
 
 /// Esc closes the open view: the reply is back on the screen.
@@ -639,13 +641,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     for dx in 0..4 {
         assert!(grid.cell(at + dx, read).dim, "the tool name is dim");
     }
-    // A click on the middle of the top row returns to the
-    // conversation: at the base only the ✕ closes, so the wait fails
-    // there.
-    run.click_where("the context top row", |grid| {
-        let (first, last) = top_run(grid, "Context");
-        Some(((first + last) / 2, 0))
-    });
+    run.click_where("the context Esc close footer", footer_close_at);
     run.wait_screen("the conversation back", |grid| {
         grid.contents.contains(REPLY)
     });
@@ -856,7 +852,7 @@ fn search_results_ready(grid: &Grid) -> bool {
     if !(first..=last).all(|x| grid.cell(x, 0).bg == SURFACE) {
         return false;
     }
-    for (text, bold) in [("Search", true), ("⌕ lock", false), ("Esc returns", false)] {
+    for (text, bold) in [("Search", true), ("⌕ lock", false)] {
         let Some(x) = col_at_or(grid, 0, text) else {
             return false;
         };
@@ -869,6 +865,9 @@ fn search_results_ready(grid: &Grid) -> bool {
         }) {
             return false;
         }
+    }
+    if footer_close_at(grid).is_none() {
+        return false;
     }
     let Some(count) = row_with_or(&grid.rows, "of 2 · ⌕ lock") else {
         return false;
@@ -948,12 +947,9 @@ fn the_search_results_rows_match_the_doc() {
     let grid = run.wait_screen("the result rows, labels and inks", search_results_ready);
     assert!(search_results_ready(&grid));
     assert_top_row(&grid, "Search", "⌕ lock");
-    run.click_where("the search top row", |grid| {
-        let (first, last) = top_run(grid, "Search");
-        Some(((first + last) / 2, 0))
-    });
+    run.click_where("the search Esc close footer", footer_close_at);
     run.wait_screen(
-        "the conversation after the search top row returns",
+        "the conversation after clicking the item's Esc close footer returns",
         |grid| {
             grid.contents.contains("lock two")
                 && !grid.contents.contains("Enter jumps to the match")
@@ -1151,7 +1147,7 @@ fn panel_card_item_at(grid: &Grid, card: &str, description: &str) -> Option<(u16
 }
 
 #[test]
-fn the_item_views_top_row_closes_them() {
+fn the_item_views_footer_closes_them() {
     let (setup, _hold, command) = running_setup();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
@@ -1213,11 +1209,9 @@ fn the_item_views_top_row_closes_them() {
         });
         assert!(grid.rows[0].contains(&crumb));
         assert!(!grid.rows[0].contains('✕'));
-        run.click_where("the item view's top row", |grid| {
-            grid.rows[0].contains(&crumb).then_some((80, 0))
-        });
+        run.click_where("the item view's Esc close footer", footer_close_at);
         run.wait_screen(
-            "the conversation after clicking the item's top row",
+            "the conversation after clicking the item's Esc close footer",
             |grid| grid.contents.contains(REPLY) && !grid.rows[0].contains(&crumb),
         );
     }

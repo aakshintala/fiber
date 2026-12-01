@@ -1,8 +1,8 @@
 //! Binary-level test of `/doctor` (`docs/tui.md`, "Swapped views"): the
 //! real binary on a pty shows the report `fiber doctor` prints for the
-//! same home, from the same capture, and both Esc and the top-row click
-//! return to the prior screen. Every run carries a wall-clock deadline,
-//! and every child runs in its own process group under a watchdog.
+//! same home, from the same capture, and both Esc and clicking the
+//! `Esc close` footer return to the prior screen. Every child runs in its
+//! own process group under a watchdog.
 
 #![allow(
     clippy::unwrap_used,
@@ -40,12 +40,6 @@ fn shows(grid: &support::pty::Grid, needle: &str) -> bool {
 /// swapped view takes the screen.
 fn doctor_open(grid: &support::pty::Grid) -> bool {
     shows(grid, "  /doctor")
-}
-
-/// Clicks the cell at `(x, y)`: an SGR press then its release on the
-/// same cell.
-fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
 }
 
 /// Esc as the kitty keyboard protocol encodes it.
@@ -93,6 +87,14 @@ fn doctor_view_matches_headless_doctor_output() {
         body.pop();
     }
     assert!(!body.is_empty(), "the view shows the report lines");
+    assert_eq!(
+        body.pop().as_deref(),
+        Some("Esc close"),
+        "the only added visible row is the close footer"
+    );
+    while body.last().is_some_and(|row| row.is_empty()) {
+        body.pop();
+    }
     // The same home's headless report, while the pty and its hub stay
     // up with no session started: the capture reads the same hub, the
     // same key and the same files, so the lines match in full.
@@ -118,9 +120,15 @@ fn doctor_view_matches_headless_doctor_output() {
         server.requests().is_empty(),
         "neither capture runs a provider request"
     );
-    // A click on the top row returns to the prior screen: row 0 is
-    // final, the matched frame drew it.
-    click(&mut run, 0, 0);
+    // Clicking the visible Esc footer label closes the view.
+    run.click_where("the doctor Esc close footer", |grid| {
+        let y = grid
+            .rows
+            .iter()
+            .position(|row| row.contains("Esc close"))? as u16;
+        let x = (0..grid.size().0).find(|x| grid.cell(*x, y).symbol == "E")?;
+        Some((x + 4, y))
+    });
     run.wait_screen("home again after the click", |grid| {
         !doctor_open(grid) && shows(grid, "[fake/m]")
     });

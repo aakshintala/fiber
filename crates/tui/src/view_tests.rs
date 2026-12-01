@@ -4269,24 +4269,33 @@ fn home_app() -> App {
 fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
     let mut app = home_app();
     app.open_config_view(crate::app::ConfigView::Settings);
-    let (_, targets) = pointed(&mut app, 80, 24, None);
+    let (unhovered, targets) = pointed(&mut app, 80, 24, None);
     let close = targets
         .iter()
         .find(|target| target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Close))
         .expect("the footer's Esc label is a close target");
     let at = (close.rect.right().saturating_sub(1), close.rect.y);
     let (hovered, _) = pointed(&mut app, 80, 24, Some(at));
-    // The visible footer label is the close target; the title row is not.
-    let tint = Some(crate::theme::hover_bg(Role::Surface.color()));
+    // Hover tint preserves the role-derived colour difference from each
+    // cell's original background; compare against the same frame cell.
     for x in close.rect.left()..close.rect.right() {
+        let expected = unhovered
+            .cell((x, close.rect.y))
+            .map(|cell| crate::theme::hover_bg(cell.bg));
         assert_eq!(
             hovered.cell((x, close.rect.y)).map(|cell| cell.bg),
-            tint,
+            expected,
             "no hover tint at {x}"
         );
     }
-    assert_ne!(hovered.cell((79, 0)).map(|cell| cell.bg), tint);
-    assert_ne!(hovered.cell((0, 1)).map(|cell| cell.bg), tint);
+    for at in [(79, 0), (0, 1)] {
+        let original = unhovered.cell(at).expect("cell").bg;
+        assert_ne!(
+            hovered.cell(at).map(|cell| cell.bg),
+            Some(crate::theme::hover_bg(original)),
+            "hover tint escaped the target at {at:?}"
+        );
+    }
 }
 
 #[test]

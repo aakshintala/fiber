@@ -181,7 +181,7 @@ fn the_entries_that_fit_are_three_rows_each() {
 }
 
 #[test]
-fn a_click_on_the_top_row_closes_results_and_keeps_the_bar() {
+fn a_click_on_the_footer_closes_results_and_keeps_the_bar() {
     let mut app = turned(80, 24, &["needle"]);
     scan(&mut app, "needle");
     open(&mut app);
@@ -190,8 +190,8 @@ fn a_click_on_the_top_row_closes_results_and_keeps_the_bar() {
         .iter()
         .find(|target| target.id == TargetId::CloseOverlay)
         .unwrap();
-    // The overlay row spans the column, past the grip.
-    assert_eq!(target.rect, Rect::new(1, 0, 79, 1));
+    assert_eq!(target.rect, Rect::new(14, 18, 9, 1));
+    assert!(target.rect.y > 0, "the close target is in the footer");
     app.on_click(target.id);
     assert!(!app.results_open());
     assert!(app.find_bar().is_some());

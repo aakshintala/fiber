@@ -244,7 +244,6 @@ fn the_thumb_is_heavy_in_scroll_and_there_is_no_track() {
     let conversation = app.conversation_area();
     let (top, total) = app.scroll();
     let covered = thumb(top, total, conversation.height).expect("a thumb while taller");
-    let empty = Buffer::empty(Rect::new(0, 0, WIDTH, HEIGHT));
     for y in conversation.top()..conversation.bottom() {
         let cell = &buf[(WIDTH - 1, y)];
         if covered.contains(&(y - conversation.y)) {
@@ -255,7 +254,11 @@ fn the_thumb_is_heavy_in_scroll_and_there_is_no_track() {
         }
         // The bar sets the foreground and the symbol only: its cells
         // keep the background the buffer already has.
-        assert_eq!(cell.bg, empty[(WIDTH - 1, y)].bg, "row {y}");
+        assert_eq!(
+            cell.bg,
+            Role::Background.color(),
+            "row {y} keeps the shared uncovered background"
+        );
     }
 }
 

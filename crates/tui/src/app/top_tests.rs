@@ -1250,15 +1250,22 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
     let (_, targets) = drawn(&app);
     assert_eq!(
         mouse::hit(&targets, 40, 0),
-        Some(TargetId::View(crate::swapped::Spot::Close)),
-        "the header cell closes the picker"
+        None,
+        "the title row is not a close target"
     );
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(crate::swapped::Spot::Close))
+        .expect("the footer Esc label closes the picker");
+    assert!(close.rect.y > 0, "the close target is in the footer");
+    let col = close.rect.x + close.rect.width / 2;
+    let row = close.rect.y;
     let mut pointer = Pointer::default();
     app.on_mouse(
         &Mouse {
             kind: MouseKind::Press(Button::Left),
-            col: 40,
-            row: 0,
+            col,
+            row,
         },
         &targets,
         &mut pointer,
@@ -1268,8 +1275,8 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
     app.on_mouse(
         &Mouse {
             kind: MouseKind::Release,
-            col: 40,
-            row: 0,
+            col,
+            row,
         },
         &targets,
         &mut pointer,

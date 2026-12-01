@@ -291,6 +291,10 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
             footer,
             "a change rebuilds the cache (~84k tokens) on reload",
         )
+        && find_row(grid, "↑↓ move · ←→ switch · Space toggle · Esc close")
+            .is_some_and(|row| {
+                is_dim(grid, row, "↑↓ move · ←→ switch · Space toggle · Esc close")
+            })
 }
 
 #[test]
@@ -317,9 +321,8 @@ fn the_tools_view_matches_the_doc() {
         .trim_end()
         .to_owned();
     assert!(!read_text.contains('['), "{read_text}");
-    // The last row is the cost line; the old keys line is gone.
-    assert!(!grid.contents.contains("↑↓ move"), "{}", grid.contents);
-    assert!(!grid.contents.contains("choose a switch"));
+    // The conditional footer names all keys that can act on a switch.
+    assert!(find_row(&grid, "↑↓ move · ←→ switch · Space toggle · Esc close").is_some());
     // The focused row has the gutter and no reverse video: the row's
     // switches draw as their own cells do.
     let (y, text) = tool_row(&grid).expect("the tool row");
@@ -388,8 +391,17 @@ fn the_rules_view_matches_the_doc() {
             && grid.cell(cross, y).fg == ERROR
             && find_row(grid, "Global").is_some_and(|h| is_bold(grid, h, "Global"))
             && find_row(grid, "This project").is_some_and(|h| is_bold(grid, h, "This project"))
-            && find_row(grid, "Ctrl+G open file")
-                .is_some_and(|f| is_dim(grid, f, "Ctrl+G open file"))
+            && find_row(
+                grid,
+                "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
+            )
+            .is_some_and(|f| {
+                is_dim(
+                    grid,
+                    f,
+                    "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
+                )
+            })
             && grid.cell(x - 2, y).symbol == "›"
     });
     let y = row_with(&grid, "allow shell:git status");
@@ -462,14 +474,14 @@ fn the_settings_view_matches_the_doc() {
     let setup = tools_setup(json!({}));
     let mut run = turned(&setup);
     run.write(b"/settings\r");
-    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset";
+    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close";
     // The wait checks every property the asserts below read, so a partial
     // redraw cannot satisfy it.
     let mut grid = run.wait_screen("the settings tabs", |grid| {
         let (Some(note), Some(bar), Some(footer)) = (
             find_row(grid, "Changes save automatically"),
             find_row(grid, "Appearance"),
-            find_row(grid, "Delete reset"),
+            find_row(grid, "Delete reset · Esc close"),
         ) else {
             return false;
         };
@@ -608,7 +620,7 @@ fn dark_settings_body_sits_on_the_panel_tint() {
     let setup = tools_setup(json!({}));
     let mut run = turned(&setup);
     run.write(b"/settings\r");
-    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset";
+    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close";
     // debt: two "the settings tabs" predicates stay (this one and
     // the_settings_view_matches_the_doc's); the grid-read ratchet caps
     // per-file unmarked reads (look.rs 163, this file 50;
@@ -619,7 +631,7 @@ fn dark_settings_body_sits_on_the_panel_tint() {
         let (Some(note), Some(bar), Some(footer)) = (
             find_row(grid, "Changes save automatically"),
             find_row(grid, "Appearance"),
-            find_row(grid, "Delete reset"),
+            find_row(grid, "Delete reset · Esc close"),
         ) else {
             return false;
         };
@@ -1195,14 +1207,14 @@ fn skills_ready(grid: &Grid) -> bool {
     }
     let Some(footer) = find_row(
         grid,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "Enter/Space opens row text or toggles the focused switch · Ctrl+G open file · Esc close",
     ) else {
         return false;
     };
     is_dim(
         grid,
         footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "Enter/Space opens row text or toggles the focused switch · Ctrl+G open file · Esc close",
     )
 }
 
