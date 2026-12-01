@@ -1,0 +1,268 @@
+#!/bin/bash
+# Exercises the session-ancestor refusal and its gate-scope boundaries.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+check_script=${1:-"$top/scripts/check"}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail() { echo "test-check-session-ancestor: $1" >&2; exit 1; }
+
+# Bash interprets the fixture; the Python launcher controls argv[0] while the
+# fixture name supplies argv[1].
+for name in session keeper ordinary-parent; do
+  cat >"$work/$name" <<'SH'
+printf '%s\n' "$$" >"$FAKE_PID_FILE"
+done_file=$STOP_FILE.done
+(
+  /bin/bash "$CHECK_SCRIPT" "$@"
+  gate_status=$?
+  printf '%s\n' "$gate_status" >"$done_file"
+  exit "$gate_status"
+) &
+gate_pid=$!
+deadline=$((SECONDS + 120))
+while [ ! -e "$STOP_FILE" ] && [ ! -e "$done_file" ] && [ "$SECONDS" -lt "$deadline" ]; do
+  sleep 0.05
+done
+if [ -e "$done_file" ]; then
+  wait "$gate_pid"
+  exit $?
+fi
+exit 124
+SH
+done
+
+# Keep selection cheap while allowing the real helper build and process walk.
+cargo() {
+  printf '%s\n' "$*" >>"$CARGO_TRACE"
+  if [[ "$*" == "build -q -p contract --example session-ancestor-check --message-format=json" ]]; then
+    if [[ "${OMIT_HELPER_ARTIFACT-}" = 1 ]]; then return 0; fi
+    command cargo "$@"
+  elif [[ "$*" == "xtask select"* ]]; then
+    printf '%s\n' \
+      'mode=docs' \
+      'packages=' \
+      'package_specs=' \
+      'library_specs=' \
+      'extension_packages='
+  else
+    command cargo "$@"
+  fi
+}
+
+# The fixture starts outside the worktree, so root discovery points back to
+# the checkout running the self-test.
+git() {
+  if [[ "$*" = "rev-parse --show-toplevel" ]]; then
+    printf '%s\n' "$GIT_TOP"
+    return 0
+  fi
+  command git "$@"
+}
+export -f cargo git
+
+run_parent() {
+  local argv0=$1 fixture=$2 output=$3; shift 3
+  local code
+  rm -f "$FAKE_PID_FILE"
+  : >"$CARGO_TRACE"
+  local stop_file=$output.stop
+  rm -f "$stop_file"
+  code=$(python3 - "$work" "$argv0" "$fixture" "$output" "$stop_file" "$@" <<'PY'
+import os
+import subprocess
+import sys
+
+work, argv0, fixture, output, stop_file, *args = sys.argv[1:]
+command = [argv0, fixture, *args]
+env = os.environ.copy()
+env["STOP_FILE"] = stop_file
+process = subprocess.Popen(
+    command,
+    cwd=work,
+    executable="/bin/bash",
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    start_new_session=True,
+    env=env,
+)
+try:
+    output_bytes, _ = process.communicate(timeout=300)
+except subprocess.TimeoutExpired:
+    sys.stderr.write("test-check-session-ancestor: fake gate timed out\n")
+    exit_code = 124
+    output_bytes = b""
+else:
+    exit_code = process.returncode
+finally:
+    # The fixture owns cleanup; the test never signals a process.
+    open(stop_file, "a").close()
+with open(output, "wb") as log:
+    log.write(output_bytes)
+print(exit_code)
+PY
+)
+  printf '%s\n' "$code"
+}
+
+# Order is promised by `docs/workflow.md`, "The gate": refusal precedes
+# selection and test builds/runs. Keep these assertions tied to that contract.
+check_refusal() {
+  local label=$1 argv0=$2 fixture=$3
+  local code pid expected
+  shift 3
+  code=$(run_parent "$argv0" "$fixture" "$work/$label.out" "$@")
+  if [ "$code" -eq 0 ]; then
+    cat "$work/$label.out" >&2
+    fail "$label ancestor was not refused"
+  fi
+  IFS= read -r pid <"$FAKE_PID_FILE"
+  expected="scripts/check: refusing to run under a Fiber session (pid $pid): a gate here is invalid (RULING-4954-51); hand the gate to flywheel or the job-end gate"
+  grep -Fqx "$expected" "$work/$label.out" || {
+    echo "expected: $expected" >&2
+    echo "actual:" >&2
+    cat "$work/$label.out" >&2
+    fail "$label refusal line differed"
+  }
+  grep -q '^xtask select' "$CARGO_TRACE" && fail "$label reached test selection before refusing"
+  grep -Eq '(^| )(clippy|nextest)( |$)|build .* -p (fakes|main)( |$)' "$CARGO_TRACE" &&
+    fail "$label started a test build before refusing"
+  grep -Fqx 'build -q -p contract --example session-ancestor-check --message-format=json' "$CARGO_TRACE" ||
+    fail "$label did not use the Fiber ancestry helper"
+}
+
+export CHECK_SCRIPT="$check_script"
+export GIT_TOP="$top"
+export FAKE_PID_FILE="$work/fake.pid"
+export CARGO_TRACE="$work/cargo.calls"
+
+# Prove both stop paths with a stalled fake gate. The test creates the stop
+# file only after the gate starts and sends no signal. For the cap case, the
+# injected sleep waits for gate startup before advancing Bash's SECONDS.
+cat >"$work/stalled-check" <<'SH'
+printf started >"$FAKE_GATE_STARTED"
+started_at=$SECONDS
+deadline=$((started_at + 120))
+while [ ! -e "$STOP_FILE" ] && [ "$SECONDS" -lt "$deadline" ]; do
+  sleep 0.05
+done
+printf done >"$FAKE_GATE_DONE"
+exit 1
+SH
+cat >"$work/fast-seconds" <<'SH'
+sleep() {
+  local startup_deadline=$((SECONDS + 120))
+  while [ ! -e "$FAKE_GATE_STARTED" ] && [ "$SECONDS" -lt "$startup_deadline" ]; do
+    command sleep 0.01
+  done
+  [ ! -e "$FAKE_GATE_STARTED" ] || SECONDS=2147483647
+}
+SH
+export FAKE_GATE_STARTED="$work/stalled-check.started"
+python3 - "$work" "$work/stalled-check" "$work/session" "$work/fast-seconds" <<'PY'
+import os
+import subprocess
+import sys
+import time
+
+work, check_script, fixture, fast_seconds = sys.argv[1:]
+started = os.path.join(work, "stalled-check.started")
+for mode in ("stop-file", "self-stop-cap"):
+    stop_file = os.path.join(work, f"stalled-fixture-{mode}.stop")
+    gate_done = os.path.join(work, f"stalled-check-{mode}.done")
+    for path in (started, gate_done):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+    env = os.environ.copy()
+    env.update(
+        CHECK_SCRIPT=check_script,
+        STOP_FILE=stop_file,
+        FAKE_GATE_DONE=gate_done,
+    )
+    if mode == "self-stop-cap":
+        env["BASH_ENV"] = fast_seconds
+    process = subprocess.Popen(
+        ["fiber", fixture],
+        cwd=work,
+        executable="/bin/bash",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        env=env,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not os.path.exists(started):
+            if process.poll() is not None:
+                raise RuntimeError(f"{mode}: fixture exited before its fake gate started")
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{mode}: fake gate did not start before the deadline")
+            time.sleep(0.05)
+        if mode == "stop-file":
+            open(stop_file, "a").close()
+        process.wait(timeout=10)
+        if process.returncode == 0:
+            raise RuntimeError(f"{mode}: stalled fixture exited successfully")
+        deadline = time.monotonic() + 10
+        while not os.path.exists(gate_done):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{mode}: fake gate did not stop before the deadline")
+            time.sleep(0.05)
+        if mode == "self-stop-cap" and os.path.exists(stop_file):
+            raise RuntimeError("self-stop cap test unexpectedly created its stop file")
+    except BaseException:
+        if os.path.exists(started):
+            open(stop_file, "a").close()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        raise
+    finally:
+        if os.path.exists(started):
+            open(stop_file, "a").close()
+PY
+
+# The full gate and platform-only gate both refuse before selection or tests.
+check_refusal platform fiber session --platform-only
+check_refusal full fiber session
+grep -F 'scripts/check: refusing to run under a Fiber session' "$work/full.out"
+
+# The keeper executable is a session process even without a `fiber session`
+# subcommand in argv.
+check_refusal keeper fiber-keeper keeper
+
+# A successful build without the expected artifact fails closed.
+export OMIT_HELPER_ARTIFACT=1
+code=$(run_parent fiber session "$work/missing-helper.out" --platform-only)
+unset OMIT_HELPER_ARTIFACT
+[ "$code" -ne 0 ] || fail "missing helper executable passed"
+grep -Fqx 'scripts/check: could not find the session-ancestor helper executable' "$work/missing-helper.out" ||
+  fail "missing helper executable was not reported"
+grep -q '^xtask select' "$CARGO_TRACE" && fail "missing helper reached test selection"
+
+# A normal parent reaches the platform gate and passes its empty selection.
+code=$(run_parent ordinary-parent ordinary-parent "$work/ordinary.out" --platform-only)
+[ "$code" -eq 0 ] || { cat "$work/ordinary.out" >&2; fail "ordinary parent exited $code"; }
+grep -Fqx 'scripts/check: PASS' "$work/ordinary.out" || fail "ordinary parent did not pass"
+if grep -Fq 'scripts/check: refusing to run under a Fiber session' "$work/ordinary.out"; then
+  fail "ordinary parent was refused"
+fi
+
+# A rules-by-path run under the same fake session reaches its existing docs
+# path rather than refusing.
+code=$(run_parent fiber session "$work/rules.out" --rules-by-path --base HEAD)
+[ "$code" -eq 0 ] || { cat "$work/rules.out" >&2; fail "rules-by-path exited $code"; }
+grep -Fqx '== docs check' "$work/rules.out" || fail "rules-by-path did not reach its existing path"
+grep -Fqx 'scripts/check: PASS' "$work/rules.out" || fail "rules-by-path did not pass"
+
+# shared-only passes its platform-independent selection under the same fake session.
+: >"$CARGO_TRACE"
+code=$(run_parent fiber session "$work/shared.out" --shared-only)
+[ "$code" -eq 0 ] || { cat "$work/shared.out" >&2; fail "shared-only exited $code"; }
+grep -Fqx 'scripts/check: PASS' "$work/shared.out" || fail "shared-only did not pass"
+
+echo "test-check-session-ancestor: ok"
