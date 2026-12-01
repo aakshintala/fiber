@@ -2494,7 +2494,10 @@ The key map docks at the bottom, full width, in the overlay frame ("Look",
 binding by area, with its other paths." and the counts ("40 actions, 28 with
 other paths"). After a blank row comes a row of tabs, "All" and then each
 area, two columns apart: the chosen tab bold, drawn dark on white, the rest
-dim; ← and → move between them. Under the tabs, the search line reads "Type
+dim; ← and → move between them. When the tabs are wider than the overlay, the
+row wraps onto further rows, breaking only between tabs, so no tab is cut
+across its width. On a screen too short for every tab row, the overlay keeps
+its rows from the top, so the first tab row stays. Under the tabs, the search line reads "Type
 to search shortcuts" dim, then "› " dim and the typed query bold with the
 cursor ("The input box"). Typing narrows the rows to bindings whose action, key or other paths
 contain the query, ignoring case, across every area when the tab is All.

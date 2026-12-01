@@ -27,6 +27,51 @@ pub(crate) fn areas() -> Vec<&'static str> {
     areas
 }
 
+/// One tab's content columns and selection index in the key map row layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TabCell {
+    pub(crate) start: u16,
+    pub(crate) end: u16,
+    pub(crate) tab: usize,
+}
+
+/// The greedy tab rows at `inner` columns wide. Tabs break only between
+/// labels; an individually wider tab takes its own row.
+// debt: a tab wider than `inner` is cut mid-tab by the overlay's `cut_spans`;
+// scope the "no tab is cut across its width" sentence or clip whole tabs once
+// overlays under 29 columns wide are in scope.
+pub(crate) fn tab_layout(inner: u16) -> Vec<Vec<TabCell>> {
+    let mut rows = vec![Vec::new()];
+    let mut used = 0u16;
+    for (tab, name) in std::iter::once("All").chain(areas()).enumerate() {
+        let wide = u16::try_from(width(name)).unwrap_or(u16::MAX);
+        if !rows.last().is_some_and(Vec::is_empty)
+            && used.saturating_add(2).saturating_add(wide) > inner
+        {
+            rows.push(Vec::new());
+            used = 0;
+        }
+        if !rows.last().is_some_and(Vec::is_empty) {
+            used = used.saturating_add(2);
+        }
+        let start = used;
+        let end = start.saturating_add(wide);
+        match rows.last_mut() {
+            // `rows` starts with one row and only grows, so this is always
+            // `Some`; the `None` arm keeps the tab instead of panicking.
+            Some(row) => row.push(TabCell { start, end, tab }),
+            None => rows.push(vec![TabCell { start, end, tab }]),
+        }
+        used = end;
+    }
+    rows
+}
+
+/// The number of tab rows at `inner` columns wide.
+pub(crate) fn tab_rows(inner: u16) -> usize {
+    tab_layout(inner).len()
+}
+
 impl KeyMap {
     /// The bindings the tab and query show, in table order: the query
     /// matches the action, the effective keys drawn and the other paths,
@@ -73,6 +118,13 @@ impl KeyMap {
     pub(crate) fn move_tab(&mut self, delta: isize) {
         let tabs = areas().len();
         self.tab = self.tab.saturating_add_signed(delta).min(tabs);
+        self.focus = 0;
+        self.top = 0;
+    }
+
+    /// Selects a tab directly; the focus and scroll return to the top.
+    pub(crate) fn set_tab(&mut self, tab: usize) {
+        self.tab = tab.min(areas().len());
         self.focus = 0;
         self.top = 0;
     }
@@ -201,7 +253,7 @@ impl KeyMap {
                 let visible = self.visible(keys);
                 let cols = columns(&visible, keys, inner);
                 let grown = heights(&visible, keys, &cols);
-                let body = chrome(height).body;
+                let body = chrome(height, inner).body;
                 let fits = |top: usize| fits_from(top, &grown, body);
                 self.key(key, keys, &fits);
                 KeyPress::Handled
@@ -352,7 +404,8 @@ pub(crate) struct Chrome {
 }
 
 /// The chrome and binding rows in an area `area_h` rows high.
-pub(crate) fn chrome(area_h: usize) -> Chrome {
+pub(crate) fn chrome(area_h: usize, inner: u16) -> Chrome {
+    let tabs = tab_rows(inner);
     let mut dims = true;
     let mut blank = true;
     let mut footer = true;
@@ -361,7 +414,7 @@ pub(crate) fn chrome(area_h: usize) -> Chrome {
     // footer with its blank row.
     loop {
         let frame = if footer { 8 } else { 6 };
-        let mut need: usize = 2;
+        let mut need = tabs.saturating_add(1);
         if dims {
             need = need.saturating_add(2);
         }
@@ -393,7 +446,7 @@ pub(crate) fn chrome(area_h: usize) -> Chrome {
         dims,
         blank,
         footer,
-        body: body.saturating_sub(2),
+        body: body.saturating_sub(tabs.saturating_add(1)),
     }
 }
 
