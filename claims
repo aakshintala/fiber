@@ -122,8 +122,6 @@ crates/tui/src/view/overlay_tests.rs	fiber-5108	plan	2026-11-30T22:59:01Z	roundh
 crates/tui/src/app/overlay.rs	fiber-5108	plan	2026-11-30T22:59:01Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app/overlay_tests.rs	fiber-5108	plan	2026-11-30T22:59:01Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/bench/examples/bench/idle.rs	fiber-5128	plan	2026-11-30T23:05:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/config/src/lib.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/config/tests/model_cache.rs	fiber-5124	plan	2026-11-30T23:25:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/bench/examples/bench/linux.rs	fiber-5128	plan	2026-11-30T23:36:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/bench/examples/bench/linux_tests.rs	fiber-5128	plan	2026-11-30T23:36:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/lua_provider.rs	fiber-5128	plan	2026-11-30T23:36:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -178,14 +176,6 @@ crates/tui/src/home_view_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhous
 crates/main/tests/screen_looks/look.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app/keyboard_tests.rs	fiber-5183	plan	2026-12-01T02:03:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5202
 docs/events.md	fiber-5194	plan	2026-12-01T02:09:44Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/config/src/cache.rs:7-7	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
-crates/config/src/cache.rs:155-155	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
-crates/config/src/cache.rs:158-158	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
-crates/extensions/src/models_dev.rs:5-5	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
-crates/extensions/src/models_dev.rs:286-286	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
-crates/extensions/src/models_dev.rs:383-383	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
-crates/extensions/src/models_dev.rs:386-387	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
-crates/extensions/src/models_dev_tests.rs:195-196	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
 crates/contract/src/events/host.rs	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/contract/src/events_tests.rs	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/lua_provider/quota.rs	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
