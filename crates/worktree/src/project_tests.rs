@@ -10,7 +10,7 @@
 )]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -66,6 +66,9 @@ fn project_ignores_a_hostile_git_environment() {
             let repo = temp.path().join("repo");
             fs::create_dir_all(repo.join("docs")).unwrap();
             git(&repo, &["init", "--quiet"]);
+            let actual_git_dir = repo.join("git-metadata");
+            fs::rename(repo.join(".git"), &actual_git_dir).unwrap();
+            symlink("git-metadata", repo.join(".git")).unwrap();
             let other = temp.path().join("other");
             fs::create_dir_all(&other).unwrap();
             git(&other, &["init", "--quiet"]);
@@ -108,7 +111,7 @@ fn discovery_runs_git_with_the_scrubbed_environment() {
             || {
                 let repo = PathBuf::from(std::env::var("FIBER_WORKTREE_SCRUB_REPO").unwrap());
                 let resolved = resolve_project(&repo);
-                let common = fs::canonicalize(repo.join(".git")).unwrap();
+                let common = fs::canonicalize(&repo).unwrap();
                 assert_eq!(resolved.path, common);
                 assert!(resolved.in_repository);
             },
@@ -122,7 +125,7 @@ fn discovery_runs_git_with_the_scrubbed_environment() {
             let temp = fakes::TempDir::new("worktree-project");
             let repo = temp.path().join("repo");
             fs::create_dir_all(&repo).unwrap();
-            git(&repo, &["init", "--quiet"]);
+            git(&repo, &["init", "--bare", "--quiet"]);
             let decoy = temp.path().join("decoy");
             fs::create_dir_all(&decoy).unwrap();
             git(&decoy, &["init", "--quiet"]);
