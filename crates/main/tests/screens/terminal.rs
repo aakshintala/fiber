@@ -651,8 +651,8 @@ fn resize_redraws_the_grid_at_the_new_size() {
                 .is_some_and(|row| row.contains("Enter open"))
     });
     assert_eq!(grid.cursor, (5, 4));
-    // settled: `grid` is the grid the redrawn-grid wait above returned.
     let (cy, cx) = grid.cursor;
+    // settled: `grid` is the grid the redrawn-grid wait above returned.
     let cursor = grid.cell(cx, cy);
     assert_eq!(cursor.symbol, " ");
     assert!(cursor.inverse);
