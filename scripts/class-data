@@ -12,7 +12,7 @@
 # committed file as the record; the script emits only what the listing
 # still holds.
 #
-# Usage: scripts/class-data <class> <row> <fixture> [<dir>]
+# Usage: scripts/class-data <class> <row> <fixture> [<dir>] [<cpu>]
 #
 #   class    fast, middle or slow, as docs/performance.md names them.
 #   row      the benchmark row, as docs/performance.md names it; either
@@ -25,15 +25,16 @@
 #   dir      a directory holding listing.json (the artifact listing as the
 #            API returns it) and one benchmarks-<sha>/head.json per
 #            artifact. With no dir, the script reads the live API.
+#   cpu      optional exact CPU model from the class; emit only that model.
 #
 # Exit 0 on success, 2 on a usage error, 1 on a read failure.
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/class-data <class: fast|middle|slow> <row: \`session_list\`, waiting for every running session's status|Listing 1,000 sessions in one project, warm cache> <fixture: none> [<dir>]" >&2
+  echo "usage: scripts/class-data <class: fast|middle|slow> <row: \`session_list\`, waiting for every running session's status|Listing 1,000 sessions in one project, warm cache> <fixture: none> [<dir>] [<cpu>]" >&2
 }
 
-if [ $# -ne 3 ] && [ $# -ne 4 ]; then
+if [ $# -lt 3 ] || [ $# -gt 5 ]; then
   usage
   exit 2
 fi
@@ -41,6 +42,7 @@ class=$1
 row=$2
 fixture=$3
 dir=${4:-}
+model_filter=${5:-}
 
 # Class membership comes from the performance budget's class-list paragraph,
 # not a second CPU-to-class table here. Its quoted CPU strings are the class
@@ -79,6 +81,20 @@ class_models=$(printf '%s\n' "$class_models" | awk -F'`' '{ for (i = 2; i <= NF;
 if [ -z "$class_models" ]; then
   echo "scripts/class-data: no CPU models found for the $class class in docs/performance.md" >&2
   exit 1
+fi
+
+if [ -n "$model_filter" ]; then
+  admitted=0
+  while IFS= read -r model; do
+    if [ "${model_filter,,}" = "$model" ]; then
+      admitted=1
+      break
+    fi
+  done <<<"$class_models"
+  if [ "$admitted" -ne 1 ]; then
+    usage
+    exit 2
+  fi
 fi
 
 # The supported rows as entries: display name|metric|fixture|precision.
@@ -148,7 +164,9 @@ emit() {
       break
     fi
   done <<<"$class_models"
-  if [ "$admitted" -ne 1 ]; then
+  if [ "$admitted" -ne 1 ] || {
+    [ -n "$model_filter" ] && [ "${cpu,,}" != "${model_filter,,}" ];
+  }; then
     return 0
   fi
   local raw_cpu

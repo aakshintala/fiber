@@ -172,7 +172,10 @@ plain-number samples of the fast class's stored files
 cells and their tolerances are pinned by a test against the full-precision
 samples of the class's stored files
 (`xtask/tests/class_data/9v45-sessions-list.json` and
-`xtask/tests/class_data/slow-sessions-list.json`); each entry carries the
+`xtask/tests/class_data/slow-sessions-list.json`); 6975P-C samples are pinned
+separately in `xtask/tests/class_data/6975p-session-list.json` and
+`xtask/tests/class_data/6975p-sessions-list.json`, so they do not move these
+slow cells. Each entry carries the
 run's CPU model string as `cpu`, and the slow tolerance uses the 7763-cpu
 medians only, so the advisory 9V74 never widens it. `scripts/class-data`
 regenerates these files from the `benchmarks-<sha>` artifacts of `main`
