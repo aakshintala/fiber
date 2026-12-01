@@ -165,8 +165,6 @@ crates/tui/src/keymap.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-pl
 crates/tui/src/keymap_tests.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/mouse.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app_mouse.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/src/session_command.rs	fiber-5147	grant	2026-12-01T01:12:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
-crates/main/src/session_command_tests.rs	fiber-5147	grant	2026-12-01T01:12:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
 crates/hub/src/timing_tests.rs	fiber-5140	plan	2026-12-01T01:15:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/first_tests.rs	fiber-5140	plan	2026-12-01T01:15:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/view/cursor.rs	fiber-5186	plan	2026-12-01T01:20:30Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
