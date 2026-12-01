@@ -72,7 +72,7 @@ end
 -- One usage window of the `usage` table `seen`: the entry `name` becomes
 -- the Fiber window of the same name, or nil when the entry is absent or
 -- null. The vendor response fields `rolling`, `weekly` and `monthly` have
--- fixed five-hour, seven-day and thirty-day windows respectively. A present
+-- documented five-hour and seven-day windows; monthly has no fixed length. A present
 -- entry that is not a table raises, as does one whose `percent` is not a
 -- number at or above 0 or whose `resetsAt` is not a timestamp of the form
 -- above. JSON null decodes to a light userdata, never nil, so the entry read
@@ -88,11 +88,10 @@ local function usage_window(seen, name)
   if type(window.percent) ~= "number" or window.percent < 0 then
     error("opencode quota: the " .. name .. " window holds no percent used", 0)
   end
-  local window_ms = {
-    rolling = 5 * 60 * 60 * 1000,
-    weekly = 7 * 24 * 60 * 60 * 1000,
-    monthly = 30 * 24 * 60 * 60 * 1000,
-  }
+  -- https://opencode.ai/docs/console/go#usage-limits documents the
+  -- five-hour rolling window and weekly reset; monthly follows the paid
+  -- period and has no fixed duration.
+  local window_ms = { rolling = 18000000, weekly = 604800000 }
   return {
     name = name,
     used_percent = window.percent,
@@ -111,7 +110,7 @@ fiber.provider("opencode-go", {
       headers = { authorization = "Bearer " .. call.key },
     })
     if reply.status ~= 200 then
-      error("opencode quota: unexpected status " .. tostring(reply.status), 0)
+      error("HTTP " .. tostring(reply.status) .. " from /zen/go/v1/usage", 0)
     end
     local ok, body = pcall(json.decode, reply.body)
     -- A JSON array decodes to a Lua table too: only a `{` after any space
