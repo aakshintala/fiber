@@ -234,6 +234,10 @@ impl ProtectedPaths {
             .clone();
         if requested != self.workspace {
             let live = baseline::identity(workspace).map_err(|message| SetupError { message })?;
+            let _key = config::ProjectKey::new(support::project_key::project_key(&live.path))
+                .map_err(|source| SetupError {
+                    message: source.to_string(),
+                })?;
             if live.path != dir.identity.path {
                 return Err(SetupError {
                     message: "the protected-path baseline belongs to another project identity"
