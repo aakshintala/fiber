@@ -815,8 +815,8 @@ operating system says which process it is (`LOCAL_PEERPID` on macOS,
 parents. When the walk passes a session process, the connection is treated
 as coming from inside a session. A session process is a Fiber process
 running a command that hosts a session in that process: the internal session
-command, `fiber ask`, the case runner's child, or that session's keeper,
-invoked either as `fiber keeper` or as the standalone `fiber-keeper` executable.
+command, `fiber ask`, the case runner's child, or that session's
+`fiber-keeper` executable.
 Which session it is, Fiber reads from the process tree, never from the arguments.
 Every session process on the walk counts, including a Fiber delegate's keeper.
 The kernel's process tree is the record; no marker file, environment variable
@@ -847,11 +847,9 @@ session process; after handover, the session's live lifeline peer does.
 The target's direct kernel parent keeps its exception only when it is the
 owning session process or that session's keeper; a shell that is the target's
 kernel parent, such as one that ran `fiber ask`, is refused like any process
-below the session. A keeper is recognised by its arguments, whether invoked
-as `fiber keeper` or as the standalone `fiber-keeper` executable, so a shell
-that names itself `fiber keeper` lets its own parent reach the sessions that shell
-starts; the shell itself stays refused, and it gains no reach it didn't
-already have by starting them. The lifeline reply
+below the session. Fiber recognizes a keeper only by the `fiber-keeper`
+executable basename. A shell that names itself `fiber keeper` stays an
+ordinary shell and gains no keeper-parent exception. The lifeline reply
 carries the live session-control peer pid, and `getppid()` independently
 verifies the queried keeper parent. A missing or malformed reply fails closed;
 EOF or a read error keeps the existing SIGHUP shutdown path

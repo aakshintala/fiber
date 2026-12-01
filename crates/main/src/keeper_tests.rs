@@ -9,6 +9,7 @@
 use super::*;
 use contract::keeper::{HostStdin, KeptJob, LIFELINE_QUERY, Stream};
 use fakes::clock::FakeClock;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use support::peer::Pid;
 
@@ -27,6 +28,49 @@ fn spec(id: &str) -> Spawn {
         output_cap: 100,
         sandbox: None,
     }
+}
+
+#[test]
+fn session_spawns_the_keeper_beside_fiber() {
+    let root = fakes::TempDir::new("fiber-keeper-sibling");
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let fiber = root.path().join("fiber");
+    let keeper = root.path().join("fiber-keeper");
+    std::fs::write(
+        &keeper,
+        "#!/bin/sh\nprintf '%s' \"$0\" > \"$FIBER_HOME/keeper-path\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&keeper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let host = Host::session(
+        fiber,
+        home.clone(),
+        SessionId("s_0123456789abcdef".to_owned()),
+        FakeClock::new(),
+    );
+    let (_, result, _) = start(&host, "sibling");
+    assert!(deadline().recv_or_fail(&result, "keeper launch").is_err());
+    assert_eq!(
+        std::fs::read_to_string(home.join("keeper-path")).unwrap(),
+        keeper.to_string_lossy()
+    );
+}
+
+#[test]
+fn a_missing_keeper_binary_is_named_in_the_start_error() {
+    let root = fakes::TempDir::new("fiber-keeper-missing");
+    let host = Host::session(
+        root.path().join("fiber"),
+        root.path().join("home"),
+        SessionId("s_0123456789abcdef".to_owned()),
+        FakeClock::new(),
+    );
+    let (_, result, _) = start(&host, "missing");
+    let failure = deadline()
+        .recv_or_fail(&result, "missing keeper launch")
+        .unwrap_err();
+    assert!(failure.io.contains("fiber-keeper"), "{failure:?}");
 }
 type Fixture = (
     Arc<Host>,

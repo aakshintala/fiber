@@ -1,9 +1,9 @@
 //! `scripts/release-size` run as a program against a small git repository,
 //! with the checked-in stubs under `release_size_fixture/bin/` standing in
 //! for cargo, rustup, strip and sha256sum (`docs/dependencies.md`, "Admitting a crate"). A stub cargo fails in the directory the test names and otherwise
-//! writes a binary that names its commit and the marker for the crate it
-//! linked, so each test reads which commit the script compared against and
-//! which target supplied its crate.
+//! writes the binary pair, each naming its commit and the marker for the
+//! crate it linked, so each test reads which commit the script compared
+//! against and which target supplied its crate.
 
 #![allow(
     clippy::unwrap_used,
@@ -46,9 +46,13 @@ impl Repo {
         let dir = TempDir::new("xtask-rsrepo");
         git(&dir, &["init", "-q", "-b", "main"]);
         // No commit holds scripts/: the script under test is the head's, so a
-        // base that predates it still compares.
-        // The jig's source, so the paging jig finds one at every commit.
+        // base that predates it still compares. The paging jig finds its
+        // source at every commit. Each fake checkout has both binary targets.
         dir.write("crates/tui/examples/paging.rs", "fn main() {}\n");
+        dir.write(
+            "crates/main/Cargo.toml",
+            "[[bin]]\nname = \"fiber\"\n\n[[bin]]\nname = \"fiber-keeper\"\n",
+        );
         git(&dir, &["add", "crates"]);
         for message in ["ancestor", "base", "head"] {
             git(&dir, &["commit", "-q", "--allow-empty", "-m", message]);
@@ -155,7 +159,7 @@ fn a_base_that_builds_is_built_and_compared() {
         out.contains(&format!("release-size: base {base} fiber is")),
         "{out}"
     );
-    assert!(out.contains("release-size: head - base = "), "{out}");
+    assert!(out.contains("release-size: head - base fiber = "), "{out}");
     assert!(!out.contains("does not build"), "{out}");
     assert_eq!(
         fs::read_to_string(repo.base_binary()).unwrap(),
@@ -198,6 +202,27 @@ fn a_base_that_builds_is_built_and_compared() {
 const NEVER: &str = "no-such-directory";
 
 #[test]
+fn a_legacy_stored_base_cache_without_a_keeper_still_compares() {
+    let repo = Repo::new();
+    repo.backstop(&repo.ancestor);
+    let cache = repo.temp.path().join("release/cache");
+    fs::remove_file(cache.join("fiber-keeper")).unwrap();
+    fs::remove_file(cache.join("fiber-keeper.sha256")).unwrap();
+
+    let (code, out) = repo.release_size(Some(&repo.ancestor), NEVER, &[("BASE_CACHED", "true")]);
+
+    assert_eq!(code, Some(0), "{out}");
+    assert!(
+        out.contains(&format!(
+            "release-size: base {} fiber is",
+            repo.short(&repo.ancestor)
+        )),
+        "{out}"
+    );
+    assert!(!repo.temp.path().join("release/base/fiber-keeper").exists());
+}
+
+#[test]
 fn a_base_that_does_not_build_is_compared_against_its_stored_ancestor() {
     let repo = Repo::new();
     repo.backstop(&repo.ancestor);
@@ -219,7 +244,7 @@ fn a_base_that_does_not_build_is_compared_against_its_stored_ancestor() {
         format!("built at {ancestor}; linked crate from {ancestor}\n"),
         "the ancestor's stored binary stands in for the base"
     );
-    assert!(out.contains("release-size: head - base = "), "{out}");
+    assert!(out.contains("release-size: head - base fiber = "), "{out}");
     for text in [out, repo.summary()] {
         assert!(
             text.contains(&format!("The base {base} does not build")),

@@ -276,12 +276,15 @@ A client is a reader and a writer on the session's socket, and every client
 is the same code. `fiber ask`'s stdout is not a client: it only receives, so
 it is a watcher, and `ask` spends its stdin on the prompt.
 
-A session process runs one session. Its keeper, when it has one, runs in a
-session of its own and is the parent of that session's shell jobs' process
-groups. The session holds the keeper's stdin as its lifeline. Delegates stay
-children of the session. A Fiber delegate's stdin is a lifeline the session
-holds and never writes to; end of file on it starts a shutdown
-(`docs/delegates.md`).
+A session process runs one session. When it starts a shell job or delegate,
+it starts the separate `fiber-keeper` executable installed beside `fiber`.
+Both binary roots live in the `main` crate and share the existing
+`keeper_child::run` implementation. The session resolves the sibling next to
+its own executable, passes the session ID, and holds the keeper's stdin as
+its lifeline. The keeper is the parent of that session's shell jobs'
+process groups. Delegates stay children of the session. A Fiber delegate's
+stdin is a lifeline the session holds and never writes to; end of file on it
+starts a shutdown (`docs/delegates.md`).
 
 An image child is a short-lived process, one per image: `fiber` run again
 with an internal command, not a door (`docs/invocation.md`, "Processes").

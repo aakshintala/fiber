@@ -143,6 +143,10 @@ pub(crate) fn read_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<Vec<u8
 }
 
 /// The next request a candidate sends the keeper.
+#[allow(
+    dead_code,
+    reason = "the standalone keeper binary reads requests through the shared session transport module"
+)]
 pub(crate) fn read_request<R: BufRead>(reader: &mut R) -> io::Result<Option<ToKeeper>> {
     read_frame(reader)?
         .map(|line| serde_json::from_slice(&line).map_err(io::Error::from))
@@ -269,18 +273,24 @@ impl Host {
         id: SessionId,
         clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
+        let keeper = fiber.with_file_name("fiber-keeper");
         Self::new(
             Arc::new(move || {
                 let (stream, child_end) = UnixStream::pair()?;
-                let mut command = Command::new(&fiber);
+                let mut command = Command::new(&keeper);
                 command
-                    .args(["keeper", "--id", &id.0])
+                    .arg(&id.0)
                     .env("FIBER_HOME", &home)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::from(std::os::fd::OwnedFd::from(child_end)))
                     .stderr(Stdio::null());
                 support::group::detach(&mut command, false);
-                let mut child = command.spawn()?;
+                let mut child = command.spawn().map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("fiber-keeper at {}: {error}", keeper.display()),
+                    )
+                })?;
                 let Some(lifeline) = child.stdin.take() else {
                     match child.kill() {
                         Ok(()) | Err(_) => {}
