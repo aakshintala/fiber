@@ -1586,6 +1586,44 @@ mod refusal_tests {
                 .expect("pid fits"),
         );
         let script = keeper_parent_target(parent);
+        let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+        let signals = crate::signals::Signals::install(clock, None).expect("install signals");
+        let (reader, mut keeper) = std::os::unix::net::UnixStream::pair().expect("lifeline pair");
+        let reader_clone = reader.try_clone().expect("lifeline writer");
+        let _query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
+        let query = signals.lifeline_query().expect("installed lifeline query");
+        let server = std::thread::spawn(move || {
+            use std::io::Write as _;
+            let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+            std::io::Read::read_exact(&mut keeper, &mut request).expect("query frame");
+            assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+            let mut reply = [b'P', 0, 0, 0, 0];
+            reply[1..].copy_from_slice(&parent.0.to_le_bytes());
+            keeper.write_all(&reply).expect("query reply");
+            keeper
+        });
+        let allowed_with_live_keeper = session_command_refusal_inner(
+            &local(PEER, &[PEER]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            Some(&query),
+            &[],
+        );
+        let keeper = server.join().expect("keeper query server");
+        static KEEPER_ENDPOINTS: std::sync::OnceLock<
+            std::sync::Mutex<Vec<std::os::unix::net::UnixStream>>,
+        > = std::sync::OnceLock::new();
+        KEEPER_ENDPOINTS
+            .get_or_init(|| std::sync::Mutex::new(Vec::new()))
+            .lock()
+            .expect("keeper endpoint lock")
+            .push(keeper);
+        assert!(
+            allowed_with_live_keeper.is_none(),
+            "a live matching keeper query grants the exception"
+        );
         let allowed_without_session_caller = session_command_refusal_inner(
             &local(PEER, &[]),
             &steer(),
@@ -1936,6 +1974,28 @@ mod refusal_tests {
         use super::support::{Opened, kind, rejection, response, send, subscribe};
 
         let opened = Opened::open(Vec::new());
+        let peer = support::peer::Pid(std::process::id());
+        let host = support::peer::Pid(440);
+        let init = support::peer::Pid(1);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(peer, host), (host, init), (init, support::peer::Pid(0))]
+                .into_iter()
+                .collect(),
+            euids: [
+                (host, support::peer::EffectiveUid(1000)),
+                (init, support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (host, session_argv(&opened.id.0)),
+                (init, vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        *support::lock(&opened.session.gate_for_test().test_read) = Some(Arc::new(script));
         let socket = opened.socket.clone();
         opened
             .session
@@ -1946,10 +2006,13 @@ mod refusal_tests {
                 let accepted = response(&client, "commands");
                 assert_eq!(kind(&accepted), "command_accepted", "{accepted}");
 
-                send(&client, r#"{"id":"invalid","command":"prompt","args":{}}"#);
-                let refused = response(&client, "invalid");
+                send(
+                    &client,
+                    r#"{"id":"refused","command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}}"#,
+                );
+                let refused = response(&client, "refused");
                 let (code, _message) = rejection(&refused);
-                assert_eq!(code, "invalid_arguments");
+                assert_eq!(code, "from_session");
                 Ok(())
             })
             .expect("session run");

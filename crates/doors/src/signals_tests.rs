@@ -703,8 +703,9 @@ fn lifeline_query_expires_at_its_deadline() {
         calls: std::sync::atomic::AtomicUsize::new(0),
         at_expiry,
     });
+    let (_peer, writer) = UnixStream::pair().expect("lifeline pair");
     let writer = Arc::new(Mutex::new(Some(
-        Box::new(std::io::sink()) as Box<dyn std::io::Write + Send>
+        Box::new(writer) as Box<dyn std::io::Write + Send>
     )));
     let held = writer.lock().unwrap();
     let query = super::LifelineQuery {
