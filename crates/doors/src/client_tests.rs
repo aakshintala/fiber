@@ -1254,11 +1254,9 @@ mod refusal_tests {
     )]
 
     use std::collections::HashMap;
+    use std::sync::Arc;
 
-    use super::super::{
-        Attribution, attribute_peer, session_command_refusal, session_command_refusal_inner,
-    };
-    use crate::signals::LifelineQuery;
+    use super::super::{Attribution, attribute_peer, session_command_refusal_inner};
 
     use contract::RequestId;
     use contract::SessionId;
@@ -1560,9 +1558,9 @@ mod refusal_tests {
         attribution: &Attribution,
         command: &Command,
         target: &SessionId,
-        read: &Script,
+        read: &dyn support::peer::ProcessRead,
     ) -> Option<super::super::Refused> {
-        session_command_refusal(attribution, command, target, TARGET_PID, read)
+        session_command_refusal_inner(attribution, command, target, TARGET_PID, read, None, &[])
     }
 
     #[test]
@@ -1572,7 +1570,7 @@ mod refusal_tests {
             &steer(),
             &owned_id(),
             TARGET_PID,
-            &plain_target(),
+            &fakes::process_read::ProcessReadScript,
             None,
             &[HOST],
         )
@@ -1588,21 +1586,18 @@ mod refusal_tests {
                 .expect("pid fits"),
         );
         let script = keeper_parent_target(parent);
-        let mut valid = [b'P', 0, 0, 0, 0];
-        valid[1..].copy_from_slice(&PEER.0.to_le_bytes());
-        let query = LifelineQuery::scripted_for_test(valid, fakes::clock::FakeClock::new());
+        let allowed_without_session_caller = session_command_refusal_inner(
+            &local(PEER, &[]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            None,
+            &[],
+        );
         assert!(
-            session_command_refusal_inner(
-                &local(PEER, &[]),
-                &steer(),
-                &other_id(),
-                TARGET_PID,
-                &script,
-                Some(&query),
-                &[],
-            )
-            .is_none(),
-            "the owning session process is allowed through its live keeper"
+            allowed_without_session_caller.is_none(),
+            "a caller with no session process remains allowed"
         );
         let shell = session_command_refusal_inner(
             &local(support::peer::Pid(441), &[PEER, parent]),
@@ -1610,16 +1605,11 @@ mod refusal_tests {
             &other_id(),
             TARGET_PID,
             &script,
-            Some(&LifelineQuery::scripted_for_test(
-                valid,
-                fakes::clock::FakeClock::new(),
-            )),
+            None,
             &[],
         );
         assert!(shell.is_some(), "a shell under the keeper stays refused");
 
-        valid[1..].copy_from_slice(&PEER.0.saturating_add(1).to_le_bytes());
-        let changed = LifelineQuery::scripted_for_test(valid, fakes::clock::FakeClock::new());
         assert!(
             session_command_refusal_inner(
                 &local(PEER, &[PEER]),
@@ -1627,11 +1617,11 @@ mod refusal_tests {
                 &other_id(),
                 TARGET_PID,
                 &script,
-                Some(&changed),
+                None,
                 &[],
             )
             .is_some(),
-            "a reply from a different parent fails closed"
+            "without a live keeper query the keeper-parent exception fails closed"
         );
     }
 
@@ -1939,6 +1929,31 @@ mod refusal_tests {
         let denied = refused(&local(PEER, &[PEER, HOST]), &steer(), &other_id(), &script)
             .expect("the keeper's shell parent is not the session peer");
         assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn a_socket_accept_dispatches_an_accepted_command_and_a_refusal() {
+        use super::support::{Opened, kind, rejection, response, send, subscribe};
+
+        let opened = Opened::open(Vec::new());
+        let socket = opened.socket.clone();
+        opened
+            .session
+            .run(Vec::new(), Arc::new(|| false), move |_| {
+                let client = fakes::Client::connect(&socket).expect("connect session socket");
+                subscribe(&client, "sub", "summary");
+                send(&client, r#"{"id":"commands","command":"commands"}"#);
+                let accepted = response(&client, "commands");
+                assert_eq!(kind(&accepted), "command_accepted", "{accepted}");
+
+                send(&client, r#"{"id":"invalid","command":"prompt","args":{}}"#);
+                let refused = response(&client, "invalid");
+                let (code, _message) = rejection(&refused);
+                assert_eq!(code, "invalid_arguments");
+                Ok(())
+            })
+            .expect("session run");
+        opened.close();
     }
 
     #[test]
