@@ -54,7 +54,7 @@ pub(crate) use ack::Ack;
 #[cfg(test)]
 pub(crate) use ack::ack_parses;
 #[cfg(test)]
-pub(crate) use ack::acknowledgement;
+pub(crate) use ack::acknowledgement_and_seq;
 use ack::{Settled, Verdict, kept_has, muted, settle};
 pub(crate) use relays::Relays;
 

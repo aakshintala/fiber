@@ -2285,6 +2285,21 @@ fn crate_edges_cli_filters_dev_build_and_nonmember_edges_but_keeps_target_normal
 }
 
 #[test]
+fn crate_edges_cli_rejects_a_changed_architecture_quote() {
+    let dir = crate_edges_workspace();
+    dir.write(
+        "docs/architecture.md",
+        "## The call rules\n`support` depends on nothing.\n",
+    );
+    let (code, out) = xtask(&dir, &["crate-edges"], &[], "");
+    assert_ne!(code, 0, "{out}");
+    assert!(
+        out.contains("table quote not in docs/architecture.md"),
+        "{out}"
+    );
+}
+
+#[test]
 fn crate_edges_cli_requires_architecture_doc() {
     let dir = workspace();
     let (code, out) = xtask(&dir, &["crate-edges"], &[], "");

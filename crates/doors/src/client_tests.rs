@@ -1254,11 +1254,9 @@ mod refusal_tests {
     )]
 
     use std::collections::HashMap;
+    use std::sync::Arc;
 
-    use super::super::{
-        Attribution, attribute_peer, session_command_refusal, session_command_refusal_inner,
-    };
-    use crate::signals::LifelineQuery;
+    use super::super::{Attribution, attribute_peer, session_command_refusal_inner};
 
     use contract::RequestId;
     use contract::SessionId;
@@ -1560,9 +1558,9 @@ mod refusal_tests {
         attribution: &Attribution,
         command: &Command,
         target: &SessionId,
-        read: &Script,
+        read: &dyn support::peer::ProcessRead,
     ) -> Option<super::super::Refused> {
-        session_command_refusal(attribution, command, target, TARGET_PID, read)
+        session_command_refusal_inner(attribution, command, target, TARGET_PID, read, None, &[])
     }
 
     #[test]
@@ -1572,7 +1570,7 @@ mod refusal_tests {
             &steer(),
             &owned_id(),
             TARGET_PID,
-            &plain_target(),
+            &fakes::process_read::ProcessReadScript,
             None,
             &[HOST],
         )
@@ -1588,21 +1586,48 @@ mod refusal_tests {
                 .expect("pid fits"),
         );
         let script = keeper_parent_target(parent);
-        let mut valid = [b'P', 0, 0, 0, 0];
-        valid[1..].copy_from_slice(&PEER.0.to_le_bytes());
-        let query = LifelineQuery::scripted_for_test(valid, fakes::clock::FakeClock::new());
+        let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+        let signals = Arc::new(crate::signals::Signals::new(clock, Box::new(|_| {}), None));
+        let (reader, mut keeper) = std::os::unix::net::UnixStream::pair().expect("lifeline pair");
+        let reader_clone = reader.try_clone().expect("lifeline writer");
+        let _query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
+        let query = signals.lifeline_query().expect("installed lifeline query");
+        let server = std::thread::spawn(move || {
+            use std::io::Write as _;
+            for reply_pid in [PEER.0, PEER.0 + 1] {
+                let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
+                std::io::Read::read_exact(&mut keeper, &mut request).expect("query frame");
+                assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+                let mut reply = [b'P', 0, 0, 0, 0];
+                reply[1..].copy_from_slice(&reply_pid.to_le_bytes());
+                keeper.write_all(&reply).expect("query reply");
+            }
+        });
+        let allowed_with_live_keeper = session_command_refusal_inner(
+            &local(PEER, &[PEER]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            Some(&query),
+            &[],
+        );
         assert!(
-            session_command_refusal_inner(
-                &local(PEER, &[]),
-                &steer(),
-                &other_id(),
-                TARGET_PID,
-                &script,
-                Some(&query),
-                &[],
-            )
-            .is_none(),
-            "the owning session process is allowed through its live keeper"
+            allowed_with_live_keeper.is_none(),
+            "a live matching keeper query grants the exception"
+        );
+        let allowed_without_session_caller = session_command_refusal_inner(
+            &local(PEER, &[]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            None,
+            &[],
+        );
+        assert!(
+            allowed_without_session_caller.is_none(),
+            "a caller with no session process remains allowed"
         );
         let shell = session_command_refusal_inner(
             &local(support::peer::Pid(441), &[PEER, parent]),
@@ -1610,16 +1635,24 @@ mod refusal_tests {
             &other_id(),
             TARGET_PID,
             &script,
-            Some(&LifelineQuery::scripted_for_test(
-                valid,
-                fakes::clock::FakeClock::new(),
-            )),
+            None,
             &[],
         );
         assert!(shell.is_some(), "a shell under the keeper stays refused");
 
-        valid[1..].copy_from_slice(&PEER.0.saturating_add(1).to_le_bytes());
-        let changed = LifelineQuery::scripted_for_test(valid, fakes::clock::FakeClock::new());
+        let mismatched_query = session_command_refusal_inner(
+            &local(PEER, &[PEER]),
+            &steer(),
+            &other_id(),
+            TARGET_PID,
+            &script,
+            Some(&query),
+            &[],
+        );
+        let mismatched_query =
+            mismatched_query.expect("a mismatched live keeper reply fails closed");
+        assert_eq!(mismatched_query.code, contract::ErrorCode::FromSession);
+        server.join().expect("keeper query server");
         assert!(
             session_command_refusal_inner(
                 &local(PEER, &[PEER]),
@@ -1627,11 +1660,11 @@ mod refusal_tests {
                 &other_id(),
                 TARGET_PID,
                 &script,
-                Some(&changed),
+                None,
                 &[],
             )
             .is_some(),
-            "a reply from a different parent fails closed"
+            "without a live keeper query the keeper-parent exception fails closed"
         );
     }
 
@@ -1939,6 +1972,56 @@ mod refusal_tests {
         let denied = refused(&local(PEER, &[PEER, HOST]), &steer(), &other_id(), &script)
             .expect("the keeper's shell parent is not the session peer");
         assert_eq!(denied.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
+    fn a_socket_accept_dispatches_an_accepted_command_and_a_refusal() {
+        use super::support::{Opened, kind, rejection, response, send, subscribe};
+
+        let opened = Opened::open(Vec::new());
+        let peer = support::peer::Pid(std::process::id());
+        let host = support::peer::Pid(440);
+        let init = support::peer::Pid(1);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(peer, host), (host, init), (init, support::peer::Pid(0))]
+                .into_iter()
+                .collect(),
+            euids: [
+                (host, support::peer::EffectiveUid(1000)),
+                (init, support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (host, session_argv(&opened.id.0)),
+                (init, vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        *support::lock(&opened.session.gate_for_test().test_read) = Some(Arc::new(script));
+        let socket = opened.socket.clone();
+        opened
+            .session
+            .run(Vec::new(), Arc::new(|| false), move |_| {
+                let client = fakes::Client::connect(&socket).expect("connect session socket");
+                subscribe(&client, "sub", "summary");
+                send(&client, r#"{"id":"commands","command":"commands"}"#);
+                let accepted = response(&client, "commands");
+                assert_eq!(kind(&accepted), "command_accepted", "{accepted}");
+
+                send(
+                    &client,
+                    r#"{"id":"refused","command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}}"#,
+                );
+                let refused = response(&client, "refused");
+                let (code, _message) = rejection(&refused);
+                assert_eq!(code, "from_session");
+                Ok(())
+            })
+            .expect("session run");
+        opened.close();
     }
 
     #[test]
