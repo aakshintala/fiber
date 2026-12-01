@@ -94,6 +94,53 @@ fn wrapped_tabs_keep_the_last_tab_whole_at_80_columns() {
 }
 
 #[test]
+fn a_wrapped_tab_click_selects_the_tab_on_its_drawn_row() {
+    let mut app = attached_screen(80, 24);
+    open(&mut app);
+    let area = Rect::new(0, 0, 81, 24);
+    let mut buf = Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buf, None);
+    let first = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::KeymapTab(0))
+        .expect("the All tab target");
+    let last = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::KeymapTab(5))
+        .expect("the last tab target");
+    assert!(last.rect.y > first.rect.y, "{first:?} {last:?}");
+    app.on_click(last.id);
+    assert_eq!(app.keymap().expect("open").tab(), 5);
+}
+
+#[test]
+fn tabs_stay_on_one_row_at_100_columns() {
+    let mut app = attached_screen(100, 40);
+    open(&mut app);
+    let shown = rows(&buffer(&app, 100, 40));
+    assert!(
+        shown
+            .iter()
+            .any(|row| { row.contains("All") && row.contains("Requests, models and help") }),
+        "{shown:?}"
+    );
+}
+
+#[test]
+fn left_and_right_reach_every_tab() {
+    let mut app = attached(80, 24);
+    open(&mut app);
+    for tab in 1..=5 {
+        app.on_edit(crate::keys::Edit::Right);
+        assert_eq!(app.keymap().expect("open").tab(), tab);
+    }
+    for tab in (0..5).rev() {
+        app.on_edit(crate::keys::Edit::Left);
+        assert_eq!(app.keymap().expect("open").tab(), tab);
+    }
+}
+
+#[test]
 fn key_map_160x48() {
     let mut app = attached_screen(160, 48);
     open(&mut app);
@@ -211,7 +258,7 @@ fn left_and_right_move_between_tabs() {
     // The Sessions tab shows its rows: one reads on screen, while
     // another area's rows hide.
     let shown = screen(&app, 80, 24);
-    assert!(shown.contains("Close what is on top"), "{shown}");
+    assert!(shown.contains("Send a prompt"), "{shown}");
     assert!(!shown.contains("Search those prompts"), "{shown}");
     app.on_edit(crate::keys::Edit::Left);
     assert_eq!(app.keymap().expect("open").tab(), 0);
@@ -256,15 +303,27 @@ fn exactly_one_row_is_barred() {
 
 #[test]
 fn a_binding_taller_than_the_body_shows_its_top_cut() {
-    // At 40x14 one body row is left while every binding wraps past
-    // it: the focused binding shows its top rows only, cut at the
-    // body's last row, with no ↓ gutter marker.
-    let mut app = attached(40, 14);
+    // At 40x16 the three tab rows leave one body row: the focused action
+    // wraps taller, so its top row draws without a ↓ gutter marker.
+    let mut app = attached(40, 16);
     open(&mut app);
-    let buf = buffer(&app, 40, 14);
+    let buf = buffer(&app, 40, 16);
     let shown = rows(&buf);
+    let inner = app.column_width().saturating_sub(4);
+    let chrome = crate::keymap::chrome(app.conversation_height(), inner);
+    assert!(chrome.body > 0);
+    let map = app.keymap().expect("open");
+    let visible = map.visible(app.keys());
+    let cols = crate::keymap::columns(&visible, app.keys(), inner);
+    let binding = visible.get(map.focus()).copied().expect("the focused row");
+    let height = super::binding_rows(binding, &app.keys().shown(binding), &cols, true, false).len();
+    assert!(
+        height > chrome.body,
+        "binding {height}, body {}",
+        chrome.body
+    );
     let barred: Vec<&String> = shown.iter().filter(|row| row.starts_with("  › ")).collect();
-    assert_eq!(barred.len(), 1, "{shown:?}");
+    assert_eq!(barred.len(), chrome.body, "{shown:?}");
     assert!(barred[0].contains("Send a"), "{shown:?}");
     assert!(
         shown.iter().all(|row| !row.starts_with("  ↓ ")),
