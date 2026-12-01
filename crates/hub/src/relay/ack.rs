@@ -148,6 +148,28 @@ struct RawAck {
     _extra: Map<String, Value>,
 }
 
+#[derive(Deserialize)]
+struct RawPayload {
+    #[serde(default)]
+    command_id: Value,
+    #[serde(default)]
+    code: Value,
+    #[serde(default)]
+    result: Value,
+    #[serde(flatten)]
+    _extra: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct RawResult {
+    #[serde(default)]
+    last_seq: Value,
+    #[serde(default)]
+    new_session_id: Value,
+    #[serde(flatten)]
+    _extra: Map<String, Value>,
+}
+
 impl RawAck {
     fn into_parts(self) -> (Option<Ack>, Option<u64>) {
         let seq = self.seq.as_u64();
@@ -159,12 +181,9 @@ impl RawAck {
         if matches!(kind, AckKind::Other) {
             return None;
         }
-        let payload = self.payload.as_object()?;
-        let id = payload.get("command_id")?.as_str()?.to_owned();
-        let code = payload
-            .get("code")
-            .cloned()
-            .and_then(|code| serde_json::from_value::<AckCode>(code).ok());
+        let payload = serde_json::from_value::<RawPayload>(self.payload).ok()?;
+        let id = payload.command_id.as_str()?.to_owned();
+        let code = serde_json::from_value::<AckCode>(payload.code).ok();
         let verdict = if matches!(kind, AckKind::CommandAccepted) {
             Verdict::Accepted
         } else if matches!(code, Some(AckCode::Closing)) {
@@ -172,20 +191,18 @@ impl RawAck {
         } else {
             Verdict::Rejected
         };
-        let result = payload.get("result").and_then(Value::as_object);
+        let result = serde_json::from_value::<RawResult>(payload.result).ok();
         let rewound = if matches!(kind, AckKind::CommandAccepted) {
             result
-                .and_then(|result| result.get("new_session_id"))
-                .and_then(Value::as_str)
+                .as_ref()
+                .and_then(|result| result.new_session_id.as_str())
                 .filter(|next| valid_session_id(next))
                 .map(|next| SessionId(next.to_owned()))
         } else {
             None
         };
         let last_seq = if verdict == Verdict::Accepted {
-            result
-                .and_then(|result| result.get("last_seq"))
-                .and_then(Value::as_u64)
+            result.and_then(|result| result.last_seq.as_u64())
         } else {
             None
         };
