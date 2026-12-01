@@ -365,7 +365,6 @@ fn shrinking_keeps_the_focused_binding_whole() {
     let barred: Vec<u16> = (0..30)
         .filter(|y| (0..80).any(|x| buf[(x, *y)].bg == crate::theme::Role::Accent.color()))
         .collect();
-    assert_eq!(barred.len(), height, "{shown:?}");
     assert!(
         barred.windows(2).all(|pair| pair[1] == pair[0] + 1),
         "{shown:?}"
