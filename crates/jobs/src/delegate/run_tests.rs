@@ -380,7 +380,7 @@ impl Rig {
             crate::support::identity(),
             crate::support::delegate_started("s_child"),
         );
-        let host = crate::delegate::test_rig::test_host(
+        let host = crate::delegate::tests::test_rig::test_host(
             Arc::new(Mutex::new(Vec::new())),
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
@@ -1935,7 +1935,7 @@ fn hosted_disconnect_before_exit_reports_indeterminate() {
     );
     let (tx, events) = mpsc::sync_channel(1);
     drop(tx);
-    let host = crate::delegate::test_rig::test_host(
+    let host = crate::delegate::tests::test_rig::test_host(
         Arc::new(Mutex::new(Vec::new())),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     );
