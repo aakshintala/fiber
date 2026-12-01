@@ -119,10 +119,10 @@ fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
         .arg(script)
         .arg("detached-session");
     support::inherit_command(&mut detached_command, &holder_command);
-    let holder = Arc::new(Mutex::new(Some(DetachedHub::spawn_command(
-        setup.deadline,
-        &mut detached_command,
-    ))));
+    let holder = Arc::new(Mutex::new(Some(
+        // Arms the process-group watchdog; stop stands it down.
+        DetachedHub::spawn_command(setup.deadline, &mut detached_command),
+    )));
     let stdout_ready = stdout_path.clone();
     fakes::wait_until(
         "the session's first stdout line",
@@ -171,6 +171,11 @@ fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
         }
     });
     assert_eq!(*status.lock().unwrap(), Some(143));
+    let group = holder.lock().unwrap().as_ref().unwrap().group;
+    assert!(
+        fakes::group_empties(group, fakes::Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
+        "the session's process group to empty"
+    );
     support::stop_detached(&holder);
     drop(hub_client);
     support::stop_detached(&hub);
