@@ -153,7 +153,12 @@ pub fn latest_stable_tag_observed(web_base: &str, observe: &Observe<'_>) -> Resu
         0,
         true,
     );
-    let tag = observed.url.path().rsplit('/').next().unwrap_or_default();
+    let path = observed.url.path();
+    let tag = if path.trim_end_matches('/') == "/releases" {
+        ""
+    } else {
+        path.rsplit('/').next().unwrap_or_default()
+    };
     Ok(tag.to_owned())
 }
 

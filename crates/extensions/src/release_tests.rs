@@ -760,6 +760,27 @@ fn an_observed_nightly_tag_writes_its_lists_line() {
     assert_eq!(line.status, Some(200), "{line:?}");
 }
 
+/// A stable redirect to `/releases` has no tag, rather than the word
+/// `releases` being treated as a version.
+#[test]
+fn latest_stable_tag_returns_empty_for_releases_without_a_tag() {
+    let mut redirect = fakes::Response::status(302, "");
+    redirect
+        .headers
+        .push(("location".into(), "/releases".into()));
+    let server = fakes::ProviderServer::start_routed(
+        [
+            ("/releases/latest", redirect),
+            ("/releases", fakes::Response::status(200, "")),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let tag = latest_stable_tag_observed(&server.url(), &silent(&clock)).unwrap();
+    assert_eq!(tag, "");
+}
+
 /// An observed stable-tag lookup writes a line for both the redirect
 /// request and the final request.
 #[test]

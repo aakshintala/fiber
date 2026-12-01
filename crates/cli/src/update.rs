@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use contract::ErrorCode;
 use contract::clock::Clock;
+use contract::shapes::Failure;
 
 use crate::error::CliError;
 use crate::extension::Io;
@@ -181,6 +182,15 @@ fn run(
         Channel::Stable => extensions::latest_stable_tag_observed(&bases.web, &observe)?,
         Channel::Nightly => extensions::fetch_nightly_tag_observed(&bases.api, &observe)?,
     };
+    if channel == Channel::Stable && tag.is_empty() {
+        return Err(CliError::Forwarded(Failure {
+            code: ErrorCode::Usage,
+            message: "The stable channel has no release yet. Run `fiber update --channel nightly`."
+                .into(),
+            provider: None,
+            retry_after_ms: None,
+        }));
+    }
     let (target, bare) = target_key(&tag)?;
     let running = extensions::version_key(fiber_version)?;
     let already = target <= running;
