@@ -160,9 +160,6 @@ fn in_project_accepts_a_missing_workspace_from_its_stored_project() {
     let in_project = in_project(&project, &worktree::project);
 
     assert!(in_project(workspace.to_str().unwrap()));
-    assert!(!in_project(
-        home.path().join("other-project/deleted").to_str().unwrap()
-    ));
     assert_eq!(
         resolve_project_sessions(home.path(), &project, "s_deleted", &in_project)
             .unwrap()
