@@ -243,6 +243,7 @@ impl LifelineQuery {
             return None;
         }
         let reply = loop {
+            let seen = wake.generation();
             match receive.try_recv() {
                 Ok(reply) => break Some(reply),
                 Err(mpsc::TryRecvError::Disconnected) => break None,
@@ -258,7 +259,6 @@ impl LifelineQuery {
             if self.clock.now() >= until {
                 break None;
             }
-            let seen = wake.generation();
             wake.park(self.clock.as_ref(), Some(until), seen);
         };
         *lock(&self.pending) = None;
