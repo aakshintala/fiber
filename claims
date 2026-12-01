@@ -628,3 +628,4 @@ crates/tui/src/view/cursor.rs	fiber-5245	plan	2026-12-01T14:06:06Z	roundhouse-70
 scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T14:17:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T14:17:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/main/tests/support/mod.rs	fiber-5156	plan	2026-12-01T14:28:49Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/testing.md	fiber-5220	plan	2026-12-01T14:31:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
