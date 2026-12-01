@@ -83,44 +83,30 @@ fn opening_a_keeper_socket_starts_one_resume_and_writes_nothing_to_it() {
     drop(held);
 }
 
-struct TargetRead;
+fn target_read() -> fakes::process_read::ProcessReadScript {
+    use fakes::process_read::{ProcessReadScript, ScriptedReads};
 
-impl support::peer::ProcessRead for TargetRead {
-    fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-        Ok(support::peer::EffectiveUid(1000))
-    }
-
-    fn euid(
-        &self,
-        pid: support::peer::Pid,
-    ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-        match pid {
-            support::peer::Pid(30) => Ok(support::peer::EffectiveUid(1000)),
-            support::peer::Pid(1) => Ok(support::peer::EffectiveUid(0)),
-            _ => Err(support::peer::ReadError::Unreadable { pid, what: "euid" }),
-        }
-    }
-
-    fn parent(
-        &self,
-        pid: support::peer::Pid,
-    ) -> Result<support::peer::Pid, support::peer::ReadError> {
-        match pid {
-            support::peer::Pid(41) | support::peer::Pid(42) => Ok(support::peer::Pid(30)),
-            support::peer::Pid(30) => Ok(support::peer::Pid(1)),
-            support::peer::Pid(1) => Ok(support::peer::Pid(0)),
-            _ => Err(support::peer::ReadError::Unreadable {
-                pid,
-                what: "parent",
-            }),
-        }
-    }
-
-    fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
-        (pid == support::peer::Pid(30))
-            .then(|| vec![b"sh".to_vec()])
-            .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
-    }
+    ProcessReadScript::Scripted(ScriptedReads {
+        current: support::peer::EffectiveUid(1000),
+        euids: [
+            (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+            (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        parents: [
+            (support::peer::Pid(41), support::peer::Pid(30)),
+            (support::peer::Pid(42), support::peer::Pid(30)),
+            (support::peer::Pid(30), support::peer::Pid(1)),
+            (support::peer::Pid(1), support::peer::Pid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        argvs: [(support::peer::Pid(30), vec![b"sh".to_vec()])]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    })
 }
 
 #[test]
@@ -128,7 +114,7 @@ fn a_reroute_uses_a_live_relay_with_a_strictly_newer_epoch() {
     const SID: &str = "s_0123456789abcdef";
     let held = fakes::TempDir::new("epoch");
     let hub = Arc::new(hub(&held));
-    *crate::connection::lock(&hub.test_read) = Some(Arc::new(TargetRead));
+    *crate::connection::lock(&hub.test_read) = Some(Arc::new(target_read()));
     let attribution = crate::connection::Attribution::Local {
         peer_pid: support::peer::Pid(10),
         session_process_pids: vec![support::peer::Pid(41)],
@@ -213,7 +199,7 @@ fn authorization_uses_the_target_session_relay_not_another_session() {
     const B: &str = "s_fedcba9876543210";
     let held = fakes::TempDir::new("relay-session-selection");
     let hub = Arc::new(hub(&held));
-    *crate::connection::lock(&hub.test_read) = Some(Arc::new(TargetRead));
+    *crate::connection::lock(&hub.test_read) = Some(Arc::new(target_read()));
     let attribution = crate::connection::Attribution::Local {
         peer_pid: support::peer::Pid(10),
         session_process_pids: vec![support::peer::Pid(41)],
@@ -6780,8 +6766,6 @@ fn a_history_window_ignores_lines_past_to() {
 
 #[cfg(test)]
 mod shell_parent_refusal_tests {
-    use std::collections::HashMap;
-
     use serde_json::json;
 
     const TARGET: support::peer::Pid = support::peer::Pid(50);
@@ -6792,47 +6776,13 @@ mod shell_parent_refusal_tests {
     const INIT: support::peer::Pid = support::peer::Pid(1);
     const OWNED: &str = "s_0123456789abcdef";
 
-    #[derive(Default)]
-    struct Script {
-        parents: HashMap<support::peer::Pid, support::peer::Pid>,
-        euids: HashMap<support::peer::Pid, support::peer::EffectiveUid>,
-        argvs: HashMap<support::peer::Pid, Vec<Vec<u8>>>,
-    }
+    type Script = fakes::process_read::ScriptedReads;
 
-    impl support::peer::ProcessRead for Script {
-        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            Ok(support::peer::EffectiveUid(1000))
-        }
-
-        fn euid(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
-            self.euids
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "euid" })
-        }
-
-        fn parent(
-            &self,
-            pid: support::peer::Pid,
-        ) -> Result<support::peer::Pid, support::peer::ReadError> {
-            self.parents
-                .get(&pid)
-                .copied()
-                .ok_or(support::peer::ReadError::Unreadable {
-                    pid,
-                    what: "parent",
-                })
-        }
-
-        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
-            self.argvs
-                .get(&pid)
-                .cloned()
-                .ok_or(support::peer::ReadError::Unreadable { pid, what: "argv" })
-        }
+    fn empty_script() -> fakes::process_read::ProcessReadScript {
+        fakes::process_read::ProcessReadScript::Scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            ..Default::default()
+        })
     }
 
     fn session_argv() -> Vec<Vec<u8>> {
@@ -6846,8 +6796,11 @@ mod shell_parent_refusal_tests {
         parents: &[(support::peer::Pid, support::peer::Pid)],
         keeper: Option<support::peer::Pid>,
         shell: Option<support::peer::Pid>,
-    ) -> Script {
-        let mut script = Script::default();
+    ) -> fakes::process_read::ProcessReadScript {
+        let mut script = Script {
+            current: support::peer::EffectiveUid(1000),
+            ..Default::default()
+        };
         for (child, parent) in parents {
             script.parents.insert(*child, *parent);
             script
@@ -6871,7 +6824,7 @@ mod shell_parent_refusal_tests {
         if let Some(pid) = shell {
             script.argvs.insert(pid, vec![b"/bin/sh".to_vec()]);
         }
-        script
+        fakes::process_read::ProcessReadScript::Scripted(script)
     }
 
     fn local(peer: support::peer::Pid) -> crate::connection::Attribution {
@@ -6883,7 +6836,7 @@ mod shell_parent_refusal_tests {
 
     fn refusal(
         attribution: &crate::connection::Attribution,
-        script: &Script,
+        script: &fakes::process_read::ProcessReadScript,
     ) -> Option<crate::connection::Refused> {
         crate::relay::session_command_refusal(
             attribution,
@@ -6958,7 +6911,7 @@ mod shell_parent_refusal_tests {
 
     #[test]
     fn an_unreadable_target_walk_is_refused() {
-        let script = Script::default();
+        let script = empty_script();
         let denied = refusal(&local(PEER), &script).expect("an unreadable target walk is refused");
         assert_eq!(denied.code, contract::ErrorCode::FromSession);
     }
