@@ -125,6 +125,14 @@ fn redacted(code: contract::ErrorCode, provider: &str, owner: &str) -> String {
     }
 }
 
+/// The validated provider notice carries the rejected ID in Fiber's own
+/// message. Extract only that field; callback text is never part of a notice.
+fn invalid_model_id<'a>(message: &'a str, provider: &str) -> Option<&'a str> {
+    let prefix = format!("The model `{provider}/");
+    let id = message.strip_prefix(&prefix)?.split_once('`')?.0;
+    (!id.is_empty()).then_some(id)
+}
+
 /// Reads the reviewer choice for the installed provider `name`: its models
 /// through its own admitted extension only, preselecting the saved global
 /// value, else the package default. The caller has stored the credential:
@@ -186,18 +194,48 @@ pub fn reviewer_models(
     // stay as loaded, and the VM drops with this return.
     let mut temp = providers.clone();
     let run = |command: &mut Command, timeout: Duration| run_command(command, timeout, &clock);
-    let mut notices: Vec<String> = temp
-        .add_lua(&owner, &lua, &config, &run, &|name| {
-            std::env::var(name).ok()
-        })
+    let discovery_notices = temp.add_lua(&owner, &lua, &config, &run, &|name| {
+        std::env::var(name).ok()
+    });
+    let rejected_ids: Vec<String> = discovery_notices
+        .iter()
+        .filter(|notice| notice.code == contract::ErrorCode::ModelInvalid)
+        .filter_map(|notice| invalid_model_id(&notice.message, name))
+        .map(str::to_owned)
+        .fold(Vec::new(), |mut ids, id| {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+            ids
+        });
+    let had_invalid_models = discovery_notices
+        .iter()
+        .any(|notice| notice.code == contract::ErrorCode::ModelInvalid);
+    let mut notices: Vec<String> = discovery_notices
         .into_iter()
+        .filter(|notice| notice.code != contract::ErrorCode::ModelInvalid)
         .map(|notice| redacted(notice.code, name, &owner))
         .collect();
+    if had_invalid_models {
+        let message = if rejected_ids.is_empty() {
+            format!("`{name}` left out models that failed validation; keeping the listed ones.")
+        } else {
+            let names = rejected_ids
+                .iter()
+                .map(|id| format!("`{id}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "`{name}` left out models that failed validation: {names}; keeping the listed ones."
+            )
+        };
+        notices.push(message);
+    }
     let models: Vec<String> = temp
         .get(name)
         .map(|data| data.models.iter().map(|model| model.id.clone()).collect())
         .unwrap_or(fallback);
-    if models.is_empty() {
+    if models.is_empty() && !had_invalid_models {
         notices.push(format!(
             "`{name}` lists no models; the credential stays, with no reviewer set."
         ));

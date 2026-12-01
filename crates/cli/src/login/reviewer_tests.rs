@@ -481,17 +481,20 @@ fn an_invalid_discovered_model_is_left_out_with_its_typed_notice() {
     );
     assert_eq!(choices.notices.len(), 1);
     assert!(
-        choices.notices[0].contains("left out a model"),
+        choices.notices[0].contains("failed validation"),
         "the model_invalid classification is retained: {}",
         choices.notices[0]
     );
-    for forbidden in ["bad-m", "web_search_20250305"] {
-        assert!(
-            !choices.notices[0].contains(forbidden),
-            "no entry detail leaks: {}",
-            choices.notices[0]
-        );
-    }
+    assert!(
+        choices.notices[0].contains("bad-m"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(
+        !choices.notices[0].contains("web_search_20250305"),
+        "the invalid field detail stays redacted: {}",
+        choices.notices[0]
+    );
 }
 
 #[test]
