@@ -941,7 +941,9 @@ key: `anthropic`, `openai`, `gemini`, `codex`, `muse` and `databricks` use the
 person's credential; `openrouter` sends none, avoiding needless credential
 exposure. It keeps the models that output text and call
 tools, judged by the vendor's fields where it has them and by models.dev
-otherwise. A package whose vendor has no listing endpoint, and every package
+otherwise. A model is listed only if a session can run it, meaning it outputs
+text; leave out transcription, image and segmentation models.
+A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).
 
