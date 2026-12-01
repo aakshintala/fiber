@@ -1135,7 +1135,11 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
     fs::create_dir(&bindir).unwrap();
     let installed_fiber = bindir.join("fiber");
     fs::write(&installed_fiber, b"old fiber").unwrap();
-    let installed_keeper = setup.root.path().join("missing").join("fiber-keeper");
+    let installed_keeper = bindir.join("fiber-keeper");
+    fs::write(&installed_keeper, b"old keeper").unwrap();
+    let blocked_parent = setup.root.path().join("not-a-directory");
+    fs::write(&blocked_parent, b"not a directory").unwrap();
+    let keeper_destination = blocked_parent.join("fiber-keeper");
     let server = serve_binary(
         b"new fiber",
         Some(b"new keeper"),
@@ -1155,7 +1159,7 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
         false,
         BinaryDestinations {
             fiber: Some(&installed_fiber),
-            keeper: Some(&installed_keeper),
+            keeper: Some(&keeper_destination),
         },
         &Observe {
             debug: None,
@@ -1164,7 +1168,7 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
     )
     .unwrap();
     let err = match staged.commit() {
-        Ok(_) => panic!("a keeper staging destination with a missing parent fails"),
+        Ok(_) => panic!("a keeper staging destination whose parent is not a directory fails"),
         Err(err) => err,
     };
     assert!(
@@ -1172,6 +1176,7 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
         "the failed staging is an I/O error: {err}"
     );
     assert_eq!(fs::read(&installed_fiber).unwrap(), b"old fiber");
+    assert_eq!(fs::read(&installed_keeper).unwrap(), b"old keeper");
     assert_eq!(setup.installed_state(), before);
 }
 
