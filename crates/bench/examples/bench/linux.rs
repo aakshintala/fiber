@@ -190,7 +190,9 @@ pub(crate) fn rss_kib(pid: u32) -> Result<(u64, RssSplit), String> {
 }
 
 /// Every thread of `pid` and its switch counters and name, by thread id. A
-/// name that cannot be read is left out: the thread may have just exited.
+/// name that cannot be read is left out, and a thread whose status vanished
+/// after the directory scan is omitted; an error is returned if no thread
+/// survives with a readable, parseable status.
 pub(crate) fn threads(pid: u32) -> Result<BTreeMap<u32, Counts>, String> {
     let dir = Path::new("/proc").join(pid.to_string()).join("task");
     threads_in(&dir)
@@ -208,6 +210,7 @@ fn threads_in(dir: &Path) -> Result<BTreeMap<u32, Counts>, String> {
         let status_path = entry.path().join("status");
         let status = match fs::read_to_string(&status_path) {
             Ok(status) => status,
+            // The thread may exit after read_dir lists its TID.
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
             Err(err) => return Err(format!("reading {}: {err}", status_path.display())),
         };
