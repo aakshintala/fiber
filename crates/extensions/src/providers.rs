@@ -488,13 +488,12 @@ impl Providers {
             metadata: Option<crate::models_dev::ProviderMetadata>,
             cache_error: Option<Error>,
             request_index: Option<usize>,
-            rows: Option<serde_json::Value>,
+            prepared: Option<crate::models_dev::PreparedProvider>,
         }
         struct BufferedProvider {
             data: ProviderData,
             addenda: BTreeMap<String, String>,
-            metadata: Option<crate::models_dev::ProviderMetadata>,
-            rows: Option<serde_json::Value>,
+            prepared: Option<crate::models_dev::PreparedProvider>,
         }
         enum CandidateInput {
             Skipped,
@@ -511,7 +510,7 @@ impl Providers {
 
         let candidates: Vec<_> = candidates.into_iter().collect();
         let catalog_reader = if models_dev_enabled {
-            config::open_models_dev(home).ok().flatten()
+            crate::models_dev::open_catalog(home)
         } else {
             None
         };
@@ -549,7 +548,7 @@ impl Providers {
                                         metadata: None,
                                         cache_error: None,
                                         request_index: None,
-                                        rows: None,
+                                        prepared: None,
                                     });
                                     continue;
                                 }
@@ -570,9 +569,14 @@ impl Providers {
                                 let request_index = if catalog_reader.is_some() {
                                     metadata.as_ref().map(|metadata| {
                                         let index = requests.len();
+                                        let empty_meta = crate::models_dev::CatalogMeta::default();
                                         requests.push(crate::models_dev::ProjectionRequest {
                                             models: data.models.clone(),
-                                            meta: metadata.meta.clone(),
+                                            meta: metadata
+                                                .meta
+                                                .as_ref()
+                                                .unwrap_or(&empty_meta)
+                                                .clone(),
                                         });
                                         index
                                     })
@@ -584,7 +588,7 @@ impl Providers {
                                     metadata,
                                     cache_error,
                                     request_index,
-                                    rows: None,
+                                    prepared: None,
                                 });
                             }
                             CandidateInput::Loaded(provider_inputs)
@@ -605,9 +609,11 @@ impl Providers {
             for candidate in &mut loaded {
                 if let CandidateInput::Loaded(provider_inputs) = &mut candidate.input {
                     for provider in provider_inputs {
-                        provider.rows = provider
-                            .request_index
-                            .and_then(|index| projection.rows(index).cloned());
+                        provider.prepared = provider.request_index.and_then(|index| {
+                            let rows = projection.rows(index)?.clone();
+                            let metadata = provider.metadata.take()?;
+                            Some(crate::models_dev::PreparedProvider { metadata, rows })
+                        });
                     }
                 }
             }
@@ -707,8 +713,8 @@ impl Providers {
             for ProviderInput {
                 mut data,
                 metadata,
+                prepared,
                 cache_error,
-                rows,
                 ..
             } in datas
             {
@@ -717,8 +723,11 @@ impl Providers {
                 }
                 data.models = crate::models_dev::merge_admission_prepared(
                     std::mem::take(&mut data.models),
-                    metadata.as_ref(),
-                    rows.as_ref(),
+                    prepared
+                        .as_ref()
+                        .map(|prepared| &prepared.metadata)
+                        .or(metadata.as_ref()),
+                    prepared.as_ref().map(|prepared| &prepared.rows),
                 );
                 let admitted = providers.admit(&data.name, &manifest.name, &mut data.models, None);
                 providers.record_notices(&data.name, &admitted);
@@ -732,8 +741,7 @@ impl Providers {
                     Ok(addenda) => buffered.push(BufferedProvider {
                         data,
                         addenda,
-                        metadata,
-                        rows,
+                        prepared,
                     }),
                     Err(error) => {
                         if staged {
@@ -754,8 +762,7 @@ impl Providers {
                 for BufferedProvider {
                     data,
                     addenda,
-                    metadata,
-                    rows,
+                    prepared,
                 } in buffered
                 {
                     let name = data.name.clone();
@@ -766,12 +773,10 @@ impl Providers {
                     providers.by_name.insert(name.clone(), data);
                     prepared_for_apply.remove(&name);
                     if projection_ready
-                        && let Some(metadata) = metadata
-                        && metadata.has_meta
-                        && let Some(rows) = rows
+                        && let Some(prepared) = prepared
+                        && prepared.metadata.meta.is_some()
                     {
-                        prepared_for_apply
-                            .insert(name, crate::models_dev::PreparedProvider { metadata, rows });
+                        prepared_for_apply.insert(name, prepared);
                     }
                 }
             }

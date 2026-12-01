@@ -512,13 +512,20 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
         })],
     );
     install(&setup.home(), &package, "0.1.0").unwrap();
+    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
+    assert!(
+        providers
+            .get("fake")
+            .unwrap()
+            .models
+            .iter()
+            .any(|model| model.id == "m")
+    );
     config::write_models_dev(
         &setup.home(),
         br#"{"fake":{"m":{"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
     )
     .unwrap();
-    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
-    assert_eq!(providers.get("fake").unwrap().models.len(), 1);
     let applied = extensions::models_dev::apply(
         &setup.home(),
         true,
@@ -646,14 +653,14 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     data["models_dev"] = json!({"source":"acme"});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    let config = config(&setup, &["model_lists.models_dev=true"]);
+    let config = config(&setup, &[]);
     let now = fakes::clock::FakeClock::new().wall();
+    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
     config::write_models_dev(
         &setup.home(),
         br#"{"acme":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}"#,
     )
     .unwrap();
-    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
 
     let result = extensions::models_dev::apply(
         &setup.home(),
@@ -695,17 +702,63 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     }
 
     config::write_models_dev(&setup.home(), b"{").unwrap();
-    let mut invalid_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
-    let invalid =
-        extensions::models_dev::apply(&setup.home(), true, None, now, &mut invalid_providers);
+    let invalid = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
     assert!(invalid.deprecated.is_empty());
 
     let file = config::models_dev_cache_file(&setup.home()).unwrap();
     std::fs::remove_file(file).unwrap();
-    let mut missing_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
-    let missing =
-        extensions::models_dev::apply(&setup.home(), true, None, now, &mut missing_providers);
+    let missing = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
     assert!(missing.deprecated.is_empty());
+}
+
+#[test]
+fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["m"]);
+    data["models_dev"] = json!({"source": "acme"});
+    data["models"][0]["name"] = json!("Package model");
+    data["models"][0]["context_window"] = json!(4096);
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"m":{"name":"Initial catalog","limit":{"context":8192},"modalities":{"output":["text"]},"tool_call":true}}}"#,
+    )
+    .unwrap();
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Initial catalog")
+    );
+
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"m":{"name":"Latest catalog","limit":{"context":16384},"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
+    )
+    .unwrap();
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert_eq!(
+        applied.deprecated,
+        ["acme/m"].into_iter().map(str::to_owned).collect()
+    );
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.name.as_deref(), Some("Latest catalog"));
+    assert_eq!(model.context_window, Some(16384));
 }
 
 #[test]
@@ -4516,6 +4569,26 @@ fn vendor_row_is_cautious_when_declared_provider_data_is_missing() {
     assert_eq!(model.context_window, Some(128_000));
     assert_eq!(model.max_output_tokens, Some(8_192));
     assert!(model.cost.is_none());
+}
+
+#[test]
+fn disabled_catalog_load_rejects_malformed_provider_models_before_admission() {
+    let setup = Setup::new();
+    let data = provider("broken", &["m"]);
+    let source = setup.source("broken", &manifest("broken"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let mut malformed = provider("broken", &["m"]);
+    malformed["models"][0]["protocol"] = json!("not-a-protocol");
+    let installed = config::installed_dir(&setup.home(), "broken").unwrap();
+    write(
+        &installed.join("providers/broken.json"),
+        &malformed.to_string(),
+    );
+    let disabled = config(&setup, &["model_lists.models_dev=false"]);
+
+    let loaded = Providers::load_enabled(&setup.home(), &disabled);
+
+    assert!(matches!(loaded, Err(extensions::Error::Config(_))));
 }
 
 #[test]

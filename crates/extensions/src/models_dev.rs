@@ -218,17 +218,23 @@ impl PreparedProjection {
         reader: impl Read,
         requests: &[ProjectionRequest],
     ) -> Result<Self, serde_json::Error> {
-        let mut requested = BTreeMap::<String, BTreeSet<String>>::new();
-        for request in requests {
-            for (source, ids) in requested_rows(&request.models, &request.meta) {
-                requested.entry(source).or_default().extend(ids);
+        let requested: Vec<_> = requests
+            .iter()
+            .map(|request| requested_rows(&request.models, &request.meta))
+            .collect();
+        let mut union = BTreeMap::<String, BTreeSet<String>>::new();
+        for keys in &requested {
+            for (source, ids) in keys {
+                union
+                    .entry(source.clone())
+                    .or_default()
+                    .extend(ids.iter().cloned());
             }
         }
-        let union = project_requested(reader, &requested)?;
-        let rows = requests
-            .iter()
-            .map(|request| {
-                let keys = requested_rows(&request.models, &request.meta);
+        let union = project_requested(reader, &union)?;
+        let rows = requested
+            .into_iter()
+            .map(|keys| {
                 let mut projected = serde_json::Map::new();
                 for (source, ids) in keys {
                     let Some(entries) = union.get(&source).and_then(Value::as_object) else {
@@ -255,8 +261,7 @@ impl PreparedProjection {
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderMetadata {
     pub(crate) generated: Vec<ModelData>,
-    pub(crate) meta: CatalogMeta,
-    pub(crate) has_meta: bool,
+    pub(crate) meta: Option<CatalogMeta>,
 }
 
 /// One provider's prepared projection, retained for the later application pass.
@@ -473,7 +478,9 @@ pub fn merge_admission(
     let Some(metadata) = provider_metadata(extension_dir, provider) else {
         return cautious(models);
     };
-    let catalog = load_catalog(home, enabled, &models, &metadata.meta);
+    let empty_meta = CatalogMeta::default();
+    let meta = metadata.meta.as_ref().unwrap_or(&empty_meta);
+    let catalog = load_catalog(home, enabled, &models, meta);
     merge_admission_prepared(models, Some(&metadata), Some(&catalog))
 }
 
@@ -485,8 +492,7 @@ pub(crate) fn provider_metadata(extension_dir: &Path, provider: &str) -> Option<
     let file = serde_json::from_slice::<Value>(&bytes).ok()?;
     let parsed_meta = meta_of(&file);
     Some(ProviderMetadata {
-        meta: parsed_meta.clone().unwrap_or_default(),
-        has_meta: parsed_meta.is_some(),
+        meta: parsed_meta,
         generated: generated_models(&file),
     })
 }
@@ -501,8 +507,7 @@ pub(crate) fn provider_metadata_for_admission(
     } else {
         Some(ProviderMetadata {
             generated,
-            meta: CatalogMeta::default(),
-            has_meta: false,
+            meta: None,
         })
     }
 }
@@ -515,11 +520,13 @@ pub(crate) fn merge_admission_prepared(
     let Some(metadata) = metadata else {
         return cautious(models);
     };
+    let empty_meta = CatalogMeta::default();
+    let meta = metadata.meta.as_ref().unwrap_or(&empty_meta);
     let empty = Value::Object(Default::default());
     let catalog = catalog.unwrap_or(&empty);
     retain_capable_models(
-        enrich(models, &metadata.generated, &metadata.meta, catalog),
-        &metadata.meta,
+        enrich(models, &metadata.generated, meta, catalog),
+        meta,
         catalog,
     )
 }
@@ -554,13 +561,22 @@ fn generated_models(file: &Value) -> Vec<ModelData> {
         .unwrap_or_default()
 }
 
+pub(crate) fn open_catalog(home: &Path) -> Option<BufReader<File>> {
+    #[cfg(test)]
+    CATALOG_OPENS.with(|opens| opens.set(opens.get() + 1));
+    config::open_models_dev(home).ok().flatten()
+}
+
+#[cfg(test)]
+thread_local! {
+    static CATALOG_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn load_catalog(home: &Path, enabled: bool, models: &[ModelData], meta: &CatalogMeta) -> Value {
     if !enabled {
         return Value::Object(Default::default());
     }
-    config::open_models_dev(home)
-        .ok()
-        .flatten()
+    open_catalog(home)
         .and_then(|file| load_catalog_reader(file, models, meta).ok())
         .unwrap_or_else(|| Value::Object(Default::default()))
 }
@@ -696,7 +712,7 @@ fn prepare_current_projection(
     providers: &Providers,
     prepared: Option<&BTreeMap<String, ProviderMetadata>>,
 ) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
-    let reader = config::open_models_dev(home).ok().flatten()?;
+    let reader = open_catalog(home)?;
     let version = catalog_version(&reader)?;
     let mut requests = Vec::new();
     let mut pending = Vec::new();
@@ -709,13 +725,16 @@ fn prepare_current_projection(
                     .unwrap_or_else(|| home.join("providers").join(&name));
                 provider_metadata(&base, &name)
             });
-        let Some(metadata) = metadata.filter(|metadata| metadata.has_meta) else {
+        let Some(metadata) = metadata else {
+            continue;
+        };
+        let Some(meta) = metadata.meta.clone() else {
             continue;
         };
         let index = requests.len();
         requests.push(ProjectionRequest {
             models: providers.data(&name).models,
-            meta: metadata.meta.clone(),
+            meta,
         });
         pending.push((name, metadata, index));
     }
@@ -793,9 +812,12 @@ pub fn apply(
         let metadata = &provider.metadata;
         let projected = &provider.rows;
         let mut data = providers.data(&name);
+        let Some(meta) = metadata.meta.as_ref() else {
+            continue;
+        };
         if fresh {
             for model in &data.models {
-                let (source, id) = resolve(&model.id, &metadata.meta);
+                let (source, id) = resolve(&model.id, meta);
                 if projected
                     .get(&source)
                     .and_then(|provider| provider.get(&id))
@@ -807,7 +829,7 @@ pub fn apply(
                 }
             }
         }
-        data.models = enrich(data.models, &metadata.generated, &metadata.meta, projected);
+        data.models = enrich(data.models, &metadata.generated, meta, projected);
         updates.push((name, data.models));
     }
     for (name, models) in updates {

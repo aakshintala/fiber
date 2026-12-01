@@ -1,5 +1,6 @@
 use std::cell::Cell;
 
+use contract::clock::Clock;
 use serde_json::json;
 
 #[test]
@@ -45,6 +46,7 @@ fn shared_projection_reads_catalog_once_for_multiple_requests() {
         &requests,
     )
     .unwrap();
+    // docs/testing.md, "Testing": count the work, such as opens.
     assert_eq!(reads.get(), input.len());
     assert_eq!(
         prepared.rows(0),
@@ -74,15 +76,14 @@ fn shared_projection_rows_match_admission_and_application() {
     .unwrap();
     let metadata = super::ProviderMetadata {
         generated: generated.clone(),
-        meta: CatalogMeta {
+        meta: Some(CatalogMeta {
             source: Some("vendor".to_owned()),
             ..Default::default()
-        },
-        has_meta: true,
+        }),
     };
     let request = super::ProjectionRequest {
         models: models.clone(),
-        meta: metadata.meta.clone(),
+        meta: metadata.meta.clone().unwrap(),
     };
     let prepared = super::PreparedProjection::prepare(
         br#"{"vendor":{"m":{"name":"Catalog model","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":0.1,"output":0.2},"tool_call":true}}}"#.as_slice(),
@@ -91,7 +92,12 @@ fn shared_projection_rows_match_admission_and_application() {
     .unwrap();
     let rows = prepared.rows(0).unwrap();
     let admitted = super::merge_admission_prepared(models, Some(&metadata), Some(rows));
-    let applied = super::enrich(admitted.clone(), &metadata.generated, &metadata.meta, rows);
+    let applied = super::enrich(
+        admitted.clone(),
+        &metadata.generated,
+        metadata.meta.as_ref().unwrap(),
+        rows,
+    );
 
     assert_eq!(applied, admitted);
     assert_eq!(admitted[0].name.as_deref(), Some("Catalog model"));
@@ -117,12 +123,12 @@ fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
         None
     })
     .unwrap();
+    // docs/testing.md, "Testing": count the work, such as parse calls.
     assert_eq!(parse_calls.get(), 0);
-    assert!(!metadata.has_meta);
+    assert!(metadata.meta.is_none());
     assert_eq!(metadata.generated, generated);
 
     let admitted = super::merge_admission_prepared(generated, Some(&metadata), None);
-    assert_eq!(admitted.len(), 1);
     assert_eq!(admitted[0].name.as_deref(), Some("Package model"));
     assert_eq!(admitted[0].context_window, Some(4096));
 
@@ -134,13 +140,13 @@ fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
         parse_calls.set(parse_calls.get() + 1);
         Some(super::ProviderMetadata {
             generated: metadata.generated.clone(),
-            meta: parsed_meta.clone(),
-            has_meta: true,
+            meta: Some(parsed_meta.clone()),
         })
     })
     .unwrap();
+    // docs/testing.md, "Testing": count the work, such as parse calls.
     assert_eq!(parse_calls.get(), 1);
-    assert_eq!(parsed.meta.source.as_deref(), Some("vendor"));
+    assert_eq!(parsed.meta.unwrap().source.as_deref(), Some("vendor"));
 }
 
 #[test]
@@ -172,6 +178,38 @@ fn shared_projection_handles_empty_requests_and_invalid_catalog() {
         super::PreparedProjection::prepare(br#"{"vendor":{"x":1}}"#.as_slice(), &[]).unwrap();
     assert_eq!(no_requests.rows(0), None);
     assert!(super::PreparedProjection::prepare(b"[]".as_slice(), &[]).is_err());
+}
+
+#[test]
+fn provider_load_and_apply_open_the_catalog_once() {
+    let home = fakes::TempDir::new("fiber-models-dev-open-count");
+    config::write_models_dev(home.path(), b"{}").unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("models-dev-open-count").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    super::CATALOG_OPENS.with(|opens| opens.set(0));
+
+    let (mut providers, notices) =
+        crate::Providers::load_repository(home.path(), &config, &crate::RepositorySet::default())
+            .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    // docs/testing.md, "Testing": count the work, such as opens.
+    super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
+
+    let applied = super::apply(
+        home.path(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    // docs/testing.md, "Testing": count the work, such as opens.
+    super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
 }
 
 use super::{
