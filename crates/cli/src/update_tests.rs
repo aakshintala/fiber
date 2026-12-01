@@ -283,12 +283,22 @@ fn stable_update_without_a_release() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect::<std::collections::BTreeSet<_>>();
+    let requests_before = world.server.requests().len();
 
     let (result, _) = world.run("0.1.0", Channel::Stable, false, b"", &World::no_restart);
     let error = result.unwrap_err();
     assert_eq!(
         error.to_string(),
         "The stable channel has no release yet. Run `fiber update --channel nightly`."
+    );
+    let CliError::Forwarded(failure) = error else {
+        panic!("the no-release result is a forwarded CLI failure");
+    };
+    assert_eq!(failure.code, ErrorCode::FetchFailed);
+    assert_eq!(
+        world.server.requests().len(),
+        requests_before,
+        "no release is staged"
     );
     assert_eq!(fs::read(&world.binary).unwrap(), binary_before);
     assert_eq!(
