@@ -672,3 +672,13 @@ crates/main/tests/support/mod.rs:17-17	fiber-5093	plan	2026-12-01T07:08:50Z	roun
 crates/main/tests/support/mod.rs:1002-1003	fiber-5093	plan	2026-12-01T07:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5093	
 crates/main/tests/support/mod.rs:1034-1039	fiber-5093	plan	2026-12-01T07:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5093	
 crates/main/tests/support/mod.rs:1187-1348	fiber-5093	plan	2026-12-01T07:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5093	
+crates/tools/src/shell/command.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/tools/src/shell/command_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/tools/src/shell_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/tools/src/shell/detached.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/tools/src/shell/detached_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/hub/src/start.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/hub/src/start_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/hub/src/first_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/hub/src/timing_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
