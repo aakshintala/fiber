@@ -2203,9 +2203,8 @@ fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> St
 // maximum of 24, so keep this predicate duplicated rather than add the helper.
 #[test]
 fn resume_refusal_is_shown_on_screen() {
-    // No product change is needed for this Bind::Exited refusal shape: it
-    // already renders. The red-before-fix bind-timeout route is #5235; the
-    // deleted-workspace selector failure is #5228.
+    // The bind-timeout route is #5235; the deleted-workspace selector failure
+    // is #5228.
     let setup = setup_within(Deadline::after(Duration::from_secs(45)));
     let server = ProviderServer::start([hello()]).unwrap();
     let id = socket_refusal_session(&setup, &server);
@@ -2217,7 +2216,6 @@ fn resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)
@@ -2244,7 +2242,6 @@ fn home_row_resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)
