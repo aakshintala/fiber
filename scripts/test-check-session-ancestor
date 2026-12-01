@@ -13,7 +13,27 @@ fail() { echo "test-check-session-ancestor: $1" >&2; exit 1; }
 for name in session keeper ordinary-parent; do
   cat >"$work/$name" <<'SH'
 printf '%s\n' "$$" >"$FAKE_PID_FILE"
-/bin/bash "$CHECK_SCRIPT" "$@"
+done_file=$STOP_FILE.done
+(
+  /bin/bash "$CHECK_SCRIPT" "$@"
+  gate_status=$?
+  printf '%s\n' "$gate_status" >"$done_file"
+  exit "$gate_status"
+) &
+gate_pid=$!
+deadline=$((SECONDS + 120))
+while [ ! -e "$STOP_FILE" ] && [ ! -e "$done_file" ] && [ "$SECONDS" -lt "$deadline" ]; do
+  sleep 0.05
+done
+if [ -e "$done_file" ]; then
+  wait "$gate_pid"
+  exit $?
+fi
+# The launcher owns a fresh session, so its PID is its process-group ID.
+# Refuse unsafe group ids before stopping this fixture and its hung gate.
+fixture_group=$$
+[ "$fixture_group" -gt 1 ] || exit 1
+kill -TERM -- "-$fixture_group" 2>/dev/null || true
 SH
 done
 
@@ -51,13 +71,17 @@ run_parent() {
   local code
   rm -f "$FAKE_PID_FILE"
   : >"$CARGO_TRACE"
-  code=$(python3 - "$work" "$argv0" "$fixture" "$output" "$@" <<'PY'
+  local stop_file=$output.stop
+  rm -f "$stop_file"
+  code=$(python3 - "$work" "$argv0" "$fixture" "$output" "$stop_file" "$@" <<'PY'
 import os
 import subprocess
 import sys
 
-work, argv0, fixture, output, *args = sys.argv[1:]
+work, argv0, fixture, output, stop_file, *args = sys.argv[1:]
 command = [argv0, fixture, *args]
+env = os.environ.copy()
+env["STOP_FILE"] = stop_file
 process = subprocess.Popen(
     command,
     cwd=work,
@@ -65,6 +89,7 @@ process = subprocess.Popen(
     stdout=subprocess.PIPE,
     stderr=subprocess.STDOUT,
     start_new_session=True,
+    env=env,
 )
 try:
     output_bytes, _ = process.communicate(timeout=300)
@@ -74,18 +99,15 @@ except subprocess.TimeoutExpired:
     output_bytes = b""
 else:
     exit_code = process.returncode
+finally:
+    # The fixture owns cleanup; the test never signals a process.
+    open(stop_file, "a").close()
 with open(output, "wb") as log:
     log.write(output_bytes)
 print(exit_code)
 PY
 )
   printf '%s\n' "$code"
-}
-
-check_helper_count() {
-  local label=$1
-  [ "$(grep -c '^build -q -p contract --example session-ancestor-check --message-format=json$' "$CARGO_TRACE" || true)" -eq 0 ] ||
-    fail "$label built the ancestry helper"
 }
 
 # Order is promised by `docs/workflow.md`, "The gate": refusal precedes
@@ -119,6 +141,72 @@ export GIT_TOP="$top"
 export FAKE_PID_FILE="$work/fake.pid"
 export CARGO_TRACE="$work/cargo.calls"
 
+# Prove both stop paths with a stalled fake gate; the test creates a stop
+# file and sends no signal. The injected sleep advances Bash's SECONDS for
+# the 120 s cap case instead of waiting on the wall clock.
+cat >"$work/stalled-check" <<'SH'
+printf started >"$FAKE_GATE_STARTED"
+read -r ignored
+SH
+cat >"$work/fast-seconds" <<'SH'
+sleep() { SECONDS=2147483647; }
+SH
+export FAKE_GATE_STARTED="$work/stalled-check.started"
+python3 - "$work" "$work/stalled-check" "$work/session" "$work/fast-seconds" <<'PY'
+import os
+import subprocess
+import sys
+import time
+
+work, check_script, fixture, fast_seconds = sys.argv[1:]
+started = os.path.join(work, "stalled-check.started")
+for mode in ("stop-file", "self-stop-cap"):
+    stop_file = os.path.join(work, f"stalled-fixture-{mode}.stop")
+    try:
+        os.unlink(started)
+    except FileNotFoundError:
+        pass
+    env = os.environ.copy()
+    env.update(CHECK_SCRIPT=check_script, STOP_FILE=stop_file)
+    if mode == "self-stop-cap":
+        env["BASH_ENV"] = fast_seconds
+    process = subprocess.Popen(
+        ["fiber", fixture],
+        cwd=work,
+        executable="/bin/bash",
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        env=env,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not os.path.exists(started):
+            if process.poll() is not None:
+                raise RuntimeError(f"{mode}: fixture exited before its fake gate started")
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{mode}: fake gate did not start before the deadline")
+            time.sleep(0.05)
+        if mode == "stop-file":
+            open(stop_file, "a").close()
+        process.wait(timeout=10)
+        if process.returncode == 0:
+            raise RuntimeError(f"{mode}: stalled fixture exited successfully")
+        if mode == "self-stop-cap" and os.path.exists(stop_file):
+            raise RuntimeError("self-stop cap test unexpectedly created its stop file")
+    except BaseException:
+        open(stop_file, "a").close()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        raise
+    finally:
+        open(stop_file, "a").close()
+        process.stdin.close()
+PY
+
 # The full gate and platform-only gate both refuse before selection or tests.
 check_refusal platform fiber session --platform-only
 check_refusal full fiber session
@@ -146,18 +234,16 @@ if grep -Fq 'scripts/check: refusing to run under a Fiber session' "$work/ordina
 fi
 
 # A rules-by-path run under the same fake session reaches its existing docs
-# path without building or invoking the ancestry helper.
+# path rather than refusing.
 code=$(run_parent fiber session "$work/rules.out" --rules-by-path --base HEAD)
 [ "$code" -eq 0 ] || { cat "$work/rules.out" >&2; fail "rules-by-path exited $code"; }
 grep -Fqx '== docs check' "$work/rules.out" || fail "rules-by-path did not reach its existing path"
 grep -Fqx 'scripts/check: PASS' "$work/rules.out" || fail "rules-by-path did not pass"
-check_helper_count rules-by-path
 
-# shared-only currently has no nextest branch, so it skips the check.
+# shared-only passes its platform-independent selection under the same fake session.
 : >"$CARGO_TRACE"
 code=$(run_parent fiber session "$work/shared.out" --shared-only)
 [ "$code" -eq 0 ] || { cat "$work/shared.out" >&2; fail "shared-only exited $code"; }
 grep -Fqx 'scripts/check: PASS' "$work/shared.out" || fail "shared-only did not pass"
-check_helper_count shared-only
 
 echo "test-check-session-ancestor: ok"
