@@ -2199,22 +2199,6 @@ fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> St
     id
 }
 
-fn shows_io_failed_refusal(grid: &support::pty::Grid, id: &str) -> bool {
-    let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
-    let input = grid
-        .rows
-        .iter()
-        .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
-    grid.rows.iter().any(|row| row.contains(id))
-        && grid
-            .rows
-            .iter()
-            .any(|row| row.contains("Address already in use"))
-        && notice
-            .zip(input)
-            .is_some_and(|(notice, input)| notice < input)
-}
-
 #[test]
 fn resume_refusal_is_shown_on_screen() {
     let setup = setup_within(Deadline::after(Duration::from_secs(45)));
@@ -2222,7 +2206,16 @@ fn resume_refusal_is_shown_on_screen() {
     let id = socket_refusal_session(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &["resume", &id], &[]);
     run.wait_screen("the io_failed refusal notice", |grid| {
-        shows_io_failed_refusal(grid, &id)
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && grid.contents.contains("Address already in use")
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
     });
     quit_clean(run);
 }
@@ -2240,7 +2233,16 @@ fn home_row_resume_refusal_is_shown_on_screen() {
     });
     run.write(b"\r");
     run.wait_screen("the io_failed refusal notice", |grid| {
-        shows_io_failed_refusal(grid, &id)
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && grid.contents.contains("Address already in use")
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
     });
     quit_clean(run);
 }
