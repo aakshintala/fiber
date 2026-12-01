@@ -797,3 +797,8 @@ crates/cli/src/login/reviewer_tests.rs:553-554	fiber-5257	plan	2026-12-01T20:21:
 crates/cli/src/login/reviewer_tests.rs:556-563	fiber-5257	plan	2026-12-01T20:21:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
 crates/cli/src/login/reviewer_tests.rs:565-565	fiber-5257	plan	2026-12-01T20:21:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
 crates/cli/src/login/reviewer_tests.rs:570-572	fiber-5257	plan	2026-12-01T20:21:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
+crates/main/tests/commands/doctor_command.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/app/results_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/app/top_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/view/chrome_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/view/scroll_bar_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
