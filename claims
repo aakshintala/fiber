@@ -172,10 +172,6 @@ crates/jobs/src/delegate/fork_tests.rs	fiber-5144	grant	2026-12-01T00:41:20Z	Amo
 crates/jobs/src/delegate/run_tests.rs	fiber-5144	grant	2026-12-01T00:41:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 crates/jobs/src/timing_tests.rs	fiber-5144	grant	2026-12-01T00:41:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 scripts/class-data	fiber-5127	plan	2026-12-01T00:41:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5169	plan	2026-12-01T00:43:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/tools/src/shell/sandbox/protected.rs	fiber-5169	plan	2026-12-01T00:43:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/main/src/parts.rs	fiber-5169	plan	2026-12-01T00:43:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/main/src/parts_tests.rs	fiber-5169	plan	2026-12-01T00:43:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/tools/src/shell_tests.rs	fiber-5140	plan	2026-12-01T00:44:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/keymap.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/keymap_tests.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
