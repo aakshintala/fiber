@@ -5098,23 +5098,19 @@ fn attach_middle_and_unknown_models_stay_advisory() {
 }
 
 #[test]
-fn eligible_fast_model_attach_rows_use_middle_advisory_reason() {
+fn xeon_6975p_under_ceiling_attach_rows_wait_for_5132() {
     let (h, b) = attach_pair(
-        &[5000.0; 5],
-        &[5000.0; 5],
-        &[60.0; 5],
-        &[60.0; 5],
-        FAST_MODEL,
+        &[40.0; 5],
+        &[40.0; 5],
+        &[40.0; 5],
+        &[40.0; 5],
+        XEON_6975P_MODEL,
     );
     let out = judge(&h, Some(&b), Event::PullRequest);
     let line = row(&out.comment, "Terminal to its first frame, attaching");
     assert!(line.ends_with("| advisory |"), "{line}");
     assert!(
-        line.contains("advisory: the middle speed class never gates the attach rows"),
-        "{line}"
-    );
-    assert!(
-        !line.contains("6975P-C attach rows wait for #5132"),
+        line.contains("advisory: Intel(R) Xeon(R) 6975P-C attach rows wait for #5132"),
         "{line}"
     );
 }

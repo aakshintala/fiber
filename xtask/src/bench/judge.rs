@@ -143,6 +143,8 @@ fn is_6975p_cpu(cpu: Option<&str>) -> bool {
 }
 
 /// Why an otherwise eligible or unknown model's attach rows stay advisory.
+// This exemption is removed when middle has five stored runs (`MIN_STORED_RUNS`).
+#[cfg_attr(false, mutants::skip)]
 fn attach_advisory_reason(is_6975p: bool, cpu: Option<&str>, info: &ModelInfo) -> String {
     match info {
         ModelInfo::Eligible { .. } if is_6975p => SLOW_6975P_ATTACH_REASON.to_owned(),
