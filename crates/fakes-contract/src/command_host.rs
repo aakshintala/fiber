@@ -258,7 +258,7 @@ mod tests {
         ));
         watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 
-        // The fake preserves the replaced host's action order (docs/testing/fakes.md, "A fake keeps the order of what it replaces").
+        // The fake preserves the replaced host's action order (`docs/testing/fakes.md`, "A fake keeps the order of what it replaces").
         assert_eq!(*actions.lock().unwrap(), ["start", "adopt", "stop", "exit"]);
     }
 }

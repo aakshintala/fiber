@@ -822,4 +822,4 @@ fn parse_isolation(arguments: &Map<String, Value>) -> Result<bool, JobsError> {
 
 #[cfg(test)]
 #[path = "delegate/delegate_tests.rs"]
-mod tests;
+pub(crate) mod tests;
