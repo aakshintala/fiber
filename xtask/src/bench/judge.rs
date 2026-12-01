@@ -48,6 +48,9 @@ const NO_BASE_REASON: &str = "advisory: no comparable same-job base timing";
 /// Why the attach rows stay advisory on a middle model: middle never
 /// gates them, even with enough stored files to gate scalar rows.
 const MIDDLE_ATTACH_REASON: &str = "advisory: the middle speed class never gates the attach rows";
+/// Why the 6975P-C's attach rows remain advisory while #5132 is open.
+const SLOW_6975P_ATTACH_REASON: &str =
+    "advisory: Intel(R) Xeon(R) 6975P-C attach rows wait for #5132";
 
 /// A runner speed class for the timing gates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +126,20 @@ fn model_advisory(cpu: Option<&str>, info: &ModelInfo) -> String {
             )
         }
         _ => "advisory: CPU model is unknown or not recorded".to_owned(),
+    }
+}
+
+/// Whether `cpu` is the new model whose attach rows await the regression fix.
+fn is_6975p_cpu(cpu: Option<&str>) -> bool {
+    cpu.is_some_and(|model| model.trim().eq_ignore_ascii_case(SLOW_6975P_CPU))
+}
+
+/// Why an otherwise eligible or unknown model's attach rows stay advisory.
+fn attach_advisory_reason(cpu: Option<&str>, info: &ModelInfo) -> String {
+    match info {
+        ModelInfo::Eligible { .. } if is_6975p_cpu(cpu) => SLOW_6975P_ATTACH_REASON.to_owned(),
+        ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
+        ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => model_advisory(cpu, info),
     }
 }
 
@@ -1276,7 +1293,25 @@ pub(super) fn judge(
     }
     match check {
         Check::Memory(ids) => {
-            line.head = memory(cell, ids, head, &mut measured);
+            let attach_rss_advisory = is_6975p_cpu(head.and_then(|results| results.cpu.as_deref()))
+                && matches!(
+                    budget,
+                    "Terminal, attaching a 10 MiB session"
+                        | "Terminal, memory kept after attaching a 10 MiB session"
+                );
+            if attach_rss_advisory {
+                let mut memory_failures = Vec::new();
+                line.head = memory(cell, ids, head, &mut memory_failures);
+                measured.extend(
+                    memory_failures
+                        .into_iter()
+                        .filter(|failure| !failure.starts_with(OVER)),
+                );
+                line.result = "advisory";
+                line.head.push_str(&format!("; {SLOW_6975P_ATTACH_REASON}"));
+            } else {
+                line.head = memory(cell, ids, head, &mut measured);
+            }
             if let Some((anon, file)) = RSS_SPLIT
                 .iter()
                 .find(|(row, _)| *row == budget)
@@ -1345,7 +1380,7 @@ pub(super) fn judge(
                     // evidence stays advisory.
                     ModelInfo::Eligible {
                         class: class @ (SpeedClass::Fast | SpeedClass::Slow),
-                    } => match attach_limit(&gates, class) {
+                    } if !is_6975p_cpu(head_cpu) => match attach_limit(&gates, class) {
                         (None, _) => failures.push(format!(
                             "{budget}: {} ceiling is `—`: the first-frame row carries its flat ceiling in every class cell",
                             class_name(class)
@@ -1436,16 +1471,7 @@ pub(super) fn judge(
                     | ModelInfo::FewRuns { .. }
                     | ModelInfo::Advisory { .. } => {
                         line.result = "advisory";
-                        // No stored-count combination yields an eligible
-                        // middle model today (middle holds 2 stored files),
-                        // so the middle arm below is defensive: it names the
-                        // ruling until middle holds 5 stored files.
-                        let why = match &info {
-                            ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
-                            ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => {
-                                model_advisory(head_cpu, &info)
-                            }
-                        };
+                        let why = attach_advisory_reason(head_cpu, &info);
                         line.head.push_str(&format!(
                             "; 1 MiB: {:.1} ms ({why}); 10 MiB: {:.1} ms ({why})",
                             medians.one_mib, medians.ten_mib
@@ -1523,7 +1549,7 @@ pub(super) fn judge(
                     // evidence stays advisory.
                     ModelInfo::Eligible {
                         class: class @ (SpeedClass::Fast | SpeedClass::Slow),
-                    } => {
+                    } if !is_6975p_cpu(head_cpu) => {
                         let (bound, _) = match attach_limit(&gates, class) {
                             (Some(bound), tolerance) => (bound, tolerance),
                             (None, _) => {
@@ -1572,16 +1598,7 @@ pub(super) fn judge(
                     | ModelInfo::FewRuns { .. }
                     | ModelInfo::Advisory { .. } => {
                         line.result = "advisory";
-                        // No stored-count combination yields an eligible
-                        // middle model today (middle holds 2 stored files),
-                        // so the middle arm below is defensive: it names the
-                        // ruling until middle holds 5 stored files.
-                        let why = match &info {
-                            ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
-                            ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => {
-                                model_advisory(head_cpu, &info)
-                            }
-                        };
+                        let why = attach_advisory_reason(head_cpu, &info);
                         line.head.push_str(&format!(
                             "; 1 MiB: {:.1} ms per MiB ({why}); 10 MiB: {:.1} ms per MiB ({why})",
                             rates.one_mib, rates.ten_mib

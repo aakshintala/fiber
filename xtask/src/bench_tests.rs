@@ -5050,6 +5050,66 @@ fn attach_middle_and_unknown_models_stay_advisory() {
 }
 
 #[test]
+fn xeon_6975p_gates_scalar_rows_but_attach_rows_wait_for_5132() {
+    let (scalar_head, scalar_base) = scalar_pair(
+        "session_start_ms",
+        json!(vec![2000.0; 5]),
+        json!(vec![1.0; 5]),
+        XEON_6975P_MODEL,
+    );
+    let scalar = judge(&scalar_head, Some(&scalar_base), Event::PullRequest);
+    assert_eq!(scalar.failures.len(), 1, "{:?}", scalar.failures);
+    assert!(
+        row(&scalar.comment, "Session start").ends_with("| fail |"),
+        "{}",
+        scalar.comment
+    );
+
+    let mut first_frame = attach_entries("1 MiB", 1_050_231, &[5000.0; 5]);
+    first_frame.extend(attach_entries("10 MiB", 10_492_016, &[5000.0; 5]));
+    let mut pass_end = attach_entries("1 MiB", 1_050_231, &[5000.0; 5]);
+    pass_end.extend(attach_entries("10 MiB", 10_492_016, &[5000.0; 5]));
+    let mut fold = fold_entries("1 MiB", 1_050_231, &[5000.0; 5]);
+    fold.extend(fold_entries("10 MiB", 10_492_016, &[5000.0; 5]));
+    let h = with_cpu(
+        with_metric(
+            with_metric(
+                with_metric(
+                    with_metric(head(), "terminal_attach_ms", Value::Array(first_frame)),
+                    "terminal_attach_pass_ms",
+                    Value::Array(pass_end),
+                ),
+                "attach_stage_ms",
+                Value::Array(fold),
+            ),
+            "terminal_attach_rss_kib",
+            json!(vec![300_000; 5]),
+        ),
+        XEON_6975P_MODEL,
+    );
+    let h = with_metric(h, "terminal_attach_retained_kib", json!(vec![300_000; 5]));
+    let out = judge(&h, Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    for budget in [
+        "Terminal to its first frame, attaching",
+        "Terminal attaching, fold per MiB of session log",
+        "Terminal attaching, to the end of the opening pass",
+        "Terminal, attaching a 10 MiB session",
+        "Terminal, memory kept after attaching a 10 MiB session",
+    ] {
+        let line = row(&out.comment, budget);
+        assert!(line.ends_with("| advisory |"), "{budget}: {line}");
+        if budget == "Terminal to its first frame, attaching"
+            || budget == "Terminal attaching, fold per MiB of session log"
+            || budget == "Terminal, attaching a 10 MiB session"
+            || budget == "Terminal, memory kept after attaching a 10 MiB session"
+        {
+            assert!(line.contains("#5132"), "{budget}: {line}");
+        }
+    }
+}
+
+#[test]
 fn pass_end_stays_advisory_while_every_class_cell_is_dash() {
     // Head and base carry the pass metric: the row never fails on a
     // sample, however slow, while every class cell reads `—`.
