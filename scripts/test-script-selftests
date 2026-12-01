@@ -6,6 +6,7 @@ for test_name in \
   look-diff \
   flaky-tests \
   check-rules-by-path \
+  check-session-ancestor \
   flake-report \
   retry-filter \
   stress-plan \

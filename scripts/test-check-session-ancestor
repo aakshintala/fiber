@@ -1,0 +1,162 @@
+#!/bin/bash
+# Exercises the session-ancestor refusal and its gate-scope boundaries.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+check_script=${1:-"$top/scripts/check"}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail() { echo "test-check-session-ancestor: $1" >&2; exit 1; }
+
+# Bash interprets the fixture; the Python launcher controls argv[0] while the
+# fixture name supplies argv[1].
+for name in session keeper ordinary-parent; do
+  cat >"$work/$name" <<'SH'
+printf '%s\n' "$$" >"$FAKE_PID_FILE"
+/bin/bash "$CHECK_SCRIPT" "$@"
+SH
+done
+
+# Keep selection cheap while allowing the real helper build and process walk.
+cargo() {
+  printf '%s\n' "$*" >>"$CARGO_TRACE"
+  if [[ "$*" == "build -q -p contract --example session-ancestor-check --message-format=json" ]]; then
+    if [[ "${OMIT_HELPER_ARTIFACT-}" = 1 ]]; then return 0; fi
+    command cargo "$@"
+  elif [[ "$*" == "xtask select"* ]]; then
+    printf '%s\n' \
+      'mode=docs' \
+      'packages=' \
+      'package_specs=' \
+      'library_specs=' \
+      'extension_packages='
+  else
+    command cargo "$@"
+  fi
+}
+
+# The fixture starts outside the worktree, so root discovery points back to
+# the checkout running the self-test.
+git() {
+  if [[ "$*" = "rev-parse --show-toplevel" ]]; then
+    printf '%s\n' "$GIT_TOP"
+    return 0
+  fi
+  command git "$@"
+}
+export -f cargo git
+
+run_parent() {
+  local argv0=$1 fixture=$2 output=$3; shift 3
+  local code
+  rm -f "$FAKE_PID_FILE"
+  : >"$CARGO_TRACE"
+  code=$(python3 - "$work" "$argv0" "$fixture" "$output" "$@" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+
+work, argv0, fixture, output, *args = sys.argv[1:]
+command = [argv0, fixture, *args]
+process = subprocess.Popen(
+    command,
+    cwd=work,
+    executable="/bin/bash",
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    start_new_session=True,
+)
+try:
+    output_bytes, _ = process.communicate(timeout=300)
+except subprocess.TimeoutExpired:
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    output_bytes, _ = process.communicate()
+    output_bytes += b"\ntest-check-session-ancestor: fake gate timed out\n"
+    exit_code = 124
+else:
+    exit_code = process.returncode
+with open(output, "wb") as log:
+    log.write(output_bytes)
+print(exit_code)
+PY
+)
+  printf '%s\n' "$code"
+}
+
+check_refusal() {
+  local label=$1 argv0=$2 fixture=$3
+  local code pid expected
+  shift 3
+  code=$(run_parent "$argv0" "$fixture" "$work/$label.out" "$@")
+  if [ "$code" -eq 0 ]; then
+    cat "$work/$label.out" >&2
+    fail "$label ancestor was not refused"
+  fi
+  IFS= read -r pid <"$FAKE_PID_FILE"
+  expected="scripts/check: refusing to run under a Fiber session (pid $pid): a gate here is invalid (RULING-4954-51); hand the gate to flywheel or the job-end gate"
+  grep -Fqx "$expected" "$work/$label.out" || {
+    echo "expected: $expected" >&2
+    echo "actual:" >&2
+    cat "$work/$label.out" >&2
+    fail "$label refusal line differed"
+  }
+  grep -q '^xtask select' "$CARGO_TRACE" && fail "$label reached test selection before refusing"
+  grep -Eq '(^| )(clippy|nextest)( |$)|build .* -p (fakes|main)( |$)' "$CARGO_TRACE" &&
+    fail "$label started a test build before refusing"
+  grep -Fqx 'build -q -p contract --example session-ancestor-check --message-format=json' "$CARGO_TRACE" ||
+    fail "$label did not use the Fiber ancestry helper"
+}
+
+export CHECK_SCRIPT="$check_script"
+export GIT_TOP="$top"
+export FAKE_PID_FILE="$work/fake.pid"
+export CARGO_TRACE="$work/cargo.calls"
+
+# The full gate and platform-only gate both refuse before selection or tests.
+check_refusal platform fiber session --platform-only
+check_refusal full fiber session
+grep -F 'scripts/check: refusing to run under a Fiber session' "$work/full.out"
+
+# The keeper executable is a session process even without a `fiber session`
+# subcommand in argv.
+check_refusal keeper fiber-keeper keeper
+
+# A successful build without the expected artifact fails closed.
+export OMIT_HELPER_ARTIFACT=1
+code=$(run_parent fiber session "$work/missing-helper.out" --platform-only)
+unset OMIT_HELPER_ARTIFACT
+[ "$code" -ne 0 ] || fail "missing helper executable passed"
+grep -Fqx 'scripts/check: could not find the session-ancestor helper executable' "$work/missing-helper.out" ||
+  fail "missing helper executable was not reported"
+grep -q '^xtask select' "$CARGO_TRACE" && fail "missing helper reached test selection"
+
+# A normal parent reaches the platform gate and passes its empty selection.
+code=$(run_parent ordinary-parent ordinary-parent "$work/ordinary.out" --platform-only)
+[ "$code" -eq 0 ] || { cat "$work/ordinary.out" >&2; fail "ordinary parent exited $code"; }
+grep -Fqx 'scripts/check: PASS' "$work/ordinary.out" || fail "ordinary parent did not pass"
+if grep -Fq 'scripts/check: refusing to run under a Fiber session' "$work/ordinary.out"; then
+  fail "ordinary parent was refused"
+fi
+
+# A rules-by-path run under the same fake session reaches its existing docs
+# path without building or invoking the ancestry helper.
+code=$(run_parent fiber session "$work/rules.out" --rules-by-path --base HEAD)
+[ "$code" -eq 0 ] || { cat "$work/rules.out" >&2; fail "rules-by-path exited $code"; }
+grep -Fqx '== docs check' "$work/rules.out" || fail "rules-by-path did not reach its existing path"
+grep -Fqx 'scripts/check: PASS' "$work/rules.out" || fail "rules-by-path did not pass"
+[ "$(grep -c '^build -q -p contract --example session-ancestor-check --message-format=json$' "$CARGO_TRACE" || true)" -eq 0 ] ||
+  fail "rules-by-path built the ancestry helper"
+
+# shared-only currently has no nextest branch, so it skips the check.
+: >"$CARGO_TRACE"
+code=$(run_parent fiber session "$work/shared.out" --shared-only)
+[ "$code" -eq 0 ] || { cat "$work/shared.out" >&2; fail "shared-only exited $code"; }
+grep -Fqx 'scripts/check: PASS' "$work/shared.out" || fail "shared-only did not pass"
+[ "$(grep -c '^build -q -p contract --example session-ancestor-check --message-format=json$' "$CARGO_TRACE" || true)" -eq 0 ] ||
+  fail "shared-only checked ancestry despite running no nextest"
+
+echo "test-check-session-ancestor: ok"
