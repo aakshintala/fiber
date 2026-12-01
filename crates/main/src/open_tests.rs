@@ -159,9 +159,15 @@ fn resolve_project_sessions_accepts_a_deleted_workspace_from_its_stored_project(
     std::fs::remove_dir_all(&workspace).unwrap();
     let in_project = in_project(&project, &worktree::project);
 
-    assert!(!in_project(workspace.to_str().unwrap()));
+    assert!(in_project(workspace.to_str().unwrap()));
     assert_eq!(
         resolve_project_sessions(home.path(), &project, "s_deleted", &in_project)
+            .unwrap()
+            .0,
+        "s_deleted"
+    );
+    assert_eq!(
+        select_latest_project(home.path(), &project, &in_project)
             .unwrap()
             .0,
         "s_deleted"

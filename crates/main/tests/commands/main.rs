@@ -72,7 +72,7 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
     std::fs::remove_dir_all(&workspace).unwrap();
 
     let mut run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);
-    let refusal_text = run.wait_screen("the hub's missing-workspace refusal", |grid| {
+    run.wait_screen("the hub's missing-workspace refusal", |grid| {
         let text = grid
             .contents
             .split_whitespace()
@@ -80,7 +80,6 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
             .join(" ");
         text.contains(&format!("`{}` no longer exists", workspace.display()))
     });
-    let _ = refusal_text;
     run.ready();
     run.write(b"\x03\x03\r");
     run.wait_screen("the restored primary screen", |grid| {
@@ -88,6 +87,49 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
     });
     let exited = run.wait();
     assert_eq!(exited.status.code(), Some(0));
+}
+
+#[test]
+fn ask_resume_deleted_workspace_exits_nonzero_with_missing_workspace_error() {
+    let setup = support::Setup::new();
+    let server = fakes::ProviderServer::start([support::hello()]).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
+    );
+
+    let repository = setup.workspace();
+    support::git(setup.deadline, &repository, &["init", "--quiet"]);
+    let workspace = repository.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let mut ask = setup.fiber(&["ask", "one"]);
+    ask.current_dir(&workspace);
+    let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
+    assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
+    let session = String::from_utf8(started.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    std::fs::remove_dir_all(&workspace).unwrap();
+
+    let mut resume = setup.fiber(&["ask", "--resume", &session, "two"]);
+    resume.current_dir(&repository);
+    let refused = support::run_to_exit(setup.deadline, "fiber ask --resume", resume);
+    assert_eq!(refused.status.code(), Some(1), "{:?}", refused.stderr);
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains(&format!(
+            "{}: No such file or directory",
+            workspace.display()
+        )),
+        "{:?}",
+        refused.stderr
+    );
 }
 
 #[test]

@@ -328,7 +328,9 @@ pub(crate) fn in_project<'a>(
             return *accepted;
         }
         let path = Path::new(workspace);
-        let accepted = identity(path) == project;
+        let accepted = path
+            .ancestors()
+            .any(|ancestor| identity(ancestor) == project);
         seen.borrow_mut().insert(workspace.to_owned(), accepted);
         accepted
     }
