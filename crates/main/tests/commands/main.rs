@@ -43,7 +43,6 @@ mod tui_startup_failure;
 mod update;
 
 #[test]
-#[allow(clippy::expect_used)]
 fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
     let setup = support::Setup::new();
     let server = fakes::ProviderServer::start([support::hello()]).unwrap();
@@ -67,7 +66,8 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find(|line| line["kind"] == "session_started")
         .and_then(|line| line["session_id"].as_str().map(str::to_owned))
-        .expect("fiber ask emitted its session id");
+        .unwrap_or_default();
+    assert!(!session.is_empty(), "fiber ask emitted its session id");
     let workspace = std::fs::canonicalize(&workspace).unwrap();
     std::fs::remove_dir_all(&workspace).unwrap();
 
@@ -91,9 +91,14 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
 }
 
 #[test]
-#[allow(clippy::expect_used)]
 fn resume_plain_directory_session_from_another_directory_says_no_session() {
     let setup = support::Setup::new();
+    let server = fakes::ProviderServer::start([support::hello()]).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
+    );
     let repository = setup.workspace();
     support::git(setup.deadline, &repository, &["init", "--quiet"]);
     let workspace = repository.join("workspace");
@@ -108,7 +113,8 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find(|line| line["kind"] == "session_started")
         .and_then(|line| line["session_id"].as_str().map(str::to_owned))
-        .expect("fiber ask emitted its session id");
+        .unwrap_or_default();
+    assert!(!session.is_empty(), "fiber ask emitted its session id");
 
     let other = repository.join("other");
     std::fs::create_dir_all(&other).unwrap();
@@ -117,5 +123,5 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
     resume.current_dir(&other);
     let refused = support::run_to_exit(setup.deadline, "fiber resume", resume);
     assert_ne!(refused.status.code(), Some(0), "{:?}", refused.stdout);
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("no session"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("No session"));
 }
