@@ -37,6 +37,9 @@ pub(crate) struct TabCell {
 
 /// The greedy tab rows at `inner` columns wide. Tabs break only between
 /// labels; an individually wider tab takes its own row.
+// debt: a tab wider than `inner` is cut mid-tab by the overlay's `cut_spans`;
+// scope the "no tab is cut across its width" sentence or clip whole tabs once
+// overlays under 29 columns wide are in scope.
 pub(crate) fn tab_layout(inner: u16) -> Vec<Vec<TabCell>> {
     let mut rows = vec![Vec::new()];
     let mut used = 0u16;
