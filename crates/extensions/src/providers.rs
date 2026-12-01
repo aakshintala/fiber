@@ -29,6 +29,25 @@ pub use placeholders::{Unconfigured, UnconfiguredModel};
 pub use scripted::START_ONLY;
 pub use suggest::{closest_refs, distance, roles_line};
 
+/// One provider-discovery notice, with the rejected model ID when validation
+/// left a model out. Other notices have no rejected model ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderDiscoveryNotice {
+    /// The notice consumers already receive from provider discovery.
+    pub notice: Notice,
+    /// The model ID rejected by validation, independent of the message text.
+    pub rejected_model_id: Option<String>,
+}
+
+impl ProviderDiscoveryNotice {
+    fn without_model(notice: Notice) -> Self {
+        Self {
+            notice,
+            rejected_model_id: None,
+        }
+    }
+}
+
 /// One model a placeholder fill left out: its per-model notice, and, for a
 /// placeholder with no value, its group of one.
 struct LeftOut {
@@ -168,22 +187,38 @@ pub fn leave_out_invalid(
     extension: &str,
     models: &mut Vec<ModelData>,
 ) -> Vec<Notice> {
+    leave_out_invalid_detailed(provider, extension, models)
+        .into_iter()
+        .map(|discovery| discovery.notice)
+        .collect()
+}
+
+fn leave_out_invalid_detailed(
+    provider: &str,
+    extension: &str,
+    models: &mut Vec<ModelData>,
+) -> Vec<ProviderDiscoveryNotice> {
     let mut notices = Vec::new();
     let mut kept = Vec::new();
     for model in models.drain(..) {
+        let model_id = model.id.clone();
+        let rejection = |message| ProviderDiscoveryNotice {
+            notice: Notice {
+                code: ErrorCode::ModelInvalid,
+                message,
+                extension: Some(extension.to_owned()),
+            },
+            rejected_model_id: Some(model_id.clone()),
+        };
         let mut invalid = false;
         if let Some(kind) = model.web_search.as_deref()
             && !model.protocol.reads_web_search(kind)
         {
-            notices.push(Notice {
-                code: ErrorCode::ModelInvalid,
-                message: format!(
-                    "The model `{provider}/{}` names `{kind}` as its `web_search` type, \
-                     which its protocol does not read.",
-                    model.id
-                ),
-                extension: Some(extension.to_owned()),
-            });
+            notices.push(rejection(format!(
+                "The model `{provider}/{}` names `{kind}` as its `web_search` type, \
+                 which its protocol does not read.",
+                model.id
+            )));
             invalid = true;
         }
         let reserved: Vec<&str> = model
@@ -209,36 +244,24 @@ pub fn leave_out_invalid(
                  {noun} Fiber builds itself.",
                 model.id
             );
-            notices.push(Notice {
-                code: ErrorCode::ModelInvalid,
-                message,
-                extension: Some(extension.to_owned()),
-            });
+            notices.push(rejection(message));
             invalid = true;
         }
         if let Some(default) = model.thinking_default
             && !model.thinking_levels.contains(&default)
         {
-            notices.push(Notice {
-                code: ErrorCode::ModelInvalid,
-                message: format!(
-                    "The model `{provider}/{}` names `{default}` as its `thinking_default`, \
-                     which is not among its `thinking_levels`.",
-                    model.id
-                ),
-                extension: Some(extension.to_owned()),
-            });
+            notices.push(rejection(format!(
+                "The model `{provider}/{}` names `{default}` as its `thinking_default`, \
+                 which is not among its `thinking_levels`.",
+                model.id
+            )));
             invalid = true;
         }
         if model.context_window.is_none_or(|window| window == 0) {
-            notices.push(Notice {
-                code: ErrorCode::ModelInvalid,
-                message: format!(
-                    "The model `{provider}/{}` declares no `context_window`.",
-                    model.id
-                ),
-                extension: Some(extension.to_owned()),
-            });
+            notices.push(rejection(format!(
+                "The model `{provider}/{}` declares no `context_window`.",
+                model.id
+            )));
             invalid = true;
         }
         if !invalid {
@@ -658,6 +681,19 @@ impl Providers {
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
     ) -> Vec<Notice> {
+        self.admit_detailed(provider, extension, models, catalog)
+            .into_iter()
+            .map(|discovery| discovery.notice)
+            .collect()
+    }
+
+    fn admit_detailed(
+        &self,
+        provider: &str,
+        extension: &str,
+        models: &mut Vec<ModelData>,
+        catalog: Option<(&Path, PathBuf, bool)>,
+    ) -> Vec<ProviderDiscoveryNotice> {
         if let Some((home, extension_dir, enabled)) = catalog {
             *models = crate::models_dev::merge_admission(
                 home,
@@ -667,17 +703,22 @@ impl Providers {
                 enabled,
             );
         }
-        let mut notices = leave_out_omitted(provider, extension, models);
-        notices.extend(leave_out_invalid(provider, extension, models));
+        let mut notices: Vec<_> = leave_out_omitted(provider, extension, models)
+            .into_iter()
+            .map(ProviderDiscoveryNotice::without_model)
+            .collect();
+        notices.extend(leave_out_invalid_detailed(provider, extension, models));
         let empty = Vec::new();
         let listed = self
             .declared
             .get(extension)
             .and_then(|entries| entries.get(provider))
             .unwrap_or(&empty);
-        notices.extend(declared::leave_out_unlisted(
-            provider, extension, listed, models,
-        ));
+        notices.extend(
+            declared::leave_out_unlisted(provider, extension, listed, models)
+                .into_iter()
+                .map(ProviderDiscoveryNotice::without_model),
+        );
         notices
     }
 
@@ -710,14 +751,18 @@ impl Providers {
         }
         let mut notices = Vec::new();
         for (extension, provider) in extensions.lua_providers() {
-            notices.extend(self.add_lua_inner(
-                extension,
-                provider,
-                config,
-                run,
-                env,
-                Some(extensions.home()),
-            ));
+            notices.extend(
+                self.add_lua_inner(
+                    extension,
+                    provider,
+                    config,
+                    run,
+                    env,
+                    Some(extensions.home()),
+                )
+                .into_iter()
+                .map(|discovery| discovery.notice),
+            );
         }
         notices
     }
@@ -819,6 +864,22 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<Notice> {
+        self.add_lua_detailed(extension, provider, config, run, env)
+            .into_iter()
+            .map(|discovery| discovery.notice)
+            .collect()
+    }
+
+    /// Adds provider models as [`Providers::add_lua`], returning each notice
+    /// with a typed rejected model ID when validation left one out.
+    pub fn add_lua_detailed(
+        &mut self,
+        extension: &str,
+        provider: &Arc<LuaProvider>,
+        config: &Config,
+        run: config::Runner<'_>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Vec<ProviderDiscoveryNotice> {
         self.add_lua_inner(extension, provider, config, run, env, None)
     }
 
@@ -830,7 +891,7 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
         home: Option<&Path>,
-    ) -> Vec<Notice> {
+    ) -> Vec<ProviderDiscoveryNotice> {
         let name = provider.name().to_owned();
         if name == scripted::SCRIPTED {
             // An undeclared `scripted` fails as undeclared; a declared one
@@ -844,13 +905,15 @@ impl Providers {
                     extension: extension.to_owned(),
                     provider: name.clone(),
                 };
-                return vec![Notice {
+                return vec![ProviderDiscoveryNotice::without_model(Notice {
                     code: ErrorCode::ExtensionFailed,
                     message: error.to_string(),
                     extension: Some(extension.to_owned()),
-                }];
+                })];
             }
-            return vec![reserved_scripted(extension)];
+            return vec![ProviderDiscoveryNotice::without_model(reserved_scripted(
+                extension,
+            ))];
         }
         self.lua.insert(name.clone(), Arc::clone(provider));
         // Registering through Lua is code in the loop: the provider
@@ -880,11 +943,11 @@ impl Providers {
                 // per-account host").
                 Ok(None) => return Vec::new(),
                 Err(error) => {
-                    return vec![Notice {
+                    return vec![ProviderDiscoveryNotice::without_model(Notice {
                         code: error.code(),
                         message: error.to_string(),
                         extension: Some(extension.to_owned()),
-                    }];
+                    })];
                 }
             }
         };
@@ -903,32 +966,36 @@ impl Providers {
                         provider: None,
                     },
                 });
-                return vec![Notice {
+                return vec![ProviderDiscoveryNotice::without_model(Notice {
                     code: e.code(),
                     message: e.to_string(),
                     extension: Some(extension.to_owned()),
-                }];
+                })];
             }
         };
         let catalog = home.and_then(|home| {
             self.extension_source_dir(extension)
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
-        let admitted = self.admit(&name, extension, &mut models, catalog);
-        let notices = self.filter_recorded(&name, admitted);
+        let admitted = self.admit_detailed(&name, extension, &mut models, catalog);
+        let notices = self.filter_recorded_detailed(&name, admitted);
         // The addenda resolve against the Lua extension's package
         // directory, replacing the data file's with the final models.
         let addenda = match read_addenda(provider.dir(), &models) {
             Ok(addenda) => addenda,
             Err(error) => {
-                return vec![Notice {
+                return vec![ProviderDiscoveryNotice::without_model(Notice {
                     code: ErrorCode::ExtensionFailed,
                     message: error.to_string(),
                     extension: Some(extension.to_owned()),
-                }];
+                })];
             }
         };
-        self.record_notices(&name, &notices);
+        let recorded: Vec<Notice> = notices
+            .iter()
+            .map(|discovery| discovery.notice.clone())
+            .collect();
+        self.record_notices(&name, &recorded);
         match self.by_name.get_mut(&name) {
             Some(data) => {
                 data.models = models;
@@ -1236,10 +1303,28 @@ impl Providers {
     /// provider. A repeated admission reports no new notices unless it has
     /// excess entries.
     fn filter_recorded(&self, name: &str, notices: Vec<Notice>) -> Vec<Notice> {
+        self.filter_recorded_detailed(
+            name,
+            notices
+                .into_iter()
+                .map(ProviderDiscoveryNotice::without_model)
+                .collect(),
+        )
+        .into_iter()
+        .map(|discovery| discovery.notice)
+        .collect()
+    }
+
+    fn filter_recorded_detailed(
+        &self,
+        name: &str,
+        notices: Vec<ProviderDiscoveryNotice>,
+    ) -> Vec<ProviderDiscoveryNotice> {
         let mut pending = self.reported_notices.get(name).cloned().unwrap_or_default();
         notices
             .into_iter()
-            .filter(|notice| {
+            .filter(|discovery| {
+                let notice = &discovery.notice;
                 if !is_reported(&notice.code) {
                     return true;
                 }
