@@ -158,8 +158,9 @@ fn check_writable(directory: &Path) -> Result<(), CliError> {
 /// release (or the running one when already newest), asks once over the
 /// combined member summaries, commits extensions and docs, renames the
 /// staged keeper before `fiber`, and restarts the hub with sessions kept.
-/// An already-newest run still updates extensions and installs a missing
-/// keeper; it stages docs only when `docs/` is missing.
+/// An already-newest run still updates extensions and installs or replaces
+/// `fiber-keeper` whenever the release archive carries it; it stages docs only
+/// when `docs/` is missing.
 #[allow(
     clippy::too_many_arguments,
     reason = "the run takes what main parsed plus the seams tests replace"

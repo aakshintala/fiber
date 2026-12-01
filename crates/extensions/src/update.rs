@@ -249,23 +249,34 @@ pub fn stage_update_observed<'c>(
     fs::create_dir(&binary_dir).map_err(io(&binary_dir))?;
     unpack_release_archive(&binary_archive, &binary_dir, &binary_file)?;
     let binary = binary_dir.join("fiber");
-    let keeper = binary_dir.join("fiber-keeper");
     if !binary.is_file() {
         return Err(Error::BadArchive {
             archive: binary_file.clone(),
             why: "holds no `fiber` binary".into(),
         });
     }
-    let keeper = match fs::symlink_metadata(&keeper) {
-        Ok(metadata) if metadata.file_type().is_file() => Some(keeper),
-        Ok(_) => {
+    let keeper = fs::read_dir(&binary_dir)
+        .map_err(io(&binary_dir))?
+        .map(|entry| entry.map_err(io(&binary_dir)))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .find(|entry| entry.file_name() == "fiber-keeper");
+    let keeper = match keeper {
+        None => None,
+        Some(entry)
+            if entry
+                .file_type()
+                .map_err(|error| io(&entry.path())(error))?
+                .is_file() =>
+        {
+            Some(entry.path())
+        }
+        Some(_) => {
             return Err(Error::BadArchive {
                 archive: binary_file.clone(),
                 why: "`fiber-keeper` is not a plain file".into(),
             });
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(io(&keeper)(error)),
     };
     let extensions_archive = fetch_verified_observed(&archives, EXTENSIONS, observe)?;
     let extensions_dir = scratch.path().join("extensions");

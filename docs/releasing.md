@@ -293,12 +293,12 @@ change and the extension summary `docs/extensions.md` describes, and asks once
 before step 4. Without a terminal it goes ahead.
 
 If the running version is already the newest, the extensions are updated,
-and the docs are installed if `docs/` is missing from Fiber home. A missing
-`fiber-keeper` is also installed when the release archive carries it. `fiber update`
-never installs an older version.
+and the docs are installed if `docs/` is missing from Fiber home. Fiber
+installs or replaces `fiber-keeper` whenever the release archive carries
+one. `fiber update` never installs an older version.
 
-`fiber update` also installs `fiber-keeper` beside `fiber` whenever the
-release archive carries it.
+`fiber update` also installs or replaces `fiber-keeper` whenever the release
+archive carries one.
 
 The binary it replaces is the one that is running. If Fiber cannot write to
 that binary's directory, such as `/usr/local/bin` owned by root, it stops with

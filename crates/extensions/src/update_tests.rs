@@ -1124,7 +1124,7 @@ fn binary_staging_failure_leaves_installed_state_and_staged_keeper_untouched() {
 }
 
 #[test]
-fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
+fn fiber_staging_failure_cleans_staged_keeper_and_versions_untouched() {
     let mut setup = Setup::new();
     setup.member("github.com/acme/widget", "1.0.0");
     setup.install("github.com/acme/widget");
@@ -1181,7 +1181,64 @@ fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
 }
 
 #[test]
-fn a_binary_archive_without_fiber_errors_before_any_rename() {
+fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
+    let mut setup = Setup::new();
+    setup.member("github.com/acme/widget", "1.0.0");
+    setup.install("github.com/acme/widget");
+    setup.release("github.com/acme/widget", "1.1.0");
+    setup.tag_release();
+    let before = setup.installed_state();
+    let bindir = setup.root.path().join("installed");
+    fs::create_dir(&bindir).unwrap();
+    let installed_fiber = bindir.join("fiber");
+    fs::write(&installed_fiber, b"old fiber").unwrap();
+    let installed_keeper = bindir.join("fiber-keeper");
+    fs::write(&installed_keeper, b"old keeper").unwrap();
+    let blocked_parent = setup.root.path().join("not-a-directory");
+    fs::write(&blocked_parent, b"not a directory").unwrap();
+    let blocked_keeper_destination = blocked_parent.join("fiber-keeper");
+    let server = serve_binary(
+        b"new fiber",
+        Some(b"new keeper"),
+        b"new docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        false,
+        BinaryDestinations {
+            fiber: Some(&installed_fiber),
+            keeper: Some(&blocked_keeper_destination),
+        },
+        &Observe {
+            debug: None,
+            clock: clock.as_ref(),
+        },
+    )
+    .unwrap();
+    let err = match staged.commit() {
+        Ok(_) => panic!("a keeper staging destination whose parent is not a directory fails"),
+        Err(err) => err,
+    };
+    assert!(
+        matches!(err, Error::Io { .. }),
+        "the failed staging is an I/O error: {err}"
+    );
+    assert_eq!(fs::read(&installed_fiber).unwrap(), b"old fiber");
+    assert_eq!(fs::read(&installed_keeper).unwrap(), b"old keeper");
+    assert_eq!(setup.installed_state(), before);
+}
+
+#[test]
+fn fiber_staging_failure_leaves_installed_fiber_and_versions_untouched() {
     let mut setup = Setup::new();
     setup.member("github.com/acme/widget", "1.0.0");
     setup.install("github.com/acme/widget");
