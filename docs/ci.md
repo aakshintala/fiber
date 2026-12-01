@@ -719,8 +719,7 @@ renamed in the new release fails it, because `unknown_lints` is denied
 ## The model catalog
 
 `.github/workflows/models-catalog.yml` runs `cargo xtask models-dev` every
-night at 03:00 UTC on `main` and opens a pull request when a committed model
-list changes
+night at 03:00 UTC on `main` and opens a pull request when a committed file changes
 (`docs/model-routing.md`, "What a provider extension declares"). It fetches
 models.dev's public catalog with no credential, and opens its pull request
 with the toolchain bump token so that CI runs ("Toolchain"). When an open
