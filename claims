@@ -765,3 +765,4 @@ crates/extensions/src/update_tests.rs:1206-1206	fiber-5232	plan	2026-12-01T17:50
 crates/extensions/src/update_tests.rs:1281-1281	fiber-5232	plan	2026-12-01T17:50:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
 docs/releasing.md:295-296	fiber-5232	plan	2026-12-01T17:50:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
 crates/main/tests/screens/terminal.rs	fiber-5265	plan	2026-12-01T17:59:54Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/src/resume.rs	fiber-5228	plan	2026-12-01T18:07:44Z	roundhouse-7010-plus-1:/home/aakshintala	5254
