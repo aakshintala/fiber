@@ -208,6 +208,15 @@ pub(crate) fn classify(files: &[String], members: &Members, listed: &[(&str, &st
     classify_with(files, members, listed, PACKAGE_READERS)
 }
 
+/// The derived rows as the `(path, crate)` slices `classify` takes: one
+/// borrow per row, in the set's sorted order. The `select` command and the
+/// selection tests share it instead of repeating the conversion.
+pub(crate) fn as_listed(rows: &BTreeSet<(String, String)>) -> Vec<(&str, &str)> {
+    rows.iter()
+        .map(|(path, krate)| (path.as_str(), krate.as_str()))
+        .collect()
+}
+
 /// The crates the derived mapping names for a changed compiled-in file.
 /// `narrow` keeps only rows whose path is a docs file or a crate owns
 /// (support files, crate assets, crate manifests), so a provider JSON or a

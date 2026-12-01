@@ -1120,12 +1120,11 @@ fn rules_selection_runs_docs_only_diffs_as_docs() {
     }
 }
 
-// The last-20-merged-PRs acceptance (#5135): each historical diff selects
-// the same crates through the derived mapping as through the hand-kept
-// rows it replaces. The row sets were proved identical during the change;
-// this pins the selections. `workspace_sources` reads the tree from the
-// workspace root rather than the working directory, so the test runs
-// under any runner. Each diff is `gh pr diff <n> --name-only` at the merge.
+// The last-20-merged-PRs acceptance (see #5135): each historical diff's
+// selection through the derived mapping. `HISTORICAL_ROWS` pins the rows
+// those diffs need, so the test compiles them in instead of reading the
+// tree (`docs/ci.md`, "Selection"). Each diff is `gh pr diff <n> --name-only`
+// at the merge.
 const HISTORICAL_DIFFS: &[(u32, &[&str])] = &[
     (
         5209,
@@ -1333,58 +1332,66 @@ const HISTORICAL_DIFFS: &[(u32, &[&str])] = &[
     ),
 ];
 
-/// Every Rust source in the workspace, read from the workspace root rather
-/// than the working directory, so the history test runs under any runner.
-fn workspace_sources(members: &Members, root: &str) -> Vec<crate::rules::RustFile> {
-    let mut args = vec![
-        "-C".to_owned(),
-        root.to_owned(),
-        "ls-files".to_owned(),
-        "--cached".to_owned(),
-        "--others".to_owned(),
-        "--exclude-standard".to_owned(),
-        "--".to_owned(),
-    ];
-    args.extend(members.values().map(|m| m.dir.clone()));
-    let output = std::process::Command::new("git")
-        .args(&args)
-        .output()
-        .expect("git ls-files lists the workspace");
-    assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("git output is utf-8");
-    let mut seen = std::collections::BTreeSet::new();
-    let mut files = Vec::new();
-    for path in stdout.lines().filter(|l| !l.is_empty()) {
-        if !seen.insert(path.to_owned()) {
-            continue;
-        }
-        let Some(krate) = crate::select::owner(path, members) else {
-            continue;
-        };
-        let disk = std::path::Path::new(root).join(path);
-        if !path.ends_with(".rs") || !disk.exists() {
-            continue;
-        }
-        let Some(member) = members.get(krate) else {
-            continue;
-        };
-        let rel = path
-            .get(member.dir.len() + 1..)
-            .unwrap_or_default()
-            .to_owned();
-        let source = std::fs::read_to_string(&disk).expect("source reads");
-        files.push(crate::rules::RustFile {
-            krate: krate.to_owned(),
-            path: path.to_owned(),
-            rel,
-            source,
-        });
-    }
-    files
+/// The rows of the derived mapping the historical diffs need: every
+/// `(path, crate)` row whose path one of those diffs touches, pinned as a
+/// fixture so the test compiles them in instead of reading the tree
+/// (`docs/ci.md`, "Selection"). The derivation itself is covered in
+/// `compiled_in_tests.rs`.
+const HISTORICAL_ROWS: &[(&str, &str)] = &[
+    (".github/workflows/ci.yml", "xtask"),
+    ("crates/loop/prompt/messages.md", "loop"),
+    ("docs/ci.md", "xtask"),
+    ("docs/performance.md", "xtask"),
+    ("docs/tools.md", "config"),
+    ("docs/tui.md", "contract"),
+    ("docs/tui.md", "extensions"),
+    ("docs/tui.md", "tui"),
+    ("providers/anthropic/providers/anthropic.json", "config"),
+    ("providers/anthropic/providers/anthropic.json", "extensions"),
+    ("providers/anthropic/providers/anthropic.json", "main"),
+    ("providers/anthropic/providers/anthropic.json", "xtask"),
+    ("providers/bedrock/providers/bedrock.json", "config"),
+    ("providers/bedrock/providers/bedrock.json", "extensions"),
+    ("providers/bedrock/providers/bedrock.json", "xtask"),
+    ("providers/databricks/thinking.lua", "main"),
+    ("providers/databricks/thinking.lua", "xtask"),
+    ("providers/gemini/providers/gemini.json", "config"),
+    ("providers/gemini/providers/gemini.json", "extensions"),
+    ("providers/gemini/providers/gemini.json", "main"),
+    ("providers/gemini/providers/gemini.json", "xtask"),
+    ("providers/openai/providers/openai.json", "config"),
+    ("providers/openai/providers/openai.json", "extensions"),
+    ("providers/openai/providers/openai.json", "main"),
+    ("providers/openai/providers/openai.json", "xtask"),
+    ("providers/opencode/providers/opencode-go.json", "config"),
+    (
+        "providers/opencode/providers/opencode-go.json",
+        "extensions",
+    ),
+    ("providers/opencode/providers/opencode-go.json", "main"),
+    ("providers/opencode/providers/opencode-go.json", "provider"),
+    ("providers/opencode/providers/opencode-go.json", "xtask"),
+    ("providers/opencode/providers/opencode-zen.json", "config"),
+    (
+        "providers/opencode/providers/opencode-zen.json",
+        "extensions",
+    ),
+    ("providers/opencode/providers/opencode-zen.json", "main"),
+    ("providers/opencode/providers/opencode-zen.json", "xtask"),
+    ("providers/vertex/providers/vertex.json", "config"),
+    ("providers/vertex/providers/vertex.json", "extensions"),
+    ("providers/vertex/providers/vertex.json", "xtask"),
+];
+
+/// `HISTORICAL_ROWS` as the owned set `super::as_listed` takes.
+fn historical_rows() -> std::collections::BTreeSet<(String, String)> {
+    HISTORICAL_ROWS
+        .iter()
+        .map(|(path, krate)| ((*path).to_owned(), (*krate).to_owned()))
+        .collect()
 }
 
-/// The selections the hand-kept mapping gave the historical diffs at
-/// #5135's base, captured while both mappings agreed row for row.
+/// The selections the derived mapping gives the historical diffs.
 fn historical_expectation(pr: u32, everything: &[String]) -> Selection {
     let crates = |names: &[&str]| Selection::Crates(strings(names));
     match pr {
@@ -1472,13 +1479,8 @@ fn historical_expectation(pr: u32, everything: &[String]) -> Selection {
 fn historical_diffs_select_as_before() {
     let (root, packages) = crate::packages().expect("cargo metadata lists the workspace");
     let members = crate::members_from(&root, &packages);
-    let sources = workspace_sources(&members, &root);
-    let rows = crate::select::compiled_in_rows(&sources, &members)
-        .expect("the tree resolves every include");
-    let listed: Vec<(&str, &str)> = rows
-        .iter()
-        .map(|(path, krate)| (path.as_str(), krate.as_str()))
-        .collect();
+    let rows = historical_rows();
+    let listed = super::as_listed(&rows);
     let everything: Vec<String> = members.keys().cloned().collect();
     for (pr, paths) in HISTORICAL_DIFFS {
         let files: Vec<String> = paths.iter().map(|s| (*s).to_owned()).collect();

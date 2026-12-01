@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::*;
 use crate::rules::RustFile;
 
-/// Compiled-in `docs/testing.md` for the selector's compiled-in list
+/// Compiled-in `docs/testing.md` for the source-derived mapping
 /// (`docs/ci.md`, "Selection"): kept as `include_str!` so the check sees it.
-#[allow(dead_code, reason = "compiled-in list needs the include, not a read")]
+#[allow(dead_code, reason = "derived mapping needs the include, not a read")]
 const DOCS_TESTING: &str = include_str!("../../docs/testing.md");
 
 fn file(path: &str, rel: &str, source: &str) -> RustFile {

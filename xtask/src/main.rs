@@ -207,10 +207,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             let sources = rust_files(&members)?;
             let rows = select::compiled_in_rows(&sources, &members)
                 .map_err(|failures| failures.join("\n"))?;
-            let listed: Vec<(&str, &str)> = rows
-                .iter()
-                .map(|(path, krate)| (path.as_str(), krate.as_str()))
-                .collect();
+            let listed = select::as_listed(&rows);
             let selection = if rules {
                 select::rules_selection(&changed, &members, &listed)
             } else {
