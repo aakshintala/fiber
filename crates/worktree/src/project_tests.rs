@@ -66,8 +66,12 @@ fn project_ignores_a_hostile_git_environment() {
             let repo = temp.path().join("repo");
             fs::create_dir_all(repo.join("docs")).unwrap();
             git(&repo, &["init", "--quiet"]);
-            // ruling: #5187 — a symlinked `.git` declines the direct reader,
-            // so the fallback `rev-parse` must see past the hostile env.
+            // Ruling (review #5247): ticket #5187 — "Where the direct read
+            // can't decide, such as a symlink, a pointer that is too long,
+            // or a bare repository, fall back to today's `git rev-parse`."
+            // A plain `.git` resolves directly and never consults the
+            // environment, so the hostile fixture must be a symlinked
+            // `.git` for this test to exercise the scrubbed fallback.
             let actual_git_dir = repo.join("git-metadata");
             fs::rename(repo.join(".git"), &actual_git_dir).unwrap();
             symlink("git-metadata", repo.join(".git")).unwrap();
@@ -127,8 +131,11 @@ fn discovery_runs_git_with_the_scrubbed_environment() {
             let temp = fakes::TempDir::new("worktree-project");
             let repo = temp.path().join("repo");
             fs::create_dir_all(&repo).unwrap();
-            // ruling: #5187 — a bare repository declines the direct reader,
-            // so discovery spawns `git` and the stub can pin its scrubbed env.
+            // Ruling (review #5247): ticket #5187 — "a bare repository ...
+            // fall back to today's `git rev-parse`." A plain repository
+            // resolves directly and spawns no `git`, so the stub would log
+            // nothing; the bare fixture forces the fallback whose scrubbed
+            // environment the stub pins.
             git(&repo, &["init", "--bare", "--quiet"]);
             let decoy = temp.path().join("decoy");
             fs::create_dir_all(&decoy).unwrap();
