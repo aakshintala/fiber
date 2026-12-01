@@ -501,12 +501,6 @@ crates/main/tests/hub_daemon/keeper.rs	fiber-5147	plan	2026-12-01T07:14:39Z	roun
 providers/muse/providers/muse.lua	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/muse/providers/muse.json	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/bench/judge.rs	fiber-5127	plan	2026-12-01T08:34:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
-docs/ci.md:84-85	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
-docs/workflow.md:90-90	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
-scripts/check:49-50	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
-scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
-scripts/test-script-selftests:8-9	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
 crates/extensions/src/update.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/update_tests.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/lib.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -578,3 +572,9 @@ crates/loop/src/prompt_tests.rs	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/permissions.md	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/errors.md	fiber-5178	plan	2026-12-01T10:49:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T11:12:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+docs/ci.md:84-85	fiber-5220	plan	2026-12-01T11:12:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+docs/workflow.md:90-90	fiber-5220	plan	2026-12-01T11:12:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+scripts/check:49-50	fiber-5220	plan	2026-12-01T11:12:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T11:12:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+scripts/test-script-selftests:8-9	fiber-5220	plan	2026-12-01T11:12:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
