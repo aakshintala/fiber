@@ -579,3 +579,5 @@ crates/extensions/src/release_tests.rs:795-796	fiber-5178	plan	2026-12-01T11:15:
 crates/main/tests/commands/update.rs:397-398	fiber-5178	plan	2026-12-01T11:15:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
 docs/errors.md:112-113	fiber-5178	plan	2026-12-01T11:15:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
 docs/errors.md:383-383	fiber-5178	plan	2026-12-01T11:15:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
+crates/support/src/git.rs	fiber-5187	plan	2026-12-01T11:16:33Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/support/src/git_tests.rs	fiber-5187	plan	2026-12-01T11:16:33Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
