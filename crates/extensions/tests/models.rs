@@ -2437,8 +2437,13 @@ fn add_lua_detailed_carries_the_rejected_model_id() {
     let lua = lua_acme(
         &setup,
         "ext",
-        "{{id = \"bad\", protocol = \"openai-responses\", \\
-         base_url = \"http://127.0.0.1:1/v1\"}}",
+        &[
+            "{ { id = \"ok\", protocol = \"openai-responses\", \\
+             base_url = \"http://127.0.0.1:1/v1\", context_window = 1000 }, ",
+            "{ id = \"bad\", protocol = \"openai-responses\", \\
+             base_url = \"http://127.0.0.1:1/v1\", context_window = 1000, extra_body = { tools = 1 } } }",
+        ]
+        .concat(),
     );
     let notices = providers.add_lua_detailed(
         "acme-ext",
@@ -2447,6 +2452,11 @@ fn add_lua_detailed_carries_the_rejected_model_id() {
         &fakes::children::grouped_output,
         &|_| None,
     );
+    assert!(providers.resolve("acme/ok").is_ok());
+    assert!(matches!(
+        providers.resolve("acme/bad").unwrap_err(),
+        Error::UnknownModel { .. }
+    ));
     let rejected: Vec<_> = notices
         .iter()
         .filter_map(|discovery| discovery.rejected_model_id.as_deref())
