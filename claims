@@ -322,3 +322,4 @@ providers/muse/providers/muse.lua	fiber-5179	plan	2026-12-01T04:20:21Z	Amoghs-Ma
 providers/muse/providers/muse.json	fiber-5179	plan	2026-12-01T04:20:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/muse/tests	fiber-5179	plan	2026-12-01T04:20:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/config/src/home.rs	fiber-5169	plan	2026-12-01T04:24:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5199
+docs/model-routing.md	fiber-5179	plan	2026-12-01T04:27:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
