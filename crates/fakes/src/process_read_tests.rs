@@ -62,14 +62,14 @@ fn scripted_reads_return_configured_values_and_default_the_current_uid_to_zero()
         Ok(vec![b"/path/to/program".to_vec(), b"arg".to_vec()])
     );
     assert_eq!(
-        ProcessReadScript::Scripted(Box::new(ScriptedReads::default())).current_euid(),
+        ProcessReadScript::Scripted(Box::default()).current_euid(),
         Ok(EffectiveUid(0))
     );
 }
 
 #[test]
 fn missing_scripted_entries_name_the_pid_and_read() {
-    let reader = ProcessReadScript::Scripted(Box::new(ScriptedReads::default()));
+    let reader = ProcessReadScript::Scripted(Box::default());
 
     assert_eq!(
         reader.euid(PID),
