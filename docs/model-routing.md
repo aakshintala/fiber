@@ -940,9 +940,9 @@ with the person's credential, except OpenRouter, whose models endpoint needs no
 key: `anthropic`, `openai`, `gemini`, `codex`, `muse` and `databricks` use the
 person's credential; `openrouter` sends none, avoiding needless credential
 exposure. It keeps the models that output text and call tools, judged by the
-vendor's fields where it has them and by models.dev otherwise. Muse's list
-leaves out the three known non-chat model ids: `muse-voice-transcribe-1.0`,
-`muse-image-1.0` and `sam-3.1`.
+vendor's fields where it has them and by models.dev otherwise. For Muse, the
+`models()` list leaves out these three known non-chat model ids:
+`muse-voice-transcribe-1.0`, `muse-image-1.0` and `sam-3.1`.
 A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).

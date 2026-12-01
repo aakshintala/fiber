@@ -365,7 +365,8 @@ fn muse_models_callback_excludes_non_chat_models() {
     )
     .unwrap();
     let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
-    // The Muse list follows `docs/model-routing.md`, "Which models exist, and what Fiber knows about them".
+    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse;
+    // this pins the resulting chat-model ids and their vendor-list order.
     assert_eq!(
         ids,
         [
