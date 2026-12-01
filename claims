@@ -633,3 +633,8 @@ crates/extensions/tests/models.rs:705-706	fiber-5170	plan	2026-12-01T14:32:55Z	r
 crates/extensions/tests/models.rs:4514-4515	fiber-5170	plan	2026-12-01T14:32:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5170	
 crates/main/tests/screens/terminal.rs:25-26	fiber-5175	plan	2026-12-01T14:36:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5175	
 crates/main/tests/screens/terminal.rs:2179-2180	fiber-5175	plan	2026-12-01T14:36:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5175	
+crates/main/tests/hub_daemon/support_helpers.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
+crates/main/tests/support/mod.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
+crates/main/tests/session_turns/reload.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
+crates/main/tests/extension_host/hooks.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
+crates/main/tests/tool_calls/tools.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
