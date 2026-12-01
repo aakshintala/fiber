@@ -46,7 +46,7 @@ fn shared_projection_reads_catalog_once_for_multiple_requests() {
         &requests,
     )
     .unwrap();
-    // `docs/testing.md`, "What a test asserts": count the work, such as reads.
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
     assert_eq!(reads.get(), input.len());
     assert_eq!(
         prepared.rows(0),
@@ -123,12 +123,13 @@ fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
         None
     })
     .unwrap();
-    // `docs/testing.md`, "What a test asserts": count the work, such as parse calls.
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
     assert_eq!(parse_calls.get(), 0);
     assert!(metadata.meta.is_none());
     assert_eq!(metadata.generated, generated);
 
     let admitted = super::merge_admission_prepared(generated, Some(&metadata), None);
+    assert_eq!(admitted.len(), 1);
     assert_eq!(admitted[0].name.as_deref(), Some("Package model"));
     assert_eq!(admitted[0].context_window, Some(4096));
 
@@ -144,7 +145,7 @@ fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
         })
     })
     .unwrap();
-    // `docs/testing.md`, "What a test asserts": count the work, such as parse calls.
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
     assert_eq!(parse_calls.get(), 1);
     assert_eq!(parsed.meta.unwrap().source.as_deref(), Some("vendor"));
 }
@@ -197,7 +198,7 @@ fn provider_load_and_apply_open_the_catalog_once() {
         crate::Providers::load_repository(home.path(), &config, &crate::RepositorySet::default())
             .unwrap();
     assert!(notices.is_empty(), "{notices:?}");
-    // `docs/testing.md`, "What a test asserts": count the work, such as opens.
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
     super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
 
     let applied = super::apply(
@@ -208,7 +209,7 @@ fn provider_load_and_apply_open_the_catalog_once() {
         &mut providers,
     );
     assert!(applied.notices.is_empty(), "{:?}", applied.notices);
-    // `docs/testing.md`, "What a test asserts": count the work, such as opens.
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
     super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
 }
 
