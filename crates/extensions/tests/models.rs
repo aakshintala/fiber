@@ -533,6 +533,53 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
 }
 
 #[test]
+fn disabled_candidate_loading_preserves_provider_data_without_activating_code() {
+    let setup = Setup::new();
+    let ordinary = setup.source("ordinary", &manifest("ordinary"), &[]);
+    install(&setup.home(), &ordinary, "0.1.0").unwrap();
+
+    let disabled = setup.source(
+        "disabled-code",
+        &manifest("disabled-code"),
+        &[provider("fake", &["m"])],
+    );
+    write(&disabled.join("init.lua"), "this is not Lua ((");
+    install(&setup.home(), &disabled, "0.1.0").unwrap();
+
+    let scripted = setup.source(
+        "script-code",
+        &manifest("script-code"),
+        &[provider("other", &["m"])],
+    );
+    write(
+        &scripted.join("providers/other.lua"),
+        "-- a provider script, never run by the check",
+    );
+    install(&setup.home(), &scripted, "0.1.0").unwrap();
+
+    let configuration = config(
+        &setup,
+        &[
+            "extensions.ordinary.enabled=false",
+            "extensions.\"disabled-code\".enabled=false",
+        ],
+    );
+    let (providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &configuration,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(providers.names().collect::<Vec<_>>(), ["fake", "other"]);
+    assert!(providers.extension_source_dir("ordinary").is_none());
+    assert!(providers.extension_source_dir("disabled-code").is_some());
+    assert!(providers.could_register("fake"));
+    assert!(!providers.could_register("other"));
+}
+
+#[test]
 fn models_dev_merge_uses_catalog_fields_without_changing_the_model_set() {
     let mut models: Vec<ModelData> =
         serde_json::from_value(provider("acme", &["m1", "m2"])["models"].clone()).unwrap();
@@ -755,6 +802,61 @@ fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application
     );
     let model = &providers.get("acme").unwrap().models[0];
     assert_eq!(model.name.as_deref(), Some("Latest catalog"));
+    assert_eq!(model.context_window, Some(16384));
+}
+
+#[test]
+fn provider_set_changes_invalidate_the_prepared_models_dev_projection() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["initial"]);
+    data["models_dev"] = json!({"source": "acme"});
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"initial":{"name":"Initial catalog","limit":{"context":8192}},"replacement":{"name":"Replacement catalog","limit":{"context":16384}}}}"#,
+    )
+    .unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Initial catalog")
+    );
+
+    let replacement = serde_json::from_value(json!([{
+        "id": "replacement",
+        "protocol": "openai-responses",
+        "base_url": "http://127.0.0.1:1/v1",
+        "context_window": 1000
+    }]))
+    .unwrap();
+    providers.set_models("acme", replacement);
+    assert_eq!(providers.get("acme").unwrap().models[0].id, "replacement");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name,
+        None,
+        "the changed provider set has not received catalog metadata yet"
+    );
+
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.id, "replacement");
+    assert_eq!(model.name.as_deref(), Some("Replacement catalog"));
     assert_eq!(model.context_window, Some(16384));
 }
 
