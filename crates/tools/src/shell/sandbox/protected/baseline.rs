@@ -104,6 +104,7 @@ pub(crate) struct StatePaths {
     /// The identity marker records the project's exact identity.
     pub(crate) identity_marker: PathBuf,
     /// Resolved project identity, reused to snapshot without another git lookup.
+    #[cfg(any(target_os = "linux", test))]
     pub(crate) identity: Identity,
 }
 
@@ -126,6 +127,7 @@ pub(crate) fn state_paths(home: &Path, workspace: &Path) -> Result<StatePaths, S
         baseline_lock: dir.join("baseline.lock"),
         active_lock: dir.join("active.lock"),
         identity_marker,
+        #[cfg(any(target_os = "linux", test))]
         identity,
         dir,
     })

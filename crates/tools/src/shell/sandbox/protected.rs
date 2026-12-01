@@ -43,9 +43,11 @@ type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 /// repository share the one baseline (`docs/state.md`, "Projects").
 #[derive(Debug)]
 pub struct ProtectedPaths {
+    #[cfg(any(target_os = "linux", test))]
     home: PathBuf,
     dir: OnceLock<Result<baseline::StatePaths, String>>,
     workspace: PathBuf,
+    #[cfg(any(target_os = "linux", test))]
     deferred_identity: bool,
     pending: PendingBaselines,
 }
@@ -171,9 +173,11 @@ impl ProtectedPaths {
             }
             return Ok((
                 Arc::new(Self {
+                    #[cfg(any(target_os = "linux", test))]
                     home: home.to_path_buf(),
                     dir: OnceLock::from(Ok(dir)),
                     workspace: normalized_workspace.clone(),
+                    #[cfg(any(target_os = "linux", test))]
                     deferred_identity: false,
                     pending: Arc::default(),
                 }),
@@ -183,9 +187,11 @@ impl ProtectedPaths {
         let recovered = recover(&dir).map_err(ProtectedPathsOpenError::Recovery)?;
         Ok((
             Arc::new(Self {
+                #[cfg(any(target_os = "linux", test))]
                 home: home.to_path_buf(),
                 dir: OnceLock::from(Ok(dir)),
                 workspace: normalized_workspace,
+                #[cfg(any(target_os = "linux", test))]
                 deferred_identity: false,
                 pending: Arc::default(),
             }),
@@ -202,16 +208,19 @@ impl ProtectedPaths {
             });
         }
         Ok(Arc::new(Self {
+            #[cfg(any(target_os = "linux", test))]
             home: home.to_path_buf(),
             dir: OnceLock::new(),
             workspace: workspace
                 .canonicalize()
                 .unwrap_or_else(|_| workspace.to_path_buf()),
+            #[cfg(any(target_os = "linux", test))]
             deferred_identity: true,
             pending: Arc::default(),
         }))
     }
 
+    #[cfg(any(target_os = "linux", test))]
     fn state_paths(&self) -> Result<&baseline::StatePaths, String> {
         self.dir
             .get_or_init(|| baseline::state_paths(&self.home, &self.workspace))

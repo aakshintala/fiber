@@ -381,25 +381,35 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
-    // Protected-path identity is resolved on the first confined call, not
-    // during session composition, so session start does not spawn git.
-    let protection =
-        tools::ProtectedPaths::deferred(&home, &workspace).map_err(|error| match error {
-            tools::ProtectedPathsOpenError::Project(message) => {
-                failed(ErrorCode::IoFailed, message)
-            }
-            tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
-                ErrorCode::IoFailed,
-                format!(
-                    "{} is not a directory, so protected-path state cannot be recorded",
-                    path.display()
-                ),
+    // Resolve protected-path identity at session start only when project
+    // state already exists, so stale baselines are recovered before the
+    // next session. Fresh homes still defer git discovery until a confined call.
+    let protection_open = if home.join("projects").is_dir() {
+        tools::ProtectedPaths::open(&home, &workspace)
+    } else {
+        tools::ProtectedPaths::deferred(&home, &workspace).map(|handle| (handle, None))
+    };
+    let (protection, recovered_protection) = protection_open.map_err(|error| match error {
+        tools::ProtectedPathsOpenError::Project(message) => failed(ErrorCode::IoFailed, message),
+        tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
+            ErrorCode::IoFailed,
+            format!(
+                "{} is not a directory, so protected-path state cannot be recorded",
+                path.display()
             ),
-            tools::ProtectedPathsOpenError::Recovery(source) => failed(
-                ErrorCode::IoFailed,
-                format!("protected-path recovery failed: {source}"),
-            ),
-        })?;
+        ),
+        tools::ProtectedPathsOpenError::Recovery(source) => failed(
+            ErrorCode::IoFailed,
+            format!("protected-path recovery failed: {source}"),
+        ),
+    })?;
+    if let Some(report) = recovered_protection.filter(|report| !report.is_empty()) {
+        startup_notices.push(contract::events::Notice {
+            code: ErrorCode::ProtectedPathsRestored,
+            message: format!("restored protected paths: {}", report.restored.join(", ")),
+            extension: None,
+        });
+    }
     // A live session starts pending MCP before extension/provider waits,
     // so the two startups overlap; other callers compose with no pending
     // start, as before. Configuration refusals stay deferred until the
