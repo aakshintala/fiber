@@ -192,19 +192,10 @@ fn clean_segment(segment: &str) -> bool {
 /// cannot bound, and any config it cannot read, bound or parse yields no
 /// owners, so every `gh` read stays reviewed.
 fn workspace_owners(workspace: &Path) -> BTreeSet<String> {
-    let Some(common) = common_dir(workspace) else {
+    let Some(common) = support::git::common_dir_above(workspace) else {
         return BTreeSet::new();
     };
     read_owners(&common.join("config"))
-}
-
-/// The workspace repository's common git directory: the nearest `.git`
-/// below or at the workspace root, following a `gitdir:` pointer for a
-/// worktree without following a symlink. A bare repository, a symlinked
-/// `.git`, and any I/O error but a missing `.git` have no common
-/// directory, so every `gh` read stays reviewed.
-fn common_dir(start: &Path) -> Option<PathBuf> {
-    support::git::common_dir_above(start)
 }
 
 /// The `github.com` remote owners in `config`: at most 64 KiB, parsed

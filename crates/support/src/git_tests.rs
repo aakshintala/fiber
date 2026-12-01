@@ -123,6 +123,22 @@ fn git_reader_declines_symlinks_and_pointer_escapes() {
     assert_eq!(read_gitdir_pointer(&symlinked), None);
 }
 
+/// A `commondir` pointer escaping `.git` declines, so a crafted worktree
+/// gitdir outside version control has no common directory.
+#[test]
+fn git_reader_declines_a_commondir_escape() {
+    let source = fakes::git::repo("support-git-reader-commondir-escape");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(&gitdir).unwrap();
+    let outside = source.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    std::fs::write(gitdir.join("commondir"), format!("{}\n", outside.display())).unwrap();
+    assert_eq!(read_gitdir_pointer(&fixture), None);
+}
+
 /// The scrubbed pairs, pins and removals each builder carries.
 #[test]
 fn builders_carry_the_scrubbed_environment() {

@@ -24,9 +24,13 @@ pub fn project(launch: &Path) -> PathBuf {
 
 /// Resolves the project's identity path (`docs/state.md`, "Projects") by
 /// reading a verified `.git` directly, falling back to git's scrubbed
-/// `rev-parse` when the direct reader cannot decide.
+/// `rev-parse` when the direct reader cannot decide. A `.git` directory
+/// without the bare markers is not a repository git accepts, so the
+/// fallback decides instead of claiming its parent.
 pub fn resolve_project(launch: &Path) -> Project {
-    let (identity, in_repository) = match support::git::common_dir_above(launch) {
+    let direct =
+        support::git::common_dir_above(launch).filter(|common| support::git::is_bare(common));
+    let (identity, in_repository) = match direct {
         Some(common) => (common, true),
         None => {
             let common = support::git::command("git")

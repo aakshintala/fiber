@@ -98,6 +98,28 @@ fn a_worktree_gitfile_reads() {
 }
 
 #[test]
+fn a_commondir_escape_executes() {
+    // A worktree `commondir` outside a `.git` component names no verifiable
+    // repository, so the call is reviewed even though the gitdir itself is
+    // under `.git`.
+    let (_dir, workspace) = workspace("fiber-shell-git-commondir-escape");
+    let repo = workspace.join("repo");
+    let target = repo.join(".git").join("worktrees").join("wt");
+    std::fs::create_dir_all(&target).unwrap();
+    let outside = workspace.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(
+        target.join("commondir"),
+        format!("{}\n", outside.to_str().unwrap()),
+    )
+    .unwrap();
+    let checkout = workspace.join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    write_gitfile(&checkout, "gitdir: ../repo/.git/worktrees/wt\n");
+    assert!(!repository_ok(&checkout));
+}
+
+#[test]
 fn an_unverifiable_gitfile_executes() {
     let (_dir, workspace) = workspace("fiber-shell-git-bad");
     // An absolute target with no `.git` component, a missing target, a

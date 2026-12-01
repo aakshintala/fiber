@@ -33,7 +33,7 @@ pub(super) fn repository_ok(dir: &Path) -> bool {
                     return true;
                 }
                 if meta.is_file() {
-                    return gitfile_ok(&current);
+                    return support::git::read_gitdir_pointer(&current).is_some();
                 }
                 return false;
             }
@@ -42,43 +42,13 @@ pub(super) fn repository_ok(dir: &Path) -> bool {
             // unverified, so the call is reviewed.
             Err(_) => return false,
         }
-        if is_bare(&current) {
+        if support::git::is_bare(&current) {
             return false;
         }
         if !current.pop() {
             return true;
         }
     }
-}
-
-/// Whether `dir` is a bare repository: it holds `HEAD` as a file with
-/// `objects/` and `refs/` beside it, and no `.git` (the caller checked).
-/// A marker that exists as a symlink is unsafe, so it counts exactly as
-/// a real file or directory does.
-fn is_bare(dir: &Path) -> bool {
-    marker_file(&dir.join("HEAD"))
-        && marker_dir(&dir.join("objects"))
-        && marker_dir(&dir.join("refs"))
-}
-
-/// Whether a bare marker exists as a file. A symlink counts exactly as
-/// a real file does.
-fn marker_file(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() || meta.is_symlink())
-}
-
-/// Whether a bare marker exists as a directory. A symlink counts exactly
-/// as a real directory does; a regular file does not count.
-fn marker_dir(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() || meta.is_symlink())
-}
-
-/// Whether `dir`'s `.git` file names a verifiable target: one line
-/// `gitdir: <path>` with at most one trailing newline, resolving relative
-/// to `dir` to a directory under a `.git`, where worktrees
-/// and submodules live. Anything else is `executes`.
-fn gitfile_ok(dir: &Path) -> bool {
-    support::git::read_gitdir_pointer(dir).is_some()
 }
 
 #[cfg(test)]

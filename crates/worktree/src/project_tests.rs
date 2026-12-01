@@ -66,6 +66,8 @@ fn project_ignores_a_hostile_git_environment() {
             let repo = temp.path().join("repo");
             fs::create_dir_all(repo.join("docs")).unwrap();
             git(&repo, &["init", "--quiet"]);
+            // ruling: #5187 — a symlinked `.git` declines the direct reader,
+            // so the fallback `rev-parse` must see past the hostile env.
             let actual_git_dir = repo.join("git-metadata");
             fs::rename(repo.join(".git"), &actual_git_dir).unwrap();
             symlink("git-metadata", repo.join(".git")).unwrap();
@@ -125,6 +127,8 @@ fn discovery_runs_git_with_the_scrubbed_environment() {
             let temp = fakes::TempDir::new("worktree-project");
             let repo = temp.path().join("repo");
             fs::create_dir_all(&repo).unwrap();
+            // ruling: #5187 — a bare repository declines the direct reader,
+            // so discovery spawns `git` and the stub can pin its scrubbed env.
             git(&repo, &["init", "--bare", "--quiet"]);
             let decoy = temp.path().join("decoy");
             fs::create_dir_all(&decoy).unwrap();
@@ -295,6 +299,20 @@ fn project_matches_git_outside_a_repository() {
     let path = temp.path().join("plain");
     fs::create_dir_all(&path).unwrap();
     assert_eq!(resolve_project(&path).path, git_common_dir(&path));
+}
+
+#[test]
+fn an_empty_git_directory_falls_back_to_the_launch_directory() {
+    // A `.git` directory without the bare markers is not a repository git
+    // accepts, so the fallback decides: the launch directory itself with
+    // no repository, exactly as `rev-parse` reports.
+    let temp = fakes::TempDir::new("worktree-project-empty-git");
+    let path = temp.path().join("repo");
+    fs::create_dir_all(path.join(".git")).unwrap();
+    let resolved = resolve_project(&path);
+    assert_eq!(resolved.path, git_common_dir(&path));
+    assert_eq!(resolved.path, fs::canonicalize(&path).unwrap());
+    assert!(!resolved.in_repository);
 }
 
 /// Re-run a test with a logging `git` stub first on `PATH` and assert that

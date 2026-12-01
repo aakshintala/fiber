@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The most bytes read from a `.git` or `commondir` pointer.
-pub const MAX_GITFILE_BYTES: usize = 512;
+const MAX_GITFILE_BYTES: usize = 512;
 
 /// Read a single git pointer target: the common directory for `dir`'s `.git`.
 /// Returns `None` when any pointer cannot be verified without following a
@@ -38,10 +38,7 @@ pub fn read_gitdir_pointer(dir: &Path) -> Option<PathBuf> {
             let common = gitdir.join(target).canonicalize().ok()?;
             (common.is_dir() && under_dot_git(&common)).then_some(common)
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            gitdir.is_dir().then_some(gitdir)
-        }
-        Err(_) => None,
+        Err(_) => gitdir.is_dir().then_some(gitdir),
     }
 }
 
@@ -99,8 +96,10 @@ pub fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Whether a directory carries the markers of a bare repository.
-fn is_bare(dir: &Path) -> bool {
+/// Whether a directory carries the markers of a bare repository: `HEAD` as a
+/// file with `objects/` and `refs/` beside it. A marker that exists as a
+/// symlink counts, so a symlinked marker is unsafe exactly as a real one is.
+pub fn is_bare(dir: &Path) -> bool {
     std::fs::symlink_metadata(dir.join("HEAD"))
         .is_ok_and(|meta| meta.is_file() || meta.file_type().is_symlink())
         && std::fs::symlink_metadata(dir.join("objects"))
