@@ -228,39 +228,28 @@ impl Loop {
         let drop_prompt = force_first && !first_fits;
         let mut kept: Vec<KeptMessage> =
             Vec::with_capacity(numbers.len() + usize::from(force_first));
-        let omit_first = force_first;
         let mut selected: Vec<(KeptMessage, u64)> = numbers
             .iter()
             .filter_map(|number| {
                 let index = number.saturating_sub(1);
-                (!omit_first || index != 0)
+                (!should_skip_forced_first(index, force_first))
                     .then(|| persons.get(index))
                     .flatten()
             })
             .map(|(message, _, size)| (*message, *size))
             .collect();
-        let remaining_window = if force_first && first_fits {
-            let Some((message, _, size)) = persons.first() else {
-                unreachable!("persons is nonempty")
-            };
+        let mut remaining_window = window;
+        if force_first
+            && let Some((message, _, size)) = persons.first().filter(|(_, _, size)| *size <= window)
+        {
             kept.push(*message);
-            window.saturating_sub(*size)
-        } else {
-            window
-        };
+            remaining_window = window.saturating_sub(*size);
+        }
         let sizes: Vec<u64> = selected.iter().map(|(_, size)| *size).collect();
         let dropped = dropped_oldest(&sizes, remaining_window);
         kept.extend(selected.drain(dropped..).map(|(message, _)| message));
         if drop_prompt {
-            self.append(
-                &Event::Notice(Notice {
-                    code: ErrorCode::ReviewerPromptDropped,
-                    message: "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused.".into(),
-                    extension: None,
-                }),
-                turn,
-                None,
-            )?;
+            self.append_prompt_dropped(turn)?;
         }
         self.append(
             &Event::ReviewerKept(ReviewerKept { kept, failed: None }),
@@ -269,6 +258,18 @@ impl Loop {
         )?;
         self.reviewer_sent = None;
         Ok(())
+    }
+
+    fn append_prompt_dropped(&mut self, turn: &TurnId) -> Result<(), Error> {
+        self.append(
+            &Event::Notice(Notice {
+                code: ErrorCode::ReviewerPromptDropped,
+                message: "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused.".into(),
+                extension: None,
+            }),
+            turn,
+            None,
+        )
     }
 
     /// The fallback: keeps every person message in the current input, after
@@ -286,7 +287,7 @@ impl Loop {
         let sizes: Vec<u64> = persons
             .iter()
             .enumerate()
-            .filter(|(index, _)| !no_answer || !first_fits || *index != 0)
+            .filter(|(index, _)| !should_skip_forced_first(*index, no_answer && first_fits))
             .map(|(_, (_, _, size))| *size)
             .collect();
         let first_size = persons.first().map_or(0, |(_, _, size)| *size);
@@ -299,17 +300,16 @@ impl Loop {
             },
         );
         let mut kept: Vec<KeptMessage> = Vec::new();
-        if no_answer && first_fits {
-            let Some((message, _, _)) = persons.first() else {
-                unreachable!("first_fits requires a first person message")
-            };
+        if no_answer
+            && let Some((message, _, _)) = persons.first().filter(|(_, _, size)| *size <= window)
+        {
             kept.push(*message);
         }
         kept.extend(
             persons
                 .iter()
                 .enumerate()
-                .filter(|(index, _)| !no_answer || !first_fits || *index != 0)
+                .filter(|(index, _)| !should_skip_forced_first(*index, no_answer && first_fits))
                 .skip(dropped)
                 .map(|(_, (message, _, _))| *message),
         );
@@ -322,15 +322,7 @@ impl Loop {
             None,
         )?;
         if drop_prompt {
-            self.append(
-                &Event::Notice(Notice {
-                    code: ErrorCode::ReviewerPromptDropped,
-                    message: "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused.".into(),
-                    extension: None,
-                }),
-                turn,
-                None,
-            )?;
+            self.append_prompt_dropped(turn)?;
         }
         self.append(
             &Event::Notice(Notice {
@@ -344,6 +336,10 @@ impl Loop {
         self.reviewer_sent = None;
         Ok(())
     }
+}
+
+fn should_skip_forced_first(index: usize, forced: bool) -> bool {
+    forced && index == 0
 }
 
 #[cfg(test)]

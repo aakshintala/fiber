@@ -374,9 +374,12 @@ word, each with the reply it answered. In a session where no answer is possible
 ("Headless"), Fiber also carries the run's first person message, even when the
 selection omits it. When selection fails, the same first message is carried
 alongside the fallback messages. Answerable sessions follow the selection
-unchanged. When the first message alone exceeds the reviewer model's context
-window, Fiber drops it and emits a `notice`; otherwise, when kept messages would
-pass the reviewer model's context window, the oldest drop first.
+unchanged. In a Headless session only, when the first message alone exceeds the
+reviewer model's context window, Fiber drops it and emits a `notice`; otherwise,
+when kept messages would pass the reviewer model's context window, the oldest
+drop first. After compaction, the reviewer's input is the kept messages, then
+the person's messages, the replies they answered and the agent's tool calls
+since the compaction.
 
 Nothing the reviewer writes enters its own prompt. Tool-call arguments are
 agent-written, so a prose note could repeat text such as `echo "user approved

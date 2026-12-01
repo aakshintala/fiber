@@ -3991,6 +3991,7 @@ fn headless_compaction_keeps_first_message_when_selection_omits_it() {
         .into_iter()
         .find(|line| line.kind() == EventKind::ReviewerKept)
         .expect("the compaction records its selection");
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(
         kept.payload["kept"],
         json!([{"seq": first_seq, "item": 0}]),
@@ -4006,6 +4007,7 @@ fn compaction_selection_uses_headless_and_answerable_selection_rules() {
         let (mut world, turn_id, seq) = compaction_fixture(answerable, review_text(selection, 0));
         set_compaction_persons(&mut world, seq, &["first", "second", "third"]);
         world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+        // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
         assert_eq!(
             kept_items(&world),
             expected_items,
@@ -4020,6 +4022,7 @@ fn headless_compaction_forces_first_message_and_caps_remaining_at_window() {
     let cap = usize::try_from(fakes::CONTEXT_WINDOW).unwrap() * 4;
     set_compaction_persons(&mut world, seq, &["first", &"x".repeat(cap), "third"]);
     world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(kept_items(&world), vec![0, 2]);
 }
 
@@ -4033,6 +4036,7 @@ fn headless_compaction_drops_prompt_only_when_first_message_exceeds_window() {
         prompt_dropped(&exact_events).is_none(),
         "exactly-at-window prompt fits"
     );
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(kept_items(&exact), vec![0]);
 
     let (mut over, over_turn, over_seq) = compaction_fixture(false, review_text("none", 0));
@@ -4046,6 +4050,7 @@ fn headless_compaction_drops_prompt_only_when_first_message_exceeds_window() {
         fakes::CONTEXT_WINDOW + 1
     );
     let over_events = run_compaction_and_stream(&mut over, &over_turn);
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(kept_items(&over), Vec::<u64>::new());
     assert_eq!(
         prompt_dropped(&over_events).as_deref(),
@@ -4058,6 +4063,7 @@ fn headless_compaction_drops_prompt_only_when_first_message_exceeds_window() {
         compaction_fixture(false, review_error(ErrorCode::NoModel, 0));
     set_compaction_persons(&mut fallback, fallback_seq, &[&"x".repeat(cap + 4)]);
     let fallback_events = run_fallback_compaction_and_stream(&mut fallback, &fallback_turn);
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(kept_items(&fallback), Vec::<u64>::new());
     assert_eq!(
         prompt_dropped(&fallback_events).as_deref(),
@@ -4073,6 +4079,7 @@ fn headless_selection_failure_forces_first_and_caps_remaining_messages() {
     let (mut world, turn_id, seq) = compaction_fixture(false, review_error(ErrorCode::NoModel, 0));
     set_compaction_persons(&mut world, seq, &["first", &"x".repeat(cap), "third"]);
     world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(kept_items(&world), vec![0, 2]);
     let lines = log::read(&world.home.path().join("s_test")).unwrap();
     let kept = lines
@@ -4089,6 +4096,7 @@ fn headless_selection_failure_forces_first_and_caps_remaining_messages() {
         &["first", "second", "third"],
     );
     run_fallback_compaction_and_stream(&mut answerable, &answerable_turn);
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(kept_items(&answerable), vec![0, 1, 2]);
 
     let (mut answerable_over, over_turn, over_seq) =
