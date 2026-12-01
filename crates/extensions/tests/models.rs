@@ -318,6 +318,71 @@ fn admission_capability_filter_keeps_unknown_models_new() {
 }
 
 #[test]
+fn muse_models_callback_excludes_non_chat_models() {
+    let setup = Setup::new();
+    let package = setup.root().join("muse-listing");
+    let lua_path = package.join("providers/muse.lua");
+    write(
+        &lua_path,
+        include_str!("../../../providers/muse/providers/muse.lua"),
+    );
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/muse/tests/models-listed.json"
+    ))
+    .unwrap();
+    let http = &fixture["host"]["http"][0];
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: http["request"].clone(),
+            reply: Ok((
+                u16::try_from(http["reply"]["status"].as_u64().unwrap())
+                    .expect("fixture HTTP status fits in u16"),
+                http["reply"]["body"].as_str().unwrap().as_bytes().to_vec(),
+            )),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "muse-listing",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "muse");
+    let (models, _) = fakes::within(
+        "muse.list_models",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: Some(Secret::new("muse-test-key".to_owned())),
+                placeholders: Default::default(),
+            })
+        },
+    )
+    .unwrap();
+    let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
+    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse;
+    // this pins the resulting chat-model ids and their vendor-list order.
+    assert_eq!(
+        ids,
+        [
+            "muse-ember-1.0",
+            "muse-wonder-1.0",
+            "muse-spark-1.1",
+            "muse-spark-1.2",
+            "muse-spark-1.2-contributor",
+            "muse-spark-1.3",
+            "muse-spark-1.3-contributor",
+        ]
+    );
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
 fn admission_muse_rows_follow_catalog_capabilities() {
     let setup = Setup::new();
     let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/muse");

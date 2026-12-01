@@ -19,7 +19,10 @@ fiber.provider("muse", {
       end
       local models = {}
       for _, item in ipairs(body.data) do
-        if type(item) == "table" and type(item.id) == "string" then
+        if type(item) == "table" and type(item.id) == "string"
+            and item.id ~= "muse-voice-transcribe-1.0"
+            and item.id ~= "muse-image-1.0"
+            and item.id ~= "sam-3.1" then
           models[#models + 1] = {
             id = item.id,
             protocol = "openai-responses",
