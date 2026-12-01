@@ -832,3 +832,4 @@ docs/testing/fakes.md	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/U
 docs/ci.md	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 scripts/test-script-selftests	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 xtask/Cargo.toml	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/main/tests/screen_looks/item_views_look.rs	fiber-5186	plan	2026-12-01T23:41:17Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
