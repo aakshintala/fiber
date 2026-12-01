@@ -99,7 +99,8 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
         &setup.home().join("config.json"),
         &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
     );
-    let repository = setup.workspace();
+    let repository = setup.root.path().join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
     support::git(setup.deadline, &repository, &["init", "--quiet"]);
     let workspace = repository.join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
@@ -116,12 +117,24 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
         .unwrap_or_default();
     assert!(!session.is_empty(), "fiber ask emitted its session id");
 
-    let other = repository.join("other");
-    std::fs::create_dir_all(&other).unwrap();
-    support::git(setup.deadline, &other, &["init", "--quiet"]);
-    let mut resume = setup.fiber(&["resume", &session]);
-    resume.current_dir(&other);
-    let refused = support::run_to_exit(setup.deadline, "fiber resume", resume);
-    assert_ne!(refused.status.code(), Some(0), "{:?}", refused.stdout);
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("No session"));
+    let run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);
+    let refused = run.wait();
+    let output = String::from_utf8_lossy(&refused.terminal);
+    assert_ne!(
+        refused.status.code(),
+        Some(0),
+        "fiber resume result: status={:?}, output={output}",
+        refused.status.code()
+    );
+    let expected = format!(
+        "fiber: no session at {}",
+        log::candidate_sessions_dirs(&setup.home(), &worktree::project(&setup.workspace()))[0]
+            .display()
+    );
+    assert_eq!(
+        output.trim(),
+        expected,
+        "fiber resume result: status={:?}, output={output}",
+        refused.status.code()
+    );
 }
