@@ -459,7 +459,7 @@ fn draw_bar(bar: &FindBar, area: Rect, buf: &mut Buffer, targets: &mut Vec<Targe
             false,
         ),
         (query, Style::new().add_modifier(Modifier::BOLD), false),
-        ("█".to_owned(), cursor, false),
+        (" ".to_owned(), cursor, false),
         (" ".repeat(pad), Style::new(), false),
         (count, dim, true),
     ];

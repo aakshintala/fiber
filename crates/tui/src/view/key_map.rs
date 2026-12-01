@@ -83,7 +83,7 @@ fn search_row(query: &str) -> Row {
             ),
             Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::DIM)),
             Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled("█".to_owned(), style),
+            Span::styled(" ".to_owned(), style),
         ],
         right: Vec::new(),
         targets: Vec::new(),

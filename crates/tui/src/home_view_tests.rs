@@ -1086,7 +1086,14 @@ fn the_empty_home_prompt_is_info_and_its_text_dim() {
             "cell {x}"
         );
     }
-    assert_eq!(buf[(4, row)].symbol(), "█");
+    assert_eq!(buf[(4, row)].symbol(), " ");
+    assert!(
+        buf[(4, row)]
+            .style()
+            .add_modifier
+            .contains(ratatui::style::Modifier::REVERSED),
+        "the cursor inverts on the empty prompt"
+    );
     assert!(
         buf[(5, row)]
             .style()
@@ -4839,13 +4846,21 @@ fn the_typed_picker_row_styles() {
         Some(crate::theme::Role::Info.color()),
         "{shown}"
     );
-    // Its cursor is a block in the text colour on the slab, with no dim.
-    let cursor = col(typed, "█");
-    assert_eq!(
-        buf[(cursor, typed)].style().fg,
-        Some(crate::theme::Role::Text.color()),
-        "{shown}"
-    );
+    // Its cursor is a reversed space on the slab, with no dim and no
+    // explicit foreground: the look resolves the text colour.
+    let row_text: String = (0..80).map(|x| buf[(x, typed)].symbol().to_owned()).collect();
+    let prefix = "› /repo/fi";
+    let at = row_text.find(prefix).unwrap_or_else(|| panic!("{prefix} draws: {shown}"));
+    let after = crate::format::width(&row_text[..at + prefix.len()]);
+    let cursor = (u16::try_from(after).unwrap_or(u16::MAX)..80)
+        .find(|x| {
+            buf[(*x, typed)]
+                .style()
+                .add_modifier
+                .contains(Modifier::REVERSED)
+        })
+        .unwrap_or_else(|| panic!("reversed cursor draws: {shown}"));
+    assert_eq!(buf[(cursor, typed)].symbol(), " ", "{shown}");
     assert_eq!(
         buf[(cursor, typed)].bg,
         crate::theme::Role::Surface.color(),

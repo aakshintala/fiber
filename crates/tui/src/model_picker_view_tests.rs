@@ -563,7 +563,7 @@ fn the_filter_row_draws_the_query_bold_with_its_count() {
     let text = crate::view::text(&buf);
     let row = text
         .lines()
-        .position(|line| line.contains("› m1█"))
+        .position(|line| line.contains("› m1"))
         .expect("filter row");
     let line = text.lines().nth(row).unwrap();
     let byte = line.find("m1").unwrap();
@@ -682,7 +682,7 @@ fn model_picker_filtered() {
     open(&mut app);
     type_filter(&mut app, "m1");
     let text = screen(&app, 80, 24);
-    assert!(text.contains("› m1█"), "{text}");
+    assert!(text.contains("› m1"), "{text}");
     assert!(text.contains("1 of 4 models"), "{text}");
     insta::assert_snapshot!("model_picker_filtered", text);
 }

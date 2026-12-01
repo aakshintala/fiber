@@ -12,7 +12,7 @@ expression: "text_of(&buf, 80, 24).join(\"\\n\")"
 
                    acme                                     ✕
 
-                   Label (--as): work█
+                   Label (--as): work
                    Key for acme:
                    ••••••
 

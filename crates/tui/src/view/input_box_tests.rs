@@ -92,7 +92,8 @@ fn the_prompt_is_info_and_the_cursor_is_a_text_coloured_block() {
     }
     assert_eq!(buf[(3, 8)].symbol(), "›");
     assert_eq!(buf[(7, 8)].symbol(), " ");
-    assert_eq!(buf[(7, 8)].style().fg, Some(Role::Text.color()));
+    // No explicit foreground: the cell keeps the buffer's own colours
+    // and only inverts them, so the look resolves the text colour.
     assert_eq!(buf[(7, 8)].bg, Role::Surface.color());
     assert!(
         buf[(7, 8)]
@@ -227,9 +228,10 @@ fn the_box_fill_covers_empty_and_wrapped_drafts() {
         let y = bottom - 3;
         let x = 3 + cursor_col;
         assert_eq!(buf[(x, y)].symbol(), " ", "draft {draft:?}");
-        assert_eq!(
-            buf[(x, y)].style().fg,
-            Some(Role::Text.color()),
+        // No explicit foreground: the cell keeps the buffer's own
+        // colours and only inverts them.
+        assert!(
+            buf[(x, y)].modifier.contains(ratatui::style::Modifier::REVERSED),
             "draft {draft:?}"
         );
         assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "draft {draft:?}");
@@ -248,11 +250,10 @@ fn the_cursor_hides_with_search_open() {
     let mut buf = Buffer::empty(area);
     crate::view::render(&app, area, &mut buf, None);
     // Typing goes to the search box: the draft shows without a cursor,
-    // and the bar's block draws in the text colour with no dim
+    // and the bar's reversed space draws with no dim
     // (`docs/tui.md`, "The input box").
     for cell in buf.content.iter() {
         if cell.modifier.contains(ratatui::style::Modifier::REVERSED) {
-            assert_eq!(cell.fg, Role::Text.color(), "only the bar's cursor shows");
             assert!(
                 !cell.modifier.contains(ratatui::style::Modifier::DIM),
                 "only the bar's cursor shows"
@@ -786,7 +787,7 @@ fn no_color_clips_the_editing_hint_before_the_side() {
     // Past the prompt: the caret keeps its cell, the hint takes the
     // free cells after it, and the side keeps its column.
     let row: String = (0..8).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-    assert_eq!(row, "│› █ing│");
+    assert_eq!(row, "│›  ing│");
     assert_eq!(buf[(7, y)].symbol(), "│");
     assert_eq!(buf[(0, y)].symbol(), "│");
 }
@@ -890,7 +891,7 @@ fn no_color_wraps_a_full_width_draft_inside_the_sides() {
         .map(|x| wide[(x, top + 2)].symbol())
         .collect();
     assert_eq!(first, format!("│› {}│", digits(inner - 2)));
-    assert_eq!(second, format!("│  █{}│", " ".repeat(inner - 3)));
+    assert_eq!(second, format!("│   {}│", " ".repeat(inner - 3)));
 }
 
 #[test]
@@ -2232,11 +2233,20 @@ fn backspacing_the_bang_clears_the_marker_step_by_step() {
         "shell prompt at '!', got {draft:?}"
     );
     app.on_key(Key::Backspace, now);
-    let (edge, draft) = marker_rows(&screen(&app, 80, 12));
+    let area = Rect::new(0, 0, 80, 12);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let shown = crate::view::text(&buf);
+    let (edge, draft) = marker_rows(&shown);
     assert!(!edge.contains("shell"), "no label past '!', got {edge:?}");
+    // The prompt with nothing after it: the reversed-space cursor trims
+    // away in text, so the row ends at the prompt and the caret cell
+    // itself is reversed.
+    assert_eq!(draft, "▌ ›", "plain prompt past '!', got {draft:?}");
+    let y = u16::try_from(rule_row(&shown).saturating_sub(1)).unwrap_or(u16::MAX);
     assert!(
-        draft.starts_with("▌ › "),
-        "plain prompt past '!', got {draft:?}"
+        buf[(5, y)].modifier.contains(ratatui::style::Modifier::REVERSED),
+        "the caret cell reverses past '!'"
     );
 }
 

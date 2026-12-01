@@ -199,7 +199,7 @@ pub(super) fn draw_typed_picker(
                     spans: vec![
                         Span::styled("› ".to_owned(), info),
                         Span::raw(cut(&typed.text, text)),
-                        Span::styled("█".to_owned(), style),
+                        Span::styled(" ".to_owned(), style),
                     ],
                     right: Vec::new(),
                     targets: Vec::new(),

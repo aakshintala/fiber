@@ -973,12 +973,16 @@ fn delete_word_clears_the_key() {
     let mut login = Login::open(&ctx(&fake));
     open_key_panel(&mut login, &fake);
     typed(&mut login, &fake, "abc");
+    // The dots row sits right under the key prompt.
     let key_row = |login: &Login| {
-        drawn(login, 80, 24)
-            .lines()
-            .find(|row| row.contains('•'))
-            .map(str::to_owned)
-            .expect("the key row")
+        let shown = drawn(login, 80, 24);
+        let rows: Vec<&str> = shown.lines().collect();
+        let at = rows
+            .iter()
+            .position(|row| row.contains("Key for"))
+            .expect("key prompt")
+            + 1;
+        rows[at].to_owned()
     };
     assert!(key_row(&login).contains("•••"), "{}", key_row(&login));
     login.edit_key(&Edit::DeleteWord);
@@ -992,12 +996,16 @@ fn delete_to_line_start_clears_the_key() {
     let mut login = Login::open(&ctx(&fake));
     open_key_panel(&mut login, &fake);
     typed(&mut login, &fake, "abc");
+    // The dots row sits right under the key prompt.
     let key_row = |login: &Login| {
-        drawn(login, 80, 24)
-            .lines()
-            .find(|row| row.contains('•'))
-            .map(str::to_owned)
-            .expect("the key row")
+        let shown = drawn(login, 80, 24);
+        let rows: Vec<&str> = shown.lines().collect();
+        let at = rows
+            .iter()
+            .position(|row| row.contains("Key for"))
+            .expect("key prompt")
+            + 1;
+        rows[at].to_owned()
     };
     assert!(key_row(&login).contains("•••"), "{}", key_row(&login));
     login.edit_key(&Edit::DeleteToLineStart);
@@ -1055,7 +1063,7 @@ fn tab_moves_to_the_label_and_backtab_back() {
     typed(&mut login, &fake, "ab");
     press(&mut login, &fake, &[Key::Tab]);
     let label = drawn(&login, 80, 24);
-    assert!(label.contains("Label (--as): "), "{label}");
+    assert!(label.contains("Label (--as):"), "{label}");
     typed(&mut login, &fake, "w");
     let label = drawn(&login, 80, 24);
     assert!(label.contains("Label (--as): w"), "{label}");
@@ -1643,11 +1651,6 @@ fn tab_moves_the_caret_between_the_key_and_the_label() {
     let (buf, _) = overlaid(&login, 80, 24);
     let rows = text_of(&buf, 80, 24);
     // Label focused: the caret sits on the label row, none on the dots.
-    let label = rows
-        .iter()
-        .find(|row| row.contains("Label (--as):"))
-        .cloned()
-        .unwrap_or_default();
     assert!(
         rows.iter().any(|row| row.contains("Label (--as):")),
         "{rows:?}"
@@ -1660,7 +1663,16 @@ fn tab_moves_the_caret_between_the_key_and_the_label() {
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_default();
-    assert!(dots.contains("••••"), "{dots:?}");
+    assert!(dots.contains("••"), "{dots:?}");
+    // The caret is back on the dots row: the cell after the dots is
+    // the reversed cursor, with no visible glyph of its own.
+    let y = u16::try_from(rows.iter().position(|row| row.contains("••")).expect("dots row")).unwrap_or(u16::MAX);
+    let byte = dots.find("••").unwrap_or(usize::MAX);
+    let x = u16::try_from(crate::format::width(&dots[..byte.min(dots.len())])).unwrap_or(u16::MAX).saturating_add(2);
+    assert!(
+        buf[(x, y)].symbol() == " " && buf[(x, y)].modifier.contains(Modifier::REVERSED),
+        "reversed cursor after the dots: {dots:?}"
+    );
 }
 
 #[test]

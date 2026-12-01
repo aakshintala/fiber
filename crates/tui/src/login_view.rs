@@ -1765,7 +1765,7 @@ fn dots_row(dots: &str, inner: usize, cursor: bool) -> overlay::Row {
         overlay::Row {
             spans: vec![
                 Span::styled(shown, Style::new()),
-                Span::styled("█".to_owned(), style),
+                Span::styled(" ".to_owned(), style),
             ],
             right: Vec::new(),
             targets: Vec::new(),
@@ -1783,7 +1783,7 @@ fn dots_row(dots: &str, inner: usize, cursor: bool) -> overlay::Row {
 }
 
 /// The label row while the label takes typing: the caret's cell reversed,
-/// or "█" after the text when the caret is at the end. A label longer
+/// or a reversed space after the text when the caret is at the end. A label longer
 /// than the room is cut so the caret's cell stays in the shown row.
 /// The host answer's edit row: the typed answer echoes as typed — a
 /// host is not a secret — with the caret, cut to one row.
@@ -1804,7 +1804,7 @@ fn host_edit_row(typed: &Draft, inner: usize) -> overlay::Row {
         return overlay::Row {
             spans: vec![
                 Span::raw(tail(&text, inner.saturating_sub(1))),
-                Span::styled("█".to_owned(), style),
+                Span::styled(" ".to_owned(), style),
             ],
             right: Vec::new(),
             targets: Vec::new(),
@@ -1864,7 +1864,7 @@ fn label_edit_row(label: &Draft, inner: usize) -> overlay::Row {
             spans: vec![
                 Span::styled(prefix.to_owned(), dim),
                 Span::styled(shown, dim),
-                Span::styled("█".to_owned(), cursor),
+                Span::styled(" ".to_owned(), cursor),
             ],
             right: Vec::new(),
             targets: Vec::new(),

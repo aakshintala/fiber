@@ -34,7 +34,7 @@ fn query_row(query: &str) -> Row {
         spans: vec![
             Span::styled("› ".to_owned(), Style::new().fg(Role::Accent.color())),
             Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled("█".to_owned(), style),
+            Span::styled(" ".to_owned(), style),
         ],
         right: Vec::new(),
         targets: Vec::new(),

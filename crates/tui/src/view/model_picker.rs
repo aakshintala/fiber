@@ -55,7 +55,7 @@ fn filter_row(view: &PickerView) -> Row {
             ),
         ]
     };
-    spans.push(Span::styled("█".to_owned(), cursor));
+    spans.push(Span::styled(" ".to_owned(), cursor));
     Row {
         spans,
         right: Vec::new(),
