@@ -53,6 +53,8 @@ pub(crate) enum TargetId {
     Offer(crate::offer::Spot),
     /// A tab or row of the question form on the request panel.
     Form(crate::approvals::form::Spot),
+    /// A tab on the key map, by its index; zero is All.
+    KeymapTab(usize),
     /// A configuration view's ✕ or row (`docs/tui.md`, "Swapped views").
     View(crate::swapped::Spot),
     /// A panel item: what a click there does.

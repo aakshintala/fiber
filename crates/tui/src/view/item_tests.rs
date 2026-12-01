@@ -1907,6 +1907,7 @@ fn an_item_views_transcript_draws_no_pin() {
             | crate::mouse::TargetId::Item(_)
             | crate::mouse::TargetId::Rail(_)
             | crate::mouse::TargetId::Form(_)
+            | crate::mouse::TargetId::KeymapTab(_)
             | crate::mouse::TargetId::Turn(_)
             | crate::mouse::TargetId::Link { .. }
             | crate::mouse::TargetId::FindCount

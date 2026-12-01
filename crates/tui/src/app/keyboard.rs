@@ -130,6 +130,13 @@ impl Keyboard {
         }
         Some(Effect::None)
     }
+
+    /// Selects the clicked key-map tab, if its overlay is still open.
+    pub(super) fn select_keymap_tab(&mut self, at: usize) {
+        if let Some(map) = self.keymap.as_mut() {
+            map.set_tab(at);
+        }
+    }
 }
 
 impl App {
