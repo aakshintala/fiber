@@ -82,6 +82,11 @@ writes the exemption message to the selection summary. The docs check fails
 when any other job is missing from `needs`, so a new job, such as a new
 shard, cannot run without gating the merge.
 
+A non-rules-by-path gate checks for a Fiber-session ancestor after option
+parsing and the rules-by-path early exit, but before selection or any test
+build or run. Rules-by-path remains usable inside a session because it runs no
+tests.
+
 The selection is one job that every other job waits for, so it does as
 little as it can: it works out the selection and, on a pull request, runs
 the docs check, below.

@@ -53,7 +53,6 @@ run_parent() {
   : >"$CARGO_TRACE"
   code=$(python3 - "$work" "$argv0" "$fixture" "$output" "$@" <<'PY'
 import os
-import signal
 import subprocess
 import sys
 
@@ -70,13 +69,9 @@ process = subprocess.Popen(
 try:
     output_bytes, _ = process.communicate(timeout=300)
 except subprocess.TimeoutExpired:
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    output_bytes, _ = process.communicate()
-    output_bytes += b"\ntest-check-session-ancestor: fake gate timed out\n"
+    sys.stderr.write("test-check-session-ancestor: fake gate timed out\n")
     exit_code = 124
+    output_bytes = b""
 else:
     exit_code = process.returncode
 with open(output, "wb") as log:
@@ -87,6 +82,14 @@ PY
   printf '%s\n' "$code"
 }
 
+check_helper_count() {
+  local label=$1
+  [ "$(grep -c '^build -q -p contract --example session-ancestor-check --message-format=json$' "$CARGO_TRACE" || true)" -eq 0 ] ||
+    fail "$label built the ancestry helper"
+}
+
+# Order is promised by docs/ci.md, "Selection": refusal precedes selection
+# and test builds/runs. Keep these order assertions tied to that contract.
 check_refusal() {
   local label=$1 argv0=$2 fixture=$3
   local code pid expected
@@ -148,15 +151,13 @@ code=$(run_parent fiber session "$work/rules.out" --rules-by-path --base HEAD)
 [ "$code" -eq 0 ] || { cat "$work/rules.out" >&2; fail "rules-by-path exited $code"; }
 grep -Fqx '== docs check' "$work/rules.out" || fail "rules-by-path did not reach its existing path"
 grep -Fqx 'scripts/check: PASS' "$work/rules.out" || fail "rules-by-path did not pass"
-[ "$(grep -c '^build -q -p contract --example session-ancestor-check --message-format=json$' "$CARGO_TRACE" || true)" -eq 0 ] ||
-  fail "rules-by-path built the ancestry helper"
+check_helper_count rules-by-path
 
 # shared-only currently has no nextest branch, so it skips the check.
 : >"$CARGO_TRACE"
 code=$(run_parent fiber session "$work/shared.out" --shared-only)
 [ "$code" -eq 0 ] || { cat "$work/shared.out" >&2; fail "shared-only exited $code"; }
 grep -Fqx 'scripts/check: PASS' "$work/shared.out" || fail "shared-only did not pass"
-[ "$(grep -c '^build -q -p contract --example session-ancestor-check --message-format=json$' "$CARGO_TRACE" || true)" -eq 0 ] ||
-  fail "shared-only checked ancestry despite running no nextest"
+check_helper_count shared-only
 
 echo "test-check-session-ancestor: ok"
