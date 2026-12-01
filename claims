@@ -707,3 +707,4 @@ crates/support/src/clock/manual_clock/queries.rs	fiber-5148	plan	2026-12-01T15:0
 crates/main/tests/screens/terminal.rs:25-26	fiber-5175	plan	2026-12-01T15:02:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5175	
 crates/main/tests/screens/terminal.rs:2179-2180	fiber-5175	plan	2026-12-01T15:02:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5175	
 crates/main/tests/commands/delete.rs	fiber-5156	plan	2026-12-01T15:05:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/session_turns/session_command.rs	fiber-5155	plan	2026-12-01T15:09:47Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
