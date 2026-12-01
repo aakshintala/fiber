@@ -18,6 +18,10 @@ use super::syntax::Word;
 /// every `gh` read stays reviewed.
 const MAX_CONFIG_BYTES: usize = 64 * 1024;
 
+/// The most bytes read from a `.git` or `commondir` pointer file: the same
+/// bound the shared git reader holds (`support::git`, 512 bytes).
+const MAX_POINTER_BYTES: usize = 512;
+
 /// Whether a built-in `gh` stage is own: every repository it names belongs
 /// to a workspace remote owner. Anything else stays reviewed.
 pub(super) enum Standing {
@@ -192,10 +196,132 @@ fn clean_segment(segment: &str) -> bool {
 /// cannot bound, and any config it cannot read, bound or parse yields no
 /// owners, so every `gh` read stays reviewed.
 fn workspace_owners(workspace: &Path) -> BTreeSet<String> {
-    let Some(common) = support::git::common_dir_above(workspace) else {
+    let Some(common) = common_dir(workspace) else {
         return BTreeSet::new();
     };
     read_owners(&common.join("config"))
+}
+
+/// The workspace repository's common git directory: the nearest `.git`
+/// below or at the workspace root, following a `gitdir:` pointer for a
+/// worktree without following a symlink. A bare repository, a symlinked
+/// `.git`, and any I/O error but a missing `.git` have no common
+/// directory, so every `gh` read stays reviewed.
+fn common_dir(start: &Path) -> Option<PathBuf> {
+    let mut current = start.to_path_buf();
+    loop {
+        match std::fs::symlink_metadata(current.join(".git")) {
+            Ok(meta) => {
+                if meta.is_symlink() {
+                    return None;
+                }
+                if meta.is_dir() {
+                    // The canonical path always ends in `.git` here, so it
+                    // is always under a `.git` component; only the
+                    // directory check decides.
+                    return current
+                        .join(".git")
+                        .canonicalize()
+                        .ok()
+                        .filter(|dir| dir.is_dir());
+                }
+                if meta.is_file() {
+                    return gitdir_common(&current);
+                }
+                return None;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+        if support::git::is_bare(&current) {
+            return None;
+        }
+        if !current.pop() {
+            return None;
+        }
+    }
+}
+
+/// The common directory for a `.git` file naming `gitdir: <path>`: the
+/// `commondir` file beside a worktree gitdir, else the gitdir itself. The
+/// pointer is bounded like the guards bound it, and the canonical gitdir
+/// and common directory must both sit under a `.git` component, so a
+/// pointer escape has no owners.
+fn gitdir_common(dir: &Path) -> Option<PathBuf> {
+    let pointer = read_pointer(&dir.join(".git"))?;
+    let gitdir = parse_pointer(&pointer, "gitdir: ")?;
+    let joined = dir.join(gitdir);
+    let canonical = joined.canonicalize().ok()?;
+    if !canonical.is_dir() || !under_dot_git(&canonical) {
+        return None;
+    }
+    commondir_common(&canonical)
+}
+
+/// The common directory for a canonical gitdir: the `commondir` pointer it
+/// holds for a worktree, else the gitdir itself. A symlinked `commondir`
+/// file, an unbounded pointer, and a target outside a `.git` component
+/// have no owners.
+///
+/// Ruling (grants: round 4, https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320345513,
+/// following RULING-5187-2 https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320155503):
+/// "this PR changes no shell-classifier verdict", so the non-NotFound
+/// fallback stays `Some(gitdir)` here as on main, inside `gh_owner` only.
+/// It still fails closed through the unreadable config.
+fn commondir_common(gitdir: &Path) -> Option<PathBuf> {
+    let pointer = gitdir.join("commondir");
+    match std::fs::symlink_metadata(&pointer) {
+        Ok(_) => {
+            // `read_pointer` opens with `NOFOLLOW` and accepts regular files
+            // only, so an extra metadata check would duplicate that boundary.
+            let bytes = read_pointer(&pointer)?;
+            let target = parse_pointer(&bytes, "")?;
+            let joined = gitdir.join(target);
+            let canonical = joined.canonicalize().ok()?;
+            if !canonical.is_dir() || !under_dot_git(&canonical) {
+                return None;
+            }
+            Some(canonical)
+        }
+        // A missing file falls back to the gitdir itself; any other I/O
+        // error does the same and still fails closed through the
+        // unreadable config, so the distinction needs no branch.
+        Err(_) => Some(gitdir.to_path_buf()),
+    }
+}
+
+/// Whether every component of `dir` up to and including one sits under a
+/// `.git` component, so a pointer escape outside version control has no
+/// owners. The comparison is exact: a suffix host directory such as
+/// `x.git` never counts.
+fn under_dot_git(dir: &Path) -> bool {
+    dir.components()
+        .any(|component| component.as_os_str() == ".git")
+}
+
+/// One pointer file's target: one line with at most one trailing newline,
+/// after the `prefix` the format requires (`gitdir: `, or none for
+/// `commondir`). Anything else has no owners.
+fn parse_pointer(bytes: &[u8], prefix: &str) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    if line.contains('\n') {
+        return None;
+    }
+    let target = line.strip_prefix(prefix)?;
+    if target.is_empty() {
+        return None;
+    }
+    Some(target.to_owned())
+}
+
+/// The whole of a pointer file when it holds at most 512 bytes: a longer
+/// file has no owners, exactly as the git repository guards hold. The bytes
+/// come from the shared bounded reader, so the two classifiers share one
+/// `NOFOLLOW`, regular-file-only boundary.
+fn read_pointer(path: &Path) -> Option<Vec<u8>> {
+    let bytes = support::git::read_bounded(path, MAX_POINTER_BYTES)?;
+    (bytes.len() <= MAX_POINTER_BYTES).then_some(bytes)
 }
 
 /// The `github.com` remote owners in `config`: at most 64 KiB, parsed
@@ -508,4 +634,52 @@ fn normalized(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::common_dir;
+
+    /// A `commondir` stat error other than not-found still falls back to the
+    /// gitdir itself, as on main: the owners then fail closed through the
+    /// unreadable config. The shared project reader declines this case, so
+    /// the fallback lives in `gh_owner` only.
+    ///
+    /// Ruling (grants: round 4, https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320345513,
+    /// following RULING-5187-2 https://github.com/aakshintala/fiber/issues/5187#issuecomment-7320155503).
+    /// Flipping the `Err(_) => Some(gitdir)` arm back to `None` fails this test.
+    #[test]
+    fn a_commondir_stat_error_falls_back_to_the_gitdir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = fakes::TempDir::new("fiber-shell-gh-commondir-error-fallback");
+        let root = dir.path().join("ws");
+        let gitdir = root.join("repo").join(".git").join("worktrees").join("wt");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        let checkout = root.join("checkout");
+        std::fs::create_dir_all(&checkout).unwrap();
+        std::fs::write(checkout.join(".git"), "gitdir: ../repo/.git/worktrees/wt\n").unwrap();
+        let expected = gitdir.canonicalize().unwrap();
+        // Baseline: a missing `commondir` resolves to the gitdir itself.
+        assert_eq!(common_dir(&checkout), Some(expected.clone()));
+        // Removing every permission makes stating the `commondir` child fail
+        // with `PermissionDenied`, not `NotFound`, so the owner reader still
+        // falls back to the gitdir itself.
+        std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let stat = std::fs::symlink_metadata(gitdir.join("commondir"));
+        let found = match &stat {
+            // Running as root (or a platform that ignores mode bits) still
+            // stats the child: there is no error to pin, so skip the fallback
+            // assertion rather than asserting on an error that never fired.
+            Ok(_) => None,
+            Err(error) => {
+                assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+                Some(common_dir(&checkout))
+            }
+        };
+        std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if let Some(found) = found {
+            assert_eq!(found, Some(expected));
+        }
+    }
 }
