@@ -268,8 +268,48 @@ fn settled_threads_read_the_canned_peak() {
     driven.read(&drain, "status");
     assert_eq!(
         driven.done(&drain).expect("settled threads read the peak"),
-        vec![("keeper_rss_kib", json!(10840))],
+        vec![
+            ("keeper_rss_kib", json!(10840)),
+            ("keeper_rss_anon_kib", json!(4100)),
+            ("keeper_rss_file_kib", json!(4800)),
+        ],
     );
+}
+
+#[test]
+fn a_missing_or_malformed_rss_split_keeps_the_peak() {
+    for status in [
+        "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t10840 kB\n",
+        "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t10840 kB\nRssAnon:\tbad kB\nRssFile:\t4800 kB\n",
+    ] {
+        let status = status.to_owned();
+        let driven = Driven::spawn(move |tx, clock| {
+            keeper_rss_kib(
+                &clock,
+                3 * PROBE,
+                || {
+                    tx.send(Event::Read("threads")).unwrap_or(());
+                    Ok(sleeping(1))
+                },
+                || {
+                    tx.send(Event::Read("status")).unwrap_or(());
+                    Ok(status)
+                },
+            )
+        });
+        let origin = driven.clock.origin();
+        let first = Deadline::after(Duration::from_secs(30));
+        driven.read(&first, "threads");
+        driven.slept(&first);
+        driven.step(origin + PROBE);
+        let drain = Deadline::after(Duration::from_secs(30));
+        driven.read(&drain, "threads");
+        driven.read(&drain, "status");
+        assert_eq!(
+            driven.done(&drain).expect("split is diagnostic"),
+            vec![("keeper_rss_kib", json!(10840))],
+        );
+    }
 }
 
 #[test]
