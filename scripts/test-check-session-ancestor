@@ -8,21 +8,25 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail() { echo "test-check-session-ancestor: $1" >&2; exit 1; }
 
-# Bash interprets the fixture; the Python launcher controls argv[0] while the
-# fixture name supplies argv[1].
+# The wrapper reports completion without adding a Fiber-session argv to the
+# process walk. Bash interprets the fixture; Python controls its argv[0].
+cat >"$work/gate-wrapper" <<'SH'
+#!/bin/bash
+/bin/bash "$CHECK_SCRIPT" "$@"
+gate_status=$?
+printf '%s\n' "$gate_status" >"$STOP_FILE.done"
+exit "$gate_status"
+SH
+chmod +x "$work/gate-wrapper"
+export GATE_WRAPPER="$work/gate-wrapper"
 for name in session keeper ordinary-parent; do
   cat >"$work/$name" <<'SH'
 printf '%s\n' "$$" >"$FAKE_PID_FILE"
 done_file=$STOP_FILE.done
-(
-  /bin/bash "$CHECK_SCRIPT" "$@"
-  gate_status=$?
-  printf '%s\n' "$gate_status" >"$done_file"
-  exit "$gate_status"
-) &
+/bin/bash "$GATE_WRAPPER" "$@" &
 gate_pid=$!
 deadline=$((SECONDS + 120))
-while [ ! -e "$STOP_FILE" ] && [ ! -e "$done_file" ] && [ "$SECONDS" -lt "$deadline" ]; do
+while [ ! -e "$done_file" ] && [ ! -e "$STOP_FILE" ] && [ "$SECONDS" -lt "$deadline" ]; do
   sleep 0.05
 done
 if [ -e "$done_file" ]; then
