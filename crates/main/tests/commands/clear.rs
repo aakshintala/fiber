@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use support::pty::Run;
 use support::{
-    DetachedHub, SessionGuard, Setup, Socket, connect_detached_hub, session_dir, subscribe, until,
-    until_after, write_json,
+    DetachedHub, SessionGuard, Setup, Socket, connect_detached_hub, session_dir, stop_detached,
+    subscribe, until, until_after, write_json,
 };
 
 /// The pty size the journeys draw on.
@@ -89,7 +89,7 @@ fn quit(mut run: Run, hub: Arc<Mutex<Option<DetachedHub>>>) {
     run.wait_screen("the primary screen with the resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
-    hub.lock().unwrap().take().expect("the starter ran").stop();
+    stop_detached(&hub);
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -110,7 +110,7 @@ fn finish_home(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, mut ru
     run.wait_screen("the primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
-    hub.lock().unwrap().take().expect("the starter ran").stop();
+    stop_detached(&hub);
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
@@ -244,9 +244,27 @@ fn a_refused_clear_start_keeps_the_old_session_on_screen() {
     let moved = workspace.with_file_name("w-moved");
     fs::rename(&workspace, &moved).unwrap();
     run.write(b"/clear\r");
-    let refused = run.wait_screen("the refused clear start", |grid| {
-        grid.contents.contains("not an existing directory")
-    });
+    let refused = run.wait_screen_reporting(
+        "the refused clear start",
+        |grid| grid.contents.contains("not an existing directory"),
+        || {
+            let ids = stored_at(&sessions);
+            let session_paths = ids.as_deref().map_or_else(
+                || "<session directory unavailable>".to_owned(),
+                |ids| {
+                    ids.iter()
+                        .map(|id| format!("{id}: {}", session_dir(&setup, id).display()))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            );
+            format!(
+                "hub log / start reply if any:\n{}\nhub stored session IDs: {ids:?}\nsession paths:\n{session_paths}\nsession event tails:\n{}",
+                setup.hub_log(),
+                support::session_logs_tail(&sessions),
+            )
+        },
+    );
     assert!(refused.contents.contains("ready."));
     assert_eq!(stored_at(&sessions).unwrap(), vec![old]);
     fs::rename(&moved, &workspace).unwrap();

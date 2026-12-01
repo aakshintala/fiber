@@ -318,6 +318,71 @@ fn admission_capability_filter_keeps_unknown_models_new() {
 }
 
 #[test]
+fn muse_models_callback_excludes_non_chat_models() {
+    let setup = Setup::new();
+    let package = setup.root().join("muse-listing");
+    let lua_path = package.join("providers/muse.lua");
+    write(
+        &lua_path,
+        include_str!("../../../providers/muse/providers/muse.lua"),
+    );
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/muse/tests/models-listed.json"
+    ))
+    .unwrap();
+    let http = &fixture["host"]["http"][0];
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: http["request"].clone(),
+            reply: Ok((
+                u16::try_from(http["reply"]["status"].as_u64().unwrap())
+                    .expect("fixture HTTP status fits in u16"),
+                http["reply"]["body"].as_str().unwrap().as_bytes().to_vec(),
+            )),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "muse-listing",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "muse");
+    let (models, _) = fakes::within(
+        "muse.list_models",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: Some(Secret::new("muse-test-key".to_owned())),
+                placeholders: Default::default(),
+            })
+        },
+    )
+    .unwrap();
+    let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
+    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse;
+    // this pins the resulting chat-model ids and their vendor-list order.
+    assert_eq!(
+        ids,
+        [
+            "muse-ember-1.0",
+            "muse-wonder-1.0",
+            "muse-spark-1.1",
+            "muse-spark-1.2",
+            "muse-spark-1.2-contributor",
+            "muse-spark-1.3",
+            "muse-spark-1.3-contributor",
+        ]
+    );
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
 fn admission_muse_rows_follow_catalog_capabilities() {
     let setup = Setup::new();
     let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/muse");
@@ -2579,6 +2644,51 @@ fn add_lua_leaves_out_an_invalid_model_with_a_notice() {
         notices[0].message,
         "The model `acme/bad` names `tools` in its `extra_body`, a field Fiber builds itself."
     );
+}
+
+#[test]
+fn add_lua_detailed_carries_the_rejected_model_id() {
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+    );
+    let lua = lua_acme(
+        &setup,
+        "ext",
+        &[
+            "{ { id = \"ok\", protocol = \"openai-responses\", \
+             base_url = \"http://127.0.0.1:1/v1\", context_window = 1000 }, ",
+            "{ id = \"bad\", protocol = \"openai-responses\", \
+             base_url = \"http://127.0.0.1:1/v1\", context_window = 1000, extra_body = { tools = 1 } } }",
+        ]
+        .concat(),
+    );
+    let notices = providers.add_lua_detailed(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(providers.resolve("acme/ok").is_ok());
+    assert!(matches!(
+        providers.resolve("acme/bad").unwrap_err(),
+        Error::UnknownModel { .. }
+    ));
+    let rejected: Vec<_> = notices
+        .iter()
+        .filter_map(|discovery| discovery.rejected_model_id.as_deref())
+        .collect();
+    assert_eq!(rejected, ["bad"]);
+    let notice = notices
+        .iter()
+        .find(|discovery| discovery.rejected_model_id.is_some())
+        .unwrap();
+    assert_eq!(notice.notice.code, ErrorCode::ModelInvalid);
 }
 
 #[test]

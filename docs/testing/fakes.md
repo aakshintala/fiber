@@ -103,6 +103,9 @@ is a real child session process, because it is Fiber. The fakes are:
   ordered running-job list: the list is seeded, replaced or updated under
   one lock, and every other `Jobs` method is inert, opening, stopping or
   delivering nothing
+- `fakes::CommandHost`, a process-backed fake for tests that need real child
+  processes; it can record start/exit/stop/adopt order, fail adoption on
+  demand, and use piped stdin (the default is null stdin)
 
 A fake keeps the order of what it replaces. Where the real thing makes one effect visible before another (a job listed before its first output, a release before the next hold, a reply after the request it answers), the fake does too, and a test in the fake's own crate pins that order. A test synchronises on the fake's order only where the fake's test pins it.
 

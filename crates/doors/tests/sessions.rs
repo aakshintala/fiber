@@ -171,24 +171,20 @@ fn a_served_session_takes_the_message_into_its_inbox() {
         &from,
         "the parser is fixed",
     );
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let Delivery::Message(message, ack) = Deadline::after(fakes::deadline::WAIT)
-                .recv(&inbox)
-                .expect("the message is delivered")
-            else {
-                panic!("a session message is delivered");
-            };
-            assert_eq!(message.from_session_id, from);
-            assert_eq!(message.text, "the parser is fixed");
-            // The sender's answer waits for the take's ack.
-            ack.0(Ok(None));
-            delivered(&answered);
-            Ok(())
-        })
-        .unwrap();
-    support::close_within(opened.session, opened.log);
+    opened.run(|_opened, inbox| {
+        let Delivery::Message(message, ack) = Deadline::after(fakes::deadline::WAIT)
+            .recv(&inbox)
+            .expect("the message is delivered")
+        else {
+            panic!("a session message is delivered");
+        };
+        assert_eq!(message.from_session_id, from);
+        assert_eq!(message.text, "the parser is fixed");
+        // The sender's answer waits for the take's ack.
+        ack.0(Ok(None));
+        delivered(&answered);
+        Ok(())
+    });
 }
 
 #[test]
@@ -197,48 +193,44 @@ fn a_send_leaves_clients_and_the_status_count_unchanged() {
     let socket = opened.socket.clone();
     let from = contract::SessionId(mint("s_"));
     let target = opened.id.clone();
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let full = Client::connect(&socket).unwrap();
-            support::subscribe(&full, "c_full", "full");
-            // One full connection: the first `clients` line says 1.
-            let attached = support::until(&full, |line| support::kind(line) == "clients");
-            assert!(
-                attached.iter().any(|line| line["payload"]["count"] == 1),
-                "one full connection counts: {attached:?}"
-            );
-            let answered = message_on(
-                &opened.home,
-                &opened.clock,
-                &target,
-                &from,
-                "the parser is fixed",
-            );
-            // A probe command's answer bounds the wait: nothing between the
-            // send and the answer is a `clients` line, so the send is never
-            // counted in `clients`, and the last status still says 1.
-            support::send(&full, r#"{"id":"c_probe","command":"nope"}"#);
-            let probed = support::until(&full, |line| support::command_id(line) == Some("c_probe"));
-            assert!(
-                probed.iter().all(|line| support::kind(line) != "clients"),
-                "the send emits no clients line: {probed:?}"
-            );
-            // The inbox holds the message; the loop is this closure, so it
-            // is taken and answered here, and only then is the sender
-            // answered.
-            let Delivery::Message(_, ack) = Deadline::after(fakes::deadline::WAIT)
-                .recv(&inbox)
-                .expect("the message is delivered")
-            else {
-                panic!("a session message is delivered");
-            };
-            ack.0(Ok(None));
-            delivered(&answered);
-            Ok(())
-        })
-        .unwrap();
-    support::close_within(opened.session, opened.log);
+    opened.run(|opened, inbox| {
+        let full = Client::connect(&socket).unwrap();
+        support::subscribe(&full, "c_full", "full");
+        // One full connection: the first `clients` line says 1.
+        let attached = support::until(&full, |line| support::kind(line) == "clients");
+        assert!(
+            attached.iter().any(|line| line["payload"]["count"] == 1),
+            "one full connection counts: {attached:?}"
+        );
+        let answered = message_on(
+            &opened.home,
+            &opened.clock,
+            &target,
+            &from,
+            "the parser is fixed",
+        );
+        // A probe command's answer bounds the wait: nothing between the
+        // send and the answer is a `clients` line, so the send is never
+        // counted in `clients`, and the last status still says 1.
+        support::send(&full, r#"{"id":"c_probe","command":"nope"}"#);
+        let probed = support::until(&full, |line| support::command_id(line) == Some("c_probe"));
+        assert!(
+            probed.iter().all(|line| support::kind(line) != "clients"),
+            "the send emits no clients line: {probed:?}"
+        );
+        // The inbox holds the message; the loop is this closure, so it
+        // is taken and answered here, and only then is the sender
+        // answered.
+        let Delivery::Message(_, ack) = Deadline::after(fakes::deadline::WAIT)
+            .recv(&inbox)
+            .expect("the message is delivered")
+        else {
+            panic!("a session message is delivered");
+        };
+        ack.0(Ok(None));
+        delivered(&answered);
+        Ok(())
+    });
 }
 
 #[test]
@@ -247,38 +239,34 @@ fn a_send_after_close_is_rejected_closing() {
     let socket = opened.socket.clone();
     let from = contract::SessionId(mint("s_"));
     let target = opened.id.clone();
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let closer = Client::connect(&socket).unwrap();
-            support::subscribe(&closer, "c_sum", "summary");
-            support::send(&closer, r#"{"id":"c_close","command":"close"}"#);
-            // The close is answered only once the inbox takes it, so the
-            // take proves `mark_closed` ran before the send below.
-            let Delivery::Close(_) = Deadline::after(fakes::deadline::WAIT)
-                .recv(&inbox)
-                .expect("the close is delivered")
-            else {
-                panic!("a close is delivered");
-            };
-            let answered = message_on(&opened.home, &opened.clock, &target, &from, "too late");
-            match Deadline::after(fakes::deadline::WAIT)
-                .recv(&answered)
-                .expect("the send answered")
-            {
-                Err(contract::sessions::MessageError::Rejected(failure)) => {
-                    assert_eq!(failure.code, ErrorCode::Closing);
-                    assert_eq!(
-                        failure.message,
-                        "The session is closing and takes no session message."
-                    );
-                }
-                other => panic!("a send after close is rejected closing: {other:?}"),
+    opened.run(|opened, inbox| {
+        let closer = Client::connect(&socket).unwrap();
+        support::subscribe(&closer, "c_sum", "summary");
+        support::send(&closer, r#"{"id":"c_close","command":"close"}"#);
+        // The close is answered only once the inbox takes it, so the
+        // take proves `mark_closed` ran before the send below.
+        let Delivery::Close(_) = Deadline::after(fakes::deadline::WAIT)
+            .recv(&inbox)
+            .expect("the close is delivered")
+        else {
+            panic!("a close is delivered");
+        };
+        let answered = message_on(&opened.home, &opened.clock, &target, &from, "too late");
+        match Deadline::after(fakes::deadline::WAIT)
+            .recv(&answered)
+            .expect("the send answered")
+        {
+            Err(contract::sessions::MessageError::Rejected(failure)) => {
+                assert_eq!(failure.code, ErrorCode::Closing);
+                assert_eq!(
+                    failure.message,
+                    "The session is closing and takes no session message."
+                );
             }
-            Ok(())
-        })
-        .unwrap();
-    support::close_within(opened.session, opened.log);
+            other => panic!("a send after close is rejected closing: {other:?}"),
+        }
+        Ok(())
+    });
 }
 
 #[test]
