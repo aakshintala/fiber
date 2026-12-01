@@ -1,9 +1,34 @@
 use std::fs;
+use std::time::Duration;
 
 use fakes::TempDir;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{config, read_logs, write_config};
+use super::{Home, config, read_logs, write_config};
+
+#[test]
+fn a_new_home_seeds_a_fresh_catalog_cache() {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let home = Home::new(&exe).expect("a home copies the test binary");
+    let cache = home.home().join("cache/models.dev/api.json");
+    let value: Value =
+        serde_json::from_slice(&fs::read(&cache).expect("the models.dev cache exists"))
+            .expect("the models.dev cache is JSON");
+    assert!(value.is_object(), "the catalogue is an object: {value}");
+    let modified = fs::metadata(&cache)
+        .expect("the cache metadata exists")
+        .modified()
+        .expect("the cache has a modification time");
+    assert!(
+        !extensions::models_dev::should_fetch(
+            &home.home(),
+            true,
+            Some(Duration::from_secs(24 * 60 * 60)),
+            modified,
+        ),
+        "a fresh catalogue does not need a fetch"
+    );
+}
 
 #[test]
 fn config_without_diagnostics_is_the_default_install() {

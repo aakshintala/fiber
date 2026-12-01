@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -107,7 +108,21 @@ impl Home {
             diagnostic_logs,
         };
         home.install(keep_exited)?;
+        home.seed_models_dev_cache()?;
         Ok(home)
+    }
+
+    fn seed_models_dev_cache(&self) -> Result<(), String> {
+        let cache = self.home().join("cache/models.dev");
+        fs::create_dir_all(&cache).map_err(|err| format!("creating {}: {err}", cache.display()))?;
+        let file = cache.join("api.json");
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&file)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, b"{}"))
+            .map_err(|err| format!("writing {}: {err}", file.display()))
     }
 
     fn install(&self, keep_exited: Option<usize>) -> Result<(), String> {
