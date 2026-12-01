@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 4719
 expression: "drawn(&settings, None, 80, 24)"
 ---
  Settings  /settings
@@ -25,4 +26,4 @@ Changes save automatically
 
 About compaction.tokens.
 compaction.tokens · using the default · changing compaction.tokens needs a reloa
-←→ tab · / search · Enter change · Tab layer · Delete reset
+←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close

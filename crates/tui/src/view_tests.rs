@@ -20,24 +20,31 @@ const HEIGHT: u16 = 12;
 
 #[test]
 fn swapped_page_uncovered_cells_use_background() {
+    use ratatui::backend::TestBackend;
+
     for setting in [crate::ThemeSetting::Dark, crate::ThemeSetting::Light] {
         let mut app = empty();
-        app.open_config_view(crate::app::ConfigView::Settings);
-        let area = Rect::new(0, 0, 80, 24);
-        let mut buf = Buffer::empty(area);
-        render(&app, area, &mut buf, None);
+        assert_eq!(
+            app.open_session_view(crate::app::SessionView::Jobs),
+            crate::app::Effect::None
+        );
+        let mut screen = crate::screen::Screen::new(TestBackend::new(80, 24), 80, 24)
+            .unwrap_or_else(|err| panic!("screen: {err}"));
         let (look, notice) = crate::look::Look::new(setting.clone(), &|name| {
             (name == "COLORTERM").then(|| "truecolor".to_owned())
         });
         assert_eq!(notice, None);
-        look.paint(&mut buf);
-        let mut expected = Buffer::empty(Rect::new(0, 0, 1, 1));
-        expected[(0, 0)].set_bg(Role::Background.color());
-        look.paint(&mut expected);
+        screen.set_look(look);
+        screen
+            .draw_with(&mut app, None, crate::view::render)
+            .unwrap_or_else(|err| panic!("draw: {err}"));
+        let frame = &screen.last().expect("a drawn frame").0;
+        let background = Role::Background.color();
         assert_eq!(
-            buf[(79, 23)].bg,
-            expected[(0, 0)].bg,
-            "uncovered bottom-right cell in {setting:?}"
+            frame[(79, 23)].bg,
+            background,
+            "uncovered bottom-right cell in {setting:?}; screen:\n{}",
+            text(frame)
         );
     }
 }

@@ -18,14 +18,7 @@ use crate::theme::Role;
 #[test]
 fn top_row_has_only_name_and_command() {
     let mut buf = Buffer::empty(Rect::new(0, 0, 80, 1));
-    draw_top_row(
-        &mut buf,
-        Rect::new(0, 0, 80, 1),
-        "Settings",
-        "/settings",
-        TargetId::View(Spot::Close),
-        &mut Vec::new(),
-    );
+    draw_top_row(&mut buf, Rect::new(0, 0, 80, 1), "Settings", "/settings");
     let line = (0..80).map(|x| buf[(x, 0)].symbol()).collect::<String>();
     assert!(line.contains(" Settings  /settings"), "{line:?}");
     assert!(!line.contains("Esc returns"), "{line:?}");
@@ -586,16 +579,19 @@ fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
 }
 
 #[test]
-fn the_footer_and_the_lines_below_draw_dim() {
+fn footer_keys_are_bold_and_lines_below_are_dim() {
     let area = Rect::new(0, 0, 20, 4);
     let mut buf = Buffer::empty(area);
     render(&frame(1), area, &mut buf, &mut Vec::new());
-    for (y, word) in [(2, "below"), (3, "keys")] {
-        for x in 0..u16::try_from(word.len()).expect("a width") {
-            let cell = &buf[(x, y)];
-            assert!(cell.modifier.contains(Modifier::DIM), "{word} at {x}");
-            assert_eq!(cell.fg, Role::Muted.color(), "{word} at {x}");
-        }
+    for x in 0..4 {
+        let cell = &buf[(x, 3)];
+        assert!(cell.modifier.contains(Modifier::BOLD), "key at {x}");
+        assert!(!cell.modifier.contains(Modifier::DIM), "key at {x}");
+    }
+    for x in 0..5 {
+        let cell = &buf[(x, 2)];
+        assert!(cell.modifier.contains(Modifier::DIM), "below at {x}");
+        assert_eq!(cell.fg, Role::Muted.color(), "below at {x}");
     }
     // A row stays as its ink draws it.
     assert!(!buf[(0, 1)].modifier.contains(Modifier::DIM));

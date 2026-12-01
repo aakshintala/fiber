@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/app/config_views_tests.rs
+assertion_line: 1828
 expression: painted_text(&lit)
 ---
-  Settings › tui.theme  /settings                                    Esc returns
+  Settings › tui.theme  /settings
    auto
    dark  (current)
  › light

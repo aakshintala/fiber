@@ -388,8 +388,8 @@ fn the_rules_view_matches_the_doc() {
             && grid.cell(cross, y).fg == ERROR
             && find_row(grid, "Global").is_some_and(|h| is_bold(grid, h, "Global"))
             && find_row(grid, "This project").is_some_and(|h| is_bold(grid, h, "This project"))
-            && find_row(grid, "Ctrl+G opens the rules file")
-                .is_some_and(|f| is_dim(grid, f, "Ctrl+G opens the rules file"))
+            && find_row(grid, "Ctrl+G open file")
+                .is_some_and(|f| is_dim(grid, f, "Ctrl+G open file"))
             && grid.cell(x - 2, y).symbol == "›"
     });
     let y = row_with(&grid, "allow shell:git status");
@@ -1248,12 +1248,12 @@ fn the_skills_view_matches_the_doc() {
     assert!(!grid.contents.contains("choose a switch"));
     let footer = row_with(
         &grid,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close",
     );
     assert!(is_dim(
         &grid,
         footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
+        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close"
     ));
     run.write(b"\x03\x03\r");
     assert_eq!(run.wait().status.code(), Some(0));
@@ -1358,14 +1358,14 @@ fn narrow_skills_ready(grid: &Grid) -> bool {
     }
     let Some(footer) = find_row(
         grid,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close",
     ) else {
         return false;
     };
     is_dim(
         grid,
         footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close",
     )
 }
 

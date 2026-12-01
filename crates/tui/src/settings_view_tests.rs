@@ -1141,7 +1141,7 @@ fn the_view_opens_on_appearance_with_the_autosave_line_and_tab_bar() {
 |
 |About tui.hover.
 |tui.hover · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
 }
@@ -1175,7 +1175,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |About tui.hover.
 |tui.hover · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     expect(
@@ -1204,7 +1204,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     expect(
@@ -1233,7 +1233,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |About model.
 |model · set in global · Applies to new sessions.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     expect(
@@ -1262,7 +1262,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |About reviewer.model.
 |reviewer.model · not set · changing reviewer.model needs a reload
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     expect(
@@ -1291,7 +1291,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |About compaction.tokens.
 |compaction.tokens · using the default · changing compaction.tokens needs a reloa
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     expect(
@@ -1320,7 +1320,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |About diagnostics.level.
 |diagnostics.level · using the default · Applies when each Fiber process starts a
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
 }
@@ -1694,7 +1694,7 @@ fn an_empty_tab_says_so_and_takes_no_focus() {
 |
 |
 |
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     assert!(matches!(one(&mut settings, &fake, Key::Down), Act::Stay));
@@ -1736,7 +1736,7 @@ fn a_failed_read_says_why_and_shows_no_rows() {
 |Rebind the terminal's keys, one action at a time.
 |/keys · opens its own screen
 |no config
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
 }
@@ -4264,7 +4264,7 @@ fn choosing_a_theme_writes_the_global_tui_theme_queues_it_and_returns_to_the_tab
 |About tui.theme.
 |tui.theme · not set · Applies now.
 |Saved to global config.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
 }
@@ -5870,7 +5870,7 @@ fn settings_search_matches_label_and_path_across_tabs() {
 |
 |About reviewer.model.
 |reviewer.model · not set · changing reviewer.model needs a reload
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
 }
@@ -6102,7 +6102,7 @@ fn settings_search_matches_zero_results_says_so_and_takes_no_row() {
 |
 |
 |
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
 }
@@ -6264,7 +6264,7 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     // The first Esc clears but stays open, on the match in its own tab.
@@ -6301,7 +6301,7 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
 "#,
     );
     // The next Esc returns.

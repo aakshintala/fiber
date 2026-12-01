@@ -570,7 +570,7 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
     // lands (`tui/src/quota_view.rs`, `frame`), so the wait also
     // requires the fetching mark gone. `Quota` plus `10%` alone
     // could match the panel card before the view opens, so the wait
-    // names the view's own top row (`/quota` and `Esc returns`):
+    // names the view's own top row (`/quota`):
     // only the open view's fetched value passes. Enter is taken by
     // the open `/` panel, which submits its focused row. For this
     // draft that row is `quota`, so `on_enter` still sees `/quota`
@@ -581,7 +581,6 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
     run.wait_screen("the fetched quota value", |grid| {
         grid.contents.contains("Quota")
             && grid.contents.contains("/quota")
-            && grid.contents.contains("Esc returns")
             && grid.contents.contains("10%")
             && !grid.contents.contains("fetching")
     });
@@ -734,7 +733,6 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     run.wait_screen("the fetched quota value", |grid| {
         grid.contents.contains("Quota")
             && grid.contents.contains("/quota")
-            && grid.contents.contains("Esc returns")
             && grid.contents.contains("58%")
             && !grid.contents.contains("fetching")
     });

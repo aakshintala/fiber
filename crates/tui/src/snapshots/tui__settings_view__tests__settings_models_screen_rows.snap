@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 4603
 expression: "drawn(&settings, None, 80, 24)"
 ---
  Settings  /settings
@@ -25,4 +26,4 @@ Changes save automatically
 Choose which models the picker shows by default.
 /scoped-models · opens its own screen
 All models
-←→ tab · / search · Enter change · Tab layer · Delete reset
+←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close

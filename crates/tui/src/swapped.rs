@@ -534,14 +534,7 @@ pub(crate) fn tinted(style: Style) -> Style {
 /// (`docs/tui.md`, "Swapped views"). The footer holds the close or back
 /// label and its click target. With no colour the row is plain: bold and
 /// dim stay, with no tint and no box.
-pub(crate) fn draw_top_row(
-    buf: &mut Buffer,
-    area: Rect,
-    name: &str,
-    command: &str,
-    _close: TargetId,
-    _targets: &mut Vec<Target>,
-) {
+pub(crate) fn draw_top_row(buf: &mut Buffer, area: Rect, name: &str, command: &str) {
     // The name and command are the only title-row labels. Close targets
     // belong to the footer so the visible Esc label and click region agree.
 
@@ -589,14 +582,7 @@ pub(crate) fn draw(
         return None;
     }
     if let Some(view) = app.model_picker_view() {
-        draw_top_row(
-            buf,
-            area,
-            "Models",
-            "/model",
-            TargetId::View(Spot::Close),
-            targets,
-        );
+        draw_top_row(buf, area, "Models", "/model");
         let below = Rect::new(
             area.x,
             area.y.saturating_add(1),
@@ -785,14 +771,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         return;
     }
     let width = usize::from(area.width);
-    draw_top_row(
-        buf,
-        area,
-        &frame.title,
-        &frame.command,
-        TargetId::View(Spot::Close),
-        targets,
-    );
+    draw_top_row(buf, area, &frame.title, &frame.command);
     let shown = rows_height(frame, usize::from(area.height));
     let footer = area.bottom().saturating_sub(1);
     let mut y = area.y.saturating_add(1);

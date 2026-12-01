@@ -480,7 +480,7 @@ fn the_default_seam_opens_settings_with_no_configure_call() {
     assert!(app.config_view_open());
     assert_eq!(
         app.config_view_screen().map(|frame| frame.footer),
-        Some("←→ tab · / search · Enter change · Tab layer · Delete reset".to_owned())
+        Some("←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close".to_owned())
     );
 }
 
@@ -1128,7 +1128,10 @@ fn priced(reference: &str, micros: Option<u64>) -> crate::catalogue::ModelEntry 
 
 /// The tools view's last row on an app that made a call of `usage` tokens
 /// on model `a/b`, with `entry` in the catalogue.
-fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>) -> String {
+fn tools_frame(
+    usage: Option<u64>,
+    entry: Option<crate::catalogue::ModelEntry>,
+) -> crate::swapped::Frame {
     let mut app = connected(fake());
     app.on_line(preamble("a/b"));
     if let Some(tokens) = usage {
@@ -1147,29 +1150,41 @@ fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>)
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
-    app.config_view_screen().expect("the view is open").footer
+    app.config_view_screen().expect("the view is open")
 }
 
 #[test]
-fn the_tools_last_row_says_what_the_rebuild_costs() {
+fn the_tools_cache_advice_uses_the_status_model_price() {
+    let footer = "↑↓ move · ←→ switch · Space toggle · Esc close";
     // 84,000 tokens at $3.69 per million is $0.30996.
+    let frame = tools_frame(Some(84_000), Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", Some(3_690_000)))),
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
     );
+    assert_eq!(frame.footer, footer);
+
+    let frame = tools_frame(Some(84_000), Some(priced("a/b", None)));
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", None))),
-        "a change rebuilds the cache (~84k tokens) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens) on reload")
     );
+    assert_eq!(frame.footer, footer);
+
     // Another model's price is not this one's.
+    let frame = tools_frame(Some(84_000), Some(priced("a/c", Some(3_690_000))));
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/c", Some(3_690_000)))),
-        "a change rebuilds the cache (~84k tokens) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens) on reload")
     );
+    assert_eq!(frame.footer, footer);
+
+    let frame = tools_frame(None, Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
-        tools_footer(None, Some(priced("a/b", Some(3_690_000)))),
-        "a change rebuilds the cache on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
     );
+    assert_eq!(frame.footer, footer);
 }
 
 /// The tools view's last row prices the session's model: the status
@@ -1205,9 +1220,14 @@ fn the_tools_last_row_prices_the_status_model_over_the_preamble() {
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
+    );
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · ←→ switch · Space toggle · Esc close"
     );
 }
 
@@ -1231,9 +1251,14 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
             .cloned()
             .unwrap_or_default(),
     }));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
+    );
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · ←→ switch · Space toggle · Esc close"
     );
 }
 

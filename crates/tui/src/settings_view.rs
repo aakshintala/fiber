@@ -3072,7 +3072,8 @@ impl Settings {
                 ("/", " search · "),
                 ("Enter", " change · "),
                 ("Tab", " layer · "),
-                ("Delete", " reset"),
+                ("Delete", " reset · "),
+                ("Esc", " close"),
             ])
         };
         Frame {

@@ -62,8 +62,6 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
         Rect::new(area.x, area.y, area.width, 1),
         name,
         &format!("◆ {}", view.description),
-        TargetId::Item(Spot::Close),
-        targets,
     );
     if area.height < 2 {
         return;

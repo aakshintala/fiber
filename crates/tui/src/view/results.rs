@@ -22,14 +22,7 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
     if area.is_empty() {
         return;
     }
-    crate::swapped::draw_top_row(
-        buf,
-        area,
-        "Search",
-        &format!("⌕ {}", view.query),
-        TargetId::CloseOverlay,
-        targets,
-    );
+    crate::swapped::draw_top_row(buf, area, "Search", &format!("⌕ {}", view.query));
     let dim = Style::new().add_modifier(Modifier::DIM);
     if area.height > 1 {
         buf.set_stringn(

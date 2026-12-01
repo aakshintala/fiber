@@ -931,9 +931,22 @@ fn compact_model_rows(view: &PickerView, priced: bool, fit: usize) -> Option<Vec
 
 /// The picker footer, which yields when its rows are needed for a model.
 fn picker_footer(view: &PickerView, height: u16) -> Option<Row> {
-    short_model_fit(view, height)
-        .is_none()
-        .then(|| overlay::legend(&view.footer))
+    short_model_fit(view, height).is_none().then(|| {
+        let mut footer = overlay::legend(&view.footer);
+        let text = footer
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        if let Some(at) = text.find("Esc") {
+            let start = u16::try_from(cells(&text[..at])).unwrap_or(u16::MAX);
+            let end = start.saturating_add(u16::try_from(cells("Esc")).unwrap_or(u16::MAX));
+            footer
+                .targets
+                .push((start, end, TargetId::View(Spot::Close)));
+        }
+        footer
+    })
 }
 
 /// The focus-derived list start, using the same item window as the

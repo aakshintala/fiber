@@ -109,23 +109,14 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
     let from = run.output().len();
     run.write(b"/release-notes\r");
     run.wait_bytes(from, FRAME_END, "the reopened frame");
-    let grid = run.wait_screen("the reopened view", |grid| {
+    run.wait_screen("the reopened view", |grid| {
         grid.contents.contains("No notes for this version")
     });
-    // The header is the swapped view's fixed top row (`docs/tui.md`,
-    // "Swapped views"): row 0 names the view, with "Esc returns" at its
-    // right end. The `FRAME_END` close marker above is the click's
-    // readiness signal (`docs/testing/screens.md`, "Screens"): it proves
-    // the reopened frame drew after the input, and the grid check then
-    // makes the header row's position final before the pointer input.
-    // A press and release on it closes through the header.
-    let header = grid.rows.first().expect("the header row");
-    assert!(
-        header.contains("Release notes") && header.contains("Esc returns"),
-        "the fixed top row names the view: {header:?}"
-    );
-    run.write(b"\x1b[<0;5;1M");
-    run.write(b"\x1b[<0;5;1m");
+    // The view's name and command are the only top-row text. Its footer
+    // owns the close action (`docs/tui.md`, "Swapped views").
+    run.click_where("the release-notes Esc footer", |grid| {
+        grid.text_at("Esc close")
+    });
     run.wait_screen("the closed view", |grid| {
         !grid.contents.contains("Release notes")
     });
