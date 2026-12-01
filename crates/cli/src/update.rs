@@ -4,7 +4,7 @@
 //! unset variable means stable. `upgrade` runs the same command.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use contract::ErrorCode;
@@ -13,8 +13,16 @@ use contract::clock::Clock;
 use crate::error::CliError;
 use crate::extension::Io;
 
-fn rename_file(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::rename(from, to)
+fn rename_staged_binary(
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+    staged: PathBuf,
+    binary: &Path,
+) -> Result<(), CliError> {
+    rename(&staged, binary).map_err(|source| CliError::UpdateBinaryRename {
+        staged,
+        binary: binary.to_path_buf(),
+        source,
+    })
 }
 
 /// The release channel `fiber update` installs from.
@@ -108,7 +116,7 @@ pub fn update(
         io,
         &binary,
         origin,
-        &rename_file,
+        &|from, to| fs::rename(from, to),
         &crate::hub_service::hub_restart,
     ))
 }
@@ -236,6 +244,7 @@ fn run(
         let directory = binary.parent().unwrap_or(Path::new("/"));
         check_writable(directory)?;
     }
+    let keeper = binary.with_file_name("fiber-keeper");
     let (staged_binary, staged_keeper) = staged.commit()?;
     for name in &names {
         writeln!(io.err, "fiber: updated {name}").unwrap_or(());
@@ -244,20 +253,10 @@ fn run(
         writeln!(io.err, "fiber: updated docs").unwrap_or(());
     }
     if let Some(staged_keeper) = staged_keeper {
-        rename_binary(&staged_keeper, &binary.with_file_name("fiber-keeper")).map_err(
-            |source| CliError::UpdateBinaryRename {
-                staged: staged_keeper,
-                binary: binary.with_file_name("fiber-keeper"),
-                source,
-            },
-        )?;
+        rename_staged_binary(rename_binary, staged_keeper, &keeper)?;
     }
     if let Some(staged_binary) = staged_binary.filter(|_| !already) {
-        rename_binary(&staged_binary, binary).map_err(|source| CliError::UpdateBinaryRename {
-            staged: staged_binary,
-            binary: binary.to_path_buf(),
-            source,
-        })?;
+        rename_staged_binary(rename_binary, staged_binary, binary)?;
     }
     match restart(home) {
         Ok(true) => {}

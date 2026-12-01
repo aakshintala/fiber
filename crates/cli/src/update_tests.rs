@@ -255,14 +255,9 @@ impl World {
         input: &[u8],
         restart: &dyn Fn(&std::path::Path) -> Result<bool, CliError>,
     ) -> (Result<i32, CliError>, String) {
-        self.run_with_rename(
-            running,
-            channel,
-            terminal,
-            input,
-            restart,
-            &super::rename_file,
-        )
+        self.run_with_rename(running, channel, terminal, input, restart, &|from, to| {
+            std::fs::rename(from, to)
+        })
     }
 
     fn run_with_rename(
@@ -565,7 +560,7 @@ fn nightly_list_failure_names_the_url() {
         },
         &binary,
         &extensions::Origin::github(),
-        &super::rename_file,
+        &|from, to| std::fs::rename(from, to),
         &World::no_restart,
     );
     let CliError::Extensions(extensions::Error::Download { name, why }) = result.unwrap_err()
@@ -691,7 +686,7 @@ fn unwritable_binary_directory_names_it_before_any_rename() {
         },
         &binary,
         &world.origin(),
-        &super::rename_file,
+        &|from, to| std::fs::rename(from, to),
         &World::no_restart,
     );
     let CliError::UpdateBinaryDirectory { dir, .. } = result.unwrap_err() else {
@@ -830,7 +825,7 @@ fn unlisted_platform_fails_before_any_download() {
         },
         &world.binary,
         &world.origin(),
-        &super::rename_file,
+        &|from, to| std::fs::rename(from, to),
         &World::no_restart,
     );
     let failed = result.unwrap_err();

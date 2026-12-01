@@ -292,8 +292,10 @@ that point changes nothing. In a terminal, `fiber update` shows the version
 change and the extension summary `docs/extensions.md` describes, and asks once
 before step 4. Without a terminal it goes ahead.
 
-If the running version is already the newest, only the extensions are
-updated, and the docs are installed if `docs/` is missing from Fiber home. `fiber update` never installs an older version.
+If the running version is already the newest, the extensions are updated,
+and the docs are installed if `docs/` is missing from Fiber home. A missing
+`fiber-keeper` is also installed when the release archive carries it. `fiber update`
+never installs an older version.
 
 `fiber update` also installs `fiber-keeper` beside `fiber` whenever the
 release archive carries it.
