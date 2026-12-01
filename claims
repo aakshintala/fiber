@@ -626,3 +626,4 @@ crates/main/tests/screens/snapshots/screens__journeys__model_picker_by_name.snap
 crates/main/tests/screens/snapshots/screens__journeys__model_picker_open.snap	fiber-5186	plan	2026-12-01T13:24:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/screens/snapshots/screens__journeys__question_form_answered.snap	fiber-5186	plan	2026-12-01T13:24:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/screens/snapshots/screens__journeys__vendor_model_turn.snap	fiber-5186	plan	2026-12-01T13:24:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/commands/clear.rs	fiber-4503	plan	2026-12-01T13:30:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
