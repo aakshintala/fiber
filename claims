@@ -315,3 +315,5 @@ crates/contract/src/session_process_tests.rs:72-73	fiber-5181	plan	2026-12-01T02
 docs/permissions.md:816-816	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
 docs/permissions.md:818-819	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
 docs/permissions.md:849-850	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+crates/loop/src/prompt_tests.rs	fiber-5204	plan	2026-12-01T02:45:38Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/src/tool_budget_tests.rs	fiber-5204	plan	2026-12-01T02:45:38Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
