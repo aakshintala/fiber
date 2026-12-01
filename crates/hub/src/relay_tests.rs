@@ -5280,7 +5280,15 @@ fn acknowledgement_parser_matches_acknowledgement_for_verdicts() {
 
 #[test]
 fn acknowledgement_parser_takes_the_last_duplicate_key() {
-    // A top-level array is no acknowledgement: there is no map to read.
+    // Struct-shaped values must be objects, not positional arrays.
+    acknowledgement_absent(b"[\"command_accepted\", {\"command_id\":\"c\"}, 5]\n");
+    acknowledgement_absent(
+        b"{\"kind\":\"command_accepted\",\"payload\":[\"c\",\"closing\"],\"seq\":5}\n",
+    );
+    let array_result = b"{\"kind\":\"command_accepted\",\"payload\":{\"command_id\":\"c\",\"result\":[41,\"s_bbbbbbbbbbbbbbbb\"]}}\n";
+    let ack = super::ack::acknowledgement_and_seq(array_result).0.unwrap();
+    assert_eq!(ack.last_seq, None);
+    assert_eq!(ack.rewound, None);
     acknowledgement_absent(b"[{\"kind\": \"command_accepted\"}]\n");
     // Duplicate keys resolve last-wins, at the top level and inside the
     // nested `payload` and `result`: the replayed kind loses.

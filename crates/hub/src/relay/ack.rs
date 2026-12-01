@@ -3,7 +3,7 @@
 //! relay replaces with an opening boundary at full.
 
 use contract::SessionId;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use super::{CommandState, Kept, Replayed, valid_session_id};
@@ -114,7 +114,7 @@ pub(crate) fn acknowledgement_and_seq(line: &[u8]) -> (Option<Ack>, Option<u64>)
     ACK_PARSES.with(|count| count.set(count.get().saturating_add(1)));
     serde_json::from_slice::<Value>(line)
         .ok()
-        .and_then(|value| serde_json::from_value::<RawAck>(value).ok())
+        .and_then(object::<RawAck>)
         .map(RawAck::into_parts)
         .unwrap_or((None, None))
 }
@@ -134,6 +134,13 @@ enum AckCode {
     Closing,
     #[serde(other)]
     Other,
+}
+
+fn object<T: DeserializeOwned>(value: Value) -> Option<T> {
+    value
+        .is_object()
+        .then(|| serde_json::from_value(value).ok())
+        .flatten()
 }
 
 #[derive(Deserialize)]
@@ -175,7 +182,7 @@ impl RawAck {
         if matches!(kind, AckKind::Other) {
             return None;
         }
-        let payload = serde_json::from_value::<RawPayload>(self.payload).ok()?;
+        let payload = object::<RawPayload>(self.payload)?;
         let id = payload.command_id.as_str()?.to_owned();
         let code = serde_json::from_value::<AckCode>(payload.code).ok();
         let verdict = if matches!(kind, AckKind::CommandAccepted) {
@@ -185,11 +192,7 @@ impl RawAck {
         } else {
             Verdict::Rejected
         };
-        let result = if payload.result.is_object() {
-            serde_json::from_value::<RawResult>(payload.result).ok()
-        } else {
-            None
-        };
+        let result = object::<RawResult>(payload.result);
         let rewound = if matches!(kind, AckKind::CommandAccepted) {
             result
                 .as_ref()
