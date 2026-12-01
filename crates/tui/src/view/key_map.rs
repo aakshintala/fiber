@@ -276,7 +276,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
         body,
         footer: chrome
             .footer
-            .then(|| overlay::legend(&[("↑↓", "move"), ("←→", "tabs"), ("Esc", "closes")])),
+            .then(|| overlay::legend(&[("↑↓", "move"), ("←→", "tabs"), ("Esc", "close")])),
         prefer: u16::MAX,
     };
     let slab = overlay::draw(buf, area, &framed, Place::Dock, targets);
