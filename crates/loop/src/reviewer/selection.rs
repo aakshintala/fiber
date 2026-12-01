@@ -223,17 +223,34 @@ impl Loop {
         let Some(numbers) = numbers else {
             return self.selection_fallback(turn, &persons, window, &why);
         };
-        let mut kept: Vec<KeptMessage> = Vec::with_capacity(numbers.len());
-        let mut sizes: Vec<u64> = Vec::with_capacity(numbers.len());
-        for number in &numbers {
-            let Some((message, _, size)) = persons.get(number.saturating_sub(1)) else {
-                continue;
-            };
+        let force_first = self.no_answer_possible();
+        let first_fits = persons.first().is_some_and(|(_, _, size)| *size <= window);
+        let drop_prompt = force_first && !first_fits;
+        let mut kept: Vec<KeptMessage> =
+            Vec::with_capacity(numbers.len() + usize::from(force_first));
+        let mut selected: Vec<(KeptMessage, u64)> = numbers
+            .iter()
+            .filter_map(|number| {
+                let index = number.saturating_sub(1);
+                (!should_skip_forced_first(index, force_first))
+                    .then(|| persons.get(index))
+                    .flatten()
+            })
+            .map(|(message, _, size)| (*message, *size))
+            .collect();
+        let mut remaining_window = window;
+        if force_first
+            && let Some((message, _, size)) = persons.first().filter(|(_, _, size)| *size <= window)
+        {
             kept.push(*message);
-            sizes.push(*size);
+            remaining_window = window.saturating_sub(*size);
         }
-        let dropped = dropped_oldest(&sizes, window);
-        let kept: Vec<KeptMessage> = kept.into_iter().skip(dropped).collect();
+        let sizes: Vec<u64> = selected.iter().map(|(_, size)| *size).collect();
+        let dropped = dropped_oldest(&sizes, remaining_window);
+        kept.extend(selected.drain(dropped..).map(|(message, _)| message));
+        if drop_prompt {
+            self.append_prompt_dropped(turn)?;
+        }
         self.append(
             &Event::ReviewerKept(ReviewerKept { kept, failed: None }),
             turn,
@@ -241,6 +258,18 @@ impl Loop {
         )?;
         self.reviewer_sent = None;
         Ok(())
+    }
+
+    fn append_prompt_dropped(&mut self, turn: &TurnId) -> Result<(), Error> {
+        self.append(
+            &Event::Notice(Notice {
+                code: ErrorCode::ReviewerPromptDropped,
+                message: "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused.".into(),
+                extension: None,
+            }),
+            turn,
+            None,
+        )
     }
 
     /// The fallback: keeps every person message in the current input, after
@@ -252,13 +281,38 @@ impl Loop {
         window: u64,
         why: &str,
     ) -> Result<(), Error> {
-        let sizes: Vec<u64> = persons.iter().map(|(_, _, size)| *size).collect();
-        let dropped = dropped_oldest(&sizes, window);
-        let kept: Vec<KeptMessage> = persons
+        let no_answer = self.no_answer_possible();
+        let first_fits = persons.first().is_some_and(|(_, _, size)| *size <= window);
+        let drop_prompt = no_answer && !first_fits;
+        let sizes: Vec<u64> = persons
             .iter()
-            .skip(dropped)
-            .map(|(message, _, _)| *message)
+            .enumerate()
+            .filter(|(index, _)| !should_skip_forced_first(*index, no_answer && first_fits))
+            .map(|(_, (_, _, size))| *size)
             .collect();
+        let first_size = persons.first().map_or(0, |(_, _, size)| *size);
+        let dropped = dropped_oldest(
+            &sizes,
+            if no_answer && first_fits {
+                window.saturating_sub(first_size)
+            } else {
+                window
+            },
+        );
+        let mut kept: Vec<KeptMessage> = Vec::new();
+        if no_answer
+            && let Some((message, _, _)) = persons.first().filter(|(_, _, size)| *size <= window)
+        {
+            kept.push(*message);
+        }
+        kept.extend(
+            persons
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !should_skip_forced_first(*index, no_answer && first_fits))
+                .skip(dropped)
+                .map(|(_, (message, _, _))| *message),
+        );
         self.append(
             &Event::ReviewerKept(ReviewerKept {
                 kept,
@@ -267,6 +321,9 @@ impl Loop {
             turn,
             None,
         )?;
+        if drop_prompt {
+            self.append_prompt_dropped(turn)?;
+        }
         self.append(
             &Event::Notice(Notice {
                 code: ErrorCode::ReviewerSelectionFailed,
@@ -279,6 +336,10 @@ impl Loop {
         self.reviewer_sent = None;
         Ok(())
     }
+}
+
+fn should_skip_forced_first(index: usize, forced: bool) -> bool {
+    forced && index == 0
 }
 
 #[cfg(test)]

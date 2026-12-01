@@ -33,7 +33,7 @@ use contract::hook::{
 };
 use contract::inbox::{Ack, Delivery};
 use contract::provider::{
-    CallError, Delta, ModelCall, ModelRequest, Provider, Reply, ReplyAction, ToolDefinition,
+    CallError, Delta, Input, ModelCall, ModelRequest, Provider, Reply, ReplyAction, ToolDefinition,
 };
 use contract::rules::{Rule, RuleDecision, Rules, RulesError, StandingRules};
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Failure, Origin, Sender};
@@ -45,6 +45,7 @@ use log::Log;
 use serde_json::{Map, Value, json};
 use support::lock;
 
+use crate::reviewer::{Reviewed, Shown};
 use crate::{BlockLimits, Error, Loop, Model, Reviewer};
 
 /// The idle delay a suspending turn waits out.
@@ -3932,6 +3933,287 @@ fn a_compaction_selection_reviews_with_no_tool_stage() {
         1,
         "the selection times no tool stage"
     );
+}
+
+// These direct reviewer-compaction regressions use this module's Setup,
+// reviewer_script, and build harness, as required by the change brief.
+#[test]
+fn headless_compaction_keeps_first_message_when_selection_omits_it() {
+    let rules = Arc::new(FakeRules::default());
+    let mut setup = Setup::new(Arc::clone(&rules));
+    setup.answerable = false;
+    setup.reviewer_script = Some(vec![review_text("none", 0)]);
+    let home = fakes::TempDir::new("fiber-tool-timing");
+    let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
+    prompt(&world, "The exact first prompt.");
+    assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
+    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let first_message = lines
+        .iter()
+        .find(|line| {
+            line.kind() == EventKind::TurnStarted
+                && line.payload["input"].as_array().is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item["content"].as_array().is_some_and(|parts| {
+                            parts
+                                .iter()
+                                .any(|part| part["text"] == "The exact first prompt.")
+                        })
+                    })
+                })
+        })
+        .expect("the first prompt is recorded in turn_started");
+    assert!(
+        first_message.payload["input"]
+            .as_array()
+            .is_some_and(|items| {
+                items.iter().any(|item| {
+                    item["content"].as_array().is_some_and(|parts| {
+                        parts
+                            .iter()
+                            .any(|part| part["text"] == "The exact first prompt.")
+                    })
+                })
+            }),
+        "the recorded first person message is exact"
+    );
+    let first_seq = first_message
+        .seq
+        .expect("the first prompt has a sequence")
+        .0;
+    let turn_id = lines
+        .into_iter()
+        .find(|line| line.kind() == EventKind::TurnStarted)
+        .expect("the turn started")
+        .turn_id
+        .expect("a turn id");
+    world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+    let kept = log::read(&world.home.path().join("s_test"))
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == EventKind::ReviewerKept)
+        .expect("the compaction records its selection");
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+    assert_eq!(
+        kept.payload["kept"],
+        json!([{"seq": first_seq, "item": 0}]),
+        "the first person message survives word for word"
+    );
+}
+
+#[test]
+fn compaction_selection_uses_headless_and_answerable_selection_rules() {
+    for (answerable, selection, expected_items) in
+        [(false, "1, 2, 3", vec![0, 1, 2]), (true, "2", vec![1])]
+    {
+        let (mut world, turn_id, seq) = compaction_fixture(answerable, review_text(selection, 0));
+        set_compaction_persons(&mut world, seq, &["first", "second", "third"]);
+        world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+        // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+        assert_eq!(
+            kept_items(&world),
+            expected_items,
+            "answerable={answerable}"
+        );
+    }
+}
+
+#[test]
+fn headless_compaction_forces_first_message_and_caps_remaining_at_window() {
+    let (mut world, turn_id, seq) = compaction_fixture(false, review_text("2, 3", 0));
+    let cap = usize::try_from(fakes::CONTEXT_WINDOW).unwrap() * 4;
+    set_compaction_persons(&mut world, seq, &["first", &"x".repeat(cap), "third"]);
+    world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+    assert_eq!(kept_items(&world), vec![0, 2]);
+}
+
+#[test]
+fn headless_compaction_drops_prompt_only_when_first_message_exceeds_window() {
+    let cap = usize::try_from(fakes::CONTEXT_WINDOW).unwrap() * 4;
+    let (mut exact, exact_turn, exact_seq) = compaction_fixture(false, review_text("none", 0));
+    set_compaction_persons(&mut exact, exact_seq, &[&"x".repeat(cap)]);
+    let exact_events = run_compaction_and_stream(&mut exact, &exact_turn);
+    assert!(
+        prompt_dropped(&exact_events).is_none(),
+        "exactly-at-window prompt fits"
+    );
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+    assert_eq!(kept_items(&exact), vec![0]);
+
+    let (mut over, over_turn, over_seq) = compaction_fixture(false, review_text("none", 0));
+    set_compaction_persons(&mut over, over_seq, &[&"x".repeat(cap + 4)]);
+    assert!(over.loop_mut().no_answer_possible());
+    assert_eq!(
+        crate::compaction::estimate(&Input::User {
+            text: "x".repeat(cap + 4),
+            images: Vec::new(),
+        }),
+        fakes::CONTEXT_WINDOW + 1
+    );
+    let over_events = run_compaction_and_stream(&mut over, &over_turn);
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+    assert_eq!(kept_items(&over), Vec::<u64>::new());
+    assert_eq!(
+        prompt_dropped(&over_events).as_deref(),
+        Some(
+            "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused."
+        )
+    );
+
+    let (mut fallback, fallback_turn, fallback_seq) =
+        compaction_fixture(false, review_error(ErrorCode::NoModel, 0));
+    set_compaction_persons(&mut fallback, fallback_seq, &[&"x".repeat(cap + 4)]);
+    let fallback_events = run_fallback_compaction_and_stream(&mut fallback, &fallback_turn);
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+    assert_eq!(kept_items(&fallback), Vec::<u64>::new());
+    assert_eq!(
+        prompt_dropped(&fallback_events).as_deref(),
+        Some(
+            "The run's prompt is larger than the reviewer model's context window, so the reviewer no longer sees it. Steps it asked for may now be refused."
+        )
+    );
+}
+
+#[test]
+fn headless_selection_failure_forces_first_and_caps_remaining_messages() {
+    let cap = usize::try_from(fakes::CONTEXT_WINDOW).unwrap() * 4;
+    let (mut world, turn_id, seq) = compaction_fixture(false, review_error(ErrorCode::NoModel, 0));
+    set_compaction_persons(&mut world, seq, &["first", &"x".repeat(cap), "third"]);
+    world.loop_mut().reviewer_compaction(&turn_id).unwrap();
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+    assert_eq!(kept_items(&world), vec![0, 2]);
+    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let kept = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::ReviewerKept)
+        .unwrap();
+    assert_eq!(kept.payload["failed"], true);
+
+    let (mut answerable, answerable_turn, answerable_seq) =
+        compaction_fixture(true, review_error(ErrorCode::NoModel, 0));
+    set_compaction_persons(
+        &mut answerable,
+        answerable_seq,
+        &["first", "second", "third"],
+    );
+    run_fallback_compaction_and_stream(&mut answerable, &answerable_turn);
+    // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
+    assert_eq!(kept_items(&answerable), vec![0, 1, 2]);
+
+    let (mut answerable_over, over_turn, over_seq) =
+        compaction_fixture(true, review_error(ErrorCode::NoModel, 0));
+    set_compaction_persons(&mut answerable_over, over_seq, &[&"x".repeat(cap + 4)]);
+    let over_events = run_fallback_compaction_and_stream(&mut answerable_over, &over_turn);
+    assert!(
+        prompt_dropped(&over_events).is_none(),
+        "an answerable session does not get the no-answer prompt notice"
+    );
+}
+
+fn compaction_fixture(answerable: bool, reply: ReviewReply) -> (World, TurnId, contract::Seq) {
+    let rules = Arc::new(FakeRules::default());
+    let mut setup = Setup::new(rules);
+    setup.answerable = answerable;
+    setup.reviewer_script = Some(vec![reply]);
+    let home = fakes::TempDir::new("fiber-tool-timing");
+    let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
+    prompt(&world, "seed");
+    assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
+    let started = log::read(&world.home.path().join("s_test"))
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == EventKind::TurnStarted)
+        .unwrap();
+    (world, started.turn_id.unwrap(), started.seq.unwrap())
+}
+
+fn set_compaction_persons(world: &mut World, seq: contract::Seq, texts: &[&str]) {
+    world.loop_mut().reviewed = texts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| Reviewed {
+            shown: Shown::Person(contract::events::KeptMessage {
+                seq,
+                item: u64::try_from(index).unwrap(),
+            }),
+            input: Input::User {
+                text: (*text).to_owned(),
+                images: Vec::new(),
+            },
+        })
+        .collect();
+}
+
+fn kept_items(world: &World) -> Vec<u64> {
+    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let kept = lines
+        .iter()
+        .rev()
+        .find(|line| line.kind() == EventKind::ReviewerKept)
+        .unwrap();
+    serde_json::from_value(
+        kept.payload["kept"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["item"].clone())
+            .collect(),
+    )
+    .unwrap()
+}
+
+fn run_compaction_and_stream(world: &mut World, turn: &TurnId) -> Vec<contract::Envelope> {
+    let mut watcher = world.log.as_ref().expect("the log is open").watch();
+    world.loop_mut().reviewer_compaction(turn).unwrap();
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
+    let mut events = Vec::new();
+    loop {
+        let Some(line) = watcher
+            .recv_timeout(deadline.left())
+            .unwrap_or_else(|| panic!("reviewer compaction emitted no terminating event"))
+            .expect("the stream has no error")
+        else {
+            panic!("reviewer compaction stream ended before reviewer_kept");
+        };
+        let done = line.kind() == EventKind::ReviewerKept;
+        events.push(line);
+        if done {
+            return events;
+        }
+    }
+}
+
+fn run_fallback_compaction_and_stream(world: &mut World, turn: &TurnId) -> Vec<contract::Envelope> {
+    let mut watcher = world.log.as_ref().expect("the log is open").watch();
+    world.loop_mut().reviewer_compaction(turn).unwrap();
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
+    let mut events = Vec::new();
+    loop {
+        let Some(line) = watcher
+            .recv_timeout(deadline.left())
+            .unwrap_or_else(|| panic!("failed compaction emitted no terminating notice"))
+            .expect("the stream has no error")
+        else {
+            panic!("failed compaction stream ended before reviewer_selection_failed");
+        };
+        let done = line.kind() == EventKind::Notice
+            && line.payload["code"] == ErrorCode::ReviewerSelectionFailed.name();
+        events.push(line);
+        if done {
+            return events;
+        }
+    }
+}
+
+fn prompt_dropped(events: &[contract::Envelope]) -> Option<String> {
+    events
+        .iter()
+        .find(|line| {
+            line.kind() == EventKind::Notice
+                && line.payload["code"] == ErrorCode::ReviewerPromptDropped.name()
+        })
+        .map(|line| line.payload["message"].as_str().unwrap().to_owned())
 }
 
 // An unchanged before and a passing check time one hook line each.
