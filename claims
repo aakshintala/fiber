@@ -440,7 +440,6 @@ crates/extensions/tests/release.rs	fiber-5178	plan	2026-12-01T06:49:30Z	Amoghs-M
 crates/cli/src/release.rs	fiber-5178	plan	2026-12-01T06:49:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app/home/open.rs	fiber-5175	plan	2026-12-01T07:08:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app/home/open_at_tests.rs	fiber-5175	plan	2026-12-01T07:08:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/tests/screens/terminal.rs	fiber-5175	plan	2026-12-01T07:08:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/muse/providers/muse.lua	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/muse/providers/muse.json	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/bench/judge.rs	fiber-5127	plan	2026-12-01T08:34:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -632,3 +631,5 @@ crates/extensions/tests/models.rs:656-657	fiber-5170	plan	2026-12-01T14:32:55Z	r
 crates/extensions/tests/models.rs:700-701	fiber-5170	plan	2026-12-01T14:32:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5170	
 crates/extensions/tests/models.rs:705-706	fiber-5170	plan	2026-12-01T14:32:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5170	
 crates/extensions/tests/models.rs:4514-4515	fiber-5170	plan	2026-12-01T14:32:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5170	
+crates/main/tests/screens/terminal.rs:25-26	fiber-5175	plan	2026-12-01T14:36:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5175	
+crates/main/tests/screens/terminal.rs:2179-2180	fiber-5175	plan	2026-12-01T14:36:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5175	
