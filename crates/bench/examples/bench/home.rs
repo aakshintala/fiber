@@ -113,6 +113,7 @@ impl Home {
     }
 
     fn seed_models_dev_cache(&self) -> Result<(), String> {
+        // Keep benchmark homes from fetching the catalogue during a timed run.
         let cache = self.home().join("cache/models.dev");
         fs::create_dir_all(&cache).map_err(|err| format!("creating {}: {err}", cache.display()))?;
         let file = cache.join("api.json");

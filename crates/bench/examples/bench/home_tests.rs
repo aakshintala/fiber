@@ -19,14 +19,24 @@ fn a_new_home_seeds_a_fresh_catalog_cache() {
         .expect("the cache metadata exists")
         .modified()
         .expect("the cache has a modification time");
+    let refresh_after = Duration::from_secs(24 * 60 * 60);
     assert!(
         !extensions::models_dev::should_fetch(
             &home.home(),
             true,
-            Some(Duration::from_secs(24 * 60 * 60)),
-            modified,
+            Some(refresh_after),
+            modified + Duration::from_secs(60 * 60),
         ),
-        "a fresh catalogue does not need a fetch"
+        "a one-hour-old catalogue does not need a fetch"
+    );
+    assert!(
+        extensions::models_dev::should_fetch(
+            &home.home(),
+            true,
+            Some(refresh_after),
+            modified + Duration::from_secs(25 * 60 * 60),
+        ),
+        "a 25-hour-old catalogue needs a fetch"
     );
 }
 
