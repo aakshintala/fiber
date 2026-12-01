@@ -49,7 +49,7 @@ fn chrome_gives_way_a_step_at_a_time() {
 fn tabs_wrap_at_their_greedy_width_boundaries() {
     use super::tab_rows;
 
-    // The key map wraps tabs only between labels (`docs/tui.md`, "Bindings").
+    // The key map wraps only between tabs (`docs/tui.md`, "The key map").
     assert_eq!(tab_rows(24), 5);
     assert_eq!(tab_rows(25), 5);
     assert_eq!(tab_rows(26), 4);
@@ -63,7 +63,8 @@ fn tabs_wrap_at_their_greedy_width_boundaries() {
 fn chrome_spends_one_body_row_per_extra_tab_row() {
     use super::chrome;
 
-    // The key map shows its tabs before its bindings (`docs/tui.md`, "Bindings").
+    // The key map puts wrapped tab rows before its bindings
+    // (`docs/tui.md`, "The key map").
     assert!(chrome(24, 81).body < chrome(24, 83).body);
 }
 
