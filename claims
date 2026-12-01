@@ -695,3 +695,4 @@ crates/main/tests/hub_daemon/hub_resume.rs	fiber-5175	plan	2026-12-01T06:41:19Z	
 crates/cli/src/error.rs	fiber-5176	plan	2026-12-01T06:43:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/cli/src/error_tests.rs	fiber-5176	plan	2026-12-01T06:43:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/cli/src/login/browser_tests.rs	fiber-5176	plan	2026-12-01T06:43:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/src/bench_tests.rs	fiber-5127	plan	2026-12-01T06:45:22Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
