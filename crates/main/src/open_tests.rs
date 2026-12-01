@@ -190,9 +190,15 @@ fn in_project_runs_the_identity_once_per_distinct_workspace() {
     assert!(!accept("/x"));
     assert!(!accept("/x"));
     assert!(accept("/w"));
+    let calls = calls.borrow();
+    assert_eq!(&calls[..2], &[PathBuf::from("/w"), PathBuf::from("/x")]);
     assert_eq!(
-        *calls.borrow(),
-        vec![PathBuf::from("/w"), PathBuf::from("/x")]
+        calls.iter().filter(|path| *path == Path::new("/w")).count(),
+        1
+    );
+    assert_eq!(
+        calls.iter().filter(|path| *path == Path::new("/x")).count(),
+        1
     );
 }
 
