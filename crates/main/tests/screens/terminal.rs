@@ -2199,13 +2199,20 @@ fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> St
     id
 }
 
+// The directory-at-socket probe returns ENOTSOCK on macOS, so replaceable
+// exits before bind; Linux reports ECONNREFUSED, then bind reports EADDRINUSE.
+#[cfg(target_os = "macos")]
+const SOCKET_REFUSAL_ERROR: &str = "Socket operation on non-socket";
+#[cfg(not(target_os = "macos"))]
+const SOCKET_REFUSAL_ERROR: &str = "Address already in use";
+
 // RULING-5175-8: helper extraction reached 27 grid reads, over the ratchet
 // maximum of 24, so keep this predicate duplicated rather than add the helper.
 #[test]
 fn resume_refusal_is_shown_on_screen() {
-    // No product change is needed for this Bind::Exited refusal shape: it
-    // already renders. The red-before-fix bind-timeout route is #5235; the
-    // deleted-workspace selector failure is #5228.
+    // The Linux Bind::Exited refusal renders here; macOS reaches ENOTSOCK
+    // before bind instead. The bind-timeout route is #5235; the deleted-
+    // workspace selector failure is #5228.
     let setup = setup_within(Deadline::after(Duration::from_secs(45)));
     let server = ProviderServer::start([hello()]).unwrap();
     let id = socket_refusal_session(&setup, &server);
@@ -2217,7 +2224,7 @@ fn resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
+            && grid.contents.contains(SOCKET_REFUSAL_ERROR)
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)
@@ -2244,7 +2251,7 @@ fn home_row_resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
+            && grid.contents.contains(SOCKET_REFUSAL_ERROR)
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)
