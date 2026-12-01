@@ -381,11 +381,10 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
-    // The protected paths' baseline: opening recovers a stale baseline when
-    // no confined call holds it, and reports what it restored. A baseline
-    // that cannot be recorded fails composition before any call runs.
-    let (protection, startup) =
-        tools::ProtectedPaths::open(&home, &workspace).map_err(|error| match error {
+    // Protected-path identity is resolved on the first confined call, not
+    // during session composition, so session start does not spawn git.
+    let protection =
+        tools::ProtectedPaths::deferred(&home, &workspace).map_err(|error| match error {
             tools::ProtectedPathsOpenError::Project(message) => {
                 failed(ErrorCode::IoFailed, message)
             }
@@ -401,15 +400,6 @@ fn parts_inner(
                 format!("protected-path recovery failed: {source}"),
             ),
         })?;
-    if let Some(report) = startup {
-        startup_notices.extend(report.warning_lines().into_iter().map(|message| {
-            contract::events::Notice {
-                code: contract::ErrorCode::ProtectedPathsRestored,
-                message,
-                extension: None,
-            }
-        }));
-    }
     // A live session starts pending MCP before extension/provider waits,
     // so the two startups overlap; other callers compose with no pending
     // start, as before. Configuration refusals stay deferred until the

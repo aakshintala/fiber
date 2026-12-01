@@ -13,9 +13,7 @@ use serde::{Deserialize, Serialize};
 /// never a wire format.
 const BASELINE_VERSION: u32 = 1;
 
-/// The project's identity: git's shared directory inside a repository,
-/// else the launch directory itself, symlinks resolved (`docs/state.md`,
-/// "Projects").
+#[derive(Debug, Clone)]
 pub(crate) struct Identity {
     /// The identity path.
     pub(crate) path: PathBuf,
@@ -103,8 +101,10 @@ pub(crate) struct StatePaths {
     pub(crate) baseline_lock: PathBuf,
     /// One shared hold per active call.
     pub(crate) active_lock: PathBuf,
-    /// A protected path that records the project's exact identity.
+    /// The identity marker records the project's exact identity.
     pub(crate) identity_marker: PathBuf,
+    /// Resolved project identity, reused to snapshot without another git lookup.
+    pub(crate) identity: Identity,
 }
 
 /// The state files for `workspace`'s project, under the config layout's
@@ -126,6 +126,7 @@ pub(crate) fn state_paths(home: &Path, workspace: &Path) -> Result<StatePaths, S
         baseline_lock: dir.join("baseline.lock"),
         active_lock: dir.join("active.lock"),
         identity_marker,
+        identity,
         dir,
     })
 }
@@ -246,9 +247,17 @@ pub(crate) struct Baseline {
 /// here and never re-read while calls are active. A protected entry that
 /// cannot be read or recorded fails closed with its cause, and incomplete
 /// discovery fails the same way, so the call never runs unprotected.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(test)]
 pub(crate) fn snapshot(workspace: &Path) -> Result<Vec<Entry>, String> {
     let found = identity(workspace)?;
+    snapshot_with_identity(workspace, &found)
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn snapshot_with_identity(
+    workspace: &Path,
+    found: &Identity,
+) -> Result<Vec<Entry>, String> {
     let worktrees = if found.in_repository {
         enumerate(workspace)?
     } else {
