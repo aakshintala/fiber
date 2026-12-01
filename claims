@@ -559,3 +559,5 @@ crates/jobs/src/delegate/run.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacB
 crates/jobs/src/delegate/run_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/group.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/group_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/src/open.rs	fiber-5228	plan	2026-12-01T10:36:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/src/open_tests.rs	fiber-5228	plan	2026-12-01T10:36:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
