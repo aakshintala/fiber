@@ -171,8 +171,6 @@ xtask/src/bench_tests.rs	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-pl
 xtask/tests/class_data	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/cli/src/approve.rs	fiber-5138	plan	2026-12-01T00:31:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/cli/src/mcp.rs	fiber-5138	plan	2026-12-01T00:31:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/src/session_command.rs	fiber-5147	plan	2026-12-01T00:32:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/src/session_command_tests.rs	fiber-5147	plan	2026-12-01T00:32:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/delegate_tests.rs	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 crates/fakes/src/command_host.rs	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 crates/jobs/Cargo.toml	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
@@ -209,7 +207,6 @@ crates/tools/src/shell/sandbox/protected.rs	fiber-5169	plan	2026-12-01T00:43:39Z
 crates/main/src/parts.rs	fiber-5169	plan	2026-12-01T00:43:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/main/src/parts_tests.rs	fiber-5169	plan	2026-12-01T00:43:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/tools/src/shell_tests.rs	fiber-5140	plan	2026-12-01T00:44:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/src/session_command.rs,crates/main/src/session_command_tests.rs	fiber-5147	grant	2026-12-01T00:44:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
 crates/tui/src/keymap.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/keymap_tests.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/mouse.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
