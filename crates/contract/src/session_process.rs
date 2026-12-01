@@ -17,10 +17,16 @@ pub fn is_session_process(argv: &[Vec<u8>]) -> bool {
 /// Whether `argv` names the keeper process, distinct from other session
 /// commands that do not own the session-control connection.
 pub fn is_keeper_process(argv: &[Vec<u8>]) -> bool {
-    let [exe, sub, ..] = argv else {
+    let [exe, ..] = argv else {
         return false;
     };
     let basename = exe.rsplit(|byte| *byte == b'/').next().unwrap_or(exe);
+    if basename == b"fiber-keeper" {
+        return true;
+    }
+    let [_, sub, ..] = argv else {
+        return false;
+    };
     basename == b"fiber" && sub == b"keeper"
 }
 
