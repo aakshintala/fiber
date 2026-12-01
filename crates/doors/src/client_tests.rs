@@ -1592,26 +1592,47 @@ mod refusal_tests {
         let reader_clone = reader.try_clone().expect("lifeline writer");
         let _query = signals.lifeline(Box::new(reader), Some(Box::new(reader_clone)));
         let query = signals.lifeline_query().expect("installed lifeline query");
+        let (request_seen, seen_request) = std::sync::mpsc::channel();
+        let (release_reply, reply_released) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
             use std::io::Write as _;
             for reply_pid in [PEER.0, PEER.0 + 1] {
                 let mut request = [0; contract::keeper::LIFELINE_QUERY.len()];
                 std::io::Read::read_exact(&mut keeper, &mut request).expect("query frame");
                 assert_eq!(&request, contract::keeper::LIFELINE_QUERY);
+                request_seen.send(()).expect("test waits for query request");
+                reply_released.recv().expect("test releases query reply");
                 let mut reply = [b'P', 0, 0, 0, 0];
                 reply[1..].copy_from_slice(&reply_pid.to_le_bytes());
                 keeper.write_all(&reply).expect("query reply");
             }
         });
-        let allowed_with_live_keeper = session_command_refusal_inner(
-            &local(PEER, &[PEER]),
-            &steer(),
-            &other_id(),
-            TARGET_PID,
-            &script,
-            Some(&query),
-            &[],
-        );
+        let query_for_first = query.clone();
+        let script_for_query = keeper_parent_target(parent);
+        let (query_done, completed_query) = std::sync::mpsc::channel();
+        let first_query = std::thread::spawn(move || {
+            let result = session_command_refusal_inner(
+                &local(PEER, &[PEER]),
+                &steer(),
+                &other_id(),
+                TARGET_PID,
+                &script_for_query,
+                Some(&query_for_first),
+                &[],
+            );
+            query_done
+                .send(result)
+                .expect("test waits for refusal query");
+        });
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN)
+            .recv(&seen_request)
+            .expect("keeper received the first query before its reply");
+        release_reply.send(()).expect("release first query reply");
+        let allowed_with_live_keeper = fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN)
+            .recv(&completed_query)
+            .expect("first refusal query completes");
+        first_query.join().expect("first refusal query worker");
+
         assert!(
             allowed_with_live_keeper.is_none(),
             "a live matching keeper query grants the exception"
@@ -1640,15 +1661,35 @@ mod refusal_tests {
         );
         assert!(shell.is_some(), "a shell under the keeper stays refused");
 
-        let mismatched_query = session_command_refusal_inner(
-            &local(PEER, &[PEER]),
-            &steer(),
-            &other_id(),
-            TARGET_PID,
-            &script,
-            Some(&query),
-            &[],
-        );
+        let mismatched_query_handle = query.clone();
+        let mismatched_script = keeper_parent_target(parent);
+        let (mismatched_done, completed_mismatch) = std::sync::mpsc::channel();
+        let mismatched_worker = std::thread::spawn(move || {
+            let result = session_command_refusal_inner(
+                &local(PEER, &[PEER]),
+                &steer(),
+                &other_id(),
+                TARGET_PID,
+                &mismatched_script,
+                Some(&mismatched_query_handle),
+                &[],
+            );
+            mismatched_done
+                .send(result)
+                .expect("test waits for mismatched query");
+        });
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN)
+            .recv(&seen_request)
+            .expect("keeper received the mismatched query before its reply");
+        release_reply
+            .send(())
+            .expect("release mismatched query reply");
+        let mismatched_query = fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN)
+            .recv(&completed_mismatch)
+            .expect("mismatched refusal query completes");
+        mismatched_worker
+            .join()
+            .expect("mismatched refusal query worker");
         let mismatched_query =
             mismatched_query.expect("a mismatched live keeper reply fails closed");
         assert_eq!(mismatched_query.code, contract::ErrorCode::FromSession);
