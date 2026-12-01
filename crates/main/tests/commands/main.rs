@@ -143,7 +143,6 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
     );
     let repository = setup.root.path().join("repository");
     std::fs::create_dir_all(&repository).unwrap();
-    support::git(setup.deadline, &repository, &["init", "--quiet"]);
     let workspace = repository.join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let mut ask = setup.fiber(&["ask", "one"]);
@@ -179,4 +178,207 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
         "fiber resume result: status={:?}, output={output}",
         refused.status.code()
     );
+}
+
+#[test]
+fn continue_finds_session_in_deleted_external_worktree() {
+    let setup = support::Setup::new();
+    let server = fakes::ProviderServer::start([support::hello()]).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
+    );
+    let repository = setup.workspace();
+    std::fs::create_dir_all(&repository).unwrap();
+    support::git(setup.deadline, &repository, &["init", "--quiet"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.email", "test@example.com"],
+    );
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.name", "Fiber Test"],
+    );
+    std::fs::write(repository.join("tracked"), "fixture").unwrap();
+    support::git(setup.deadline, &repository, &["add", "tracked"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["commit", "--quiet", "-m", "fixture"],
+    );
+    let scratch = setup.root.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let workspace = scratch.join("wt");
+    support::git(
+        setup.deadline,
+        &repository,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            workspace.to_str().unwrap(),
+        ],
+    );
+    let mut ask = setup.fiber(&["ask", "one"]);
+    ask.current_dir(&workspace);
+    let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
+    assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
+    std::fs::remove_dir_all(&scratch).unwrap();
+
+    let mut run = support::pty::Run::spawn(&setup, 120, 32, &["continue"], &[]);
+    run.wait_screen("the hub's missing-workspace refusal", |grid| {
+        grid.contents
+            .contains(&format!("`{}` no longer exists", workspace.display()))
+    });
+    run.ready();
+    run.write(b"\x03\x03\r");
+    run.wait_screen("the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+#[test]
+fn ask_resume_finds_session_in_deleted_external_worktree() {
+    let setup = support::Setup::new();
+    let server = fakes::ProviderServer::start([support::hello()]).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
+    );
+    let repository = setup.workspace();
+    std::fs::create_dir_all(&repository).unwrap();
+    support::git(setup.deadline, &repository, &["init", "--quiet"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.email", "test@example.com"],
+    );
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.name", "Fiber Test"],
+    );
+    std::fs::write(repository.join("tracked"), "fixture").unwrap();
+    support::git(setup.deadline, &repository, &["add", "tracked"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["commit", "--quiet", "-m", "fixture"],
+    );
+    let scratch = setup.root.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let workspace = scratch.join("wt");
+    support::git(
+        setup.deadline,
+        &repository,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            workspace.to_str().unwrap(),
+        ],
+    );
+    let mut ask = setup.fiber(&["ask", "one"]);
+    ask.current_dir(&workspace);
+    let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
+    assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
+    let session = String::from_utf8(started.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    std::fs::remove_dir_all(&scratch).unwrap();
+
+    let mut resume = setup.fiber(&["ask", "--resume", &session, "two"]);
+    resume.current_dir(&repository);
+    let refused = support::run_to_exit(setup.deadline, "fiber ask --resume", resume);
+    assert_eq!(refused.status.code(), Some(1), "{:?}", refused.stderr);
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains(&format!(
+            "{}: No such file or directory",
+            workspace.display()
+        )),
+        "{:?}",
+        refused.stderr
+    );
+}
+
+#[test]
+fn resume_finds_session_in_deleted_external_worktree() {
+    let setup = support::Setup::new();
+    let server = fakes::ProviderServer::start([support::hello()]).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
+    );
+    let repository = setup.workspace();
+    std::fs::create_dir_all(&repository).unwrap();
+    support::git(setup.deadline, &repository, &["init", "--quiet"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.email", "test@example.com"],
+    );
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.name", "Fiber Test"],
+    );
+    std::fs::write(repository.join("tracked"), "fixture").unwrap();
+    support::git(setup.deadline, &repository, &["add", "tracked"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["commit", "--quiet", "-m", "fixture"],
+    );
+    let scratch = setup.root.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let workspace = scratch.join("wt");
+    support::git(
+        setup.deadline,
+        &repository,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            workspace.to_str().unwrap(),
+        ],
+    );
+    let mut ask = setup.fiber(&["ask", "one"]);
+    ask.current_dir(&workspace);
+    let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
+    assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
+    let session = String::from_utf8(started.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    std::fs::remove_dir_all(&scratch).unwrap();
+
+    let mut run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);
+    run.wait_screen("the hub's missing-workspace refusal", |grid| {
+        grid.contents
+            .contains(&format!("`{}` no longer exists", workspace.display()))
+    });
+    run.ready();
+    run.write(b"\x03\x03\r");
+    run.wait_screen("the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
 }

@@ -462,16 +462,33 @@ fn resume_start_rejects_a_log_from_another_session_directory() {
 fn recorded_session_matches_requires_an_existing_accepted_session() {
     let home = fakes::TempDir::new("main-resume-session-match");
     let sessions = home.path().join("sessions");
+    let other_sessions = home.path().join("other-sessions");
     let id = SessionId("s_0123456789abcdef".into());
 
-    assert!(!recorded_session_matches(&sessions, &id, &|_| true));
+    assert!(!recorded_session_matches(
+        &sessions,
+        &sessions,
+        &id,
+        &|_| true
+    ));
 
     let dir = sessions.join(&id.0);
     drop(session_with(&dir, None));
-    assert!(!recorded_session_matches(&sessions, &id, &|_| false));
-    assert!(recorded_session_matches(&sessions, &id, &|workspace| {
-        workspace == "/nowhere"
+    assert!(recorded_session_matches(&sessions, &sessions, &id, &|_| {
+        false
     }));
+    assert!(!recorded_session_matches(
+        &sessions,
+        &other_sessions,
+        &id,
+        &|_| false
+    ));
+    assert!(recorded_session_matches(
+        &sessions,
+        &other_sessions,
+        &id,
+        &|workspace| workspace == "/nowhere"
+    ));
 }
 
 #[test]

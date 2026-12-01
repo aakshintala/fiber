@@ -275,13 +275,19 @@ pub(crate) fn ask_resume(
     // One memo serves the lookup and launch-project check below, so every
     // session in one workspace runs the identity once.
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let id = match log::resolve_in(&candidates, &resuming.selector, &in_project) {
+    let id = match crate::open::resolve_project_sessions(
+        &home,
+        &project,
+        &resuming.selector,
+        &in_project,
+    ) {
         Ok(id) => id,
-        Err(error) => return ask_failed(failed(error.code(), error)),
+        Err(error) => return ask_failed(error),
     };
+    let keyed_sessions = candidates[1].clone();
     let Some(sessions) = candidates
         .into_iter()
-        .find(|sessions| recorded_session_matches(sessions, &id, &in_project))
+        .find(|sessions| recorded_session_matches(sessions, &keyed_sessions, &id, &in_project))
     else {
         return ask_failed(failed(
             ErrorCode::SessionNotFound,
@@ -296,7 +302,7 @@ pub(crate) fn ask_resume(
     // untouched, no lock is taken and nothing attaches.
     let dir = log::SessionDir::new(&sessions, &id);
     let recorded = recorded_worktree(dir.path());
-    if resume_refused(recorded.as_ref(), dir.path(), &in_project) {
+    if sessions != keyed_sessions && resume_refused(recorded.as_ref(), dir.path(), &in_project) {
         let e = log::Error::NotFound(sessions.clone());
         return ask_failed(failed(e.code(), e));
     }
@@ -345,15 +351,17 @@ pub(crate) fn ask_resume(
     )
 }
 
-/// Whether the named session directory exists and records a workspace
-/// accepted by the launch-project predicate.
+/// Whether the named session directory exists and either lives in the
+/// launch project's keyed directory or records a workspace accepted by the
+/// launch-project predicate.
 fn recorded_session_matches(
     sessions: &Path,
+    keyed_sessions: &Path,
     id: &SessionId,
     in_project: &dyn Fn(&str) -> bool,
 ) -> bool {
     let dir = log::SessionDir::new(sessions, id);
-    dir.path().is_dir() && in_launch_project(dir.path(), in_project)
+    dir.path().is_dir() && (sessions == keyed_sessions || in_launch_project(dir.path(), in_project))
 }
 
 /// Whether the session in `dir` runs in the launch project: its recorded
@@ -445,9 +453,10 @@ pub(crate) fn session_resume(
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
     let in_project = crate::open::in_project(&project, &worktree::project);
+    let keyed_sessions = candidates[1].clone();
     let sessions = candidates
         .into_iter()
-        .find(|sessions| recorded_session_matches(sessions, &id, &in_project));
+        .find(|sessions| recorded_session_matches(sessions, &keyed_sessions, &id, &in_project));
     let sessions = sessions.or_else(|| {
         if workspace.exists() {
             return None;

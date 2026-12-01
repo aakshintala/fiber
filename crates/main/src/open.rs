@@ -267,9 +267,22 @@ fn select_latest_project(
     project: &Path,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Failure> {
-    let latest = log::most_recent_in(&log::candidate_sessions_dirs(home, project), in_project);
+    let [legacy, keyed] = log::candidate_sessions_dirs(home, project);
+    let latest = log::most_recent(&legacy, in_project).and_then(|id| {
+        let dir = log::SessionDir::new(&legacy, &id);
+        log::last_ts(dir.path())
+            .or_else(|| log::opening_ts(dir.path()))
+            .map(|ts| (ts, id))
+    });
+    let keyed_latest = log::most_recent(&keyed, &|_| true).and_then(|id| {
+        let dir = log::SessionDir::new(&keyed, &id);
+        log::last_ts(dir.path())
+            .or_else(|| log::opening_ts(dir.path()))
+            .map(|ts| (ts, id))
+    });
+    let latest = latest.into_iter().chain(keyed_latest).max();
     match latest {
-        Some(id) => Ok(id),
+        Some((_, id)) => Ok(id),
         None => Err(doors::failure(
             contract::ErrorCode::Usage,
             "No session in this project to continue; run `fiber` to start one. Run `fiber --help` for usage.",
@@ -277,9 +290,9 @@ fn select_latest_project(
     }
 }
 
-/// Resolves a selector in the running identity's legacy and hashed
+/// Resolves a selector in the running identity's legacy and keyed
 /// directories, in that order, without scanning unrelated projects.
-fn resolve_project_sessions(
+pub(crate) fn resolve_project_sessions(
     home: &Path,
     project: &Path,
     selector: &str,

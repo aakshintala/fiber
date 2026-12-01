@@ -159,7 +159,20 @@ fn resolve_project_sessions_accepts_a_deleted_workspace_from_its_stored_project(
     std::fs::remove_dir_all(&workspace).unwrap();
     let in_project = in_project(&project, &worktree::project);
 
+    let other_project = home.path().join("other-project");
+    std::fs::create_dir_all(&other_project).unwrap();
+    let other_workspace = other_project.join("deleted");
+    std::fs::create_dir_all(&other_workspace).unwrap();
+    let other_git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&other_project)
+        .status()
+        .unwrap();
+    assert!(other_git.success());
+    std::fs::remove_dir_all(&other_workspace).unwrap();
+
     assert!(in_project(workspace.to_str().unwrap()));
+    assert!(!in_project(other_workspace.to_str().unwrap()));
     assert_eq!(
         resolve_project_sessions(home.path(), &project, "s_deleted", &in_project)
             .unwrap()
