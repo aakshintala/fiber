@@ -1,33 +1,33 @@
-//! The cursor cell: the covered character drawn reversed, or a block
-//! in the text colour past the last character
-//! (`docs/tui.md`, "The input box").
+//! The cursor cell: the covered character drawn reversed, or a reversed
+//! blank past the last character (`docs/tui.md`, "The input box").
 
 use ratatui::style::{Modifier, Style};
 
 use crate::theme::Role;
 
 /// The cursor's symbol and style for `covered`, the complete cell symbol
-/// under the caret, or for the past-end position: the covered symbol
-/// reversed over its own colours, or a block in the text colour. The
-/// reversal carries the cursor on both themes, where explicit colours
-/// would paint the terminal background in the dark theme, and a span
-/// naming its own background keeps it over the frame's tint
-/// (`docs/tui.md`, "The input box"). The slab role stays for arity so
-/// the call sites compile unchanged; the covered arm inverts the cell's
-/// own colours and reads no role.
-pub(crate) fn cursor_cell(covered: Option<&str>, _slab: Role, text: Role) -> (String, Style) {
+/// under the caret, or for the past-end position: the covered symbol is
+/// reversed over its own colours, or a blank is reversed with no explicit
+/// colours. The terminal supplies its own text foreground, while the slab
+/// keeps its background (`docs/tui.md`, "The input box"). The roles stay
+/// for arity so the call sites compile unchanged; the covered arm reads no
+/// role.
+pub(crate) fn cursor_cell(covered: Option<&str>, _slab: Role, _text: Role) -> (String, Style) {
     match covered {
         Some(symbol) => (
             symbol.to_owned(),
             Style::new().add_modifier(Modifier::REVERSED),
         ),
-        None => ("█".to_owned(), Style::new().fg(text.color())),
+        None => (
+            " ".to_owned(),
+            Style::new().add_modifier(Modifier::REVERSED),
+        ),
     }
 }
 
 /// The complete cell symbol `row` draws at display column `col`: every
 /// grapheme whole, so a combining mark or a wide character survives. `None`
-/// past the row's last column, where the block draws instead.
+/// past the row's last column, where the blank cursor draws instead.
 pub(crate) fn covered_symbol(row: &str, col: usize) -> Option<String> {
     let mut at: usize = 0;
     let mut found = None;
@@ -71,7 +71,9 @@ mod tests {
                 Color::Rgb(0xea, 0xee, 0xf2),
             ),
         ] {
-            let (look, notice) = super::super::super::look::Look::new(setting, &|_| None);
+            let (look, notice) = super::super::super::look::Look::new(setting, &|name| {
+                (name == "COLORTERM").then(|| "truecolor".to_owned())
+            });
             assert!(notice.is_none());
             let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
             assert_eq!(symbol, " ");

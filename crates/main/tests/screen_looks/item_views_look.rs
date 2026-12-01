@@ -615,7 +615,10 @@ fn the_delegate_view_matches_the_doc() {
     let y_hint = row_with(&grid, hint);
     assert_dim(&grid, y_hint, hint);
     let caret = (0..160)
-        .find(|x| grid.cell(*x, y_hint).symbol == "█")
+        .find(|x| {
+            let cell = grid.cell(*x, y_hint);
+            cell.symbol == " " && cell.inverse
+        })
         .unwrap_or_else(|| panic!("the caret in\n{}", grid.contents));
     assert!(
         caret < col_at(&grid, y_hint, hint),
@@ -869,7 +872,10 @@ fn the_job_pty_view_matches_the_doc() {
     let y_hint = row_with(&grid, hint);
     assert_dim(&grid, y_hint, hint);
     let caret = (0..160)
-        .find(|x| grid.cell(*x, y_hint).symbol == "█")
+        .find(|x| {
+            let cell = grid.cell(*x, y_hint);
+            cell.symbol == " " && cell.inverse
+        })
         .unwrap_or_else(|| panic!("the caret in\n{}", grid.contents));
     assert!(
         caret < col_at(&grid, y_hint, hint),

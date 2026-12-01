@@ -3339,7 +3339,17 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                 !grid.contents.contains("skills are shadowed")
             });
             run.write(b"\x1b[27u");
-            run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+            run.wait_screen("the input box back", |grid| {
+                let mut inverse = reversed_cells(grid).into_iter();
+                let Some((x, y)) = inverse.next() else {
+                    return false;
+                };
+                inverse.next().is_none()
+                    && x >= 2
+                    && grid.cell(x - 2, y).symbol == "›"
+                    && grid.cell(x - 1, y).symbol == " "
+                    && grid.cell(x, y).symbol == " "
+            });
             // `/new` returns home with the cursor in the input box; the
             // next prompt starts the second session beside the first. Its
             // identical opening notice shows no row again, since the run

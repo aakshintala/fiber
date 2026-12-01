@@ -2280,7 +2280,7 @@ fn backspacing_the_bang_clears_the_marker_step_by_step() {
     let (edge, draft) = marker_rows(&screen(&app, 80, 12));
     assert!(!edge.contains("shell"), "no label past '!', got {edge:?}");
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt past '!', got {draft:?}"
     );
 }
@@ -2311,7 +2311,7 @@ fn an_image_draft_shows_no_shell_marker() {
         "no label with an image, got {edge:?}"
     );
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt with an image, got {draft:?}"
     );
 }

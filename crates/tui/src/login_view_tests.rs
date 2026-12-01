@@ -221,6 +221,13 @@ fn end_cursor(buf: &Buffer, width: u16, height: u16) -> (u16, u16) {
     at
 }
 
+/// The row carrying the one blank, undimmed end cursor.
+fn end_cursor_row(login: &Login, width: u16, height: u16) -> String {
+    let (buf, _) = overlaid(login, width, height);
+    let (_, y) = end_cursor(&buf, width, height);
+    text_of(&buf, width, height)[usize::from(y)].clone()
+}
+
 /// The rows whose cells ride the accent bar.
 fn barred_rows(buf: &Buffer, width: u16, height: u16) -> Vec<u16> {
     let accent = Role::Accent.color();
@@ -874,6 +881,7 @@ fn the_key_is_dots_one_per_character() {
     assert!(screen.contains("Key for acme:"), "{screen}");
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
     assert_eq!(dots.trim(), "•••••", "{dots:?}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "•••••");
 }
 
 #[test]
@@ -962,6 +970,7 @@ fn typing_and_backspace_edit_the_focused_field() {
     press(&mut login, &fake, &[Key::Backspace]);
     let dots = drawn(&login, 80, 24);
     assert!(dots.lines().any(|row| row.trim() == "••"), "{dots}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
     press(&mut login, &fake, &[Key::Tab]);
     typed(&mut login, &fake, "xy");
     press(&mut login, &fake, &[Key::Backspace]);
@@ -1040,6 +1049,7 @@ fn other_edits_leave_the_key() {
         let screen = drawn(&login, 80, 24);
         let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
         assert_eq!(dots.trim(), "•••", "{edit:?}: {dots:?}");
+        assert_eq!(end_cursor_row(&login, 80, 24).trim(), "•••", "{edit:?}");
         assert!(matches!(
             login.key(&Key::Enter, &ctx(&fake)),
             Act::Reviewer(name) if name == "acme"
@@ -1058,6 +1068,7 @@ fn ctrl_v_does_nothing_in_the_panel() {
     let screen = drawn(&login, 80, 24);
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
     assert_eq!(dots.trim(), "••", "{dots:?}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
     assert!(fake.stores().is_empty());
 }
 
@@ -1069,13 +1080,14 @@ fn tab_moves_to_the_label_and_backtab_back() {
     typed(&mut login, &fake, "ab");
     press(&mut login, &fake, &[Key::Tab]);
     let label = drawn(&login, 80, 24);
-    assert!(label.contains("Label (--as): "), "{label}");
+    assert!(label.contains("Label (--as):"), "{label}");
     typed(&mut login, &fake, "w");
     let label = drawn(&login, 80, 24);
     assert!(label.contains("Label (--as): w"), "{label}");
     press(&mut login, &fake, &[Key::BackTab]);
     let dots = drawn(&login, 80, 24);
     assert!(dots.lines().any(|row| row.trim() == "••"), "{dots}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
 }
 
 #[test]
@@ -1087,6 +1099,7 @@ fn a_secret_has_no_label_and_tab_stays_on_the_value() {
     typed(&mut login, &fake, "v1");
     let screen = drawn(&login, 80, 24);
     assert!(screen.lines().any(|row| row.trim() == "••"), "{screen}");
+    assert_eq!(end_cursor_row(&login, 80, 24).trim(), "••");
     let (buf, _) = overlaid(&login, 80, 24);
     let screen = text_of(&buf, 80, 24).join("\n");
     assert!(screen.contains("Value for acme.api_key:"), "{screen}");

@@ -2449,7 +2449,7 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
 fn the_box_is_the_full_width_with_the_session_box_inset() {
     let frame = screen(&home(160, 48), 160, 48);
     assert_eq!(frame.lines().nth(42).unwrap(), "▄".repeat(160));
-    assert!(frame.lines().nth(43).unwrap().starts_with("▌ › "));
+    assert!(frame.lines().nth(43).unwrap().starts_with("▌ ›"));
 }
 
 #[test]
@@ -5523,7 +5523,7 @@ fn typed_picker_rows(height: u16) -> (usize, usize, usize) {
     };
     let title = find("Workspaces");
     let footer = find("↑↓ move · Enter open");
-    let box_top = find("▌ › ").saturating_sub(1);
+    let box_top = find("▌ ›").saturating_sub(1);
     (title, footer, box_top)
 }
 
