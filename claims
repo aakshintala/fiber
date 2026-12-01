@@ -701,3 +701,10 @@ crates/main/tests/commands/delete.rs	fiber-5156	plan	2026-12-01T15:05:18Z	roundh
 crates/main/tests/session_turns/session_command.rs	fiber-5155	plan	2026-12-01T15:09:47Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
 clippy.toml	fiber-5160	plan	2026-12-01T15:20:40Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/testing/screens.md	fiber-5185	grant	2026-12-01T15:29:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer-2	
+crates/extensions/src/installed_tests.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/extensions/src/lua_tests.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/extensions/tests/host_delegate.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/extensions/tests/host_exec_env.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/extensions/tests/host_model.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/extensions/tests/lua.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/extensions/tests/lua_hooks.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
