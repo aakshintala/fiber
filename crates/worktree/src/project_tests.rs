@@ -308,7 +308,7 @@ fn assert_no_git_spawn(
     let marker = child_marker.to_owned();
     fakes::within(
         "the no-spawn re-run",
-        Deadline::after(RERUN_OUTER),
+        Deadline::after(RERUN_OUTER), // ruling: #5187
         move || {
             let launch_var = format!("{marker}_LAUNCH");
             let expected_var = format!("{marker}_EXPECTED");
@@ -354,7 +354,7 @@ PATH=${PATH#*:} exec git "$@"
                     ("FIBER_PROJECT_GIT_LOG", log_text),
                     ("PATH", path.as_str()),
                 ],
-                Deadline::after(RERUN_WITHIN),
+                Deadline::after(RERUN_WITHIN), // ruling: #5187
                 |_| {},
             );
             assert!(
