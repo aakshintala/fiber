@@ -61,7 +61,7 @@ impl Tool for JobsTool {
                     "action": {
                         "type": "string",
                         "enum": ["list", "wait", "write", "stop"],
-                        "description": "`list` shows the session's jobs, `wait` blocks until a job ends or the timeout, `write` types into a job started with `tty`, and `stop` asks a job to stop."
+                        "description": "`list` shows the session's jobs, `wait` blocks until a job ends or the timeout; each job's end is reported to the model when it happens, so wait only when there is nothing else to do. `write` types into a job started with `tty`, and `stop` asks a job to stop."
                     },
                     "job_id": {
                         "type": "string",
@@ -70,7 +70,7 @@ impl Tool for JobsTool {
                     "timeout_ms": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "How long `wait` blocks, in milliseconds. Required by `wait`. For `write`, how long to collect output: 250 by default, at most 30000."
+                        "description": "How long `wait` blocks, in milliseconds. Required by `wait`. Size it to the job: a test run 120000, a cargo build 600000. For `write`, how long to collect output: 250 by default, at most 30000."
                     },
                     "input": {
                         "type": "string",
