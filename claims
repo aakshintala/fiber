@@ -195,16 +195,6 @@ providers/opencode/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:
 providers/openrouter/providers/openrouter.lua	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/openrouter/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/tools.md	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/contract/src/session_process.rs:3-7	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process.rs:9-12	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process.rs:20-20	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process.rs:23-24	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process_tests.rs:1-2	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process_tests.rs:65-66	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process_tests.rs:72-73	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-docs/permissions.md:816-816	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-docs/permissions.md:818-819	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-docs/permissions.md:849-850	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
 crates/doors/src/client.rs:1179-1202	fiber-5141	plan	2026-12-01T02:50:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5141-doors-jobs-seams	
 crates/doors/src/client_tests.rs:1256-1257	fiber-5141	plan	2026-12-01T02:50:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5141-doors-jobs-seams	
 crates/doors/src/client_tests.rs:1258-1261	fiber-5141	plan	2026-12-01T02:50:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5141-doors-jobs-seams	
