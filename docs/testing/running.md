@@ -138,6 +138,12 @@ failure on a push run, files as usual. A flake issue closes when the cause its t
 rerunning. A failure on a
 commit that does not contain the fix (`git merge-base --is-ancestor <fix> <commit>` is false) neither
 reopens the closed issue nor counts against the fix.
+A flake issue also closes when its file has gone quiet: no sighting, in CI
+or a local gate, for 14 days and for at least 500 runs of the `CI`
+workflow since the last one, both counted from that sighting's date. Both
+bounds must hold, so a stretch with little CI doesn't count as quiet. Triage closes
+it as not planned, without a fix commit, so any later failure reopens it
+under the rule below.
 
 A test file has one flake issue for its whole life. When no issue with its title
 is open, the report looks for a closed one. A failure on a commit that

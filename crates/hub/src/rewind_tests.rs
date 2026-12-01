@@ -770,6 +770,8 @@ fn a_relayed_rewind_starts_and_redirects_before_the_next_command() {
         },
     );
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript));
     let old = id(1);
     let next = id(2);
     // The old session's log already ends `rewound`: the redirect reads it
@@ -1304,7 +1306,11 @@ fn a_refusal_from_a_retiring_relay_waits_for_the_acknowledgements_it_rerouted() 
     let (first_tx, first_rx) = mpsc::channel();
     *lock(&hub.before_forward) = Some(Box::new(move |line, _| {
         first_tx
-            .send(crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == "c_earlier"))
+            .send(
+                crate::relay::acknowledgement_and_seq(line)
+                    .0
+                    .is_some_and(|ack| ack.id == "c_earlier"),
+            )
             .unwrap_or(());
     }));
     let retiring_thread = crate::relay::spawn_for_test(
@@ -2355,6 +2361,8 @@ fn a_relayed_change_workspace_starts_and_redirects_before_the_next_command() {
         },
     );
     let hub = temp.hub(starter.clone());
+    *crate::connection::lock(&hub.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript));
     let old = id(1);
     let next = id(2);
     // The old session's log already ends `moved`: the redirect reads it

@@ -174,7 +174,7 @@ fn exited_row(client: &Socket, id: &str) -> Value {
 /// Stops the hub and waits for the session watchdog to stand down.
 fn stop_hub(hub: &Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard) {
     guard.wait_gone();
-    hub.lock().unwrap().take().expect("the hub ran").stop();
+    stop_detached(hub);
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     assert_eq!(row["how"], "exited", "{row}");
     assert_eq!(row["status"]["supervised"], true, "{row}");
     // The wait above consumed the guard; only the hub is left to stop.
-    hub.lock().unwrap().take().expect("the hub ran").stop();
+    stop_detached(&hub);
 }
 
 #[test]
@@ -680,5 +680,5 @@ fn a_supervised_resume_stays_unanswerable() {
     // Sessions first: no live session may auto-start a new hub after the
     // hub is gone, orphaning `fiber hub serve` past the test.
     guard.wait_gone();
-    hub.lock().unwrap().take().expect("the hub ran").stop();
+    stop_detached(&hub);
 }

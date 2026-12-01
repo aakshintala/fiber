@@ -243,6 +243,7 @@ fn sized(fake: &Fake, width: usize, height: usize) -> Ctx<'_> {
         workspace: Path::new("/w"),
         canonical_workspace: None,
         home: None,
+        widgets: Vec::new(),
         height,
         width,
         usage: None,
@@ -255,6 +256,7 @@ fn rooted(fake: &Fake, home: Option<PathBuf>, canonical_workspace: Option<PathBu
         workspace: Path::new("/w"),
         canonical_workspace,
         home,
+        widgets: Vec::new(),
         height: 24,
         width: 80,
         usage: None,
@@ -3096,6 +3098,130 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
     assert_eq!(bold, ["Enter", "Delete", "⌥↑⌥↓", "Esc"]);
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(text, frame.footer);
+}
+
+/// The checklist over `fake`'s `tui.panel.cards` row, opened with Enter.
+fn cards_settings(fake: &Fake) -> Settings {
+    let mut settings = at(fake, "tui.panel.cards");
+    one(&mut settings, fake, Key::Enter);
+    assert!(settings.cards.is_some(), "panel cards opens no checklist");
+    settings
+}
+
+/// A call's context over `fake` at `width` by `height`, with the two
+/// widgets the checklist tests list.
+fn widgets_ctx(fake: &Fake, width: usize, height: usize) -> Ctx<'_> {
+    Ctx {
+        seam: fake,
+        workspace: Path::new("/w"),
+        canonical_workspace: None,
+        home: None,
+        widgets: vec![
+            ("one".to_owned(), "tasks".to_owned()),
+            ("two".to_owned(), "list".to_owned()),
+        ],
+        height,
+        width,
+        usage: None,
+    }
+}
+
+#[test]
+fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let settings = cards_settings(&fake);
+    // The top row is the key's label with `Esc back` at its right, and
+    // the shared `Esc returns` gives way (`docs/tui.md`, "Swapped
+    // views").
+    expect(
+        &drawn(&settings, None, 80, 24),
+        r#"
+| Panel cards                                                            Esc back
+|› [x] session
+|  [ ] changed_files
+|  [ ] delegates
+|  [ ] jobs
+|  [ ] quota
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|Enter/Space tick · ⌥↑⌥↓ move
+"#,
+    );
+}
+
+#[test]
+fn panel_cards_top_row_cuts_the_label_to_leave_room_for_esc_back() {
+    // `Esc back` takes 8 columns plus one space: at width 20 the room is
+    // 19, so a longer label cuts to 10 columns with one pad space before
+    // `Esc back` (`docs/tui.md`, "Swapped views").
+    assert_eq!(
+        super::cards_top_row("abcdefghijklmnopqrstuvwxyz", 20),
+        "abcdefghi… Esc back"
+    );
+    // A label that fits keeps the pad space before `Esc back`.
+    assert_eq!(
+        super::cards_top_row("Panel cards", 80),
+        format!("Panel cards{}Esc back", " ".repeat(60))
+    );
+}
+
+#[test]
+fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session","delegates","changed_files","jobs","quota","one/tasks","two/list"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = at(&fake, "tui.panel.cards");
+    let ctx = widgets_ctx(&fake, 80, 24);
+    settings.key(&Key::Enter, &ctx);
+    assert!(settings.cards.is_some(), "panel cards opens no checklist");
+    // Unticking a listed card saves and lands the focus on its unticked
+    // row, last: the screen then has a saved line and a scrolled body.
+    for _ in 0..4 {
+        settings.key(&Key::Down, &ctx);
+    }
+    settings.key(&Key::Char(' '), &ctx);
+    // At six rows the saved line still shows, and the scrolled body
+    // starts with the last ticked rows (`docs/tui.md`, "Swapped views").
+    expect(
+        &drawn(&settings, None, 80, 6),
+        r#"
+| Panel cards                                                            Esc back
+|  [x] one/tasks
+|  [x] two/list
+|› [ ] quota
+|Saved to global config.
+|Enter/Space tick · ⌥↑⌥↓ move
+"#,
+    );
 }
 
 #[test]

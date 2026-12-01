@@ -188,28 +188,6 @@
         "input": 0.75,
         "output": 3.75
       },
-      "id": "gemini-3.7-flash",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 65536,
-      "name": "Gemini 3.7 Flash",
-      "protocol": "google-generative-ai",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high"
-      ]
-    },
-    {
-      "base_url": "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google",
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.075,
-        "input": 0.75,
-        "output": 3.75
-      },
       "id": "gemini-3.8-flash",
       "input": [
         "text",

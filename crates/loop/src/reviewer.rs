@@ -504,6 +504,11 @@ impl Loop {
         self.escalate(under, escalation, reason, reviewer)
     }
 
+    /// Whether a session cannot receive an answer from a person.
+    pub(crate) fn no_answer_possible(&self) -> bool {
+        !self.answerable
+    }
+
     /// Hands the call to a person, or denies it where no answer is possible.
     fn escalate(
         &mut self,
@@ -512,7 +517,7 @@ impl Loop {
         reason: String,
         reviewer: Option<ReviewerRef>,
     ) -> Result<Decided, Error> {
-        if !self.answerable {
+        if self.no_answer_possible() {
             let completed = self.reviewer_deny(under, reason, reviewer)?;
             return Ok(Err(completed));
         }

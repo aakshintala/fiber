@@ -4411,8 +4411,8 @@ impl support::peer::ProcessRead for PeerScript {
 }
 
 /// Tests for the hub side of the session-socket refusals: the caller
-/// attribution, the three refusals, the direct-parent exception and the
-/// incomplete-walk failure, on published relays and on the no-relay
+/// attribution, the three refusals, the keeper parent-of-parent exception
+/// and the incomplete-walk failure, on published relays and on the no-relay
 /// first-command path.
 mod session_refusal_tests {
     use std::collections::HashMap;
@@ -4875,12 +4875,13 @@ mod session_refusal_tests {
     }
 
     #[test]
-    fn sandbox_reaches_its_direct_parent() {
+    fn sandbox_to_a_shell_direct_parent_is_refused() {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, PEER),
-                (PEER, support::peer::Pid(1)),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -4888,12 +4889,14 @@ mod session_refusal_tests {
             euids: [
                 (TARGET, support::peer::EffectiveUid(1000)),
                 (PEER, support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
                 (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
             ]
             .into_iter()
             .collect(),
             argvs: [
                 (PEER, vec![b"/bin/sh".to_vec()]),
+                (CALLER_HOST, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
@@ -4901,26 +4904,30 @@ mod session_refusal_tests {
             ..Default::default()
         };
         let mut rig = Rig::new(script);
-        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let (mut peer, _tx) =
+            rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        peer.set_nonblocking(true).unwrap();
         rig.relay(
             "c_1",
             OTHER,
             sandbox("c_1"),
             &session_caller(&[CALLER_HOST]),
         );
-        let mut forwarded = String::new();
-        std::io::BufReader::new(peer)
-            .read_line(&mut forwarded)
-            .unwrap();
-        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
-        assert_eq!(sent["command"], "sandbox");
+        let mut forwarded = [0u8; 1];
+        assert!(
+            matches!(std::io::Read::read(&mut peer, &mut forwarded), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "a shell-parent command never reaches the target"
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
     }
 
     #[test]
     fn relay_refuses_session_command_for_different_target_pid() {
-        // The target is a keeper child. Its direct parent is the keeper,
-        // while its next session ancestor is the connecting session. The
-        // exception follows that non-parent ancestor, not the target pid.
+        // The target is a keeper child: its kernel parent is the keeper,
+        // whose own parent is the connecting session. That exact
+        // parent-of-parent chain admits the owner, not the target pid.
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
@@ -5192,12 +5199,13 @@ mod session_refusal_tests {
     }
 
     #[test]
-    fn the_direct_parent_reaches_its_delegate() {
+    fn the_direct_shell_parent_is_refused() {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, PEER),
-                (PEER, support::peer::Pid(1)),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5205,12 +5213,14 @@ mod session_refusal_tests {
             euids: [
                 (TARGET, support::peer::EffectiveUid(1000)),
                 (PEER, support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
                 (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
             ]
             .into_iter()
             .collect(),
             argvs: [
                 (PEER, vec![b"/bin/sh".to_vec()]),
+                (CALLER_HOST, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
@@ -5218,14 +5228,18 @@ mod session_refusal_tests {
             ..Default::default()
         };
         let mut rig = Rig::new(script);
-        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let (mut peer, _tx) =
+            rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        peer.set_nonblocking(true).unwrap();
         rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[CALLER_HOST]));
-        let mut forwarded = String::new();
-        std::io::BufReader::new(peer)
-            .read_line(&mut forwarded)
-            .unwrap();
-        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
-        assert_eq!(sent["command"], "steer");
+        let mut forwarded = [0u8; 1];
+        assert!(
+            matches!(std::io::Read::read(&mut peer, &mut forwarded), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "a shell-parent command never reaches the target"
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
     }
 
     #[test]
@@ -5274,25 +5288,29 @@ mod session_refusal_tests {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (PEER, SHARED_HOST),
-                (SHARED_HOST, support::peer::Pid(1)),
+                (TARGET, PEER),
+                (SHARED_HOST, PEER),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            parent_changes: [(TARGET, (PEER, SHARED_HOST))].into_iter().collect(),
+            parent_changes: [(TARGET, (SHARED_HOST, PEER))].into_iter().collect(),
             parent_reads: std::sync::Arc::clone(&parent_reads),
             euids: [
                 (TARGET, support::peer::EffectiveUid(1000)),
-                (PEER, support::peer::EffectiveUid(1000)),
                 (SHARED_HOST, support::peer::EffectiveUid(1000)),
-                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
             ]
             .into_iter()
             .collect(),
             argvs: [
-                (PEER, vec![b"/bin/sh".to_vec()]),
-                (SHARED_HOST, host_argv()),
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
+                (CALLER_HOST, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
@@ -5301,7 +5319,7 @@ mod session_refusal_tests {
         };
         let mut rig = Rig::new(script);
         let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
-        rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[SHARED_HOST]));
+        rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[CALLER_HOST]));
         let mut forwarded = String::new();
         std::io::BufReader::new(peer)
             .read_line(&mut forwarded)
@@ -5312,7 +5330,7 @@ mod session_refusal_tests {
     }
 
     #[test]
-    fn an_incomplete_caller_with_the_parent_exception_still_reaches() {
+    fn an_incomplete_caller_with_a_bare_parent_is_refused() {
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
@@ -5338,14 +5356,18 @@ mod session_refusal_tests {
             ..Default::default()
         };
         let mut rig = Rig::new(script);
-        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let (mut peer, _tx) =
+            rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        peer.set_nonblocking(true).unwrap();
         rig.relay("c_1", OTHER, steer("c_1"), &incomplete());
-        let mut forwarded = String::new();
-        std::io::BufReader::new(peer)
-            .read_line(&mut forwarded)
-            .unwrap();
-        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
-        assert_eq!(sent["command"], "steer");
+        let mut forwarded = [0u8; 1];
+        assert!(
+            matches!(std::io::Read::read(&mut peer, &mut forwarded), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "an incomplete caller's bare parent command never reaches the target"
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
     }
 
     #[test]
@@ -5766,11 +5788,11 @@ mod session_refusal_tests {
 
     #[test]
     fn no_command_routes_under_stale_authorization() {
-        // The stale entry's target is the caller's own child, so the
-        // direct-parent exception allows the command; the replacement
-        // entry's target has no readable walk, so a fresh check refuses
-        // it. Without the epoch re-check the stale allow would write to
-        // the new entry.
+        // The stale entry's target is a keeper child whose keeper's parent
+        // is the connecting session, so the parent-of-parent exception allows
+        // the command; the replacement entry's target has no readable walk,
+        // so a fresh check refuses it. Without the epoch re-check the stale
+        // allow would write to the new entry.
         const STALE_PID: support::peer::Pid = support::peer::Pid(50);
         const FRESH_PID: support::peer::Pid = support::peer::Pid(60);
         let (entered_tx, entered_rx) = std::sync::mpsc::channel();
@@ -5778,11 +5800,13 @@ mod session_refusal_tests {
         let mut script = Script {
             current: support::peer::EffectiveUid(1000),
             // The fresh target's parent is unreadable, so its check fails
-            // closed; the stale target's parent stays readable for the
-            // direct-parent exception.
+            // closed; the stale target's keeper ancestry is readable for
+            // the parent-of-parent exception.
             parents: [
-                (STALE_PID, PEER),
-                (PEER, support::peer::Pid(1)),
+                (STALE_PID, SHARED_HOST),
+                (SHARED_HOST, PEER),
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5790,13 +5814,17 @@ mod session_refusal_tests {
             euids: [
                 (STALE_PID, support::peer::EffectiveUid(1000)),
                 (FRESH_PID, support::peer::EffectiveUid(1000)),
+                (SHARED_HOST, support::peer::EffectiveUid(1000)),
                 (PEER, support::peer::EffectiveUid(1000)),
-                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (CALLER_HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
             ]
             .into_iter()
             .collect(),
             argvs: [
-                (PEER, vec![b"/bin/sh".to_vec()]),
+                (SHARED_HOST, keeper_argv()),
+                (PEER, host_argv()),
+                (CALLER_HOST, host_argv()),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()

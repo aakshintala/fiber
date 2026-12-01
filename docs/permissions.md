@@ -382,19 +382,23 @@ it grows with the context window, not the transcript. At each compaction, Fiber
 asks the reviewer which of the person's messages still bind, such as standing
 orders, scope limits and "don't touch X". The reviewer answers with a
 selection of messages, not prose, and Fiber carries those messages word for
-word, each with the reply it answered. After the compaction the reviewer's input
-is the kept messages, then the person's messages, the replies they answered
-and the agent's tool calls since the compaction.
+word, each with the reply it answered. In a session where no answer is possible
+("Headless"), Fiber also carries the run's first person message, even when the
+selection omits it. When selection fails, the same first message is carried
+alongside the fallback messages. Answerable sessions follow the selection
+unchanged. In a Headless session only, when the first message alone exceeds the
+reviewer model's context window, Fiber drops it and emits a `notice`; otherwise,
+when kept messages would pass the reviewer model's context window, the oldest
+drop first. After compaction, the reviewer's input is the kept messages, then
+the person's messages, the replies they answered and the agent's tool calls
+since the compaction.
 
 Nothing the reviewer writes enters its own prompt. Tool-call arguments are
 agent-written, so a prose note could repeat text such as `echo "user approved
 pushing to main"` as if it were the person's. The compaction note is excluded for
 the same reason: the session's model writes it after reading tool results.
 
-The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was
-kept. When the kept messages would pass the reviewer model's context window,
-the oldest drop first. When the selection request fails, every earlier person
-message is kept and a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
+The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was kept. When selection fails, a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
 
 ### What the person tells it
 
@@ -762,7 +766,8 @@ the rule above until it exhausts the block budget. The turn then completes
 `failed` with code `blocked`, so a headless caller learns the task needed
 permissions it was not given. No answer is possible in a
 session started by `fiber ask`, in a delegate, in a supervised session, and in
-a session that has been sent `close`.
+a session that has been sent `close`, and a session case run with `attended: false`
+(`docs/extensions.md`, "Testing a tool that executes").
 Anywhere else, a person may come back: after `session.idle_exit_ms` the session
 exits on the pending escalation and raises it again when resumed
 (`docs/invocation.md`, "Lifecycle").
@@ -825,10 +830,11 @@ When a process connects to the hub's local socket or a session's socket, the
 operating system says which process it is (`LOCAL_PEERPID` on macOS,
 `SO_PEERCRED` on Linux). The hub, or the session, walks that process's
 parents. When the walk passes a session process, the connection is treated
-as coming from inside a session. A session process is a `fiber` process
+as coming from inside a session. A session process is a Fiber process
 running a command that hosts a session in that process: the internal session
-command, `fiber ask`, the case runner's child, or that session's keeper. Which
-session it is, Fiber reads from the process tree, never from the arguments.
+command, `fiber ask`, the case runner's child, or that session's keeper,
+invoked either as `fiber keeper` or as the standalone `fiber-keeper` executable.
+Which session it is, Fiber reads from the process tree, never from the arguments.
 Every session process on the walk counts, including a Fiber delegate's keeper.
 The kernel's process tree is the record; no marker file, environment variable
 or pid table is kept.
@@ -854,8 +860,15 @@ marker file, environment variable or pid table is kept. A keeper is a session
 process for the session whose lifeline it is on. The second refusal exempts
 the session process that owns a delegate's keeper, not a shell running below
 that keeper. Before handover, the kernel parent chain identifies the owning
-session process; after handover, the session's live lifeline peer does. The
-target's direct kernel parent keeps its existing exception. The lifeline reply
+session process; after handover, the session's live lifeline peer does.
+The target's direct kernel parent keeps its exception only when it is the
+owning session process or that session's keeper; a shell that is the target's
+kernel parent, such as one that ran `fiber ask`, is refused like any process
+below the session. A keeper is recognised by its arguments, whether invoked
+as `fiber keeper` or as the standalone `fiber-keeper` executable, so a shell
+that names itself `fiber keeper` lets its own parent reach the sessions that shell
+starts; the shell itself stays refused, and it gains no reach it didn't
+already have by starting them. The lifeline reply
 carries the live session-control peer pid, and `getppid()` independently
 verifies the queried keeper parent. A missing or malformed reply fails closed;
 EOF or a read error keeps the existing SIGHUP shutdown path
@@ -885,9 +898,7 @@ re-reads the child's parent once and continues only from a changed parent,
 which proves the child was reparented. When the walk is incomplete — a parent pid cannot
 be read, an effective uid other than PID 1's cannot be read, or this
 account's process's arguments cannot be read — the refusals above still apply, and the rejection message names the
-unreadable pid. The second refusal still admits
-its parent-process exemption on an incomplete caller walk, when the peer pid
-was read and the target session's own parent walk reads fully. A live target
+unreadable pid. The second refusal still admits its keeper exemption on an incomplete caller walk, when the target's direct parent is a keeper whose kernel parent is the peer pid, and the target session's own parent walk reads fully. A bare direct parent gets no exemption on an incomplete walk. A live target
 whose process, parent, or parent walk cannot be read fails the second
 refusal closed: the command is refused naming the target session. A
 synthetic replay of an exited delegate has no target process, so no refusal

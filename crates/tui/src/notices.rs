@@ -63,6 +63,7 @@ const KINDS: &[(ErrorCode, Kind)] = &[
     (ErrorCode::NoModel, Kind::Event),
     (ErrorCode::ProtectedPathsRestored, Kind::Event),
     (ErrorCode::RepositoryCodeSkipped, Kind::Event),
+    (ErrorCode::ReviewerPromptDropped, Kind::Event),
     (ErrorCode::ReviewerSelectionFailed, Kind::Event),
     (ErrorCode::ReviewerSetup, Kind::Event),
     (ErrorCode::Sandbox, Kind::Event),

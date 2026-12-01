@@ -3448,3 +3448,951 @@ fn esc_on_a_login_inner_step_reads_but_restores_no_blocker() {
     assert_eq!(blocker_keys(&app), [false]);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn panel_cards_opens_checklist() {
+    // `tui.panel.cards` opens the panel-cards checklist, not the generic
+    // string-list entries page (`docs/tui.md`, "Swapped views",
+    // `/settings`). The saved list ticks `delegates` and `session`, in
+    // that order; the other built-in cards are unticked.
+    let seam = Arc::new(Fake::new(vec![appearance(controlled(
+        "tui.panel.cards",
+        Shown::Value(r#"["delegates", "session"]"#.to_owned()),
+        "global",
+        WriteScope::Any { repo: false },
+        SettingControl::StringList,
+    ))]));
+    let mut app = connected(seam);
+    app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+    app.on_key(Key::Enter, now());
+    let frame = app.config_view_screen().expect("panel cards checklist");
+    // The page kind first: today's generic string-list page stands in
+    // here, with its own footer.
+    assert_eq!(
+        frame.footer, "Enter/Space tick · ⌥↑⌥↓ move",
+        "generic entries page stands in for the checklist",
+    );
+    // Every built-in card is listed, the ticked entries first in the
+    // saved list's order, then the unticked ones in the launch default's
+    // order (`docs/tui.md`, "The panel").
+    let rows = frame_text(&app);
+    assert_eq!(
+        rows,
+        vec![
+            "[x] delegates",
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ],
+    );
+}
+
+/// A seam with one `tui.panel.cards` row holding `saved` on the global
+/// layer.
+fn panel_cards_fake(saved: &str) -> Arc<Fake> {
+    Arc::new(Fake::new(vec![appearance(controlled(
+        "tui.panel.cards",
+        Shown::Value(saved.to_owned()),
+        "global",
+        WriteScope::Any { repo: false },
+        SettingControl::StringList,
+    ))]))
+}
+
+/// Opens `/settings` on the `tui.panel.cards` row and presses Enter.
+fn open_panel_cards(app: &mut App) {
+    app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+    app.on_key(Key::Enter, now());
+}
+
+/// The checklist's row texts, without the lines below them.
+fn checklist_rows(app: &App) -> Vec<String> {
+    let frame = app
+        .config_view_screen()
+        .expect("panel cards checklist open");
+    frame
+        .rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The last write the seam recorded, as (layer, key, text).
+fn last_write(seam: &Fake) -> (Layer, String, String) {
+    seam.writes()
+        .last()
+        .map(|(_, layer, key, text)| (*layer, key.clone(), text.clone()))
+        .expect("a save")
+}
+
+#[test]
+fn panel_cards_checklist_ticks_an_unticked_card_at_the_end() {
+    // A newly ticked entry joins the end of the ticked rows (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // Focus the first unticked card and tick it with Space.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam),
+        (
+            Layer::Global,
+            "tui.panel.cards".to_owned(),
+            r#"["session","changed_files"]"#.to_owned()
+        )
+    );
+    // The newly ticked entry joins the end of the ticked rows.
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    let frame = app.config_view_screen().expect("checklist open");
+    assert!(
+        frame
+            .below
+            .iter()
+            .any(|line| line == "Saved to global config."),
+        "{frame:?}"
+    );
+}
+
+#[test]
+fn panel_cards_checklist_enter_ticks_like_space() {
+    // Enter and Space both tick or untick the focused row (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Enter, now());
+    assert_eq!(last_write(&seam).2, r#"["session","delegates"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] delegates",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_unticks_back_to_its_default_place() {
+    // An unticked card goes back to its place among the unticked rows, in the launch default's order (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["delegates","session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // `delegates` is focused; unticking drops it from the list.
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, r#"["session"]"#.to_owned());
+    // It goes back to its place among the unticked rows, in the launch
+    // default's order.
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_moves_ticked_rows_both_ways() {
+    // ⌅↑ and ⌅↓ move a ticked row one place within the ticked rows (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","delegates","changed_files"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // The first ticked row moves down one place.
+    app.on_key(Key::AltDown, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["delegates","session","changed_files"]"#.to_owned()
+    );
+    // The last ticked row moves up one place.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["delegates","changed_files","session"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] delegates",
+            "[x] changed_files",
+            "[x] session",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_alt_move_stops_at_the_ticked_run() {
+    // ⌅↑ and ⌅↓ do nothing on an unticked row or past either end of the ticked run (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","delegates"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // ⌥↑ on the first ticked row does nothing: no save.
+    app.on_key(Key::AltUp, now());
+    // ⌥↑ and ⌥↓ on an unticked row do nothing: an unticked entry is not
+    // in the saved list, so a move would be undone the next open.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::AltUp, now());
+    app.on_key(Key::AltDown, now());
+    // ⌥↓ on the last ticked row, next to the unticked run, does
+    // nothing either.
+    app.on_key(Key::Up, now());
+    app.on_key(Key::AltDown, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] delegates",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_keeps_unknown_entries_ticked_dim() {
+    // Ticked entries come first in the saved list's order (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session","mystery"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A name that is neither a built-in card nor an installed widget is
+    // kept, ticked in its place, dim with "(not installed)" after it.
+    let rows = checklist_rows(&app);
+    assert_eq!(rows[0], "[x] session");
+    assert_eq!(rows[1], "[x] mystery (not installed)");
+    let frame = app.config_view_screen().expect("checklist open");
+    assert!(
+        matches!(frame.rows[1][0].2, crate::swapped::Ink::Muted),
+        "unknown rows draw dim: {frame:?}"
+    );
+    // An unticked built-in row the focus is not on draws dim too.
+    assert!(
+        matches!(frame.rows[2][0].2, crate::swapped::Ink::Muted),
+        "unticked rows draw dim: {frame:?}"
+    );
+    // Unticking removes it.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, r#"["session"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_shows_a_duplicate_once_and_saves_it_once() {
+    // A name listed twice shows once, at its first place, and the next save writes it once (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","delegates","session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A name listed twice shows once, at its first place.
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] delegates",
+            "[ ] changed_files",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    // The next save writes it once.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","delegates","changed_files"]"#.to_owned()
+    );
+}
+
+#[test]
+fn panel_cards_checklist_allows_the_empty_list() {
+    // An empty list saves `[]`, and the panel then shows no built-in cards (`docs/tui.md`, "Swapped views"; `docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, "[]".to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[ ] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_row_set_by_dash_c_opens_no_checklist() {
+    let seam = Arc::new(Fake::new(vec![appearance(controlled(
+        "tui.panel.cards",
+        Shown::Value(r#"["session"]"#.to_owned()),
+        "-c",
+        WriteScope::Any { repo: false },
+        SettingControl::StringList,
+    ))]));
+    let mut app = connected(Arc::clone(&seam));
+    app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+    app.on_key(Key::Enter, now());
+    // A key set by `-c` for this run is read-only: Enter does nothing
+    // (`docs/tui.md`, "Swapped views").
+    let frame = app.config_view_screen().expect("settings open");
+    assert_eq!(frame.title, "Settings");
+    assert!(seam.writes().is_empty());
+}
+
+#[test]
+fn panel_cards_checklist_esc_returns_with_the_key_row_focused() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    app.on_key(Key::Esc, now());
+    let frame = app.config_view_screen().expect("settings open");
+    assert_eq!(frame.title, "Settings");
+    // Esc goes back with the key's row focused: Enter opens the
+    // checklist again.
+    app.on_key(Key::Enter, now());
+    let frame = app.config_view_screen().expect("checklist open");
+    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+}
+
+#[test]
+fn panel_cards_checklist_footer_names_every_key_bold() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    let frame = app.config_view_screen().expect("checklist open");
+    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    let bold = ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::BOLD);
+    let chrome = frame.chrome.as_ref().expect("checklist chrome");
+    assert!(
+        chrome
+            .footer
+            .iter()
+            .any(|(text, style)| text == "Enter/Space" && *style == bold),
+        "{chrome:?}"
+    );
+    assert!(
+        chrome
+            .footer
+            .iter()
+            .any(|(text, style)| text == "⌥↑⌥↓" && *style == bold),
+        "{chrome:?}"
+    );
+}
+
+#[test]
+fn panel_cards_checklist_marks_the_focused_row_with_a_gutter() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    let frame = app.config_view_screen().expect("checklist open");
+    assert!(frame.list.is_gutter(), "{frame:?}");
+}
+
+#[test]
+fn panel_cards_checklist_click_ticks_like_enter() {
+    // Ticked entries come first in the saved list's order, then the unticked built-ins in the default order (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A click on a row does what Enter does on it.
+    app.on_click(TargetId::View(Spot::Row(1)));
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_tab_and_delete_do_nothing() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // Tab moves layers on the key's row, never inside the checklist:
+    // unticking is how an entry is removed. Tab and Delete do nothing
+    // here (`docs/tui.md`, "Swapped views").
+    app.on_key(Key::Tab, now());
+    app.on_edit(Edit::Delete);
+    assert!(seam.writes().is_empty());
+    assert!(
+        seam.resets
+            .lock()
+            .map(|resets| resets.is_empty())
+            .unwrap_or_default()
+    );
+    let frame = app.config_view_screen().expect("checklist open");
+    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+}
+
+#[test]
+fn panel_cards_checklist_saves_to_the_client_global_layer_on_remote() {
+    use serde_json::json;
+    // Client-owned keys live in the client's own global file: the hub
+    // never sees the write, whatever the schema scope says (`docs/tui.md`,
+    // "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let empty = || {
+        (
+            json!({"command":"configure","args":{"operation":"settings","workspace":"/w"}}),
+            json!({"rows":[]}),
+        )
+    };
+    let build_seam = Arc::clone(&seam);
+    remote_case(
+        vec![empty(), empty()],
+        move |router| {
+            let local: Arc<dyn Configure> = build_seam as Arc<dyn Configure>;
+            let remote = Arc::new(crate::remote::Remote::new(local, "/client".into(), router));
+            let mut app = attached(fake());
+            app.set_remote(Arc::clone(&remote));
+            app
+        },
+        move |mut app| {
+            app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
+            app.on_key(Key::Enter, now());
+            app.on_key(Key::Down, now());
+            app.on_key(Key::Char(' '), now());
+            assert_eq!(
+                seam.writes(),
+                [(
+                    std::path::PathBuf::from("/client"),
+                    Layer::Global,
+                    "tui.panel.cards".to_owned(),
+                    r#"["session","changed_files"]"#.to_owned()
+                )]
+            );
+        },
+    );
+}
+
+/// An `extension_ui` widget's latest lines, on the attached session.
+fn widget_line(extension: &str, widget: &str) -> Line {
+    session_line(
+        "extension_ui",
+        serde_json::json!({"extension": extension, "widget": widget, "lines": ["line"]}),
+    )
+}
+
+#[test]
+fn panel_cards_widget_lists_unnamed_widgets_ticked_in_arrival_order() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    // Every installed extension's widget is listed after the cards, in
+    // arrival order; a widget the list does not name shows ticked, not
+    // hidden (`docs/tui.md`, "The panel").
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_untick_writes_a_hide_entry() {
+    // Unticking a widget hides it by writing a `-<extension>/<widget>` entry (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Unticking a widget hides it by writing a `-ext/widget` entry.
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","-one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[ ] -one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_tick_removes_the_hide_entry() {
+    // Ticking a hidden widget removes its `-` entry, back among the unnamed widgets in arrival order (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","-one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Ticking a hidden widget removes its `-` entry; the widget then
+    // sits with the other widgets the list does not name, in arrival
+    // order.
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, r#"["session"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_hidden_absent_from_panel() {
+    // The panel draws every widget unless a `-` entry names it (`docs/tui.md`, "The panel").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    // The saved list hides the widget: the panel draws every widget
+    // unless a `-` entry names it.
+    let saved: Vec<String> = serde_json::from_str(&last_write(&seam).2).expect("saved list");
+    let names: Vec<(&str, &str)> = app
+        .panel_state()
+        .widgets()
+        .iter()
+        .map(|widget| (widget.extension.as_str(), widget.widget.as_str()))
+        .collect();
+    let drawn = crate::view::panel::cards(&saved, &names);
+    assert!(
+        !drawn.contains(&crate::view::panel::Card::Widget(0)),
+        "hidden widget draws: {drawn:?}"
+    );
+}
+
+#[test]
+fn panel_cards_widget_new_widget_listed_on_the_next_open() {
+    // A widget that arrives while the checklist is open appears on the next open (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // Arrivals while open appear on the next open, not this one.
+    app.on_line(widget_line("one", "tasks"));
+    assert!(
+        checklist_rows(&app)
+            .iter()
+            .all(|row| !row.contains("one/tasks")),
+        "arrival listed while open"
+    );
+    app.on_key(Key::Esc, now());
+    open_panel_cards(&mut app);
+    assert!(
+        checklist_rows(&app).contains(&"[x] one/tasks".to_owned()),
+        "new widget listed"
+    );
+}
+
+#[test]
+fn panel_cards_widget_hidden_then_uninstalled_kept_unticked_dim() {
+    // A `-` entry for a missing widget is kept unticked and dim (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["-one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // The widget is gone, but its `-` entry is kept so a reinstall
+    // restores the hidden state: unticked and dim.
+    let rows = checklist_rows(&app);
+    assert!(
+        rows.contains(&"[ ] -one/tasks (not installed)".to_owned()),
+        "{rows:?}"
+    );
+    let frame = app.config_view_screen().expect("checklist open");
+    let at = rows
+        .iter()
+        .position(|row| row.contains("-one/tasks"))
+        .expect("hide row");
+    assert!(
+        matches!(frame.rows[at][0].2, crate::swapped::Ink::Muted),
+        "hide row draws dim: {frame:?}"
+    );
+    // Ticking it removes the entry.
+    for _ in 0..at {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(last_write(&seam).2, "[]".to_owned());
+}
+
+#[test]
+fn panel_cards_widget_pair_collision_names_both_pairs() {
+    // One entry names every pair its form equals (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    // `a/b` + `c` and `a` + `b/c` share one `"<extension>/<widget>"`
+    // form: rows are keyed by the pair, so both list.
+    app.on_line(widget_line("a/b", "c"));
+    app.on_line(widget_line("a", "b/c"));
+    open_panel_cards(&mut app);
+    let rows = checklist_rows(&app);
+    assert_eq!(
+        rows.iter().filter(|row| *row == "[x] a/b/c").count(),
+        2,
+        "{rows:?}"
+    );
+    // One entry naming both pairs lists once, at its first place.
+    let seam = panel_cards_fake(r#"["a/b/c"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("a/b", "c"));
+    app.on_line(widget_line("a", "b/c"));
+    open_panel_cards(&mut app);
+    let rows = checklist_rows(&app);
+    assert_eq!(
+        rows.iter().filter(|row| *row == "[x] a/b/c").count(),
+        1,
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_writes_the_name_into_the_list() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    // ⌥↑ on an unnamed widget writes its name into the list one ticked
+    // place up, before the nearest ticked row above the target, and
+    // saves (`docs/tui.md`, "Swapped views").
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(last_write(&seam).2, r#"["one/tasks","session"]"#.to_owned());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] one/tasks",
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] two/list",
+        ]
+    );
+    // ⌥↓ on the last row has no new place: nothing saves.
+    let writes = seam.writes().len();
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert_eq!(seam.writes().len(), writes);
+    // ⌥↓ on an unnamed widget above another unnamed widget swaps the
+    // two in the ticked order — one place down — so both names enter
+    // the list and the moved widget then moves like any listed entry
+    // (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","two/list","one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] two/list",
+            "[x] one/tasks",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    // The move keeps the focus on the moved widget: Down then Space
+    // ticks the row below it.
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","two/list","one/tasks","changed_files"]"#.to_owned()
+    );
+    // ⌥↑ mirrors it: the widget below the target enters the list last.
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    for _ in 0..6 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","two/list","one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] two/list",
+            "[x] one/tasks",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+    // ⌥↓ on the last ticked unnamed widget, with a hide entry below
+    // it, does nothing: past the end of the ticked run, nothing moves
+    // and nothing saves (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","-x/y"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    app.on_line(widget_line("x", "y"));
+    open_panel_cards(&mut app);
+    for _ in 0..6 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+            "[ ] -x/y",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_up_onto_a_listed_card_writes_it_before_that_card() {
+    // ⌥↑ on an unnamed widget below a listed ticked card writes the
+    // widget into the list at that card's own slot, one ticked place up
+    // (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"["session","changed_files","delegates","jobs","quota"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    app.on_line(widget_line("two", "list"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","jobs","one/tasks","quota"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] one/tasks",
+            "[x] quota",
+            "[x] two/list",
+        ]
+    );
+    // ⌥↓ swaps it back below that card, like any listed entry.
+    app.on_key(Key::AltDown, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","jobs","quota","one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] quota",
+            "[x] one/tasks",
+            "[x] two/list",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_alt_move_up_with_no_ticked_row_above_saves_nothing() {
+    // ⌥↑ on an unnamed widget with no ticked row above the target does
+    // nothing: past the start of the ticked run, nothing moves and
+    // nothing saves (`docs/tui.md`, "Swapped views").
+    let seam = panel_cards_fake(r#"[]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    for _ in 0..5 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltUp, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[ ] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[x] one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_widget_untick_listed_hides_it_in_place() {
+    let seam = panel_cards_fake(r#"["session","one/tasks"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    app.on_line(widget_line("one", "tasks"));
+    open_panel_cards(&mut app);
+    // Unticking a listed widget hides it in place with a `-` entry, so
+    // a reinstall restores the hidden state (`docs/tui.md`, "Swapped
+    // views").
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Char(' '), now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","-one/tasks"]"#.to_owned()
+    );
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+            "[ ] -one/tasks",
+        ]
+    );
+}
+
+#[test]
+fn panel_cards_checklist_alt_move_stops_at_a_hide_entry() {
+    let seam = panel_cards_fake(r#"["session","changed_files","delegates","jobs","quota","-x/y"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // ⌥↓ onto a hide entry does nothing: it is listed but not ticked,
+    // so there is no ticked row to swap with (`docs/tui.md`, "Swapped
+    // views").
+    for _ in 0..4 {
+        app.on_key(Key::Down, now());
+    }
+    app.on_key(Key::AltDown, now());
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[x] changed_files",
+            "[x] delegates",
+            "[x] jobs",
+            "[x] quota",
+            "[ ] -x/y (not installed)",
+        ]
+    );
+    // ⌥↑ back up still moves within the ticked rows.
+    app.on_key(Key::AltUp, now());
+    assert_eq!(
+        last_write(&seam).2,
+        r#"["session","changed_files","delegates","quota","jobs","-x/y"]"#.to_owned()
+    );
+}
+
+#[test]
+fn panel_cards_checklist_click_past_the_last_row_does_nothing() {
+    let seam = panel_cards_fake(r#"["session"]"#);
+    let mut app = connected(Arc::clone(&seam));
+    open_panel_cards(&mut app);
+    // A click past the last row ticks nothing: no save, and the rows
+    // are unchanged (`docs/tui.md`, "Swapped views").
+    let past = checklist_rows(&app).len();
+    app.on_click(TargetId::View(Spot::Row(past)));
+    assert!(seam.writes().is_empty());
+    assert_eq!(
+        checklist_rows(&app),
+        vec![
+            "[x] session",
+            "[ ] changed_files",
+            "[ ] delegates",
+            "[ ] jobs",
+            "[ ] quota",
+        ]
+    );
+}

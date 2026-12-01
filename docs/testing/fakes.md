@@ -51,6 +51,7 @@ shipped provider fails the pull request that caused it.
 Anything outside Fiber that a test needs is a shared fake. A Fiber delegate
 is a real child session process, because it is Fiber. The fakes are:
 
+- `fakes::process_read::ProcessReadScript`, which reports an unrelated process with complete target-and-caller ancestry
 - a provider server serving recorded and scripted streams, and recording
   requests
 - one shared HTTP/1.1 server core in `fakes`, which the provider server,

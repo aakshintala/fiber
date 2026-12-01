@@ -1227,8 +1227,43 @@ install still running.
       to the nearest listed value in that direction.
     - `tui.panel.cards` ends in " ›" and opens a checklist of the panel's
       cards and the installed extensions' widgets, in the panel's order,
-      the ticked ones first. Space ticks or unticks; ⌥↑ and ⌥↓ move a card
-      one place. Each change saves the list.
+      the ticked ones first. Each row is marked `[x]` when ticked and
+      `[ ]` when not, bold on the focused row and dim when unticked.
+      First come the ticked entries in the saved list's order, then the
+      built-in cards the list does not name in the default order
+      (`session`, `changed_files`, `delegates`, `jobs`, `quota`), then
+      every installed extension's widget in the order widgets arrived. A
+      widget the list does not name shows ticked; unticking it hides it
+      by writing a `-<extension>/<widget>` entry, and ticking a hidden
+      widget removes its `-` entry. A name that is neither a built-in
+      card nor an installed widget is kept, ticked in its place, dim with
+      "(not installed)" after it, so it can be unticked to remove it; a
+      name listed twice shows once, at its first place, and the next save
+      writes it once; an empty list saves `[]`, and the panel shows no
+      built-in cards. One entry names every pair its
+      `"<extension>/<widget>"` form equals, so when a `/` sits inside
+      an id one entry can name two pairs. Each row's label is the entry
+      as the list writes it. Enter and Space both tick or untick the
+      focused row; ⌥↑ and ⌥↓ move a ticked row one place within the
+      ticked rows, and do nothing on an unticked row. On a widget the
+      list does not name, the move writes its name into the list at the
+      target row's own slot: past a listed ticked row, before it going
+      up and after it going down; past another unnamed widget, both
+      names enter the list swapped, so the two change order by one
+      ticked place; past an unticked row going up, before the nearest
+      ticked row above it; past the end of the ticked run, nothing moves
+      and nothing saves.
+      A newly ticked
+      entry joins the end of the ticked rows. Each change saves the list
+      at once, to the layer the value comes from. Tab and Delete do
+      nothing inside the checklist. A key set by `-c` for this run is
+      read-only, so the checklist does not open on it; a `tui.*` key
+      offers only the client's global layer, so the checklist saves
+      there. Esc goes back to `/settings` with the key's row focused.
+      The page has no search. The top row is the key's label with
+      "Esc back" at its right; the footer
+      is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
+      starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
       `sandbox.deny_read`, `repository_extensions`, `hub.allowed_origins`)
       ends in " ›" and opens a sub-page of its own, one list per screen,
@@ -1839,6 +1874,7 @@ and an expiry wakes the loop even with no input.
 | `no_jobs_running` | event | Fades 10 s after it shows. |
 | `no_model` | event | Fades 10 s after it shows. |
 | `repository_code_skipped` | event | Fades 10 s after it shows. |
+| `reviewer_prompt_dropped` | event | Fades 10 s after it shows. |
 | `reviewer_selection_failed` | event | Fades 10 s after it shows. |
 | `reviewer_setup` | event | Fades 10 s after it shows. |
 | `session_held` | event | Fades 10 s after it shows. |
@@ -2459,7 +2495,10 @@ The key map docks at the bottom, full width, in the overlay frame ("Look",
 binding by area, with its other paths." and the counts ("40 actions, 28 with
 other paths"). After a blank row comes a row of tabs, "All" and then each
 area, two columns apart: the chosen tab bold, drawn dark on white, the rest
-dim; ← and → move between them. Under the tabs, the search line reads "Type
+dim; ← and → move between them. When the tabs are wider than the overlay, the
+row wraps onto further rows, breaking only between tabs, so no tab is cut
+across its width. On a screen too short for every tab row, the overlay keeps
+its rows from the top, so the first tab row stays. Under the tabs, the search line reads "Type
 to search shortcuts" dim, then "› " dim and the typed query bold with the
 cursor ("The input box"). Typing narrows the rows to bindings whose action, key or other paths
 contain the query, ignoring case, across every area when the tab is All.

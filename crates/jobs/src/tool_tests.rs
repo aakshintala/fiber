@@ -190,6 +190,27 @@ impl Clock for RecordingClock {
 }
 
 #[test]
+fn schema_explains_wait_notifications_and_timeout_scale() {
+    let clock: Arc<dyn Clock> = FakeClock::new();
+    let (_dir, _registry, tool) = setup(clock);
+    let definition = tool.definition();
+    let action = definition.input_schema["properties"]["action"]["description"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        action,
+        "`list` shows the session's jobs, `wait` blocks until a job ends or the timeout; each job's end is reported to the model when it happens, so wait only when there is nothing else to do. `write` types into a job started with `tty`, and `stop` asks a job to stop."
+    );
+    let timeout = definition.input_schema["properties"]["timeout_ms"]["description"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        timeout,
+        "How long `wait` blocks, in milliseconds. Required by `wait`. Size it to the job: a test run 120000, a cargo build 600000. For `write`, how long to collect output: 250 by default, at most 30000."
+    );
+}
+
+#[test]
 fn effects_follow_the_action() {
     let clock: Arc<dyn Clock> = FakeClock::new();
     let (_dir, _registry, tool) = setup(clock);

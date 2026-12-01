@@ -14,7 +14,6 @@
     clippy::panic,
     reason = "test helpers; a failure is the test's"
 )]
-use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
@@ -687,6 +686,21 @@ pub(crate) struct Run {
     pub(crate) stderr: String,
 }
 
+/// Parses process output into a run, skipping status lines and requiring valid JSON.
+pub(crate) fn run_from(output: std::process::Output) -> Run {
+    let lines = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| !is_status(line))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    Run {
+        code: output.status.code(),
+        lines,
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
 impl Run {
     pub(crate) fn session_id(&self) -> &str {
         self.lines[0]["session_id"].as_str().unwrap()
@@ -985,6 +999,39 @@ impl HubProc {
     }
 }
 
+/// Installs the fake provider and spawns the terminal at 120 by 32.
+pub(crate) fn with_provider(setup: &Setup, server: &ProviderServer) -> DetachedTerminal {
+    setup.provider(server);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m"}),
+    );
+    let hub = Arc::new(Mutex::new(None));
+    let (client, _) = connect_detached_hub(setup, &hub);
+    let run = pty::Run::spawn(
+        setup,
+        120,
+        32,
+        &[],
+        &[
+            ("FIBER_TEST_FAKE_KEY", "sk-test"),
+            ("TERM", "xterm-256color"),
+        ],
+    );
+    DetachedTerminal::new(run, hub, client)
+}
+
+/// Takes ownership of the detached hub while locked, then stops it without
+/// holding the mutex.
+pub(crate) fn stop_detached(hub: &Mutex<Option<DetachedHub>>) {
+    let mut detached = hub
+        .lock()
+        .unwrap()
+        .take()
+        .expect("the detached hub started");
+    detached.stop();
+}
+
 /// A pty run attached to the test's per-home detached hub.
 pub(crate) struct DetachedTerminal {
     pub(crate) run: pty::Run,
@@ -1016,12 +1063,7 @@ impl DetachedTerminal {
 
     pub(crate) fn stop_hub(&mut self) {
         drop(self.client.take());
-        self.hub
-            .lock()
-            .unwrap()
-            .take()
-            .expect("the detached hub started")
-            .stop();
+        stop_detached(&self.hub);
     }
 }
 
@@ -1035,6 +1077,22 @@ impl std::ops::Deref for DetachedTerminal {
 impl std::ops::DerefMut for DetachedTerminal {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.run
+    }
+}
+
+/// Copies a command's program, arguments, working directory and environment
+/// into a shell command that invokes it through `"$@"`.
+pub(crate) fn inherit_command(shell: &mut Command, command: &Command) {
+    shell.arg(command.get_program()).args(command.get_args());
+    if let Some(dir) = command.get_current_dir() {
+        shell.current_dir(dir);
+    }
+    for (key, value) in command.get_envs() {
+        if let Some(value) = value {
+            shell.env(key, value);
+        } else {
+            shell.env_remove(key);
+        }
     }
 }
 
@@ -1064,19 +1122,8 @@ impl DetachedHub {
             .arg("-c")
             .arg("\"$@\" & echo $! > \"$0\"")
             .arg(&pidfile)
-            .arg(serve.get_program())
-            .args(serve.get_args())
             .process_group(0);
-        if let Some(dir) = serve.get_current_dir() {
-            shell.current_dir(dir);
-        }
-        for (key, value) in serve.get_envs() {
-            if let Some(value) = value {
-                shell.env(key, value);
-            } else {
-                shell.env_remove(key);
-            }
-        }
+        inherit_command(&mut shell, serve);
         let mut child = shell
             .spawn()
             .unwrap_or_else(|error| panic!("could not start detached hub shell: {error}"));
@@ -1167,168 +1214,6 @@ impl Drop for DetachedHub {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-/// Prints the test process ancestry and each session-hosting descendant of a
-/// detached hub. This diagnostic preserves the kernel ancestry used by the
-/// permission walk and is called only after the named refusal assertion fails.
-pub(crate) fn print_process_ancestry(test_pid: u32, hub_pid: u32) {
-    drop(writeln!(
-        std::io::stderr(),
-        "process ancestry trace: test process"
-    ));
-    print_ancestry(test_pid);
-
-    let descendants = process_descendants(hub_pid);
-    let mut session_processes = Vec::new();
-    for pid in descendants {
-        match process_info(pid) {
-            Ok((_, _, argv)) if contract::session_process::is_session_process(&argv) => {
-                session_processes.push(pid);
-            }
-            _ => {}
-        }
-    }
-    if session_processes.is_empty() {
-        drop(writeln!(
-            std::io::stderr(),
-            "process ancestry trace: no session-hosting descendants of hub {hub_pid}"
-        ));
-    }
-    for (index, pid) in session_processes.iter().enumerate() {
-        drop(writeln!(
-            std::io::stderr(),
-            "process ancestry trace: hub {hub_pid} session-hosting descendant {}/{} pid {pid}",
-            index + 1,
-            session_processes.len()
-        ));
-        print_ancestry(*pid);
-    }
-}
-
-fn print_ancestry(start_pid: u32) {
-    let mut current = start_pid;
-    let mut seen = BTreeSet::new();
-    loop {
-        if !seen.insert(current) {
-            drop(writeln!(
-                std::io::stderr(),
-                "  pid={current} ancestry loop detected"
-            ));
-            return;
-        }
-        match process_info(current) {
-            Ok((ppid, command, argv)) => {
-                let session = contract::session_process::is_session_process(&argv);
-                drop(writeln!(
-                    std::io::stderr(),
-                    "  pid={current} ppid={ppid} command={command:?} is_session_process={session}"
-                ));
-                if ppid == 0 || ppid == current {
-                    return;
-                }
-                current = ppid;
-            }
-            Err(error) => {
-                drop(writeln!(
-                    std::io::stderr(),
-                    "  pid={current} process metadata unavailable: {error}"
-                ));
-                return;
-            }
-        }
-    }
-}
-
-fn process_descendants(root: u32) -> Vec<u32> {
-    let mut pending = vec![root];
-    let mut seen = BTreeSet::new();
-    let mut descendants = Vec::new();
-    while let Some(parent) = pending.pop() {
-        if !seen.insert(parent) {
-            continue;
-        }
-        let children = process_children(parent);
-        for child in children {
-            if seen.insert(child) {
-                descendants.push(child);
-                pending.push(child);
-            }
-        }
-    }
-    descendants
-}
-
-#[cfg(target_os = "linux")]
-fn process_children(pid: u32) -> Vec<u32> {
-    fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
-        .unwrap_or_default()
-        .split_whitespace()
-        .filter_map(|child| child.parse().ok())
-        .collect()
-}
-
-#[cfg(target_os = "macos")]
-fn process_children(parent: u32) -> Vec<u32> {
-    process_table()
-        .into_iter()
-        .filter_map(|(pid, ppid, _, _)| (ppid == parent).then_some(pid))
-        .collect()
-}
-
-#[cfg(target_os = "linux")]
-fn process_info(pid: u32) -> io::Result<(u32, String, Vec<Vec<u8>>)> {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
-    let (command, fields) = stat
-        .split_once('(')
-        .and_then(|(_, rest)| rest.rsplit_once(')'))
-        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "invalid proc stat"))?;
-    let fields = fields.split_whitespace().collect::<Vec<_>>();
-    let ppid = fields
-        .get(1)
-        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "missing parent pid"))?
-        .parse::<u32>()
-        .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
-    let argv = fs::read(format!("/proc/{pid}/cmdline"))?
-        .split(|byte| *byte == 0)
-        .filter(|arg| !arg.is_empty())
-        .map(<[u8]>::to_vec)
-        .collect();
-    Ok((ppid, command.to_owned(), argv))
-}
-
-#[cfg(target_os = "macos")]
-fn process_info(pid: u32) -> io::Result<(u32, String, Vec<Vec<u8>>)> {
-    process_table()
-        .into_iter()
-        .find(|(found, _, _, _)| *found == pid)
-        .map(|(_, ppid, command, argv)| (ppid, command, argv))
-        .ok_or_else(|| io::Error::new(ErrorKind::NotFound, format!("pid {pid} not listed by ps")))
-}
-
-#[cfg(target_os = "macos")]
-fn process_table() -> Vec<(u32, u32, String, Vec<Vec<u8>>)> {
-    let output = Command::new("ps")
-        .args(["-axo", "pid=,ppid=,comm=,args="])
-        .output();
-    let Ok(output) = output else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let pid = fields.next()?.parse().ok()?;
-            let ppid = fields.next()?.parse().ok()?;
-            let command = fields.next()?.to_owned();
-            let args = fields.collect::<Vec<_>>().join(" ");
-            let argv = args
-                .split_whitespace()
-                .map(|arg| arg.as_bytes().to_vec())
-                .collect();
-            Some((pid, ppid, command, argv))
-        })
-        .collect()
 }
 
 #[cfg(target_os = "linux")]

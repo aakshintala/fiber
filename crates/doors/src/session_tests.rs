@@ -84,35 +84,6 @@ fn stdout_copy_preserves_the_writer_error_kind() {
 }
 
 #[test]
-fn gate_handover_peers_reads_the_configured_live_reader_and_defaults_empty() {
-    let opened = Opened::open(Vec::new());
-    assert!(opened.session.gate.handover_peers().is_empty());
-    opened
-        .session
-        .handover_peers(Arc::new(|| vec![::support::peer::Pid(73)]));
-    assert_eq!(
-        opened.session.gate.handover_peers(),
-        vec![::support::peer::Pid(73)]
-    );
-    let Opened { session, log, .. } = opened;
-    close_within(session, log);
-}
-
-#[test]
-fn session_installs_its_lifeline_query_on_the_gate() {
-    let opened = Opened::open(Vec::new());
-    assert!(opened.session.gate.lifeline_query.get().is_none());
-    let query = crate::signals::LifelineQuery::scripted_for_test(
-        [b'P', 73, 0, 0, 0],
-        Arc::clone(&opened.clock) as Arc<dyn contract::clock::Clock>,
-    );
-    opened.session.lifeline_query(query.clone());
-    assert!(opened.session.gate.lifeline_query.get().is_some());
-    let Opened { session, log, .. } = opened;
-    close_within(session, log);
-}
-
-#[test]
 fn stdout_stop_control_drain_propagates_writer_errors_without_stopping_session() {
     for kind in [io::ErrorKind::BrokenPipe, io::ErrorKind::StorageFull] {
         let opened = Opened::open(Vec::new());
@@ -450,8 +421,8 @@ mod refusal_tests {
         }
     }
 
-    /// The target's readable walk with the peer as its kernel parent: the
-    /// direct-parent exception admits every command but an approval answer.
+    /// The target's direct parent is the peer, but a bare shell parent
+    /// does not satisfy the keeper parent-of-parent exception.
     fn parent_target() -> Script {
         let own = ::support::peer::Pid(std::process::id());
         Script {
@@ -696,7 +667,7 @@ mod refusal_tests {
     }
 
     #[test]
-    fn the_direct_parent_reaches_despite_an_incomplete_walk() {
+    fn the_direct_parent_is_refused_despite_an_incomplete_walk() {
         reset();
         let opened = super::support::Opened::open(Vec::new());
         let gate = Arc::clone(&opened.session.gate);
@@ -708,11 +679,67 @@ mod refusal_tests {
         };
         let (mut conn, rx) = attributed(&gate, attribution);
         crate::client::dispatch(&mut conn, steered("c_1"), "steer");
-        // The exception allowed the steer: without a running loop the idle
-        // inbox ends delivery `Closing`, never `from_session`.
         let answer = Deadline::after(super::support::DEADLINE)
             .recv(&rx)
-            .expect("delivery ends the command");
+            .expect("the refusal is answered");
+        let rejection = rejected(answer);
+        assert_eq!(rejection.code, ErrorCode::FromSession);
+        super::support::close_within(opened.session, opened.log);
+    }
+
+    #[test]
+    fn incomplete_attribution_with_the_keeper_grandparent_peer_is_admitted() {
+        reset();
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = Arc::clone(&opened.session.gate);
+        let own = support::peer::Pid(std::process::id());
+        let keeper = support::peer::Pid(554);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (own, keeper),
+                (keeper, PEER),
+                (PEER, HOST),
+                (HOST, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (own, support::peer::EffectiveUid(1000)),
+                (keeper, support::peer::EffectiveUid(1000)),
+                (PEER, support::peer::EffectiveUid(1000)),
+                (HOST, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (keeper, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (
+                    PEER,
+                    ["/path/fiber", "session", "--id=s_0123456789abcdef"]
+                        .iter()
+                        .map(|part| part.as_bytes().to_vec())
+                        .collect(),
+                ),
+                (HOST, vec![b"/bin/sh".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        scripted(&gate, script);
+        let attribution = crate::client::Attribution::Incomplete {
+            peer_pid: Some(PEER),
+            pid: Some(UNREADABLE),
+            peer_error: None,
+        };
+        let (mut conn, rx) = attributed(&gate, attribution);
+        crate::client::dispatch(&mut conn, steered("c_1"), "steer");
+        let answer = Deadline::after(super::support::DEADLINE)
+            .recv(&rx)
+            .expect("delivery ends the admitted command");
         let rejection = rejected(answer);
         assert_eq!(rejection.code, ErrorCode::Closing);
         super::support::close_within(opened.session, opened.log);
@@ -3328,6 +3355,8 @@ fn busy() -> contract::inbox::Rejection {
 fn a_served_session_appends_each_accepted_prompt_in_order() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let session_id = opened.session.gate.session_id.0.clone();
@@ -3372,6 +3401,8 @@ fn a_served_session_appends_each_accepted_prompt_in_order() {
 fn a_served_session_appends_no_rejected_dropped_steered_or_own_prompt() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     opened
@@ -3406,6 +3437,8 @@ fn a_served_session_appends_no_rejected_dropped_steered_or_own_prompt() {
 fn an_ask_session_appends_no_prompt_even_one_a_client_sends() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     opened
@@ -3474,6 +3507,8 @@ impl Drop for CallOnDrop {
 fn a_rewritten_prompt_records_its_replacement_before_its_acceptance() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
@@ -3505,6 +3540,8 @@ fn a_rewritten_prompt_records_its_replacement_before_its_acceptance() {
 fn a_rewrite_for_an_unknown_or_rejected_prompt_writes_nothing() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
@@ -3542,6 +3579,8 @@ fn a_rewrite_for_an_unknown_or_rejected_prompt_writes_nothing() {
 fn a_dropped_prompt_leaves_no_pending_rewrite() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
@@ -3931,6 +3970,8 @@ fn send_bare(client: &Client, id: &str, command: &str) {
 fn a_rejected_command_id_may_be_sent_again() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     opened
         .session
@@ -3974,6 +4015,8 @@ fn a_repeated_subscribe_id_is_a_duplicate_not_an_invalid_argument() {
 fn a_prompt_id_sent_again_while_the_first_is_unanswered_is_not_applied_twice() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     opened
         .session
@@ -5183,6 +5226,7 @@ fn a_prompt_read_after_close_is_rejected_closing() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let clock = Arc::clone(&opened.clock);
     let armed = Arc::new(AtomicBool::new(false));
     let probe_armed = Arc::clone(&armed);
@@ -5590,6 +5634,8 @@ fn a_first_subscribe_with_a_label_waits_for_the_switch_before_its_acceptance() {
 fn a_first_subscribe_with_an_unknown_label_is_accepted_then_noticed() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     opened
         .log
         .append(&Event::StepStarted(contract::events::Empty {}), None, None)
@@ -5845,6 +5891,8 @@ fn a_closing_session_cancels_a_pending_label_switch() {
 fn a_closing_session_cancels_a_pending_label_switch_despite_a_held_acknowledgement() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let socket = opened.socket.clone();
     let (held_tx, held_rx) = mpsc::channel();
     opened
@@ -6507,6 +6555,8 @@ fn quiesce_answers_a_dispatching_prompt_closing_before_cut() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    let gate = Arc::clone(&opened.session.gate);
     let (settle_tx, settle) = mpsc::channel();
     let (hold_settle_tx, hold_settle) = mpsc::channel::<()>();
     let hold_settle = Mutex::new(hold_settle);
@@ -6910,6 +6960,8 @@ fn a_subscribe_while_closing_is_answered_and_close_returns() {
 fn a_prompt_after_the_loop_returned_is_answered_closing_before_end_of_file() {
     reset();
     let opened = Opened::open(Vec::new());
+    let gate = Arc::clone(&opened.session.gate);
+    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
     let (hold, entered) = Dispatch::new();
     wire_quota(&opened.session, &hold);
     let client = subscribed_client(&opened);

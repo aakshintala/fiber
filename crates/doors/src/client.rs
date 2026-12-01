@@ -1002,7 +1002,8 @@ pub(crate) fn accept(conn: &mut Conn, id: CommandId, result: Option<CommandResul
 /// carries the kernel peer pid and every session-process pid on its walk,
 /// and a local connection whose peer credential or walk could not be read
 /// carries what is known. An incomplete walk keeps a known peer pid so the
-/// direct-parent exception can still be checked.
+/// keeper parent-of-parent exception can be checked; a bare direct parent
+/// is not an exception.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Attribution {
     /// A local connection with its kernel peer pid and matching
@@ -1175,27 +1176,6 @@ fn is_approval_reply(command: &Command) -> bool {
     )
 }
 
-/// The `from_session` refusal for one socket command, if any
-/// (`docs/permissions.md`, "Sessions on the sockets"). Refusal 1 rejects
-/// an approval answer from a local connection whose walk passes a session
-/// process, or whose walk could not be read, with no exception. Refusal 2
-/// rejects `prompt`, `steer`, every `reply` and `sandbox` when the target
-/// pid is on the caller's walk, or when a session-process pid from this
-/// session's parent walk is also on the caller's walk, unless the caller
-/// is this session's current kernel parent with a readable ancestry. A `message`
-/// is a session message, never a person's words, so it is never refused.
-/// An unreadable target pid, parent, or walk fails closed.
-#[cfg(test)]
-pub(crate) fn session_command_refusal(
-    attribution: &Attribution,
-    command: &Command,
-    target: &contract::SessionId,
-    target_pid: support::peer::Pid,
-    read: &dyn support::peer::ProcessRead,
-) -> Option<Refused> {
-    session_command_refusal_inner(attribution, command, target, target_pid, read, None, &[])
-}
-
 fn session_command_refusal_inner(
     attribution: &Attribution,
     command: &Command,
@@ -1215,8 +1195,8 @@ fn session_command_refusal_inner(
             }
             session_process_pids
         }
-        // An incomplete caller walk fails closed: only the direct-parent
-        // exception below still lets it through.
+        // An incomplete caller walk fails closed unless the target's direct
+        // parent is a keeper whose kernel parent is the known peer.
         Attribution::Incomplete { .. } => &[],
     };
     if is_approval_reply(command) {
@@ -1291,12 +1271,15 @@ fn session_command_refusal_inner(
             });
         }
     };
-    // The direct-parent exception: the target's own parent still reaches
-    // it, whatever the peer's arguments say, but never on an unreadable
-    // target ancestry.
-    if target_walk.parent_pid == attribution.peer_pid()
-        || (target_walk.parent_is_keeper && target_walk.grandparent_pid == attribution.peer_pid())
-    {
+    let keeper_parent_exception =
+        target_walk.parent_is_keeper && target_walk.grandparent_pid == attribution.peer_pid();
+    if matches!(attribution, Attribution::Incomplete { .. }) && !keeper_parent_exception {
+        return Some(Refused {
+            code: ErrorCode::FromSession,
+            message: from_session_message(attribution, refusal()),
+        });
+    }
+    if keeper_parent_exception {
         return None;
     }
     // A caller below a keeper retained by this session is not the person

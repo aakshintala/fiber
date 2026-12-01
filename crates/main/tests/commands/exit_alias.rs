@@ -12,34 +12,8 @@
 use crate::support;
 
 use fakes::ProviderServer;
-use serde_json::json;
-use std::sync::{Arc, Mutex};
 use support::hello;
 use support::pty::Grid;
-
-type DetachedRun = support::DetachedTerminal;
-
-/// Installs the fake provider and spawns the terminal at 120 by 32.
-fn terminal(setup: &support::Setup, server: &ProviderServer) -> DetachedRun {
-    setup.provider(server);
-    support::write_json(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m"}),
-    );
-    let hub = Arc::new(Mutex::new(None));
-    let (client, _) = support::connect_detached_hub(setup, &hub);
-    let run = support::pty::Run::spawn(
-        setup,
-        120,
-        32,
-        &[],
-        &[
-            ("FIBER_TEST_FAKE_KEY", "sk-test"),
-            ("TERM", "xterm-256color"),
-        ],
-    );
-    support::DetachedTerminal::new(run, hub, client)
-}
 
 /// Whether the grid shows a working line with its elapsed count:
 /// "Working" plus a digit right after its space.
@@ -66,7 +40,7 @@ fn overlay_row(row: &str) -> bool {
 fn idle_quits(command: &str) {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
-    let mut run = terminal(&setup, &server);
+    let mut run = support::with_provider(&setup, &server);
     run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     run.write(b"\x03");
@@ -91,7 +65,7 @@ fn working_overlay(command: &str) -> Vec<String> {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
-    let mut run = terminal(&setup, &server);
+    let mut run = support::with_provider(&setup, &server);
     run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     run.write(b"say hi\r");
