@@ -635,7 +635,10 @@ fn a_label_whose_first_fetch_is_held_open_is_pending() {
     let lua = store.held_instance("qp");
     assert_eq!(
         read_to_end(Arc::clone(&lua), pair_of("work")),
-        QuotaEntry::Unreachable { last: None }
+        QuotaEntry::UnreachableWithReason {
+            last: None,
+            reason: "quota fetch failed".to_owned(),
+        }
     );
     let QuotaView::Loaded(failed) = store.entries() else {
         panic!("the failed fetch still lists unreachable");
@@ -645,7 +648,10 @@ fn a_label_whose_first_fetch_is_held_open_is_pending() {
         [LabelQuota {
             provider: "qp".to_owned(),
             credential: "work".to_owned(),
-            entry: QuotaEntry::Unreachable { last: None },
+            entry: QuotaEntry::UnreachableWithReason {
+                last: None,
+                reason: "quota fetch failed".to_owned(),
+            },
             pending: false,
         }]
     );
@@ -1184,7 +1190,20 @@ fn a_failed_fetch_without_a_last_value_answers_unreachable() {
             Deadline::after(MUST_SUCCEED_WITHIN),
             move || failed_fetch.answer_fetch()
         ),
-        (vec![failed("qp", "work")], 80.0)
+        (
+            vec![
+                info(
+                    "qp",
+                    "work",
+                    QuotaEntry::UnreachableWithReason {
+                        last: None,
+                        reason: "quota fetch failed".to_owned(),
+                    },
+                )
+                .unwrap()
+            ],
+            80.0
+        )
     );
 }
 
@@ -1215,8 +1234,9 @@ fn a_failed_fetch_with_a_last_value_answers_unreachable_with_it() {
                 info(
                     "qp",
                     "work",
-                    QuotaEntry::Unreachable {
+                    QuotaEntry::UnreachableWithReason {
                         last: Some((quota_value(), Duration::from_secs(0))),
+                        reason: "quota fetch failed".to_owned(),
                     },
                 )
                 .unwrap()
