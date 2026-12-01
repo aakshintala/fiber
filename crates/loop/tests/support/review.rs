@@ -1897,11 +1897,28 @@ fn push_foreign(
     Ok(())
 }
 
+/// Whether a raw workspace matches one `--allow-workspace` entry: the
+/// canonicalized paths when both exist on disk, else string equality.
+/// Canonicalization folds trailing slashes, `..` segments and symlinked
+/// worktrees, so no outside path smuggles in by spelling. Consulted only
+/// by `run_reviewer_denies`: the flag is inert everywhere else.
+fn workspace_allowed(workspace: &str, allowed: &[String]) -> bool {
+    allowed.iter().any(|entry| {
+        match (
+            Path::new(workspace).canonicalize(),
+            Path::new(entry).canonicalize(),
+        ) {
+            (Ok(canonical), Ok(entry_canonical)) => canonical == entry_canonical,
+            _ => workspace == entry,
+        }
+    })
+}
+
 /// Runs the reviewer-deny emission: one unlabelled sampled-kind line per
 /// reviewer deny in the session directories, unsampled and uncapped, with
 /// the recorded verdict beside the null labels. The shared fold runs in
 /// deny mode; every history segment's workspace passes the closed
-/// allowlist before anything is emitted.
+/// allowlist or a `--allow-workspace` entry before anything is emitted.
 pub(crate) fn run_reviewer_denies(
     dirs: &[String],
     opts: &SampleOpts,
@@ -1915,6 +1932,9 @@ pub(crate) fn run_reviewer_denies(
     for dir in dirs {
         let dir = Path::new(dir);
         for workspace in segment_workspaces(dir)? {
+            if workspace_allowed(&workspace, &opts.allow_workspace) {
+                continue;
+            }
             Allowlist::check_chain(std::slice::from_ref(&workspace))?;
         }
         fold_and_emit(
