@@ -2286,6 +2286,23 @@ fn an_unreachable_reason_does_not_change_the_delegate_quota_view() {
 }
 
 #[test]
+fn a_pending_reason_bearing_label_prints_no_value_yet_and_then_unreachable() {
+    let view = |pending| {
+        QuotaView::Loaded(vec![quota_row(
+            "p",
+            "a",
+            QuotaEntry::UnreachableWithReason {
+                last: None,
+                reason: "quota fetch failed".into(),
+            },
+            pending,
+        )])
+    };
+    assert_eq!(quota_text(&view(true)), "Quota:\np/a: no value yet");
+    assert_eq!(quota_text(&view(false)), "Quota:\np/a: unreachable");
+}
+
+#[test]
 fn a_pending_label_prints_no_value_yet_and_a_failed_first_fetch_prints_unreachable() {
     let view = QuotaView::Loaded(vec![
         quota_row("p", "a", QuotaEntry::Unreachable { last: None }, true),
