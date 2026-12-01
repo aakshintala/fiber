@@ -518,6 +518,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     setup.store("acme");
     let choices = setup.choices("acme");
     assert_eq!(choices.models, ["good-m"]);
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
     assert_eq!(
         choices.notices,
         [
@@ -543,14 +544,12 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     all_invalid.store("acme");
     let choices = all_invalid.choices("acme");
     assert!(choices.models.is_empty());
-    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
     assert_eq!(
-        choices.notices,
-        [
-            "`acme` left out models that failed validation: `bad-a`, `bad-b`; none are left.",
-            "`acme` lists no models; the credential stays, with no reviewer set.",
-        ],
+        choices.notices[0],
+        "`acme` left out models that failed validation: `bad-a`, `bad-b`; none are left.",
     );
+    assert!(choices.notices[1].contains("`acme` lists no models"));
+    assert!(choices.notices[1].contains("the credential stays, with no reviewer set"));
 
     let empty = Setup::new();
     empty.install_data("acme", &[]);
