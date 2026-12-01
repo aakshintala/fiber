@@ -178,3 +178,6 @@ crates/cli/src/approve.rs	fiber-5138	plan	2026-12-01T00:31:27Z	roundhouse-7010-p
 crates/cli/src/mcp.rs	fiber-5138	plan	2026-12-01T00:31:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/session_command.rs	fiber-5147	plan	2026-12-01T00:32:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/session_command_tests.rs	fiber-5147	plan	2026-12-01T00:32:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/jobs/src/delegate/delegate_tests.rs	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
+crates/fakes/src/command_host.rs	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
+crates/jobs/Cargo.toml	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
