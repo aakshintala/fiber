@@ -320,20 +320,11 @@ pub(crate) enum PreparedApply {
         providers: BTreeMap<String, PreparedProvider>,
         version: Option<CatalogVersion>,
     },
-    Stale(BTreeMap<String, ProviderMetadata>),
 }
 
 impl PreparedApply {
     pub(crate) fn invalidate(&mut self) {
-        let Self::Ready { providers, .. } = self else {
-            return;
-        };
-        *self = Self::Stale(
-            std::mem::take(providers)
-                .into_iter()
-                .map(|(name, provider)| (name, provider.metadata))
-                .collect(),
-        );
+        *self = Self::Unavailable;
     }
 }
 
@@ -757,15 +748,6 @@ fn prepare_current_projection(
     Some((prepared, version))
 }
 
-fn metadata_from_prepared(
-    prepared: &BTreeMap<String, PreparedProvider>,
-) -> BTreeMap<String, ProviderMetadata> {
-    prepared
-        .iter()
-        .map(|(name, provider)| (name.clone(), provider.metadata.clone()))
-        .collect()
-}
-
 /// Merge cached catalog fields into installed provider rows without adding models.
 pub fn apply(
     home: &Path,
@@ -787,12 +769,8 @@ pub fn apply(
             {
                 Some((prepared.clone(), version.clone()))
             } else {
-                let metadata = metadata_from_prepared(prepared);
-                prepare_current_projection(home, providers, Some(&metadata))
+                prepare_current_projection(home, providers, None)
             }
-        }
-        Some(PreparedApply::Stale(metadata)) => {
-            prepare_current_projection(home, providers, Some(metadata))
         }
         Some(PreparedApply::Unavailable) | None => {
             prepare_current_projection(home, providers, None)

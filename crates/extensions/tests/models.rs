@@ -653,14 +653,14 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     data["models_dev"] = json!({"source":"acme"});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    let config = config(&setup, &[]);
+    let config = config(&setup, &["model_lists.models_dev=true"]);
     let now = fakes::clock::FakeClock::new().wall();
-    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
     config::write_models_dev(
         &setup.home(),
         br#"{"acme":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}"#,
     )
     .unwrap();
+    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
 
     let result = extensions::models_dev::apply(
         &setup.home(),
