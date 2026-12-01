@@ -519,7 +519,6 @@ scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T14:17:45Z	Amoghs-
 crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T14:17:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 docs/testing.md	fiber-5220	plan	2026-12-01T14:31:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 docs/testing/screens.md	fiber-5185	grant	2026-12-01T15:29:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer-2	
-crates/hub/src/resume.rs	fiber-5235	plan	2026-12-01T15:44:05Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/support/src/clock.rs:6-8	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
 crates/support/src/clock.rs:203-205	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
 crates/support/src/clock.rs:207-1505	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
