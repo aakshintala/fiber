@@ -518,7 +518,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     setup.store("acme");
     let choices = setup.choices("acme");
     assert_eq!(choices.models, ["good-m"]);
-    // One notice per code (`docs/errors.md`, "Registry").
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
     assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
     assert!(
         choices.notices[0].contains("bad-a"),
@@ -550,7 +550,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     all_invalid.store("acme");
     let choices = all_invalid.choices("acme");
     assert!(choices.models.is_empty());
-    // One notice per code (`docs/errors.md`, "Registry").
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
     assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
     assert!(
         choices.notices[0].contains("bad-a"),
@@ -567,7 +567,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     let empty = Setup::new();
     empty.install_data("acme", &[]);
     let choices = empty.choices("acme");
-    // One notice per code (`docs/errors.md`, "Registry").
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
     assert_eq!(choices.notices.len(), 1);
     assert!(choices.notices[0].contains("lists no models"));
 }

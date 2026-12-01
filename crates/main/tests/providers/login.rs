@@ -1267,7 +1267,7 @@ fn muse_login_names_invalid_models_once_and_keeps_valid_model_selectable() {
     for id in ["muse-no-context", "muse-bad-search"] {
         assert!(shown.contains(id), "rejection names {id}: {shown:?}");
     }
-    // One notice per code (`docs/errors.md`, "Registry").
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
     assert_eq!(shown.matches("left out").count(), 1, "{shown:?}");
     assert!(!shown.contains("lists no models"), "{shown:?}");
     assert!(
