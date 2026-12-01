@@ -3935,6 +3935,8 @@ fn a_compaction_selection_reviews_with_no_tool_stage() {
     );
 }
 
+// These direct reviewer-compaction regressions use this module's Setup,
+// reviewer_script, and build harness, as required by the change brief.
 #[test]
 fn headless_compaction_keeps_first_message_when_selection_omits_it() {
     let rules = Arc::new(FakeRules::default());
