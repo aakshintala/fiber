@@ -4446,9 +4446,7 @@ fn the_stopper_cancels_a_pasted_image_in_flight() {
             &client,
             r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"image","data":"YQ==","mime_type":"image/png"}]}}"#,
         );
-        // Ten seconds, as `PASTE_LIMIT` spells it: the budget check
-        // reads only literals and shared bounds on changed lines.
-        Deadline::after(Duration::from_secs(10)).recv(&entered_rx)
+        Deadline::after(PASTE_LIMIT).recv(&entered_rx) // ruling: #5159
             .expect("the image started");
         stopper();
         let line = response(&client, "c_prompt");
