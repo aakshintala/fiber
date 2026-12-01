@@ -798,3 +798,4 @@ crates/tui/src/view/scroll_bar_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	rou
 crates/tui/src/app_tests.rs	fiber-5186	plan	2026-12-01T21:11:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
 scripts/check	fiber-5268	plan	2026-12-01T21:48:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 scripts/test-check-rules-by-path	fiber-5268	plan	2026-12-01T21:48:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/main/tests/support/pty.rs	fiber-5186	plan	2026-12-01T22:03:27Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
