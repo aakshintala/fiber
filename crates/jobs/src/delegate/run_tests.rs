@@ -1272,6 +1272,33 @@ fn wait_unreaped_exit(pid: u32) {
     );
 }
 
+/// Waits until the group's sleeper is listed: the stop must land after
+/// the grandchild's `sleep` exists, not just after its trap is armed.
+/// Lists every process with its numeric group (`ps -g` is not portable:
+/// Linux selects sessions where macOS selects groups).
+#[track_caller]
+fn wait_sleeper(pgid: u32) {
+    let want = pgid.to_string();
+    within(
+        "the grandchild execs its sleeper",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || loop {
+            let out = std::process::Command::new("ps")
+                .args(["-e", "-o", "pgid=,comm="])
+                .output()
+                .expect("ps lists the processes");
+            let text = String::from_utf8_lossy(&out.stdout);
+            if text.lines().any(|line| {
+                let mut columns = line.split_whitespace();
+                columns.next() == Some(want.as_str()) && columns.next() == Some("sleep")
+            }) {
+                return;
+            }
+            thread::yield_now();
+        },
+    );
+}
+
 /// Waits for a fixture marker, with a deadline only to prevent a hang.
 #[track_caller]
 fn wait_ready(path: &std::path::Path) {
@@ -1748,6 +1775,12 @@ fn stdout_report(line: &str, code: i32, marker: &str) -> contract::inbox::JobNot
 
 /// The report carries no verdict: the job ends without a result, and
 /// keeps the process's own exit code.
+fn assert_exited_normally(notice: &contract::inbox::JobNotice) {
+    let process = notice.completed.process.as_ref().expect("process result");
+    assert!(process.exit_code.is_some(), "leader exited with a code");
+    assert_eq!(process.signal.as_deref(), None, "leader was not signalled");
+}
+
 fn assert_no_verdict(notice: &contract::inbox::JobNotice, code: i32) {
     assert_eq!(notice.completed.status, Outcome::Failed);
     assert_eq!(
@@ -2861,7 +2894,7 @@ fn timeout_report(rig: &Rig, park: &Parker) -> contract::inbox::JobNotice {
 }
 
 #[test]
-fn a_stop_on_a_term_trap_cancels_without_sigkill() {
+fn a_stop_on_a_term_trap_cancels_with_normal_leader_exit() {
     let dir = TempDir::new("fiber-delegate-trap");
     let pidfile = dir.path().join("pid");
     let ready = dir.path().join("ready");
@@ -2894,15 +2927,7 @@ fn a_stop_on_a_term_trap_cancels_without_sigkill() {
             .and_then(|process| process.exit_code),
         Some(143)
     );
-    assert_eq!(
-        notice
-            .completed
-            .process
-            .as_ref()
-            .and_then(|process| process.signal.as_deref()),
-        None,
-        "the trap exited normally rather than from SIGKILL"
-    );
+    assert_exited_normally(&notice);
     // Waiting for the runner to return rules out later watches and timer signals.
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&done)
@@ -2911,7 +2936,7 @@ fn a_stop_on_a_term_trap_cancels_without_sigkill() {
 }
 
 #[test]
-fn a_stop_reaches_a_live_grandchild_without_sigkill() {
+fn a_stop_reaches_a_live_grandchild_and_leader_exits_normally() {
     let dir = TempDir::new("fiber-delegate-grandchild");
     let ready = dir.path().join("ready");
     let termed = dir.path().join("termed");
@@ -2949,6 +2974,7 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
     let (done, pgid) = rig.start_with_pgid(&shell, BOUND, 1024);
     let watchdog = Watchdog::group(pgid);
     wait_ready(&ready);
+    wait_sleeper(pgid);
     // Fake time never reaches the stop bound, so the traps' own exits
     // cannot race the timer's SIGKILL (`docs/testing.md`, "Waits and
     // timeouts": deadlines are hang guards, never timing assertions).
@@ -3009,15 +3035,7 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
             .and_then(|process| process.exit_code),
         Some(143)
     );
-    assert_eq!(
-        notice
-            .completed
-            .process
-            .as_ref()
-            .and_then(|process| process.signal.as_deref()),
-        None,
-        "the leader's TERM trap exited normally"
-    );
+    assert_exited_normally(&notice);
     // The runner already returned inside the scope above, which rules
     // out later watches and timer signals.
     assert_eq!(std::fs::read_to_string(&termed).unwrap(), "termed\n");
@@ -3248,15 +3266,7 @@ fn a_group_kill_attempt_does_not_change_a_reaped_leaders_status() {
             .and_then(|process| process.exit_code),
         Some(0)
     );
-    assert_eq!(
-        notice
-            .completed
-            .process
-            .as_ref()
-            .and_then(|process| process.signal.as_deref()),
-        None,
-        "the reaped leader exited normally despite a group KILL attempt"
-    );
+    assert_exited_normally(&notice);
     assert!(
         super::group::sent_signals()
             .iter()
