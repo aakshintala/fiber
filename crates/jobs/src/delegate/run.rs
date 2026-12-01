@@ -281,6 +281,7 @@ pub(crate) struct TestTimeline {
     real_start: Instant,
     fake_start: Instant,
     events: Mutex<Vec<String>>,
+    group_members: Mutex<std::collections::BTreeMap<u32, Vec<(u32, String)>>>,
 }
 
 #[cfg(test)]
@@ -296,6 +297,7 @@ impl TestTimeline {
             real_start: Instant::now(),
             fake_start,
             events: Mutex::new(Vec::new()),
+            group_members: Mutex::new(std::collections::BTreeMap::new()),
         })
     }
 
@@ -311,6 +313,26 @@ impl TestTimeline {
         events.push(format!(
             "{sequence:04} real=+{real:?} fake=+{fake:?} {event}"
         ));
+    }
+
+    pub(crate) fn record_group_members(&self, pgid: u32, members: Vec<(u32, String)>) {
+        for (pid, comm) in &members {
+            self.record(format!("pgid={pgid} member_observed pid={pid} comm={comm}"));
+        }
+        lock(&self.group_members).insert(pgid, members);
+    }
+
+    pub(crate) fn record_group_member_states(&self, pgid: u32, phase: &str) {
+        let members = lock(&self.group_members)
+            .get(&pgid)
+            .cloned()
+            .unwrap_or_default();
+        for (pid, comm) in members {
+            let alive = support::group::pid_alive(pid);
+            self.record(format!(
+                "pgid={pgid} member_state phase={phase} pid={pid} comm={comm} alive={alive}"
+            ));
+        }
     }
 
     pub(crate) fn render(&self) -> String {
@@ -340,6 +362,26 @@ pub(crate) fn record_group_timeline(pgid: u32, event: impl std::fmt::Display) {
         .and_then(std::sync::Weak::upgrade);
     if let Some(timeline) = timeline {
         timeline.record(format!("pgid={pgid} {event}"));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn record_group_members(pgid: u32, members: Vec<(u32, String)>) {
+    let timeline = lock(&GROUP_TIMELINES)
+        .get(&pgid)
+        .and_then(std::sync::Weak::upgrade);
+    if let Some(timeline) = timeline {
+        timeline.record_group_members(pgid, members);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn record_group_member_states(pgid: u32, phase: &str) {
+    let timeline = lock(&GROUP_TIMELINES)
+        .get(&pgid)
+        .and_then(std::sync::Weak::upgrade);
+    if let Some(timeline) = timeline {
+        timeline.record_group_member_states(pgid, phase);
     }
 }
 

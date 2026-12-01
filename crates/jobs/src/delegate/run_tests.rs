@@ -1333,14 +1333,28 @@ fn wait_sleeper(pgid: u32) {
         Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         move || loop {
             let out = std::process::Command::new("ps")
-                .args(["-e", "-o", "pgid=,comm="])
+                .args(["-e", "-o", "pgid=,pid=,comm="])
                 .output()
                 .expect("ps lists the processes");
             let text = String::from_utf8_lossy(&out.stdout);
-            if text.lines().any(|line| {
+            let mut members = Vec::new();
+            let mut has_sleeper = false;
+            for line in text.lines() {
                 let mut columns = line.split_whitespace();
-                columns.next() == Some(want.as_str()) && columns.next() == Some("sleep")
-            }) {
+                if columns.next() != Some(want.as_str()) {
+                    continue;
+                }
+                let Some(pid) = columns.next().and_then(|pid| pid.parse::<u32>().ok()) else {
+                    continue;
+                };
+                let Some(comm) = columns.next() else {
+                    continue;
+                };
+                has_sleeper |= comm == "sleep";
+                members.push((pid, comm.to_owned()));
+            }
+            if has_sleeper {
+                super::record_group_members(pgid, members);
                 return;
             }
             thread::yield_now();

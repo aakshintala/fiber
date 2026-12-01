@@ -73,6 +73,10 @@ pub(crate) fn reap_locked(child: &mut Child, listing: &mut Option<Listing>) -> O
         );
     }
     let alive = support::group::alive(pgid);
+    #[cfg(test)]
+    if status.is_some() {
+        super::run::record_group_member_states(pgid, "after_leader_reap");
+    }
     if !alive {
         #[cfg(test)]
         super::run::record_group_timeline(pgid, "group_empty_after_reap");
@@ -81,6 +85,7 @@ pub(crate) fn reap_locked(child: &mut Child, listing: &mut Option<Listing>) -> O
         }
         #[cfg(test)]
         {
+            super::run::record_group_member_states(pgid, "group_retired");
             super::run::record_group_timeline(pgid, "group_retired after_reap");
             super::run::forget_group_timeline(pgid);
         }
@@ -108,6 +113,7 @@ pub(crate) fn retire_if_empty(listing: &mut Option<Listing>) -> bool {
     }
     #[cfg(test)]
     {
+        super::run::record_group_member_states(pgid, "group_retired");
         super::run::record_group_timeline(pgid, "group_retired");
         super::run::forget_group_timeline(pgid);
     }
