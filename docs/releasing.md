@@ -115,9 +115,14 @@ One archive per target, each with a checksum file beside it:
 | Linux arm64 | `fiber-aarch64-unknown-linux-musl.tar.gz` |
 
 Each archive holds both the `fiber` and `fiber-keeper` binaries and
-`THIRD-PARTY-NOTICES`, the notices file `docs/dependencies.md` requires.
-The binaries are installed beside each other; the running `fiber` resolves
-its keeper from that directory. The template is the root `about.hbs` and the
+`THIRD-PARTY-NOTICES`, the notices file `docs/dependencies.md` requires. Both
+binaries are shipped stripped. `Cargo.toml` sets `strip = "symbols"` in
+`[profile.release]`, so `scripts/release-size` measures their shipped sizes.
+Panic reports still contain the message, thread name and backtrace described
+in `docs/code-quality.md`, "What a panic leaves", but stripping removes symbol
+names from backtrace frames, which carry addresses without function names. The
+binaries are installed beside each other; the running `fiber` resolves its
+keeper from that directory. The template is the root `about.hbs` and the
 licence config is the root `about.toml`. Each checksum file is named after
 its archive with `.sha256` added. Each checksum file holds the
 archive's SHA-256 as 64 hex digits, optionally followed by whitespace and
