@@ -7,7 +7,6 @@ use support::peer::{EffectiveUid, Pid, ProcessRead, ReadError};
 use super::{ProcessReadScript, ScriptedReads};
 
 const PID: Pid = Pid(42);
-const WAIT: Duration = Duration::from_secs(2);
 
 #[test]
 fn unrelated_default_keeps_its_complete_unrelated_ancestry() {
@@ -165,7 +164,11 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
     let (result_tx, result_rx) = mpsc::channel();
     let reader = Arc::new(ProcessReadScript::Scripted(ScriptedReads {
         parents: [(PID, Pid(43))].into_iter().collect(),
-        pause_first_parent: Some((entered_tx, Mutex::new(release_rx), WAIT)),
+        pause_first_parent: Some((
+            entered_tx,
+            Mutex::new(release_rx),
+            crate::MUST_SUCCEED_WITHIN,
+        )),
         ..ScriptedReads::default()
     }));
     let worker_reader = Arc::clone(&reader);
@@ -173,7 +176,8 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
         result_tx.send(worker_reader.parent(PID)).unwrap_or(());
     });
 
-    crate::Deadline::after(WAIT).recv_or_fail(&entered_rx, "first parent read to enter its gate");
+    crate::Deadline::after(crate::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&entered_rx, "first parent read to enter its gate");
     assert!(
         matches!(
             crate::Deadline::after(Duration::from_millis(25)).recv(&result_rx),
@@ -185,7 +189,8 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
         .send(())
         .expect("the first parent read is waiting");
     assert_eq!(
-        crate::Deadline::after(WAIT).recv_or_fail(&result_rx, "first parent read release"),
+        crate::Deadline::after(crate::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&result_rx, "first parent read release"),
         Ok(Pid(43))
     );
 
