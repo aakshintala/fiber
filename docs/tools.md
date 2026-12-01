@@ -1884,13 +1884,12 @@ reaches only by running Claude Code.
 per harness beside the models it lists (`docs/delegates.md`, "The tools"). There is no separate quota tool.
 Each entry is one of:
 
-- windows, each with its name and percent used or reset state, with the reset
-  time where the provider reports one and `window_ms` in milliseconds where
-  the window length is known
+- windows, each with its name, percent used and reset time where the provider
+  reports one
 - credit remaining and the limit
 - `no quota reported`, for a provider or harness without `quota()`
-- `unreachable`, when a fetch, credential read or provider start failed, with
-  a one-line `reason` and the last value and its age if there is one
+- `unreachable`, when the fetch failed or timed out, with the last value and
+  its age if there is one
 - `no value yet`, for a label whose first fetch is still in flight, with no
   last value
 
