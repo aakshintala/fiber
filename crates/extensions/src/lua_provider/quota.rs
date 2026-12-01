@@ -245,11 +245,14 @@ fn parse_credit(value: &Value) -> Result<Quota, &'static str> {
 /// readers. A flight is overdue at exactly `FETCH_TIMEOUT`. True when it
 /// expired one.
 fn safe_quota_failure(error: &Error) -> String {
-    match error {
-        Error::Credential(_) => "credential read failed".into(),
-        Error::Timeout { .. } => "quota provider timed out".into(),
-        Error::BadReturn { .. } => "quota provider returned invalid data".into(),
-        _ => "quota fetch failed".into(),
+    if let Error::Credential(_) = error {
+        "credential read failed".into()
+    } else if let Error::Timeout { .. } = error {
+        "quota provider timed out".into()
+    } else if let Error::BadReturn { .. } = error {
+        "quota provider returned invalid data".into()
+    } else {
+        "quota fetch failed".into()
     }
 }
 
