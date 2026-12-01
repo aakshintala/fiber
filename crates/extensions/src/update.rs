@@ -256,16 +256,21 @@ pub fn stage_update_observed<'c>(
             why: "holds no `fiber` binary".into(),
         });
     }
-    let keeper = match fs::symlink_metadata(&keeper) {
-        Ok(metadata) if metadata.file_type().is_file() => Some(keeper),
-        Ok(_) => {
+    let keeper = if fs::exists(&keeper).map_err(io(&keeper))? {
+        if fs::symlink_metadata(&keeper)
+            .map_err(io(&keeper))?
+            .file_type()
+            .is_file()
+        {
+            Some(keeper)
+        } else {
             return Err(Error::BadArchive {
                 archive: binary_file.clone(),
                 why: "`fiber-keeper` is not a plain file".into(),
             });
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(err) => return Err(io(&keeper)(err)),
+    } else {
+        None
     };
     let extensions_archive = fetch_verified_observed(&archives, EXTENSIONS, observe)?;
     let extensions_dir = scratch.path().join("extensions");
