@@ -184,3 +184,4 @@ crates/jobs/src/delegate.rs	fiber-5144	plan	2026-12-01T00:04:41Z	Amoghs-MacBook-
 crates/main/src/delegates_tests.rs	fiber-5144	plan	2026-12-01T00:04:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/fakes/src/lib.rs	fiber-5144	plan	2026-12-01T00:04:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/testing/fakes.md	fiber-5144	plan	2026-12-01T00:04:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5140	plan	2026-12-01T00:04:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
