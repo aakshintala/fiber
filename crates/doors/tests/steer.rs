@@ -549,121 +549,106 @@ fn a_blocked_send_holds_no_lock_and_ends_gone_on_close() {
 fn an_admitted_steer_then_dropped_answers_both_at_once_and_delivers_only_the_steer() {
     let opened = Opened::open(vec![]);
     let socket = opened.socket.clone();
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            subscribe(&client, "c_sub", "full");
-            send(
-                &client,
-                r#"{"id":"c_1","command":"steer","args":{"content":[{"type":"text","text":"use x"}]}}"#,
-            );
-            // The row draws before the accept, by program order on the
-            // reader thread.
-            let rows = until(&client, |line| {
-                kind(line) == "steering_queue"
-                    && !line["payload"]["messages"].as_array().unwrap().is_empty()
-            });
-            let row = rows.last().expect("the queue row arrived");
-            assert_eq!(
-                row["payload"]["messages"][0]["content"][0]["text"],
-                "use x"
-            );
-            assert_eq!(row["payload"]["messages"][0]["command_id"], "c_1");
-            let accept = response(&client, "c_1");
-            assert_eq!(kind(&accept), "command_accepted", "{accept}");
-            send(
-                &client,
-                r#"{"id":"c_2","command":"steer_drop","args":{"command_id":"c_1"}}"#,
-            );
-            let _emptied = until(&client, |line| {
-                kind(line) == "steering_queue"
-                    && line["payload"]["messages"].as_array().unwrap().is_empty()
-            });
-            let dropped = response(&client, "c_2");
-            assert_eq!(kind(&dropped), "command_accepted", "{dropped}");
-            // Only the steer reaches the inbox: the drop took its entry
-            // off at once, so nothing follows it.
-            let wait = Deadline::after(DEADLINE);
-            let Delivery::Steer(message, ack) =
-                wait.recv(&inbox).expect("the steer is delivered")
-            else {
-                panic!("a steer is delivered");
-            };
-            assert_eq!(
-                message.sender.command_id,
-                Some(CommandId("c_1".to_owned()))
-            );
-            ack.0(Ok(None));
-            // A reader-handled probe on the same connection proves the
-            // reader passed the drop: its answer arrives only after the
-            // reader processed everything before it, so nothing follows
-            // it in the inbox.
-            send(
-                &client,
-                r#"{"id":"c_3","command":"steer_drop","args":{"command_id":"c_nope"}}"#,
-            );
-            let probe = response(&client, "c_3");
-            assert_eq!(
-                rejection(&probe),
-                (
-                    "stale_request",
-                    "That steering message was already applied, or was never queued."
-                )
-            );
-            assert!(
-                inbox.try_recv().is_err(),
-                "no drop delivery follows the at-once drop"
-            );
-            Ok(())
-        })
-        .unwrap();
-    opened.close();
+    opened.run(|_opened, inbox| {
+        let client = Client::connect(&socket).unwrap();
+        subscribe(&client, "c_sub", "full");
+        send(
+            &client,
+            r#"{"id":"c_1","command":"steer","args":{"content":[{"type":"text","text":"use x"}]}}"#,
+        );
+        // The row draws before the accept, by program order on the
+        // reader thread.
+        let rows = until(&client, |line| {
+            kind(line) == "steering_queue"
+                && !line["payload"]["messages"].as_array().unwrap().is_empty()
+        });
+        let row = rows.last().expect("the queue row arrived");
+        assert_eq!(row["payload"]["messages"][0]["content"][0]["text"], "use x");
+        assert_eq!(row["payload"]["messages"][0]["command_id"], "c_1");
+        let accept = response(&client, "c_1");
+        assert_eq!(kind(&accept), "command_accepted", "{accept}");
+        send(
+            &client,
+            r#"{"id":"c_2","command":"steer_drop","args":{"command_id":"c_1"}}"#,
+        );
+        let _emptied = until(&client, |line| {
+            kind(line) == "steering_queue"
+                && line["payload"]["messages"].as_array().unwrap().is_empty()
+        });
+        let dropped = response(&client, "c_2");
+        assert_eq!(kind(&dropped), "command_accepted", "{dropped}");
+        // Only the steer reaches the inbox: the drop took its entry
+        // off at once, so nothing follows it.
+        let wait = Deadline::after(DEADLINE);
+        let Delivery::Steer(message, ack) = wait.recv(&inbox).expect("the steer is delivered")
+        else {
+            panic!("a steer is delivered");
+        };
+        assert_eq!(message.sender.command_id, Some(CommandId("c_1".to_owned())));
+        ack.0(Ok(None));
+        // A reader-handled probe on the same connection proves the
+        // reader passed the drop: its answer arrives only after the
+        // reader processed everything before it, so nothing follows
+        // it in the inbox.
+        send(
+            &client,
+            r#"{"id":"c_3","command":"steer_drop","args":{"command_id":"c_nope"}}"#,
+        );
+        let probe = response(&client, "c_3");
+        assert_eq!(
+            rejection(&probe),
+            (
+                "stale_request",
+                "That steering message was already applied, or was never queued."
+            )
+        );
+        assert!(
+            inbox.try_recv().is_err(),
+            "no drop delivery follows the at-once drop"
+        );
+        Ok(())
+    });
 }
 
 #[test]
 fn a_drop_for_an_unknown_id_is_rejected_stale_at_once() {
     let opened = Opened::open(vec![]);
     let socket = opened.socket.clone();
-    opened
-        .session
-        .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            subscribe(&client, "c_sub", "full");
-            send(
-                &client,
-                r#"{"id":"c_9","command":"steer_drop","args":{"command_id":"c_nope"}}"#,
-            );
-            let answer = response(&client, "c_9");
-            assert_eq!(
-                rejection(&answer),
-                (
-                    "stale_request",
-                    "That steering message was already applied, or was never queued."
-                )
-            );
-            // A reader-handled probe on the same connection proves the
-            // reader passed the stale drop: its answer arrives only after
-            // the reader processed everything before it, so nothing
-            // follows it in the inbox.
-            send(
-                &client,
-                r#"{"id":"c_10","command":"steer_drop","args":{"command_id":"c_nope"}}"#,
-            );
-            let probe = response(&client, "c_10");
-            assert_eq!(
-                rejection(&probe),
-                (
-                    "stale_request",
-                    "That steering message was already applied, or was never queued."
-                )
-            );
-            assert!(
-                inbox.try_recv().is_err(),
-                "a stale drop never reaches the inbox"
-            );
-            Ok(())
-        })
-        .unwrap();
-    opened.close();
+    opened.run(|_opened, inbox| {
+        let client = Client::connect(&socket).unwrap();
+        subscribe(&client, "c_sub", "full");
+        send(
+            &client,
+            r#"{"id":"c_9","command":"steer_drop","args":{"command_id":"c_nope"}}"#,
+        );
+        let answer = response(&client, "c_9");
+        assert_eq!(
+            rejection(&answer),
+            (
+                "stale_request",
+                "That steering message was already applied, or was never queued."
+            )
+        );
+        // A reader-handled probe on the same connection proves the
+        // reader passed the stale drop: its answer arrives only after
+        // the reader processed everything before it, so nothing
+        // follows it in the inbox.
+        send(
+            &client,
+            r#"{"id":"c_10","command":"steer_drop","args":{"command_id":"c_nope"}}"#,
+        );
+        let probe = response(&client, "c_10");
+        assert_eq!(
+            rejection(&probe),
+            (
+                "stale_request",
+                "That steering message was already applied, or was never queued."
+            )
+        );
+        assert!(
+            inbox.try_recv().is_err(),
+            "a stale drop never reaches the inbox"
+        );
+        Ok(())
+    });
 }
