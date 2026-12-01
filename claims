@@ -764,3 +764,4 @@ crates/cli/src/login/reviewer_tests.rs:553-563	fiber-5257	plan	2026-12-01T18:32:
 crates/cli/src/login/reviewer_tests.rs:565-565	fiber-5257	plan	2026-12-01T18:32:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
 crates/cli/src/login/reviewer_tests.rs:570-572	fiber-5257	plan	2026-12-01T18:32:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
 docs/mockups/settings.html	fiber-5185	grant	2026-12-01T18:39:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer-2	
+crates/tui/src/app/home/open.rs	fiber-5265	plan	2026-12-01T18:56:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
