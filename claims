@@ -236,15 +236,10 @@ crates/tui/src/view/input_box_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roun
 crates/tui/src/view/marks_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/home_view_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/screen_looks/look.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/jobs/src/tool.rs	fiber-5204	plan	2026-12-01T01:56:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/jobs/src/tool_tests.rs	fiber-5204	plan	2026-12-01T01:56:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/loop/prompt/messages.md	fiber-5204	plan	2026-12-01T01:56:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/tools.md	fiber-5204	plan	2026-12-01T01:56:31Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/tools/src/shell/sandbox/protected.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/main/src/parts.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/main/src/parts_tests.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/loop/src/jobs_tests.rs	fiber-5204	plan	2026-12-01T02:03:32Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/keyboard_tests.rs	fiber-5183	plan	2026-12-01T02:03:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5202
 docs/events.md	fiber-5194	plan	2026-12-01T02:09:44Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/config/src/cache.rs:7-7	fiber-5124	plan	2026-12-01T02:16:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5124-buffered-models-dev	
@@ -284,8 +279,6 @@ crates/contract/src/session_process_tests.rs:72-73	fiber-5181	plan	2026-12-01T02
 docs/permissions.md:816-816	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
 docs/permissions.md:818-819	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
 docs/permissions.md:849-850	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/loop/src/prompt_tests.rs	fiber-5204	plan	2026-12-01T02:45:38Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/main/src/tool_budget_tests.rs	fiber-5204	plan	2026-12-01T02:45:38Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/doors/src/client.rs:1179-1202	fiber-5141	plan	2026-12-01T02:50:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5141-doors-jobs-seams	
 crates/doors/src/client_tests.rs:1256-1257	fiber-5141	plan	2026-12-01T02:50:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5141-doors-jobs-seams	
 crates/doors/src/client_tests.rs:1258-1261	fiber-5141	plan	2026-12-01T02:50:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5141-doors-jobs-seams	
@@ -407,3 +400,11 @@ crates/hub/src/resume_tests.rs:2980-2980	fiber-5143	plan	2026-12-01T02:51:43Z	Am
 crates/hub/src/resume_tests.rs:3246-3246	fiber-5143	plan	2026-12-01T02:51:43Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5143-ack-derives	
 crates/hub/src/resume_tests.rs:3267-3267	fiber-5143	plan	2026-12-01T02:51:43Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5143-ack-derives	
 crates/hub/src/rewind_tests.rs:1309-1309	fiber-5143	plan	2026-12-01T02:51:43Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5143-ack-derives	
+crates/jobs/src/tool.rs:64-64	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+crates/jobs/src/tool.rs:73-73	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+crates/jobs/src/tool_tests.rs:191-192	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+crates/loop/prompt/messages.md:138-138	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+crates/loop/src/jobs_tests.rs:2195-2195	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+crates/loop/src/prompt_tests.rs:234-235	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+crates/main/src/tool_budget_tests.rs:21-21	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
+docs/tools.md:1138-1139	fiber-5204	plan	2026-12-01T03:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5204	
