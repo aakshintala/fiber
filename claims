@@ -314,3 +314,7 @@ crates/main/src/keeper_main.rs	fiber-4969	grant	2026-12-01T04:07:39Z	roundhouse-
 crates/extensions/src/models_dev.rs	fiber-5170	plan	2026-12-01T04:15:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/models_dev_tests.rs	fiber-5170	plan	2026-12-01T04:15:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/parts.rs	fiber-5170	plan	2026-12-01T04:15:59Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/src/select/compiled_in.rs	fiber-5135	plan	2026-12-01T04:18:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+xtask/src/select/compiled_in_tests.rs	fiber-5135	plan	2026-12-01T04:18:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+xtask/src/select.rs	fiber-5135	plan	2026-12-01T04:18:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+xtask/src/select_tests.rs	fiber-5135	plan	2026-12-01T04:18:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
