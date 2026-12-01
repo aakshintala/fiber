@@ -14,7 +14,32 @@ use std::time::Duration;
 
 use contract::ErrorCode;
 
-use super::{combine_close_result, report};
+use super::{
+    combine_close_result, fresh_session_has_timing, handover_has_running_jobs, report,
+    resume_debug_timing,
+};
+
+#[test]
+fn resume_debug_timing_requires_resume_and_debugging() {
+    assert!(!resume_debug_timing(false, false));
+    assert!(!resume_debug_timing(false, true));
+    assert!(!resume_debug_timing(true, false));
+    assert!(resume_debug_timing(true, true));
+}
+
+#[test]
+fn fresh_session_timing_requires_fresh_start_and_timing() {
+    assert!(!fresh_session_has_timing(false, false));
+    assert!(!fresh_session_has_timing(false, true));
+    assert!(!fresh_session_has_timing(true, false));
+    assert!(fresh_session_has_timing(true, true));
+}
+
+#[test]
+fn keeper_handover_is_restored_only_when_jobs_are_running() {
+    assert!(!handover_has_running_jobs(true));
+    assert!(handover_has_running_jobs(false));
+}
 
 #[test]
 fn nonzero_session_stdout_error_keeps_existing_exit_and_stderr() {

@@ -726,6 +726,18 @@ pub(crate) fn run_new(
 /// One function assembles every session after its [`Parts`] are built:
 /// it normalizes the exhaustive [`Start`] variants, keeps resume-only state
 /// distinct, and shares setup and turn wiring across every session.
+fn resume_debug_timing(is_resume: bool, debugging: bool) -> bool {
+    is_resume && debugging
+}
+
+fn fresh_session_has_timing(is_fresh: bool, has_timing: bool) -> bool {
+    is_fresh && has_timing
+}
+
+fn handover_has_running_jobs(no_running_jobs: bool) -> bool {
+    !no_running_jobs
+}
+
 pub(crate) fn assemble_session(
     mut parts: Parts,
     inputs: SessionInputs,
@@ -897,7 +909,7 @@ pub(crate) fn assemble_session(
             folded.settle_finish = Some(crate::delegates::worktree_finisher(&home, &clock));
         }
         let mut timing = None;
-        if is_resume && diag.debugging() {
+        if resume_debug_timing(is_resume, diag.debugging()) {
             if let SessionAssemblyStart::Resume { log, .. } = &start {
                 log.install_timing(Arc::clone(&diag));
             }
@@ -1043,7 +1055,7 @@ pub(crate) fn assemble_session(
         };
         // `Log::create` writes no event line: installing before any append
         // times every write the process makes.
-        if !is_resume && timing.is_some() {
+        if fresh_session_has_timing(!is_resume, timing.is_some()) {
             log.install_timing(Arc::clone(&diag));
         }
         // The durable log exists: the diagnostic writer takes the session's
@@ -1107,7 +1119,7 @@ pub(crate) fn assemble_session(
             } => {
                 // Restore jobs the keeper still runs before this session's first turn.
                 match handover.take() {
-                    Some(handover) if !handover.running().is_empty() => {
+                    Some(handover) if handover_has_running_jobs(handover.running().is_empty()) => {
                         match crate::keeper_restore::take(
                             &keeper, &jobs, &dir, handover, &clock, folded,
                         ) {
