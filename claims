@@ -583,3 +583,4 @@ crates/loop/prompt/reviewer.md	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7
 crates/loop/src/prompt_tests.rs	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/src/reviewer_tests.rs	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/permissions.md	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/errors.md	fiber-5178	plan	2026-12-01T10:49:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
