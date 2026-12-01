@@ -110,11 +110,6 @@ crates/tui/src/view/overlay.rs	fiber-5108	plan	2026-11-30T22:59:01Z	roundhouse-7
 crates/tui/src/view/overlay_tests.rs	fiber-5108	plan	2026-11-30T22:59:01Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app/overlay.rs	fiber-5108	plan	2026-11-30T22:59:01Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app/overlay_tests.rs	fiber-5108	plan	2026-11-30T22:59:01Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/bench/examples/bench/idle.rs	fiber-5128	plan	2026-11-30T23:05:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/bench/examples/bench/linux.rs	fiber-5128	plan	2026-11-30T23:36:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/bench/examples/bench/linux_tests.rs	fiber-5128	plan	2026-11-30T23:36:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/extensions/src/lua_provider.rs	fiber-5128	plan	2026-11-30T23:36:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/extensions/src/lua_provider/quota.rs	fiber-5128	plan	2026-11-30T23:36:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/keeper.rs	fiber-4969	plan	2026-11-30T23:45:38Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/fakes/src/lib.rs	fiber-5144	plan	2026-12-01T00:04:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/fakes/src/command_host.rs	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
