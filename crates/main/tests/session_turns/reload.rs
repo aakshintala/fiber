@@ -303,7 +303,7 @@ fn first_line_expiry_dumps_stderr_and_log_tail() {
 }
 
 #[test]
-fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
+fn session_socket_timeout_expires_without_dump_assertions() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
@@ -330,10 +330,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         panic!("the held model answered the turn that never completes; got {got:?}");
     }))
     .unwrap_err();
-    let _message = expired
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
+    expired.downcast::<String>().unwrap_err();
     // The success-path deadline is spent provoking the timeout: free the held
     // turn, then kill and reap the session on the cleanup bound.
     server.release();

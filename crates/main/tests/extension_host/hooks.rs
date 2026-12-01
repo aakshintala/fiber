@@ -1423,7 +1423,7 @@ fn a_refused_steer_is_accepted_then_noticed_while_a_refused_prompt_is_rejected()
 }
 
 #[test]
-fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
+fn session_socket_timeout_expires_without_dump_assertions() {
     use extension_harness::{send as session_send, until_session as session_until};
     use support::{Deadline, Diag, session_dir};
 
@@ -1467,10 +1467,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         panic!("the held model answered the turn that never completes; got {got:?}");
     }))
     .unwrap_err();
-    let _message = expired
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
+    expired.downcast::<String>().unwrap_err();
     // The success-path deadline is spent provoking the timeout: free the held
     // turn, then kill and reap the session on the cleanup bound.
     server.release();
