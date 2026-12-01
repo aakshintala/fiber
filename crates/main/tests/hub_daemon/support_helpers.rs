@@ -2298,17 +2298,15 @@ fn an_open_synchronized_frame_waits_for_its_close_then_refinds() {
 }
 
 use fakes::MUST_SUCCEED_WITHIN;
-use std::path::Path;
 
 use ::support::clock::Sleep;
 use contract::HubEventKind;
 use fakes::clock::{FakeClock, Miss};
 
 use crate::hub_start::{
-    CAPTURE_CHARS, connect_attempt, give_up, hello_bound, hub_threads, is_hello_timeout, report,
-    serve_installed, slices_shown, truncate_section,
+    connect_attempt, hello_bound, is_hello_timeout, slices_shown, truncate_section,
 };
-use crate::support::{CapturedStderr, Deadline, HubProc, Setup};
+use crate::support::{CapturedStderr, Deadline, Setup};
 
 #[test]
 fn slices_shown_collapses_runs_and_keeps_singles() {
@@ -2472,6 +2470,7 @@ fn connect_attempt_starts_hello_bound_after_the_action() {
     let (_, line) = result.expect("the connected hub answers its hello");
     assert_eq!(line.kind(), HubEventKind::HubHello);
 }
+#[test]
 fn hello_timeout_rejects_the_guard_text() {
     assert!(!is_hello_timeout("waited for the installed hub's hello"));
     assert!(!is_hello_timeout(
@@ -2500,16 +2499,6 @@ fn truncate_section_marks_only_a_cut() {
     assert!(cut.ends_with("..."), "a cut ends in its mark");
 }
 
-/// Spawns a stub child in its own process group that parks opening
-/// `fifo` for write: the open blocks until a reader arrives, and no
-/// reader arrives during the probe, so the child stays hung regardless
-/// of thread scheduling.
-/// Reads the `give_up` panic's text: only the enriched panic can follow
-/// it, so its text also proves the live child was reaped.
-/// A `session_status` has no position against the session's other lines
-/// (`docs/testing.md`, "Event streams"), so it may arrive before the
-/// subscribe acknowledgement:
-/// `close_session` matches the acknowledgement by its command id.
 #[test]
 fn close_session_reads_its_acknowledgement_by_command_id() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
