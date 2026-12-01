@@ -658,3 +658,5 @@ crates/main/tests/commands/changed_files_editor.rs	fiber-5093	plan	2026-12-01T05
 crates/main/tests/commands/clear.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/delegation/supervised.rs	fiber-5093	plan	2026-12-01T05:48:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 scripts/test-script-selftests	fiber-5220	plan	2026-12-01T05:50:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T05:56:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T05:56:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
