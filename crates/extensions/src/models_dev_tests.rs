@@ -1,4 +1,91 @@
+use std::cell::Cell;
+
 use serde_json::json;
+
+#[test]
+fn shared_projection_reads_catalog_once_for_multiple_requests() {
+    use std::io::{Cursor, Read};
+
+    struct Counted<'a> {
+        input: Cursor<&'static [u8]>,
+        reads: &'a Cell<usize>,
+    }
+    impl Read for Counted<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = self.input.read(buffer)?;
+            self.reads.set(self.reads.get() + count);
+            Ok(count)
+        }
+    }
+
+    let models = |id: &str| -> Vec<config::ModelData> {
+        serde_json::from_value(json!([{
+            "id": id,
+            "protocol": "openai-responses",
+            "base_url": "https://example.test"
+        }]))
+        .unwrap()
+    };
+    let request = |id: &str| super::ProjectionRequest {
+        models: models(id),
+        meta: CatalogMeta {
+            source: Some("vendor".into()),
+            ..Default::default()
+        },
+    };
+    let requests = [request("first"), request("second")];
+    let input =
+        br#"{"vendor":{"first":{"name":"A"},"second":{"name":"B"}},"ignored":{"bad":true}}"#;
+    let reads = Cell::new(0);
+    let prepared = super::PreparedProjection::prepare(
+        Counted {
+            input: Cursor::new(input),
+            reads: &reads,
+        },
+        &requests,
+    )
+    .unwrap();
+    assert_eq!(reads.get(), input.len());
+    assert_eq!(
+        prepared.rows(0),
+        Some(&json!({"vendor":{"first":{"name":"A"}}}))
+    );
+    assert_eq!(
+        prepared.rows(1),
+        Some(&json!({"vendor":{"second":{"name":"B"}}}))
+    );
+}
+
+#[test]
+fn shared_projection_preserves_duplicate_keys_and_ignores_bad_siblings() {
+    let model: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id":"x", "protocol":"openai-responses", "base_url":"https://example.test"}
+    ]))
+    .unwrap();
+    let requests = [super::ProjectionRequest {
+        models: model,
+        meta: CatalogMeta {
+            source: Some("vendor".into()),
+            ..Default::default()
+        },
+    }];
+    let result = super::PreparedProjection::prepare(
+        br#"{"vendor":{"x":{"name":"old"}},"vendor":{"x":{"name":"last"},"bad":false},"ignored":["x"]}"#.as_slice(),
+        &requests,
+    ).unwrap();
+    assert_eq!(
+        result.rows(0),
+        Some(&json!({"vendor":{"x":{"name":"last"}}}))
+    );
+}
+
+#[test]
+fn shared_projection_handles_empty_requests_and_invalid_catalog() {
+    let no_requests =
+        super::PreparedProjection::prepare(br#"{"vendor":{"x":1}}"#.as_slice(), &[]).unwrap();
+    assert_eq!(no_requests.rows(0), None);
+    assert!(super::PreparedProjection::prepare(b"[]".as_slice(), &[]).is_err());
+}
 
 use super::{
     CatalogMeta, ProviderVisitor, retained_rows, url_from_env, valid_catalog, validate_catalog,

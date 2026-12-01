@@ -139,32 +139,42 @@ fn retained_rows(
     models: &[ModelData],
     meta: &CatalogMeta,
 ) -> Result<Value, serde_json::Error> {
-    struct CatalogSeed<'a>(&'a CatalogMeta, &'a [ModelData]);
+    let requested = requested_rows(models, meta);
+    project_requested(reader, &requested)
+}
+
+fn requested_rows(models: &[ModelData], meta: &CatalogMeta) -> BTreeMap<String, BTreeSet<String>> {
+    models.iter().fold(BTreeMap::new(), |mut requested, model| {
+        let (source, id) = resolve(&model.id, meta);
+        requested.entry(source).or_default().insert(id);
+        requested
+    })
+}
+
+fn project_requested(
+    reader: impl Read,
+    requested: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<Value, serde_json::Error> {
+    struct CatalogSeed<'a>(&'a BTreeMap<String, BTreeSet<String>>);
     impl<'de> DeserializeSeed<'de> for CatalogSeed<'_> {
         type Value = Value;
         fn deserialize<D: serde::Deserializer<'de>>(
             self,
             deserializer: D,
         ) -> Result<Value, D::Error> {
-            deserializer.deserialize_map(CatalogVisitor(self.0, self.1))
+            deserializer.deserialize_map(CatalogVisitor(self.0))
         }
     }
-    struct CatalogVisitor<'a>(&'a CatalogMeta, &'a [ModelData]);
+    struct CatalogVisitor<'a>(&'a BTreeMap<String, BTreeSet<String>>);
     impl<'de> Visitor<'de> for CatalogVisitor<'_> {
         type Value = Value;
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("a JSON object")
         }
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-            let requested: BTreeMap<String, BTreeSet<String>> =
-                self.1.iter().fold(BTreeMap::new(), |mut requested, model| {
-                    let (source, id) = resolve(&model.id, self.0);
-                    requested.entry(source).or_default().insert(id);
-                    requested
-                });
             let mut rows = serde_json::Map::new();
             while let Some(source) = map.next_key::<String>()? {
-                if let Some(ids) = requested.get(&source) {
+                if let Some(ids) = self.0.get(&source) {
                     let value = map.next_value_seed(ProviderSeed(ids))?;
                     rows.insert(source, value);
                 } else {
@@ -185,9 +195,60 @@ fn retained_rows(
         }
     }
     let mut deserializer = serde_json::Deserializer::from_reader(reader);
-    let catalog = CatalogSeed(meta, models).deserialize(&mut deserializer)?;
+    let catalog = CatalogSeed(requested).deserialize(&mut deserializer)?;
     deserializer.end()?;
     Ok(catalog)
+}
+
+/// A catalog projection request for one provider's model rows.
+#[derive(Debug, Clone)]
+pub(crate) struct ProjectionRequest {
+    pub(crate) models: Vec<ModelData>,
+    pub(crate) meta: CatalogMeta,
+}
+
+/// The streaming catalog rows for each request, read from one catalog pass.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedProjection {
+    rows: Vec<Value>,
+}
+
+impl PreparedProjection {
+    pub(crate) fn prepare(
+        reader: impl Read,
+        requests: &[ProjectionRequest],
+    ) -> Result<Self, serde_json::Error> {
+        let mut requested = BTreeMap::<String, BTreeSet<String>>::new();
+        for request in requests {
+            for (source, ids) in requested_rows(&request.models, &request.meta) {
+                requested.entry(source).or_default().extend(ids);
+            }
+        }
+        let union = project_requested(reader, &requested)?;
+        let rows = requests
+            .iter()
+            .map(|request| {
+                let keys = requested_rows(&request.models, &request.meta);
+                let mut projected = serde_json::Map::new();
+                for (source, ids) in keys {
+                    let Some(entries) = union.get(&source).and_then(Value::as_object) else {
+                        continue;
+                    };
+                    let retained: serde_json::Map<String, Value> = ids
+                        .into_iter()
+                        .filter_map(|id| entries.get(&id).map(|value| (id, value.clone())))
+                        .collect();
+                    projected.insert(source, Value::Object(retained));
+                }
+                Value::Object(projected)
+            })
+            .collect();
+        Ok(Self { rows })
+    }
+
+    pub(crate) fn rows(&self, index: usize) -> Option<&Value> {
+        self.rows.get(index)
+    }
 }
 
 fn valid_catalog(reader: impl Read) -> bool {
