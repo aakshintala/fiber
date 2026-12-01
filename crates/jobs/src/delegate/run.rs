@@ -275,6 +275,79 @@ const POLL: Duration = Duration::from_secs(1);
 #[cfg(test)]
 type TestHook = Box<dyn FnOnce() + Send>;
 
+#[cfg(test)]
+pub(crate) struct TestTimeline {
+    clock: Arc<dyn Clock>,
+    real_start: Instant,
+    fake_start: Instant,
+    events: Mutex<Vec<String>>,
+}
+
+#[cfg(test)]
+impl TestTimeline {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "failure-only diagnosis needs real timestamps beside fake time"
+    )]
+    pub(crate) fn new(clock: Arc<dyn Clock>) -> Arc<Self> {
+        let fake_start = clock.now();
+        Arc::new(Self {
+            clock,
+            real_start: Instant::now(),
+            fake_start,
+            events: Mutex::new(Vec::new()),
+        })
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "failure-only diagnosis needs real timestamps beside fake time"
+    )]
+    pub(crate) fn record(&self, event: impl std::fmt::Display) {
+        let mut events = lock(&self.events);
+        let sequence = events.len() + 1;
+        let real = Instant::now().saturating_duration_since(self.real_start);
+        let fake = self.clock.now().saturating_duration_since(self.fake_start);
+        events.push(format!(
+            "{sequence:04} real=+{real:?} fake=+{fake:?} {event}"
+        ));
+    }
+
+    pub(crate) fn render(&self) -> String {
+        let events = lock(&self.events);
+        if events.is_empty() {
+            "(no timeline events)".to_owned()
+        } else {
+            events.join("\n")
+        }
+    }
+}
+
+#[cfg(test)]
+static GROUP_TIMELINES: Mutex<std::collections::BTreeMap<u32, std::sync::Weak<TestTimeline>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+#[cfg(test)]
+pub(crate) fn register_group_timeline(pgid: u32, timeline: &Arc<TestTimeline>) {
+    lock(&GROUP_TIMELINES).insert(pgid, Arc::downgrade(timeline));
+    timeline.record(format!("pgid={pgid} group_registered"));
+}
+
+#[cfg(test)]
+pub(crate) fn record_group_timeline(pgid: u32, event: impl std::fmt::Display) {
+    let timeline = lock(&GROUP_TIMELINES)
+        .get(&pgid)
+        .and_then(std::sync::Weak::upgrade);
+    if let Some(timeline) = timeline {
+        timeline.record(format!("pgid={pgid} {event}"));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn forget_group_timeline(pgid: u32) {
+    lock(&GROUP_TIMELINES).remove(&pgid);
+}
+
 /// Takes a one-shot test hook under its mutex; callers invoke it after
 /// returning so a paused test never holds the static lock.
 #[cfg(test)]
@@ -335,6 +408,8 @@ pub(crate) struct Shared {
     hosted: Mutex<Option<(Arc<dyn CommandHost>, String)>>,
     clock: Arc<dyn Clock>,
     bound: Duration,
+    #[cfg(test)]
+    timeline: Mutex<Option<Arc<TestTimeline>>>,
 }
 
 struct State {
@@ -354,11 +429,18 @@ impl Shared {
             hosted: Mutex::new(None),
             clock,
             bound,
+            #[cfg(test)]
+            timeline: Mutex::new(None),
         })
     }
 
     fn set_pgid(&self, pgid: u32) {
         lock(&self.state).pgid = Some(pgid);
+    }
+
+    #[cfg(test)]
+    fn set_timeline(&self, timeline: Arc<TestTimeline>) {
+        *lock(&self.timeline) = Some(timeline);
     }
 
     pub(crate) fn set_hosted(&self, host: Arc<dyn CommandHost>, id: String, pgid: u32) {
@@ -376,15 +458,20 @@ impl Shared {
     /// Sets the reason the runner itself ended the delegate, once, and
     /// sends SIGTERM to its group. Past the first, the reason stands.
     fn halt(&self, reason: Termination) {
-        let pgid = {
+        let (pgid, _kill_at) = {
             let mut state = lock(&self.state);
             if state.reason.is_some() {
                 return;
             }
             state.reason = Some(reason);
-            state.kill_at = Some(later(self.clock.as_ref(), self.bound));
-            state.pgid
+            let kill_at = later(self.clock.as_ref(), self.bound);
+            state.kill_at = Some(kill_at);
+            (state.pgid, kill_at)
         };
+        #[cfg(test)]
+        if let Some(timeline) = lock(&self.timeline).clone() {
+            timeline.record(format!("stop_bound reason={reason:?} kill_at={_kill_at:?}"));
+        }
         if let Some((host, id)) = lock(&self.hosted).as_ref() {
             let _stopped = host.stop(id);
         } else if let Some(pgid) = pgid {
@@ -494,6 +581,8 @@ pub(crate) struct Runner {
     /// interval spans them.
     last_cap_check: Arc<Mutex<Option<Instant>>>,
     worktree_run: Option<WorktreeRun>,
+    #[cfg(test)]
+    timeline: Option<Arc<TestTimeline>>,
 }
 
 impl Runner {
@@ -540,6 +629,8 @@ impl Runner {
                 park,
                 last_cap_check: Arc::new(Mutex::new(None)),
                 worktree_run: None,
+                #[cfg(test)]
+                timeline: None,
             },
             stop,
         )
@@ -556,6 +647,13 @@ impl Runner {
 
     pub(crate) fn with_worktree(mut self, worktree_run: Option<WorktreeRun>) -> Self {
         self.worktree_run = worktree_run;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_timeline(mut self, timeline: Arc<TestTimeline>) -> Self {
+        self.shared.set_timeline(Arc::clone(&timeline));
+        self.timeline = Some(timeline);
         self
     }
 
@@ -578,6 +676,10 @@ impl Runner {
     /// stream. The keeper owns the child and its lifeline; this runner owns
     /// only the id, output fold and durable job ending.
     pub(crate) fn drive_host(self, events: mpsc::Receiver<HostEvent>, finish: Unreported) {
+        #[cfg(test)]
+        if let Some(timeline) = &self.timeline {
+            timeline.record("runner_started hosted=true");
+        }
         let (mut line, mut stdout_exit) = (Vec::new(), None);
         let mut ended = None;
         let mut disconnected = false;
@@ -736,7 +838,15 @@ impl Runner {
         };
         finished.worktree = self.end_worktree();
         completed.job_id = self.job_id.clone();
+        #[cfg(test)]
+        if let Some(timeline) = &self.timeline {
+            timeline.record("report_send_begin hosted=true");
+        }
         finish.report(completed, Some(finished));
+        #[cfg(test)]
+        if let Some(timeline) = &self.timeline {
+            timeline.record("report_sent hosted=true");
+        }
         if let Some(timing) = &self.timing {
             drop(timing(
                 Op::JobsDeliver,
@@ -761,6 +871,15 @@ impl Runner {
             .process_group(0);
         let (child, listing) = support::group::spawn(&mut command)?;
         self.shared.set_pgid(child.id());
+        #[cfg(test)]
+        if let Some(timeline) = &self.timeline {
+            register_group_timeline(child.id(), timeline);
+            timeline.record(format!(
+                "leader_spawned pid={} pgid={}",
+                child.id(),
+                child.id()
+            ));
+        }
         Ok((child, listing))
     }
 
@@ -795,6 +914,10 @@ impl Runner {
             }
         }
         let pgid = child.id();
+        #[cfg(test)]
+        if let Some(timeline) = &self.timeline {
+            timeline.record(format!("runner_started leader_pid={pgid} pgid={pgid}"));
+        }
         // The fold is shared with the watcher thread, which owns the
         // blocking socket read: this thread never waits on the socket
         // and always reaches the reap and the stop timer. It dedupes
@@ -881,7 +1004,15 @@ impl Runner {
                     &self.job_id,
                 );
                 finished.worktree = self.end_worktree();
+                #[cfg(test)]
+                if let Some(timeline) = &self.timeline {
+                    timeline.record("report_send_begin hosted=false");
+                }
                 finish.report(completed, Some(finished));
+                #[cfg(test)]
+                if let Some(timeline) = &self.timeline {
+                    timeline.record("report_sent hosted=false");
+                }
                 // The deliver trace: the report returned, so the notice is
                 // handed to the loop. It runs on this thread after the
                 // registry lock is released, beside the report it follows.

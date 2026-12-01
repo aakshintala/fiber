@@ -23,7 +23,10 @@ static SENT: Mutex<Vec<(u32, Signal)>> = Mutex::new(Vec::new());
 /// of 1 or less before any syscall: a group already gone reads as done.
 fn send(pgid: u32, signal: Signal) {
     #[cfg(test)]
-    support::lock(&SENT).push((pgid, signal));
+    {
+        super::run::record_group_timeline(pgid, format!("signal_attempt signal={signal:?}"));
+        support::lock(&SENT).push((pgid, signal));
+    }
     match support::group::signal(pgid, signal) {
         Ok(()) | Err(_) => {}
     }
@@ -62,11 +65,28 @@ pub(crate) fn reap_locked(child: &mut Child, listing: &mut Option<Listing>) -> O
         Some(listing) => listing.pgid(),
         None => return status,
     };
-    if !support::group::alive(pgid) {
+    #[cfg(test)]
+    if let Some(status) = &status {
+        super::run::record_group_timeline(
+            pgid,
+            format!("leader_exit_reaped pid={} status={status:?}", child.id()),
+        );
+    }
+    let alive = support::group::alive(pgid);
+    if !alive {
+        #[cfg(test)]
+        super::run::record_group_timeline(pgid, "group_empty_after_reap");
         if let Some(listing) = listing.take() {
             live.unlist(listing);
         }
+        #[cfg(test)]
+        {
+            super::run::record_group_timeline(pgid, "group_retired after_reap");
+            super::run::forget_group_timeline(pgid);
+        }
     } else if status.is_some() {
+        #[cfg(test)]
+        super::run::record_group_timeline(pgid, "group_nonempty_after_leader_reap");
         send(pgid, Signal::KILL);
     }
     status
@@ -85,6 +105,11 @@ pub(crate) fn retire_if_empty(listing: &mut Option<Listing>) -> bool {
     }
     if let Some(listing) = listing.take() {
         live.unlist(listing);
+    }
+    #[cfg(test)]
+    {
+        super::run::record_group_timeline(pgid, "group_retired");
+        super::run::forget_group_timeline(pgid);
     }
     true
 }
