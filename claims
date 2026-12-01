@@ -703,3 +703,6 @@ crates/jobs/src/delegate/run_tests.rs:3176-3179	fiber-4708	plan	2026-12-01T14:44
 crates/jobs/src/delegate/run_tests.rs:3181-3181	fiber-4708	plan	2026-12-01T14:44:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4708-delegate-run-flake	
 crates/jobs/src/delegate/run_tests.rs:3185-3185	fiber-4708	plan	2026-12-01T14:44:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4708-delegate-run-flake	
 crates/jobs/src/delegate/run_tests.rs:3186-3187	fiber-4708	plan	2026-12-01T14:44:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4708-delegate-run-flake	
+crates/support/src/clock/manual_clock.rs	fiber-5148	plan	2026-12-01T15:01:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5241
+crates/support/src/clock/manual_clock/advance.rs	fiber-5148	plan	2026-12-01T15:01:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5241
+crates/support/src/clock/manual_clock/queries.rs	fiber-5148	plan	2026-12-01T15:01:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5241
