@@ -389,7 +389,7 @@ fn load_catalog_reader(
     models: &[ModelData],
     meta: &CatalogMeta,
 ) -> Result<Value, serde_json::Error> {
-    retained_rows(reader, models, meta)
+    retained_rows(BufReader::new(reader), models, meta)
 }
 
 fn cautious(models: Vec<ModelData>) -> Vec<ModelData> {
