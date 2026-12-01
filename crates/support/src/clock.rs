@@ -1507,3 +1507,7 @@ fn wall_checked(offset: Duration) -> Option<SystemTime> {
 #[cfg(test)]
 #[path = "clock_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "manual_clock_tests.rs"]
+mod manual_clock_tests;
