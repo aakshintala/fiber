@@ -2,7 +2,7 @@
 //! (`docs/invocation.md`, "Commands and flags").
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
@@ -285,12 +285,33 @@ fn resolve_project_sessions(
     selector: &str,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Failure> {
-    log::resolve_in(
-        &log::candidate_sessions_dirs(home, project),
-        selector,
-        in_project,
-    )
-    .map_err(|error| crate::failed(error.code(), error))
+    let [legacy, keyed] = log::candidate_sessions_dirs(home, project);
+    let mut names = BTreeSet::new();
+    for result in [
+        log::resolve(&legacy, selector, in_project),
+        log::resolve(&keyed, selector, &|_| true),
+    ] {
+        match result {
+            Ok(id) => {
+                names.insert(id.0);
+            }
+            Err(log::Error::Ambiguous { matches, .. }) => names.extend(matches),
+            Err(_) => {}
+        }
+    }
+    if names.contains(selector) {
+        return Ok(SessionId(selector.to_owned()));
+    }
+    let names: Vec<String> = names.into_iter().collect();
+    let error = match names.as_slice() {
+        [id] => return Ok(SessionId(id.clone())),
+        [] => log::Error::NotFound(legacy),
+        _ => log::Error::Ambiguous {
+            selector: selector.to_owned(),
+            matches: names,
+        },
+    };
+    Err(crate::failed(error.code(), error))
 }
 
 /// The project test `resolve` and `most_recent` take for `project`, and
@@ -307,8 +328,7 @@ pub(crate) fn in_project<'a>(
             return *accepted;
         }
         let path = Path::new(workspace);
-        let path_identity = identity(path);
-        let accepted = path_identity == project || !path.exists();
+        let accepted = identity(path) == project;
         seen.borrow_mut().insert(workspace.to_owned(), accepted);
         accepted
     }
