@@ -84,14 +84,14 @@ fn the_prompt_is_info_and_the_cursor_is_a_text_coloured_block() {
     let area = Rect::new(0, 0, 80, 12);
     let mut buf = Buffer::empty(area);
     crate::view::render(&app, area, &mut buf, None);
-    // The prompt in `info`, the draft after it, and the cursor as a block
-    // in the text colour at the caret, all above the rule and the row
+    // The prompt in `info`, the draft after it, and the reversed-space
+    // cursor at the caret, all above the rule and the row
     // (`docs/tui.md`, "The input box").
     for x in [3, 4] {
         assert_eq!(buf[(x, 8)].style().fg, Some(Role::Info.color()), "cell {x}");
     }
     assert_eq!(buf[(3, 8)].symbol(), "›");
-    assert_eq!(buf[(7, 8)].symbol(), "█");
+    assert_eq!(buf[(7, 8)].symbol(), " ");
     assert_eq!(buf[(7, 8)].style().fg, Some(Role::Text.color()));
     assert_eq!(buf[(7, 8)].bg, Role::Surface.color());
     assert!(
@@ -218,15 +218,15 @@ fn the_box_fill_covers_empty_and_wrapped_drafts() {
             assert_eq!(buf[(x, bottom)].fg, edge, "bottom edge at {x}");
         }
         // The cursor marks the caret on the draft's last row, above the
-        // rule and the status row: past the end it is a block in the
-        // text colour on the slab.
+        // rule and status row: past the end it is a reversed space on
+        // the slab.
         let inner = crate::surface::inset(79);
         let shown = app.input().rows(inner);
         let (cursor_row, cursor_col) = app.input().cursor(inner);
         assert_eq!(cursor_row, shown.len() - 1);
         let y = bottom - 3;
         let x = 3 + cursor_col;
-        assert_eq!(buf[(x, y)].symbol(), "█", "draft {draft:?}");
+        assert_eq!(buf[(x, y)].symbol(), " ", "draft {draft:?}");
         assert_eq!(
             buf[(x, y)].style().fg,
             Some(Role::Text.color()),
@@ -251,11 +251,11 @@ fn the_cursor_hides_with_search_open() {
     // and the bar's block draws in the text colour with no dim
     // (`docs/tui.md`, "The input box").
     for cell in buf.content.iter() {
-        if cell.symbol() == "█" {
-            assert_eq!(cell.fg, Role::Text.color(), "only the bar's block shows");
+        if cell.modifier.contains(ratatui::style::Modifier::REVERSED) {
+            assert_eq!(cell.fg, Role::Text.color(), "only the bar's cursor shows");
             assert!(
                 !cell.modifier.contains(ratatui::style::Modifier::DIM),
-                "only the bar's block shows"
+                "only the bar's cursor shows"
             );
         }
     }
@@ -836,7 +836,7 @@ fn no_color_boxes_the_input_box_around_the_draft() {
     assert_eq!(buf[(4, 2)].symbol(), "i");
     // The drawn cursor sits on the interior's last draft cell, never on
     // a border.
-    assert_eq!(buf[(5, 2)].symbol(), "█");
+    assert_eq!(buf[(5, 2)].symbol(), " ");
     for y in 1..=5 {
         for x in 0..40 {
             assert_eq!(
@@ -878,7 +878,7 @@ fn no_color_wraps_a_full_width_draft_inside_the_sides() {
         .map(String::from)
         .unwrap_or_default();
     assert_eq!(buf[(right - 2, row)].symbol(), last.as_str());
-    assert_eq!(buf[(right - 1, row)].symbol(), "█");
+    assert_eq!(buf[(right - 1, row)].symbol(), " ");
     // A draft past the interior wraps at the boxed width: the overflow
     // row draws above, between the same sides.
     let long = typed(40, 12, &digits(inner - 2));
@@ -1287,7 +1287,11 @@ fn hint_row(buf: &Buffer, needle: &str) -> u16 {
 fn assert_hint(buf: &Buffer, y: u16, hint: &str) {
     let start = 80u16.saturating_sub(u16::try_from(crate::format::width(hint)).unwrap_or(u16::MAX));
     let caret = (0..80)
-        .find(|x| buf[(*x, y)].symbol() == "█")
+        .find(|x| {
+            buf[(*x, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
         .unwrap_or_else(|| panic!("the caret"));
     assert!(caret < start, "the hint never covers the caret");
     let mut x = start;

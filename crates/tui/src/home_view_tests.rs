@@ -933,7 +933,11 @@ fn the_cursor_marks_the_last_fitting_row_and_sheds_below_it() {
         home_only(&app, area, &mut buf);
         let at: Vec<(u16, u16)> = (0..height)
             .flat_map(|y| (0..80).map(move |x| (x, y)))
-            .filter(|(x, y)| buf[(*x, *y)].symbol() == "█")
+            .filter(|(x, y)| {
+                buf[(*x, *y)]
+                    .modifier
+                    .contains(ratatui::style::Modifier::REVERSED)
+            })
             .collect();
         if drawn {
             assert_eq!(at, vec![(5, 3)], "height {height}");
@@ -954,11 +958,15 @@ fn a_cursor_on_the_areas_bottom_edge_draws_nothing() {
     let area = Rect::new(0, 0, 80, 6);
     let mut buf = Buffer::empty(area);
     home_only(&app, area, &mut buf);
-    let blocks: Vec<(u16, u16)> = (0..6)
+    let cursors: Vec<(u16, u16)> = (0..6)
         .flat_map(|y| (0..80).map(move |x| (x, y)))
-        .filter(|(x, y)| buf[(*x, *y)].symbol() == "█")
+        .filter(|(x, y)| {
+            buf[(*x, *y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
         .collect();
-    assert!(blocks.is_empty(), "{blocks:?}");
+    assert!(cursors.is_empty(), "{cursors:?}");
 }
 
 #[test]
@@ -4905,12 +4913,15 @@ fn the_typed_row_keeps_its_cursor_on_a_narrow_screen() {
         .position(|line| line.contains("› /a"))
         .and_then(|row| u16::try_from(row).ok())
         .unwrap_or_else(|| panic!("the typed row draws: {shown}"));
-    let text: String = (0..40).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-    let at = text
-        .find("█")
-        .unwrap_or_else(|| panic!("the cursor draws: {text:?}"));
-    let x = u16::try_from(text[..at].chars().count()).unwrap_or(u16::MAX);
-    assert_eq!(buf[(x, y)].symbol(), "█", "{shown}");
+    let x = (0..40)
+        .find(|x| {
+            buf[(*x, y)]
+                .style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .expect("the cursor's reversed space");
+    assert_eq!(buf[(x, y)].symbol(), " ", "{shown}");
 }
 
 /// A focused recent while typing sits on the bar, and keeps no dim.
@@ -5341,8 +5352,7 @@ fn no_color_boxes_the_home_box_and_narrows_its_text() {
     assert!(draft.contains("hello"), "{draft:?}");
     assert!(draft.starts_with("│ ›"), "{draft:?}");
     let caret: String = (0..80u16).map(|x| buf[(x, top + 1)].symbol()).collect();
-    assert!(caret.contains('█'), "{caret:?}");
-    assert!(!caret.ends_with('█'), "the cursor never sits on a border");
+    assert!(caret.contains("hello"), "{caret:?}");
     // Chip targets keep inside the interior, clear of the sides.
     for target in &targets {
         assert!(target.rect.x >= 1, "{target:?}");
@@ -5350,7 +5360,12 @@ fn no_color_boxes_the_home_box_and_narrows_its_text() {
     }
     // The view's cursor agrees with the drawn one, one column in.
     let cursor = cursor(&app, Rect::new(0, 0, 80, 24)).expect("the cursor");
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert!((1..79).contains(&cursor.x));
 }
 

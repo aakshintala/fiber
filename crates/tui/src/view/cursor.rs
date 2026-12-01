@@ -1,5 +1,5 @@
-//! The cursor cell: the covered character drawn reversed, or a block
-//! in the text colour past the last character
+//! The cursor cell: the covered character drawn reversed, or a reversed
+//! space past the last character
 //! (`docs/tui.md`, "The input box").
 
 use ratatui::style::{Modifier, Style};
@@ -8,24 +8,18 @@ use crate::theme::Role;
 
 /// The cursor's symbol and style for `covered`, the complete cell symbol
 /// under the caret, or for the past-end position: the covered symbol
-/// reversed over its own colours, or a block in the text colour. The
-/// reversal carries the cursor on both themes, where explicit colours
-/// would paint the terminal background in the dark theme, and a span
-/// naming its own background keeps it over the frame's tint
-/// (`docs/tui.md`, "The input box"). The slab role stays for arity so
-/// the call sites compile unchanged; the covered arm inverts the cell's
-/// own colours and reads no role.
-pub(crate) fn cursor_cell(covered: Option<&str>, _slab: Role, text: Role) -> (String, Style) {
+/// reversed over its own colours, or a reversed space. The slab role
+/// stays for arity so the call sites compile unchanged; the covered arm
+/// inverts the cell's own colours and reads no role.
+pub(crate) fn cursor_cell(covered: Option<&str>, _slab: Role, _text: Role) -> (String, Style) {
     match covered {
         Some(symbol) => (
             symbol.to_owned(),
             Style::new().add_modifier(Modifier::REVERSED),
         ),
         None => (
-            "█".to_owned(),
-            Style::new()
-                .fg(text.color())
-                .add_modifier(Modifier::REVERSED),
+            " ".to_owned(),
+            Style::new().add_modifier(Modifier::REVERSED),
         ),
     }
 }
@@ -60,43 +54,31 @@ mod tests {
     }
 
     #[test]
-    fn past_end_is_a_block_in_the_text_colour_with_no_background() {
-        let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
-        assert_eq!(symbol, "█");
-        assert_eq!(
-            style,
-            Style::new()
-                .fg(Role::Text.color())
-                .add_modifier(Modifier::REVERSED)
-        );
-        assert_eq!(style.bg, None);
-    }
-
-    #[test]
-    fn past_end_cursor_reverses_the_text_coloured_block() {
-        let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
-        assert_eq!(symbol, "█");
-        assert_eq!(
-            style,
-            Style::new()
-                .fg(Role::Text.color())
-                .add_modifier(Modifier::REVERSED)
-        );
-        assert_eq!(style.bg, None);
-    }
-
-    #[test]
-    fn painted_past_end_cursor_keeps_reversal_with_terminal_text() {
-        use crate::look::Look;
+    fn painted_past_end_cursor_is_text_coloured_in_both_themes() {
+        use crate::look::{Look, ThemeSetting};
         use ratatui::buffer::Buffer;
         use ratatui::layout::Rect;
 
-        let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
-        let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
-        buf.set_string(0, 0, &symbol, style);
-        Look::default().paint(&mut buf);
-        assert_eq!(buf[(0, 0)].fg, ratatui::buffer::Cell::default().fg);
-        assert!(buf[(0, 0)].modifier.contains(Modifier::REVERSED));
+        let vars = |name: &str| match name {
+            "COLORTERM" => Some("truecolor".to_owned()),
+            _ => None,
+        };
+        for setting in [ThemeSetting::Dark, ThemeSetting::Light] {
+            let look = Look::new(setting, &vars).0;
+            let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
+            buf[(0, 0)].set_style(
+                Style::new()
+                    .fg(Role::Text.color())
+                    .bg(Role::Background.color()),
+            );
+            let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
+            buf.set_string(0, 0, &symbol, style);
+            Look::paint(&look, &mut buf);
+            let cell = &buf[(0, 0)];
+            assert_eq!(cell.symbol(), " ");
+            assert!(cell.modifier.contains(Modifier::REVERSED));
+            assert_eq!(cell.fg, look.colour(Role::Text));
+        }
     }
 
     #[test]

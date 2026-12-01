@@ -1941,7 +1941,7 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
             x.checked_add(3).is_some_and(|at| {
                 at < 160 && {
                     let cell = screen.cell(at, y);
-                    cell.symbol == "█"
+                    cell.symbol == " "
                         && cell.fg == text
                         && cell.bg == surface
                         && !cell.dim
@@ -1954,12 +1954,12 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
     // no input since.
     let (x, y) = needle_start(&past, "abc").expect("the typed draft");
     let at = x + 3;
-    assert_eq!(past.cell(at, y).symbol, "█");
-    assert_eq!(past.cell(at, y).fg, text, "the block takes the text colour");
+    assert_eq!(past.cell(at, y).symbol, " ");
+    assert_eq!(past.cell(at, y).fg, text, "the reversed space keeps text");
     assert_eq!(
         past.cell(at, y).bg,
         surface,
-        "the block keeps the slab behind it"
+        "the reversed space keeps the slab"
     );
     assert!(!past.cell(at, y).dim, "no dim marks the cursor");
     assert!(past.cell(at, y).inverse, "the block reverses");

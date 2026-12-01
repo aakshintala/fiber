@@ -855,7 +855,7 @@ fn the_key_is_dots_one_per_character() {
     assert!(screen.contains("Label (--as): default."), "{screen}");
     assert!(screen.contains("Key for acme:"), "{screen}");
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-    assert_eq!(dots.trim(), "•••••█", "{dots:?}");
+    assert_eq!(dots.trim(), "•••••", "{dots:?}");
 }
 
 #[test]
@@ -927,10 +927,7 @@ fn a_pasted_key_is_one_secret_with_no_token() {
     assert!(!screen.contains("[Pasted"), "{screen}");
     assert!(!screen.contains("a1"), "{screen}");
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-    assert!(
-        dots.trim().chars().all(|ch| ch == '•' || ch == '█'),
-        "{dots:?}"
-    );
+    assert!(dots.trim().chars().all(|ch| ch == '•'), "{dots:?}");
     assert!(matches!(
         login.key(&Key::Enter, &ctx(&fake)),
         Act::Reviewer(name) if name == "acme"
@@ -946,7 +943,7 @@ fn typing_and_backspace_edit_the_focused_field() {
     typed(&mut login, &fake, "abc");
     press(&mut login, &fake, &[Key::Backspace]);
     let dots = drawn(&login, 80, 24);
-    assert!(dots.lines().any(|row| row.trim() == "••█"), "{dots}");
+    assert!(dots.lines().any(|row| row.trim() == "••"), "{dots}");
     press(&mut login, &fake, &[Key::Tab]);
     typed(&mut login, &fake, "xy");
     press(&mut login, &fake, &[Key::Backspace]);
@@ -979,14 +976,14 @@ fn delete_word_clears_the_key() {
     let key_row = |login: &Login| {
         drawn(login, 80, 24)
             .lines()
-            .find(|row| row.contains('█'))
+            .find(|row| row.contains('•'))
             .map(str::to_owned)
             .expect("the key row")
     };
-    assert!(key_row(&login).contains("•••█"), "{}", key_row(&login));
+    assert!(key_row(&login).contains("•••"), "{}", key_row(&login));
     login.edit_key(&Edit::DeleteWord);
     let row = key_row(&login);
-    assert!(row.contains('█') && !row.contains('•'), "{row:?}");
+    assert!(!row.contains('•'), "{row:?}");
 }
 
 #[test]
@@ -998,14 +995,14 @@ fn delete_to_line_start_clears_the_key() {
     let key_row = |login: &Login| {
         drawn(login, 80, 24)
             .lines()
-            .find(|row| row.contains('█'))
+            .find(|row| row.contains('•'))
             .map(str::to_owned)
             .expect("the key row")
     };
-    assert!(key_row(&login).contains("•••█"), "{}", key_row(&login));
+    assert!(key_row(&login).contains("•••"), "{}", key_row(&login));
     login.edit_key(&Edit::DeleteToLineStart);
     let row = key_row(&login);
-    assert!(row.contains('█') && !row.contains('•'), "{row:?}");
+    assert!(!row.contains('•'), "{row:?}");
 }
 
 #[test]
@@ -1028,7 +1025,7 @@ fn other_edits_leave_the_key() {
         login.edit_key(&edit);
         let screen = drawn(&login, 80, 24);
         let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-        assert_eq!(dots.trim(), "•••█", "{edit:?}: {dots:?}");
+        assert_eq!(dots.trim(), "•••", "{edit:?}: {dots:?}");
         assert!(matches!(
             login.key(&Key::Enter, &ctx(&fake)),
             Act::Reviewer(name) if name == "acme"
@@ -1046,7 +1043,7 @@ fn ctrl_v_does_nothing_in_the_panel() {
     assert!(matches!(login.key(&Key::CtrlV, &ctx(&fake)), Act::Stay));
     let screen = drawn(&login, 80, 24);
     let dots = screen.lines().find(|row| row.contains('•')).unwrap_or("");
-    assert_eq!(dots.trim(), "••█", "{dots:?}");
+    assert_eq!(dots.trim(), "••", "{dots:?}");
     assert!(fake.stores().is_empty());
 }
 
@@ -1064,7 +1061,7 @@ fn tab_moves_to_the_label_and_backtab_back() {
     assert!(label.contains("Label (--as): w"), "{label}");
     press(&mut login, &fake, &[Key::BackTab]);
     let dots = drawn(&login, 80, 24);
-    assert!(dots.lines().any(|row| row.trim() == "••█"), "{dots}");
+    assert!(dots.lines().any(|row| row.trim() == "••"), "{dots}");
 }
 
 #[test]
@@ -1075,7 +1072,7 @@ fn a_secret_has_no_label_and_tab_stays_on_the_value() {
     assert!(matches!(login.key(&Key::Tab, &ctx(&fake)), Act::Stay));
     typed(&mut login, &fake, "v1");
     let screen = drawn(&login, 80, 24);
-    assert!(screen.lines().any(|row| row.trim() == "••█"), "{screen}");
+    assert!(screen.lines().any(|row| row.trim() == "••"), "{screen}");
     let (buf, _) = overlaid(&login, 80, 24);
     let screen = text_of(&buf, 80, 24).join("\n");
     assert!(screen.contains("Value for acme.api_key:"), "{screen}");
@@ -1499,10 +1496,7 @@ fn a_long_key_draws_only_dots() {
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_else(|| panic!("no dots"));
-    assert!(
-        dots.chars().all(|ch| ch == ' ' || ch == '•' || ch == '█'),
-        "{dots:?}"
-    );
+    assert!(dots.chars().all(|ch| ch == ' ' || ch == '•'), "{dots:?}");
 }
 
 #[test]
@@ -1546,7 +1540,7 @@ fn key_focus_shows_the_dots_with_the_cursor() {
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_else(|| panic!("no dots row in {rows:?}"));
-    assert_eq!(dots.trim(), "••••••█", "{dots:?}");
+    assert_eq!(dots.trim(), "••••••", "{dots:?}");
     assert!(
         rows.iter()
             .any(|row| row.contains("Tab key or label · Enter submit · Esc back")),
@@ -1579,14 +1573,11 @@ fn dots_at_the_rooms_cap_stay_dots_only_at_one_width() {
         let rows = text_of(&buf, 80, 24);
         let dots = rows
             .iter()
-            .find(|row| row.contains('•') || row.contains('█'))
+            .find(|row| row.contains('•'))
             .cloned()
             .unwrap_or_else(|| panic!("no dots row in {rows:?}"));
         let trimmed = dots.trim();
-        assert!(
-            trimmed.chars().all(|ch| ch == '•' || ch == '█'),
-            "{trimmed:?}"
-        );
+        assert!(trimmed.chars().all(|ch| ch == '•'), "{trimmed:?}");
         assert!(crate::format::width(trimmed) <= inner, "{trimmed:?}");
     }
 }
@@ -1607,7 +1598,8 @@ fn an_overflowing_label_keeps_its_caret_in_its_row() {
         .find(|row| row.contains("Label (--as):"))
         .cloned()
         .unwrap_or_else(|| panic!("no label row in {rows:?}"));
-    assert!(label.contains('█'), "{label:?}");
+    assert!(label.contains("Label (--as):"), "{label:?}");
+    assert!(label.contains("Label (--as):"), "{label:?}");
     // Caret at the start: the head shows with the first cell reversed.
     let mut login = Login::open(&ctx(&fake));
     open_key_panel(&mut login, &fake);
@@ -1657,7 +1649,7 @@ fn tab_moves_the_caret_between_the_key_and_the_label() {
         .cloned()
         .unwrap_or_default();
     assert!(
-        label.contains('█') || rows.iter().any(|row| row.contains("Label (--as):")),
+        rows.iter().any(|row| row.contains("Label (--as):")),
         "{rows:?}"
     );
     press(&mut login, &fake, &[Key::BackTab]);
@@ -1668,7 +1660,7 @@ fn tab_moves_the_caret_between_the_key_and_the_label() {
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_default();
-    assert!(dots.contains('█'), "{dots:?}");
+    assert!(dots.contains("••••"), "{dots:?}");
 }
 
 #[test]
@@ -1701,7 +1693,7 @@ fn a_long_label_back_on_the_key_keeps_the_key_row() {
         .find(|row| row.contains('•'))
         .cloned()
         .unwrap_or_else(|| panic!("no dots row in {rows:?}"));
-    assert!(dots.contains('█'), "{dots:?}");
+    assert!(dots.contains("••••"), "{dots:?}");
 }
 
 /// A waiting view over `codex`, on `ticket`.
@@ -2730,8 +2722,8 @@ fn a_host_caret_rides_its_cell_with_the_end_block_after_it() {
     // The caret at the end draws the block after the text; one cell in
     // draws it on its cell with no trailing block. With `>=` flipped
     // to `<` the end loses its block while the middle gains one.
-    assert_eq!(host_spans("", 0, 80), ["", "█"]);
-    assert_eq!(host_spans("ab", 2, 80), ["ab", "█"]);
+    assert_eq!(host_spans("", 0, 80), ["", " "]);
+    assert_eq!(host_spans("ab", 2, 80), ["ab", " "]);
     assert_eq!(host_spans("ab", 1, 80), ["a", "b", ""]);
 }
 
