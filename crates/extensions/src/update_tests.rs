@@ -428,7 +428,7 @@ fn cross_device_commit_falls_back_to_copy() {
         Some(&installed),
     )
     .unwrap();
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     assert_eq!(binary.parent(), Some(shm.path()));
 }
@@ -469,7 +469,7 @@ fn an_update_moves_every_member_and_leaves_a_removed_first_party_absent() {
     .unwrap();
     let names: Vec<String> = staged.plan().items().map(|i| i.name.clone()).collect();
     assert_eq!(names, ["github.com/acme/widget"]);
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     assert_eq!(binary.parent(), Some(bindir.as_path()));
     assert_eq!(
@@ -529,7 +529,7 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     .unwrap();
     let names: Vec<String> = staged.plan().items().map(|i| i.name.clone()).collect();
     assert_eq!(names, [memory]);
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
     assert_eq!(std::fs::read(&binary).unwrap(), b"marker");
     let record = setup.record("memory");
     assert_eq!(record["version"], NIGHTLY);
@@ -1022,7 +1022,7 @@ fn a_gnu_linux_build_stages_the_musl_archive() {
         None,
     )
     .unwrap();
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     // Only the musl archive is ever fetched: no request names the gnu
     // archive the binary was built against.
@@ -1204,6 +1204,7 @@ fn an_observed_stage_writes_one_extension_release_line_per_archive() {
         clock.as_ref(),
         true,
         None,
+        None,
         &observe,
     )
     .unwrap();
@@ -1278,6 +1279,7 @@ fn an_unlisted_platform_stage_writes_no_line() {
         &setup.origin(),
         clock.as_ref(),
         true,
+        None,
         None,
         &observe,
     ) {

@@ -206,6 +206,7 @@ fn run(
         clock,
         stage_docs,
         (!already).then_some(binary),
+        Some(&binary.with_file_name("fiber-keeper")),
         &observe,
     )?;
     // The plan's damaged directories are named before approval, so a
@@ -227,12 +228,21 @@ fn run(
         let directory = binary.parent().unwrap_or(Path::new("/"));
         check_writable(directory)?;
     }
-    let staged_binary = staged.commit()?;
+    let (staged_binary, staged_keeper) = staged.commit()?;
     for name in &names {
         writeln!(io.err, "fiber: updated {name}").unwrap_or(());
     }
     if stage_docs {
         writeln!(io.err, "fiber: updated docs").unwrap_or(());
+    }
+    if let Some(staged_keeper) = staged_keeper {
+        fs::rename(&staged_keeper, binary.with_file_name("fiber-keeper")).map_err(|source| {
+            CliError::UpdateBinaryRename {
+                staged: staged_keeper,
+                binary: binary.with_file_name("fiber-keeper"),
+                source,
+            }
+        })?;
     }
     if !already {
         fs::rename(&staged_binary, binary).map_err(|source| CliError::UpdateBinaryRename {
