@@ -12,13 +12,17 @@ fn quota_window_length_and_unreachable_reason_round_trip_and_omit_when_absent() 
     let quota: QuotaInfo = serde_json::from_value(json!({
         "provider": "codex",
         "credential": "work",
-        "windows": [{"name": "weekly", "percent_used": 35.0, "window_ms": 604800000}],
+        "windows": [
+            {"name": "weekly", "percent_used": 35.0, "window_ms": 604800000},
+            {"name": "daily", "reset": true}
+        ],
         "unreachable": true,
         "reason": "HTTP 401 from /api/v1/key"
     }))
     .unwrap();
     let encoded = serde_json::to_value(&quota).unwrap();
     assert_eq!(encoded["windows"][0]["window_ms"], 604800000);
+    assert_eq!(encoded["windows"][1].get("window_ms"), None);
     assert_eq!(encoded["reason"], "HTTP 401 from /api/v1/key");
     assert_eq!(
         serde_json::from_value::<QuotaInfo>(encoded.clone()).unwrap(),
