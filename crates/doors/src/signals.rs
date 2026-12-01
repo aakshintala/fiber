@@ -182,8 +182,6 @@ pub struct LifelineQuery {
     pending: Arc<Mutex<Option<PendingReply>>>,
 
     clock: Arc<dyn Clock>,
-    #[cfg(test)]
-    scripted_reply: Arc<Mutex<Option<[u8; LIFELINE_REPLY_LEN]>>>,
 }
 
 struct PendingReply {
@@ -192,19 +190,6 @@ struct PendingReply {
 }
 
 impl LifelineQuery {
-    #[cfg(test)]
-    pub(crate) fn scripted_for_test(
-        reply: [u8; LIFELINE_REPLY_LEN],
-        clock: Arc<dyn Clock>,
-    ) -> Self {
-        Self {
-            writer: Arc::new(Mutex::new(Some(Box::new(io::sink())))),
-            pending: Arc::new(Mutex::new(None)),
-            clock,
-            scripted_reply: Arc::new(Mutex::new(Some(reply))),
-        }
-    }
-
     /// Queries the keeper and returns its pid only for a complete valid reply.
     pub fn query(&self) -> Option<u32> {
         self.query_with_parent(current_parent_pid)
@@ -245,13 +230,6 @@ impl LifelineQuery {
             *guard = None;
             *lock(&self.pending) = None;
             return None;
-        }
-        #[cfg(test)]
-        if let Some(reply) = lock(&self.scripted_reply).take()
-            && let Some(pending) = lock(&self.pending).take()
-        {
-            let _sent = pending.send.send(reply);
-            pending.wake.bump();
         }
         let reply = loop {
             match receive.try_recv() {
@@ -484,8 +462,6 @@ impl Signals {
             writer: Arc::new(Mutex::new(writer)),
             pending: Arc::clone(&pending),
             clock: Arc::clone(&self.clock),
-            #[cfg(test)]
-            scripted_reply: Arc::new(Mutex::new(None)),
         };
         let signals = Arc::clone(self);
         let watched = thread::Builder::new()
