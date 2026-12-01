@@ -4512,3 +4512,218 @@ fn vendor_row_is_cautious_when_declared_provider_data_is_missing() {
     assert_eq!(model.max_output_tokens, Some(8_192));
     assert!(model.cost.is_none());
 }
+
+#[test]
+fn shared_projection_preserves_admission_and_application() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let setup = Setup::new();
+    let mut alpha = provider("alpha", &["generated"]);
+    alpha["models_dev"] = json!({
+        "source": "alpha-catalog",
+        "pins": {"generated": ["name", "context_window"]}
+    });
+    alpha["models"][0]["name"] = json!("Generated package");
+    alpha["models"][0]["context_window"] = json!(4096);
+    alpha["models"][0]["max_output_tokens"] = json!(256);
+    alpha["models"][0]["input"] = json!(["text"]);
+
+    let mut beta = provider("beta", &["beta-static"]);
+    beta["models_dev"] = json!({"source": "beta-catalog"});
+    beta["models"][0]["name"] = json!("Beta package");
+    beta["models"][0]["context_window"] = json!(2048);
+
+    let source = setup.source("multi", &manifest("multi"), &[alpha, beta]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let cached_rows = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| {
+                json!({
+                    "id": id,
+                    "protocol": "openai-responses",
+                    "base_url": "http://127.0.0.1:1/v1"
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    write_model_cache(
+        &setup.home(),
+        "alpha",
+        &json!(cached_rows(&["generated", "catalog", "blocked"])),
+    )
+    .unwrap();
+    write_model_cache(
+        &setup.home(),
+        "beta",
+        &json!(cached_rows(&["beta-static", "beta-dynamic"])),
+    )
+    .unwrap();
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"alpha-catalog":{"generated":{"name":"Fetched generated","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"status":"active"},"catalog":{"name":"Catalog from first pass","limit":{"context":16384,"output":128},"modalities":{"input":["text"],"output":["text"]},"status":"active","tool_call":true},"blocked":{"modalities":{"output":["image"]},"tool_call":true}},"beta-catalog":{"beta-static":{"modalities":{"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Beta from first pass","limit":{"context":8192,"output":512},"modalities":{"input":["text"],"output":["text"]},"tool_call":true}}}"#,
+    )
+    .unwrap();
+
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.names().collect::<BTreeSet<_>>(),
+        ["alpha", "beta"].into_iter().collect()
+    );
+    let rows = |registry: &Providers, name: &str| {
+        registry
+            .get(name)
+            .unwrap()
+            .models
+            .iter()
+            .map(|model| {
+                (
+                    model.id.clone(),
+                    (
+                        model.name.clone(),
+                        model.context_window,
+                        model.max_output_tokens,
+                        model.input.clone(),
+                        model.is_new,
+                    ),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(
+        rows(&providers, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(512),
+                    vec!["text".to_owned(), "image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    Some("Catalog from first pass".to_owned()),
+                    Some(16384),
+                    Some(128),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+    assert_eq!(
+        rows(&providers, "beta"),
+        BTreeMap::from([
+            (
+                "beta-static".to_owned(),
+                (
+                    Some("Beta package".to_owned()),
+                    Some(2048),
+                    None,
+                    Vec::new(),
+                    false,
+                ),
+            ),
+            (
+                "beta-dynamic".to_owned(),
+                (
+                    Some("Beta from first pass".to_owned()),
+                    Some(8192),
+                    Some(512),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"alpha-catalog":{"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}},"beta-catalog":{"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true}}}"#,
+    )
+    .unwrap();
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert!(applied.deprecated.is_empty(), "{:?}", applied.deprecated);
+    assert_eq!(
+        rows(&providers, "alpha")["catalog"].0.as_deref(),
+        Some("Catalog from first pass")
+    );
+    assert_eq!(
+        rows(&providers, "beta")["beta-dynamic"].0.as_deref(),
+        Some("Beta from first pass")
+    );
+
+    let disabled = config(&setup, &["model_lists.models_dev=false"]);
+    let (mut generated, notices) = Providers::load_repository(
+        &setup.home(),
+        &disabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        generated.names().collect::<BTreeSet<_>>(),
+        ["alpha", "beta"].into_iter().collect()
+    );
+    assert_eq!(
+        rows(&generated, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(256),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    None,
+                    Some(128_000),
+                    Some(8_192),
+                    vec!["text".to_owned()],
+                    true
+                ),
+            ),
+            (
+                "blocked".to_owned(),
+                (
+                    None,
+                    Some(128_000),
+                    Some(8_192),
+                    vec!["text".to_owned()],
+                    true
+                ),
+            ),
+        ])
+    );
+    let disabled_apply = extensions::models_dev::apply(
+        &setup.home(),
+        false,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut generated,
+    );
+    assert!(disabled_apply.notices.is_empty());
+    assert!(disabled_apply.deprecated.is_empty());
+}

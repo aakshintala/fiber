@@ -251,6 +251,28 @@ impl PreparedProjection {
     }
 }
 
+/// The parsed generated rows and models.dev mapping from a provider file.
+#[derive(Debug, Clone)]
+pub(crate) struct ProviderMetadata {
+    pub(crate) generated: Vec<ModelData>,
+    pub(crate) meta: CatalogMeta,
+    pub(crate) has_meta: bool,
+}
+
+/// One provider's prepared projection, retained for the later application pass.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedProvider {
+    pub(crate) metadata: ProviderMetadata,
+    pub(crate) rows: Value,
+}
+
+/// Whether the loader found a usable catalog projection for the application pass.
+#[derive(Debug, Clone)]
+pub(crate) enum PreparedApply {
+    Unavailable,
+    Ready(BTreeMap<String, PreparedProvider>),
+}
+
 fn valid_catalog(reader: impl Read) -> bool {
     validate_catalog(reader).is_ok()
 }
@@ -389,19 +411,42 @@ pub fn merge_admission(
     models: Vec<ModelData>,
     enabled: bool,
 ) -> Vec<ModelData> {
+    let Some(metadata) = provider_metadata(extension_dir, provider) else {
+        return cautious(models);
+    };
+    let catalog = load_catalog(home, enabled, &models, &metadata.meta);
+    merge_admission_prepared(models, Some(&metadata), Some(&catalog))
+}
+
+pub(crate) fn provider_metadata(extension_dir: &Path, provider: &str) -> Option<ProviderMetadata> {
     let path = extension_dir
         .join("providers")
         .join(format!("{provider}.json"));
-    let Ok(bytes) = fs::read(path) else {
+    let bytes = fs::read(path).ok()?;
+    let file = serde_json::from_slice::<Value>(&bytes).ok()?;
+    let parsed_meta = meta_of(&file);
+    Some(ProviderMetadata {
+        meta: parsed_meta.clone().unwrap_or_default(),
+        has_meta: parsed_meta.is_some(),
+        generated: generated_models(&file),
+    })
+}
+
+pub(crate) fn merge_admission_prepared(
+    models: Vec<ModelData>,
+    metadata: Option<&ProviderMetadata>,
+    catalog: Option<&Value>,
+) -> Vec<ModelData> {
+    let Some(metadata) = metadata else {
         return cautious(models);
     };
-    let Ok(file) = serde_json::from_slice::<Value>(&bytes) else {
-        return cautious(models);
-    };
-    let meta = meta_of(&file).unwrap_or_default();
-    let generated = generated_models(&file);
-    let catalog = load_catalog(home, enabled, &models, &meta);
-    retain_capable_models(enrich(models, &generated, &meta, &catalog), &meta, &catalog)
+    let empty = Value::Object(Default::default());
+    let catalog = catalog.unwrap_or(&empty);
+    retain_capable_models(
+        enrich(models, &metadata.generated, &metadata.meta, catalog),
+        &metadata.meta,
+        catalog,
+    )
 }
 
 fn retain_capable_models(
@@ -582,34 +627,49 @@ pub fn apply(
     if !enabled {
         return Applied::default();
     }
+    if matches!(
+        providers.models_dev.as_ref(),
+        Some(PreparedApply::Unavailable)
+    ) {
+        return Applied::default();
+    }
     let fresh = matches!(config::models_dev_age(home, now), Ok(Some(age)) if max_age.is_none_or(|max| age <= max));
     let names: Vec<String> = providers.names().map(str::to_owned).collect();
     let mut applied = Applied::default();
+    let mut updates = Vec::new();
     for name in names {
-        let base = providers
-            .provider_source_dir(&name)
-            .unwrap_or_else(|| home.join("providers").join(&name));
-        let path = base.join("providers").join(format!("{name}.json"));
-        let Ok(bytes) = fs::read(path) else {
-            continue;
-        };
-        let Ok(file) = serde_json::from_slice::<Value>(&bytes) else {
-            continue;
-        };
-        let Some(meta) = meta_of(&file) else {
-            continue;
-        };
-        let generated = generated_models(&file);
         let mut data = providers.data(&name);
-        let Ok(Some(catalog_reader)) = config::open_models_dev(home) else {
-            continue;
-        };
-        let Ok(projected) = retained_rows(catalog_reader, &data.models, &meta) else {
-            continue;
+        let (metadata, projected) = match providers.models_dev.as_ref() {
+            Some(PreparedApply::Unavailable) => return Applied::default(),
+            Some(PreparedApply::Ready(prepared)) => {
+                let Some(provider) = prepared.get(&name) else {
+                    continue;
+                };
+                (provider.metadata.clone(), provider.rows.clone())
+            }
+            None => {
+                let base = providers
+                    .provider_source_dir(&name)
+                    .unwrap_or_else(|| home.join("providers").join(&name));
+                let Some(metadata) = provider_metadata(&base, &name) else {
+                    continue;
+                };
+                if !metadata.has_meta {
+                    continue;
+                }
+                let Ok(Some(catalog_reader)) = config::open_models_dev(home) else {
+                    continue;
+                };
+                let Ok(projected) = retained_rows(catalog_reader, &data.models, &metadata.meta)
+                else {
+                    continue;
+                };
+                (metadata, projected)
+            }
         };
         if fresh {
             for model in &data.models {
-                let (source, id) = resolve(&model.id, &meta);
+                let (source, id) = resolve(&model.id, &metadata.meta);
                 if projected
                     .get(&source)
                     .and_then(|provider| provider.get(&id))
@@ -621,10 +681,11 @@ pub fn apply(
                 }
             }
         }
-        data.models = enrich(data.models, &generated, &meta, &projected);
-        applied
-            .notices
-            .extend(providers.set_models(&name, data.models));
+        data.models = enrich(data.models, &metadata.generated, &metadata.meta, &projected);
+        updates.push((name, data.models));
+    }
+    for (name, models) in updates {
+        applied.notices.extend(providers.set_models(&name, models));
     }
     applied
 }
