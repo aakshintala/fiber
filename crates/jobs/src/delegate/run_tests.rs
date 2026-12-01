@@ -1275,17 +1275,20 @@ fn wait_unreaped_exit(pid: u32) {
 /// Waits for a fixture marker, with a deadline only to prevent a hang.
 #[track_caller]
 fn wait_ready(path: &std::path::Path) {
+    wait_marker("the child arms its traps", path);
+}
+
+#[track_caller]
+fn wait_marker(label: &'static str, path: &std::path::Path) {
     let path = path.to_path_buf();
     within(
-        "the child arms its traps",
+        label,
         Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-        move || {
-            loop {
-                if std::fs::read_to_string(&path).is_ok_and(|text| !text.trim().is_empty()) {
-                    return;
-                }
-                thread::yield_now();
+        move || loop {
+            if std::fs::read_to_string(&path).is_ok_and(|text| !text.trim().is_empty()) {
+                return;
             }
+            thread::yield_now();
         },
     );
 }
@@ -2951,7 +2954,7 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
     // timeouts": deadlines are hang guards, never timing assertions).
     let kill_at = rig.clock.now() + BOUND;
     assert_eq!(rig.registry.stop_delegates(), 1);
-    wait_ready(&termed);
+    wait_marker("the grandchild enters its TERM trap", &termed);
     assert!(
         !grandchild_exited.exists(),
         "the grandchild is paused before exiting"
@@ -2961,8 +2964,11 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
         "the leader waits for the grandchild"
     );
     std::io::Write::write_all(&mut release_writer, b"go\n").unwrap();
-    wait_ready(&grandchild_exited);
-    wait_ready(&leader_after_wait);
+    wait_marker("the grandchild exits its TERM trap", &grandchild_exited);
+    wait_marker(
+        "the leader's wait for the grandchild completes",
+        &leader_after_wait,
+    );
     // The driver stays up until the runner returns, not just until it
     // reports: retire waits for the emptied group after the report, so
     // stopping the driver at the notice could park retire on a clock that
