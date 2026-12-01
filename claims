@@ -121,24 +121,11 @@ crates/fakes/src/command_host.rs	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-Mac
 crates/jobs/Cargo.toml	fiber-5144	plan	2026-12-01T00:32:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 crates/tui/src/swapped.rs	fiber-5185	plan	2026-12-01T00:35:30Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/swapped_tests.rs	fiber-5185	plan	2026-12-01T00:35:30Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/tui.md	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/view/key_map.rs	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/view/key_map_tests.rs	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/snapshots/tui__view__tests__key_map_40x12.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/snapshots/tui__view__tests__key_map_80x24.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/view/snapshots/tui__view__key_map__tests__key_map_80x24.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/view/snapshots/tui__view__key_map__tests__key_map_160x48.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/view/snapshots/tui__view__key_map__tests__key_map_100x40_scrolled.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/keymap.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/keymap_tests.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/mouse.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/app_mouse.rs	fiber-5183	plan	2026-12-01T00:45:40Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/view/cursor.rs	fiber-5186	plan	2026-12-01T01:20:30Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/view/input_box_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/view/marks_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/home_view_tests.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/screen_looks/look.rs	fiber-5186	plan	2026-12-01T01:35:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/tui/src/app/keyboard_tests.rs	fiber-5183	plan	2026-12-01T02:03:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5202
 providers/codex/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/opencode/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/openrouter/providers/openrouter.lua	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
