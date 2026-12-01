@@ -16,6 +16,10 @@ pub(super) const COMPILED_IN: &[(&str, &str)] = &[
     ("docs/ci.md", "xtask"),
     ("docs/performance.md", "xtask"),
     ("scripts/class-data", "xtask"),
+    (
+        "xtask/tests/class_data/class-data-equivalence/performance-main.md",
+        "xtask",
+    ),
     ("docs/testing.md", "xtask"),
     (".github/workflows/ci.yml", "xtask"),
     ("crates/tui/assets/logo-mask.bin", "xtask"),

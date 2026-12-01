@@ -52,12 +52,9 @@ const MIDDLE_ATTACH_REASON: &str = "advisory: the middle speed class never gates
 const SLOW_6975P_ATTACH_REASON: &str =
     "advisory: Intel(R) Xeon(R) 6975P-C attach rows wait for #5132";
 /// Timing rows that keep 6975P-C advisory until the ruled remeasurement.
-const MODEL_TIMING_ADVISORIES: &[(&str, &str)] = &[
-    (
-        SLOW_6975P_CPU,
-        "Session start, the internal session command to its first line, no hub",
-    ),
-    (SLOW_6975P_CPU, "Terminal to its first frame, new session"),
+const MODEL_TIMING_ADVISORIES: &[&str] = &[
+    "Session start, the internal session command to its first line, no hub",
+    "Terminal to its first frame, new session",
 ];
 /// Why 6975P-C's two timing rows wait for their follow-up issues.
 const SLOW_6975P_TIMING_REASON: &str =
@@ -146,22 +143,16 @@ fn is_6975p_cpu(cpu: Option<&str>) -> bool {
 }
 
 /// Why an otherwise eligible or unknown model's attach rows stay advisory.
-fn attach_advisory_reason(cpu: Option<&str>, info: &ModelInfo) -> String {
+fn attach_advisory_reason(is_6975p: bool, cpu: Option<&str>, info: &ModelInfo) -> String {
     match info {
-        ModelInfo::Eligible { .. } if is_6975p_cpu(cpu) => SLOW_6975P_ATTACH_REASON.to_owned(),
+        ModelInfo::Eligible { .. } if is_6975p => SLOW_6975P_ATTACH_REASON.to_owned(),
         ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
         ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => model_advisory(cpu, info),
     }
 }
 
-fn timing_advisory_reason(cpu: Option<&str>, budget: &str) -> Option<&'static str> {
-    let model = cpu?.trim();
-    MODEL_TIMING_ADVISORIES
-        .iter()
-        .any(|(advisory_model, advisory_budget)| {
-            model.eq_ignore_ascii_case(advisory_model) && *advisory_budget == budget
-        })
-        .then_some(SLOW_6975P_TIMING_REASON)
+fn timing_advisory_reason(is_6975p: bool, budget: &str) -> Option<&'static str> {
+    (is_6975p && MODEL_TIMING_ADVISORIES.contains(&budget)).then_some(SLOW_6975P_TIMING_REASON)
 }
 
 /// The class ceilings and tolerances from a budget row's appended cells:
@@ -1282,6 +1273,7 @@ pub(super) fn judge(
     base: &Base,
     rows: &[Vec<String>],
 ) -> (Vec<String>, Line) {
+    let is_6975p = is_6975p_cpu(head.and_then(|results| results.cpu.as_deref()));
     let mut measured = Vec::new();
     let mut within = None;
     let mut failures = Vec::new();
@@ -1314,7 +1306,7 @@ pub(super) fn judge(
     }
     match check {
         Check::Memory(ids) => {
-            let attach_rss_advisory = is_6975p_cpu(head.and_then(|results| results.cpu.as_deref()))
+            let attach_rss_advisory = is_6975p
                 && matches!(
                     budget,
                     "Terminal, attaching a 10 MiB session"
@@ -1401,7 +1393,7 @@ pub(super) fn judge(
                     // evidence stays advisory.
                     ModelInfo::Eligible {
                         class: class @ (SpeedClass::Fast | SpeedClass::Slow),
-                    } if !is_6975p_cpu(head_cpu) => match attach_limit(&gates, class) {
+                    } if !is_6975p => match attach_limit(&gates, class) {
                         (None, _) => failures.push(format!(
                             "{budget}: {} ceiling is `—`: the first-frame row carries its flat ceiling in every class cell",
                             class_name(class)
@@ -1492,7 +1484,7 @@ pub(super) fn judge(
                     | ModelInfo::FewRuns { .. }
                     | ModelInfo::Advisory { .. } => {
                         line.result = "advisory";
-                        let why = attach_advisory_reason(head_cpu, &info);
+                        let why = attach_advisory_reason(is_6975p, head_cpu, &info);
                         line.head.push_str(&format!(
                             "; 1 MiB: {:.1} ms ({why}); 10 MiB: {:.1} ms ({why})",
                             medians.one_mib, medians.ten_mib
@@ -1570,7 +1562,7 @@ pub(super) fn judge(
                     // evidence stays advisory.
                     ModelInfo::Eligible {
                         class: class @ (SpeedClass::Fast | SpeedClass::Slow),
-                    } if !is_6975p_cpu(head_cpu) => {
+                    } if !is_6975p => {
                         let (bound, _) = match attach_limit(&gates, class) {
                             (Some(bound), tolerance) => (bound, tolerance),
                             (None, _) => {
@@ -1619,7 +1611,7 @@ pub(super) fn judge(
                     | ModelInfo::FewRuns { .. }
                     | ModelInfo::Advisory { .. } => {
                         line.result = "advisory";
-                        let why = attach_advisory_reason(head_cpu, &info);
+                        let why = attach_advisory_reason(is_6975p, head_cpu, &info);
                         line.head.push_str(&format!(
                             "; 1 MiB: {:.1} ms per MiB ({why}); 10 MiB: {:.1} ms per MiB ({why})",
                             rates.one_mib, rates.ten_mib
@@ -1690,7 +1682,7 @@ pub(super) fn judge(
                             line.head = format!("{head_value:.1} ms ({why})");
                         }
                         ModelInfo::Eligible { .. }
-                            if let Some(reason) = timing_advisory_reason(head_cpu, budget) =>
+                            if let Some(reason) = timing_advisory_reason(is_6975p, budget) =>
                         {
                             line.result = "advisory";
                             line.head = format!("{head_value:.1} ms ({reason})");

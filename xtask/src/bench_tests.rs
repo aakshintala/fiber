@@ -5843,7 +5843,7 @@ fn generalized_class_data_matches_old_output_for_offline_fixture() {
         assert_eq!(
             output.stdout,
             expected.as_bytes(),
-            "class-data {class} {row} differs from the old script's pinned fixture output"
+            "class-data {class} {row} differs from the pinned fixture output"
         );
     }
 
