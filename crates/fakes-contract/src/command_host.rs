@@ -203,6 +203,32 @@ mod tests {
     use contract::keeper::CommandHost as _;
 
     #[test]
+    fn adopt_can_be_configured_to_fail() {
+        let host = CommandHost::new().with_fail_adopt(Arc::new(AtomicBool::new(true)));
+        let error = host
+            .adopt(
+                "c_command_host",
+                &contract::JobId("j_command_host".into()),
+                std::path::Path::new("output"),
+                None,
+                false,
+            )
+            .unwrap_err();
+
+        assert_eq!(error.id, "c_command_host");
+        assert_eq!(error.io, "adopt failed");
+    }
+
+    #[test]
+    fn write_without_a_terminal_returns_an_error() {
+        let host = CommandHost::new();
+        let error = host.write("c_command_host", "input").unwrap_err();
+
+        assert_eq!(error.id, "c_command_host");
+        assert_eq!(error.io, "test host has no terminal");
+    }
+
+    #[test]
     fn child_output_and_lifecycle_actions_keep_the_host_order() {
         let actions = Arc::new(Mutex::new(Vec::new()));
         let host = CommandHost::new()
@@ -258,7 +284,7 @@ mod tests {
         ));
         watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 
-        // The fake preserves the replaced host's action order (`docs/testing/fakes.md`, "A fake keeps the order of what it replaces").
+        // The fake preserves the replaced host's action order (`docs/testing/fakes.md`, "Fakes").
         assert_eq!(*actions.lock().unwrap(), ["start", "adopt", "stop", "exit"]);
     }
 }
