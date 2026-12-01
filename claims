@@ -367,11 +367,6 @@ crates/tui/src/view_tests.rs	fiber-5185	plan	2026-12-01T04:44:43Z	roundhouse-701
 docs/tui.md	fiber-5185	plan	2026-12-01T04:44:43Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/providers.rs	fiber-5170	plan	2026-12-01T05:07:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/tests/models.rs	fiber-5170	plan	2026-12-01T05:07:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-scripts/check	fiber-5220	plan	2026-12-01T05:39:20Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/workflow.md	fiber-5220	plan	2026-12-01T05:39:20Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-scripts/test-script-selftests	fiber-5220	plan	2026-12-01T05:50:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T05:56:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
-scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T05:56:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
 crates/main/src/session_command.rs:183-184	fiber-5147	plan	2026-12-01T06:08:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
 crates/main/src/session_command.rs:696-697	fiber-5147	plan	2026-12-01T06:08:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
 crates/main/src/session_command.rs:712-1047	fiber-5147	plan	2026-12-01T06:08:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
@@ -646,3 +641,9 @@ docs/permissions.md:382-385	fiber-5111	plan	2026-12-01T09:03:09Z	roundhouse-7010
 docs/permissions.md:753-753	fiber-5111	plan	2026-12-01T09:03:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5111-keep-headless-task	
 docs/tui.md:1876-1877	fiber-5111	plan	2026-12-01T09:03:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5111-keep-headless-task	
 crates/doors/src/signals_tests.rs	fiber-5222	plan	2026-12-01T09:07:15Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+docs/ci.md:84-85	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+docs/workflow.md:90-90	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+scripts/check:49-50	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
+scripts/test-script-selftests:8-9	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
