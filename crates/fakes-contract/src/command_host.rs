@@ -249,6 +249,7 @@ mod tests {
         };
         assert_eq!(output, b"ready");
         assert!(host.stop(&id));
+        let deadline = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
         assert!(matches!(
             deadline
                 .recv(&events_rx)
@@ -257,6 +258,7 @@ mod tests {
         ));
         watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 
+        // The fake preserves the replaced host's action order (docs/testing/fakes.md, "A fake keeps the order of what it replaces").
         assert_eq!(*actions.lock().unwrap(), ["start", "adopt", "stop", "exit"]);
     }
 }

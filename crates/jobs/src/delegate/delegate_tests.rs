@@ -1674,7 +1674,7 @@ pub(crate) mod test_rig {
         }
     }
 
-    fn test_host(
+    pub(crate) fn test_host(
         actions: Arc<std::sync::Mutex<Vec<&'static str>>>,
         fail_adopt: Arc<std::sync::atomic::AtomicBool>,
     ) -> Arc<dyn contract::keeper::CommandHost> {
