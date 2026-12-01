@@ -4133,8 +4133,55 @@ fn eligible_models_gate_and_advisory_models_stay_advisory() {
 }
 
 #[test]
+fn xeon_6975p_stays_advisory_only_on_the_ruled_timing_rows() {
+    let advisory_rows = [
+        (
+            "Session start, the internal session command",
+            "session_start_ms",
+        ),
+        (
+            "Terminal to its first frame, new session",
+            "terminal_first_frame_ms",
+        ),
+    ];
+    for (budget, id) in advisory_rows {
+        let (h, b) = scalar_pair(
+            id,
+            json!(vec![2000.0; 5]),
+            json!(vec![1.0; 5]),
+            XEON_6975P_MODEL,
+        );
+        let out = judge(&h, Some(&b), Event::PullRequest);
+        assert!(out.failures.is_empty(), "{budget}: {:?}", out.failures);
+        let line = row(&out.comment, budget);
+        assert!(line.ends_with("| advisory |"), "{budget}: {line}");
+        assert!(line.contains("#5169 and #5170"), "{budget}: {line}");
+        assert!(line.contains("#5125"), "{budget}: {line}");
+    }
+
+    for (budget, id, ..) in SCALAR_ROWS {
+        if advisory_rows
+            .iter()
+            .any(|(_, advisory_id)| *advisory_id == id)
+        {
+            continue;
+        }
+        let (h, b) = scalar_pair(
+            id,
+            json!(vec![2000.0; 5]),
+            json!(vec![1.0; 5]),
+            XEON_6975P_MODEL,
+        );
+        let out = judge(&h, Some(&b), Event::PullRequest);
+        assert_eq!(out.failures.len(), 1, "{budget}: {:?}", out.failures);
+        assert!(has(&out.failures, budget), "{budget}: {:?}", out.failures);
+        assert!(row(&out.comment, budget).ends_with("| fail |"), "{budget}");
+    }
+}
+
+#[test]
 fn model_matching_is_case_insensitive_but_not_a_substring() {
-    let id = "session_start_ms";
+    let id = "sessions_list_ms";
     let upper = XEON_6975P_MODEL.to_ascii_uppercase();
     let (h, b) = scalar_pair(id, json!(vec![2000.0; 5]), json!(vec![1.0; 5]), &upper);
     let out = judge(&h, Some(&b), Event::PullRequest);
@@ -4152,7 +4199,7 @@ fn model_matching_is_case_insensitive_but_not_a_substring() {
         let out = judge(&h, Some(&b), Event::PullRequest);
         assert_eq!(out.failures, Vec::<String>::new(), "{near_match}");
         assert!(
-            row(&out.comment, "Session start").contains("unknown or not recorded"),
+            row(&out.comment, "Listing 1,000 sessions").contains("unknown or not recorded"),
             "{}",
             out.comment
         );
@@ -5052,7 +5099,7 @@ fn attach_middle_and_unknown_models_stay_advisory() {
 #[test]
 fn xeon_6975p_gates_scalar_rows_but_attach_rows_wait_for_5132() {
     let (scalar_head, scalar_base) = scalar_pair(
-        "session_start_ms",
+        "sessions_list_ms",
         json!(vec![2000.0; 5]),
         json!(vec![1.0; 5]),
         XEON_6975P_MODEL,
@@ -5060,7 +5107,7 @@ fn xeon_6975p_gates_scalar_rows_but_attach_rows_wait_for_5132() {
     let scalar = judge(&scalar_head, Some(&scalar_base), Event::PullRequest);
     assert_eq!(scalar.failures.len(), 1, "{:?}", scalar.failures);
     assert!(
-        row(&scalar.comment, "Session start").ends_with("| fail |"),
+        row(&scalar.comment, "Listing 1,000 sessions").ends_with("| fail |"),
         "{}",
         scalar.comment
     );

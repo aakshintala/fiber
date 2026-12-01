@@ -51,6 +51,17 @@ const MIDDLE_ATTACH_REASON: &str = "advisory: the middle speed class never gates
 /// Why the 6975P-C's attach rows remain advisory while #5132 is open.
 const SLOW_6975P_ATTACH_REASON: &str =
     "advisory: Intel(R) Xeon(R) 6975P-C attach rows wait for #5132";
+/// Timing rows that keep 6975P-C advisory until the ruled remeasurement.
+const MODEL_TIMING_ADVISORIES: &[(&str, &str)] = &[
+    (
+        SLOW_6975P_CPU,
+        "Session start, the internal session command to its first line, no hub",
+    ),
+    (SLOW_6975P_CPU, "Terminal to its first frame, new session"),
+];
+/// Why 6975P-C's two timing rows wait for their follow-up issues.
+const SLOW_6975P_TIMING_REASON: &str =
+    "advisory: Intel(R) Xeon(R) 6975P-C waits for #5169 and #5170; #5125 will remeasure these rows";
 
 /// A runner speed class for the timing gates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +152,16 @@ fn attach_advisory_reason(cpu: Option<&str>, info: &ModelInfo) -> String {
         ModelInfo::Eligible { .. } => MIDDLE_ATTACH_REASON.to_owned(),
         ModelInfo::FewRuns { .. } | ModelInfo::Advisory { .. } => model_advisory(cpu, info),
     }
+}
+
+fn timing_advisory_reason(cpu: Option<&str>, budget: &str) -> Option<&'static str> {
+    let model = cpu?.trim();
+    MODEL_TIMING_ADVISORIES
+        .iter()
+        .any(|(advisory_model, advisory_budget)| {
+            model.eq_ignore_ascii_case(advisory_model) && *advisory_budget == budget
+        })
+        .then_some(SLOW_6975P_TIMING_REASON)
 }
 
 /// The class ceilings and tolerances from a budget row's appended cells:
@@ -1667,6 +1688,12 @@ pub(super) fn judge(
                             line.result = "advisory";
                             let why = model_advisory(head_cpu, &info);
                             line.head = format!("{head_value:.1} ms ({why})");
+                        }
+                        ModelInfo::Eligible { .. }
+                            if let Some(reason) = timing_advisory_reason(head_cpu, budget) =>
+                        {
+                            line.result = "advisory";
+                            line.head = format!("{head_value:.1} ms ({reason})");
                         }
                         ModelInfo::Eligible { class } => {
                             let (recorded, tolerance) = class_limit(&gates, class);
