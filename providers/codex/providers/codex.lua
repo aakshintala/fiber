@@ -275,7 +275,8 @@ end
 
 -- One usage window of the `rate_limit` table `limit`: the entry `key`
 -- becomes the Fiber window `name`, or nil when the entry is absent or
--- null. A present entry whose `used_percent` is not a number, or whose
+-- null. `window_ms` comes from the vendor's `limit_window_seconds` response
+-- field. A present entry whose `used_percent` is not a number, or whose
 -- `reset_at` is not an integer, raises. JSON null decodes to a light
 -- userdata, never nil, so the entry read tests the type.
 local function usage_window(limit, key, name)
@@ -289,7 +290,12 @@ local function usage_window(limit, key, name)
   if math.type(window.reset_at) ~= "integer" then
     error("codex quota: the " .. name .. " window holds no reset time", 0)
   end
-  return { name = name, used_percent = window.used_percent, resets_at = window.reset_at }
+  return {
+    name = name,
+    used_percent = window.used_percent,
+    resets_at = window.reset_at,
+    window_ms = window.limit_window_seconds and window.limit_window_seconds * 1000 or nil,
+  }
 end
 
 fiber.provider("codex", {

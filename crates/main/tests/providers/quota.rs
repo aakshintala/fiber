@@ -148,7 +148,10 @@ fn a_scripted_session_answers_every_codex_label_without_a_model_switch() {
             break answer;
         }
     };
-    let windows = json!([{"name":"primary", "reset":true}, {"name":"secondary", "reset":true}]);
+    let windows = json!([
+        {"name":"primary", "reset":true, "window_ms":18000000},
+        {"name":"secondary", "reset":true, "window_ms":604800000}
+    ]);
     assert_eq!(
         answer,
         json!({"quota":[

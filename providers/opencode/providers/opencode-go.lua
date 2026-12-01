@@ -71,10 +71,12 @@ end
 
 -- One usage window of the `usage` table `seen`: the entry `name` becomes
 -- the Fiber window of the same name, or nil when the entry is absent or
--- null. A present entry that is not a table raises, as does one whose
--- `percent` is not a number at or above 0 or whose `resetsAt` is not a
--- timestamp of the form above. JSON null decodes to a light userdata,
--- never nil, so the entry read tests the type.
+-- null. The vendor response fields `rolling`, `weekly` and `monthly` have
+-- fixed five-hour, seven-day and thirty-day windows respectively. A present
+-- entry that is not a table raises, as does one whose `percent` is not a
+-- number at or above 0 or whose `resetsAt` is not a timestamp of the form
+-- above. JSON null decodes to a light userdata, never nil, so the entry read
+-- tests the type.
 local function usage_window(seen, name)
   local window = seen[name]
   if window == nil or type(window) == "userdata" then
@@ -86,10 +88,16 @@ local function usage_window(seen, name)
   if type(window.percent) ~= "number" or window.percent < 0 then
     error("opencode quota: the " .. name .. " window holds no percent used", 0)
   end
+  local window_ms = {
+    rolling = 5 * 60 * 60 * 1000,
+    weekly = 7 * 24 * 60 * 60 * 1000,
+    monthly = 30 * 24 * 60 * 60 * 1000,
+  }
   return {
     name = name,
     used_percent = window.percent,
     resets_at = resets_at_epoch(window.resetsAt, name),
+    window_ms = window_ms[name],
   }
 end
 
