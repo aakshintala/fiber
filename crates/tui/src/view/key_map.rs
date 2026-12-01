@@ -88,7 +88,7 @@ fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
 /// The search line: what it matches, the prompt, the typed query and its
 /// cursor after it.
 fn search_row(query: &str) -> Row {
-    let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+    let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
     Row {
         spans: vec![
             Span::styled(
@@ -97,7 +97,7 @@ fn search_row(query: &str) -> Row {
             ),
             Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::DIM)),
             Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled("█".to_owned(), style),
+            Span::styled(symbol, style),
         ],
         right: Vec::new(),
         targets: Vec::new(),
