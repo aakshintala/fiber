@@ -176,5 +176,3 @@ crates/hub/src/start.rs	fiber-5140	plan	2026-12-01T00:15:59Z	Amoghs-MacBook-Pro:
 crates/hub/src/start_tests.rs	fiber-5140	plan	2026-12-01T00:15:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5140-drop-test-wrappers	
 crates/contract/src/session_process.rs	fiber-5181	plan	2026-12-01T00:16:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/contract/src/session_process_tests.rs	fiber-5181	plan	2026-12-01T00:16:46Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/provider/src/error_tests.rs	fiber-5137	plan	2026-12-01T00:17:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-xtask/src/select/compiled_in.rs	fiber-5137	plan	2026-12-01T00:17:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
