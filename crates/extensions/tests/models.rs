@@ -512,13 +512,13 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
         })],
     );
     install(&setup.home(), &package, "0.1.0").unwrap();
-    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
-    assert_eq!(providers.get("fake").unwrap().models.len(), 1);
     config::write_models_dev(
         &setup.home(),
         br#"{"fake":{"m":{"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
     )
     .unwrap();
+    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
+    assert_eq!(providers.get("fake").unwrap().models.len(), 1);
     let applied = extensions::models_dev::apply(
         &setup.home(),
         true,
@@ -646,14 +646,14 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     data["models_dev"] = json!({"source":"acme"});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    let config = config(&setup, &[]);
+    let config = config(&setup, &["model_lists.models_dev=true"]);
     let now = fakes::clock::FakeClock::new().wall();
-    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
     config::write_models_dev(
         &setup.home(),
         br#"{"acme":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}"#,
     )
     .unwrap();
+    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
 
     let result = extensions::models_dev::apply(
         &setup.home(),
@@ -695,11 +695,16 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     }
 
     config::write_models_dev(&setup.home(), b"{").unwrap();
-    let invalid = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
+    let mut invalid_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
+    let invalid =
+        extensions::models_dev::apply(&setup.home(), true, None, now, &mut invalid_providers);
     assert!(invalid.deprecated.is_empty());
 
+    let file = config::models_dev_cache_file(&setup.home()).unwrap();
     std::fs::remove_file(file).unwrap();
-    let missing = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
+    let mut missing_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
+    let missing =
+        extensions::models_dev::apply(&setup.home(), true, None, now, &mut missing_providers);
     assert!(missing.deprecated.is_empty());
 }
 
