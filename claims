@@ -507,7 +507,6 @@ docs/workflow.md:90-90	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus
 scripts/check:49-50	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
 scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
 scripts/test-script-selftests:8-9	fiber-5220	plan	2026-12-01T09:07:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5220	
-crates/doors/src/signals.rs::query_with_parent	fiber-5222	plan	2026-12-01T09:17:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/extensions/src/update.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/update_tests.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/src/lib.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -555,11 +554,6 @@ crates/jobs/src/delegate/group.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-Ma
 crates/jobs/src/delegate/group_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/open.rs	fiber-5228	plan	2026-12-01T10:36:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/open_tests.rs	fiber-5228	plan	2026-12-01T10:36:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/doors/src/signals.rs:191-192	fiber-5222	plan	2026-12-01T10:37:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5222-lost-wakeup	
-crates/doors/src/signals.rs:234-235	fiber-5222	plan	2026-12-01T10:37:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5222-lost-wakeup	
-crates/doors/src/signals.rs:239-240	fiber-5222	plan	2026-12-01T10:37:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5222-lost-wakeup	
-crates/doors/src/signals.rs:243-243	fiber-5222	plan	2026-12-01T10:37:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5222-lost-wakeup	
-crates/doors/src/signals_tests.rs:659-660	fiber-5222	plan	2026-12-01T10:37:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5222-lost-wakeup	
 crates/cli/src/update.rs:11-12	fiber-5178	plan	2026-12-01T10:39:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
 crates/cli/src/update.rs:182-182	fiber-5178	plan	2026-12-01T10:39:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
 crates/cli/src/update_tests.rs:115-117	fiber-5178	plan	2026-12-01T10:39:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
