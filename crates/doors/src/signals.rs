@@ -189,6 +189,17 @@ struct PendingReply {
     wake: Arc<support::clock::Parker>,
 }
 
+#[cfg(test)]
+type QueryEmptyReceivePause = (mpsc::Sender<()>, mpsc::Receiver<()>);
+
+// A race test pauses here to force a reply between the empty receive and park.
+#[cfg(test)]
+thread_local! {
+    static QUERY_EMPTY_RECEIVE_PAUSE: std::cell::RefCell<Option<QueryEmptyReceivePause>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
 impl LifelineQuery {
     /// Queries the keeper and returns its pid only for a complete valid reply.
     pub fn query(&self) -> Option<u32> {
@@ -237,6 +248,13 @@ impl LifelineQuery {
                 Err(mpsc::TryRecvError::Disconnected) => break None,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
+            #[cfg(test)]
+            QUERY_EMPTY_RECEIVE_PAUSE.with(|pause| {
+                if let Some((entered, release)) = pause.borrow_mut().take() {
+                    let _sent = entered.send(());
+                    let _released = release.recv();
+                }
+            });
             if self.clock.now() >= until {
                 break None;
             }
