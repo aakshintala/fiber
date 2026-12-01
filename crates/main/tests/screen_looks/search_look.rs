@@ -68,41 +68,24 @@ fn turned(setup: &Setup, prompt: &str) -> Run {
     run
 }
 
-/// Whether the raw output holds a reverse-video SGR parameter: an SGR
-/// sequence (`ESC [`, only digits and `;`, then `m`) with a `7` among
-/// its parameters. Cursor moves such as `ESC [7;62H` are not SGR and
-/// never match: their final byte is not `m`.
-fn has_reverse(output: &[u8]) -> bool {
-    let mut rest = output;
-    while let Some(start) = rest.iter().position(|byte| *byte == 0x1b) {
-        rest = &rest[start..];
-        if rest.len() < 3 || rest[1] != b'[' {
-            rest = &rest[1..];
-            continue;
+/// The reversed cells on a settled screen, as (column, row).
+fn assert_only_cursor_is_reversed(grid: &Grid) {
+    let (cursor_y, cursor_x) = grid.cursor;
+    let (cols, rows) = grid.size();
+    let mut reversed = Vec::new();
+    for y in 0..rows {
+        for x in 0..cols {
+            // settled: callers pass a grid returned by a screen wait.
+            if grid.cell(x, y).inverse {
+                reversed.push((x, y));
+            }
         }
-        let Some(end) = rest.iter().position(|byte| *byte == b'm') else {
-            break;
-        };
-        let params = &rest[2..end];
-        // Anything but digits and `;` is another sequence (a cursor
-        // move, say): step one byte on, so a real SGR later on the same
-        // stretch is still seen.
-        if !params
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || *byte == b';')
-        {
-            rest = &rest[1..];
-            continue;
-        }
-        if params
-            .split(|byte| *byte == b';')
-            .any(|param| param == b"7")
-        {
-            return true;
-        }
-        rest = &rest[end + 1..];
     }
-    false
+    assert_eq!(
+        reversed,
+        [(cursor_x, cursor_y)],
+        "only the caret cell is reversed"
+    );
 }
 
 /// The first row containing `needle`, or a panic naming it.
@@ -404,8 +387,8 @@ fn the_search_bar_matches_the_doc() {
     }
     assert!(plain > 0, "a match is marked");
     assert!(current > 0, "the current match is brighter");
-    // No cell takes the reverse attribute.
-    assert!(!has_reverse(&run.output()), "no cell is reversed");
+    // No match takes the reverse attribute; only the caret cell is reversed.
+    assert_only_cursor_is_reversed(&grid);
 }
 
 #[test]
@@ -416,7 +399,6 @@ fn a_drag_selects_and_copies() {
     let y = row_with(&grid, "drag across");
     let from = col_at(&grid, y, "across");
     let to = from + 5;
-    let before = run.output().len();
     run.mouse_where(
         "the drag across the reply row",
         |grid| grid.text_at("across"),
@@ -440,7 +422,7 @@ fn a_drag_selects_and_copies() {
             "the dragged cell ({x}, {y}) is selected"
         );
     }
-    assert!(!has_reverse(&run.output()[before..]), "no cell is reversed");
+    assert_only_cursor_is_reversed(&grid);
     // On release "Copied" shows in `info` at the top-right, row 0 with
     // the bar closed.
     let copied = row_with(&grid, "Copied");

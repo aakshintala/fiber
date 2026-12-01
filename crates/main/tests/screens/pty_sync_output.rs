@@ -135,7 +135,8 @@ fn every_frame_is_wrapped_in_synchronized_output() {
     });
     assert_eq!(grid.cursor, (5, 4));
     // settled: `grid` is the grid the redrawn-grid wait above returned.
-    let cursor = grid.cell(2, 5);
+    let (cy, cx) = grid.cursor;
+    let cursor = grid.cell(cx, cy);
     assert_eq!(cursor.symbol, " ");
     assert!(cursor.inverse);
     // The hub `fiber` started is up before the quit, so `wait` sees it
