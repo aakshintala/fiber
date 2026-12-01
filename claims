@@ -671,3 +671,5 @@ crates/extensions/tests/models.rs:319-320	fiber-5179	plan	2026-12-01T12:33:05Z	A
 docs/model-routing.md:942-944	fiber-5179	plan	2026-12-01T12:33:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5179	
 providers/muse/providers/muse.lua:22-22	fiber-5179	plan	2026-12-01T12:33:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5179	
 providers/muse/tests/models-listed.json:29-32	fiber-5179	plan	2026-12-01T12:33:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5179	
+crates/main/tests/hub_daemon/keeper.rs	fiber-5155	plan	2026-12-01T12:33:48Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/delegation/delegates.rs	fiber-5155	plan	2026-12-01T12:33:48Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
