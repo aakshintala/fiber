@@ -427,3 +427,6 @@ docs/tui.md:1876-1877	fiber-5111	plan	2026-12-01T04:34:30Z	roundhouse-7010-plus-
 providers/muse/tests/models-listed.json	fiber-5179	plan	2026-12-01T04:37:24Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/extensions/tests/models.rs	fiber-5179	plan	2026-12-01T04:40:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 docs/testing/fakes.md	fiber-5179	plan	2026-12-01T04:40:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+.github/workflows/ci.yml	fiber-5196	plan	2026-12-01T04:43:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/tests/cli.rs	fiber-5196	plan	2026-12-01T04:43:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/src/ci_needs_tests.rs	fiber-5196	plan	2026-12-01T04:43:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
