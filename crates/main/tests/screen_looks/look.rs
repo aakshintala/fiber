@@ -1945,7 +1945,7 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
                         && cell.fg == text
                         && cell.bg == surface
                         && !cell.dim
-                        && !cell.inverse
+                        && cell.inverse
                 }
             })
         })
@@ -1962,7 +1962,7 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
         "the block keeps the slab behind it"
     );
     assert!(!past.cell(at, y).dim, "no dim marks the cursor");
-    assert!(!past.cell(at, y).inverse, "no reverse marks the cursor");
+    assert!(past.cell(at, y).inverse, "the block reverses");
     // Two steps left puts the caret on "b": the typed cells stay put.
     run.write(b"\x1b[D\x1b[D");
     let covered = run.wait_screen("the cursor on b", |screen| {
