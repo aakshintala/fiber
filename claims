@@ -183,12 +183,6 @@ crates/tui/src/snapshots/tui__view__tests__key_map_80x24.snap	fiber-5183	plan	20
 crates/tui/src/view/snapshots/tui__view__key_map__tests__key_map_80x24.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/view/snapshots/tui__view__key_map__tests__key_map_160x48.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/view/snapshots/tui__view__key_map__tests__key_map_100x40_scrolled.snap	fiber-5183	plan	2026-12-01T00:35:29Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/bench/examples/bench/home.rs:10-11	fiber-5171	plan	2026-12-01T00:40:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
-crates/bench/examples/bench/home.rs:109-110	fiber-5171	plan	2026-12-01T00:40:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
-crates/bench/examples/bench/home.rs:112-113	fiber-5171	plan	2026-12-01T00:40:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
-crates/bench/examples/bench/home_tests.rs:1-2	fiber-5171	plan	2026-12-01T00:40:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
-crates/bench/examples/bench/home_tests.rs:4-4	fiber-5171	plan	2026-12-01T00:40:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
-crates/bench/examples/bench/home_tests.rs:6-6	fiber-5171	plan	2026-12-01T00:40:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
 crates/jobs/src/delegate/fork_tests.rs	fiber-5144	grant	2026-12-01T00:41:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 crates/jobs/src/delegate/run_tests.rs	fiber-5144	grant	2026-12-01T00:41:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 crates/jobs/src/timing_tests.rs	fiber-5144	grant	2026-12-01T00:41:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
@@ -261,8 +255,14 @@ xtask/tests/models_dev.rs:359-359	fiber-5136	plan	2026-12-01T00:56:25Z	Amoghs-Ma
 xtask/tests/models_dev.rs:371-394	fiber-5136	plan	2026-12-01T00:56:25Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5136-drop-models-corrections	
 crates/main/src/session_command.rs	fiber-5147	grant	2026-12-01T01:12:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
 crates/main/src/session_command_tests.rs	fiber-5147	grant	2026-12-01T01:12:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5147-merge-assemble-session	
-xtask/src/rules.rs	fiber-5171	plan	2026-12-01T01:14:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5184
 crates/hub/src/timing_tests.rs	fiber-5140	plan	2026-12-01T01:15:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/first_tests.rs	fiber-5140	plan	2026-12-01T01:15:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/permissions.md	fiber-5181	plan	2026-12-01T01:18:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5201
 crates/tui/src/view/cursor.rs	fiber-5186	plan	2026-12-01T01:20:30Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/bench/examples/bench/home.rs:10-11	fiber-5171	plan	2026-12-01T01:23:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
+crates/bench/examples/bench/home.rs:109-110	fiber-5171	plan	2026-12-01T01:23:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
+crates/bench/examples/bench/home.rs:112-113	fiber-5171	plan	2026-12-01T01:23:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
+crates/bench/examples/bench/home_tests.rs:1-2	fiber-5171	plan	2026-12-01T01:23:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
+crates/bench/examples/bench/home_tests.rs:4-4	fiber-5171	plan	2026-12-01T01:23:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
+crates/bench/examples/bench/home_tests.rs:6-6	fiber-5171	plan	2026-12-01T01:23:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
+xtask/src/rules.rs:102-103	fiber-5171	plan	2026-12-01T01:23:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5171-bench-offline-catalogue	
