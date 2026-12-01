@@ -32,6 +32,97 @@ fn git_reader_finds_plain_repository() {
     assert_eq!(common_dir_above(&repo.join("nested")), Some(expected));
 }
 
+/// The bounded pointer accepts 511 and 512 bytes, and declines at 513.
+#[test]
+fn git_pointer_bound_includes_exactly_512_bytes() {
+    use std::os::unix::fs::symlink;
+
+    let source = fakes::git::repo("support-git-pointer-bound");
+    let real_git = source.path().join(".git");
+    let storage = source.path().join("storage/.git/real");
+    std::fs::create_dir_all(storage.parent().unwrap()).unwrap();
+    std::fs::rename(&real_git, &storage).unwrap();
+    let expected = std::fs::canonicalize(storage).unwrap();
+    for (pointer_len, should_read) in [(511, true), (512, true), (513, false)] {
+        let fixture = source.path().join(format!("fixture-{pointer_len}"));
+        let target_len = pointer_len - "gitdir: ".len();
+        let first = "a".repeat(200);
+        let second = "b".repeat(200);
+        let third = "c".repeat(target_len - first.len() - second.len() - 2);
+        let target = format!("{first}/{second}/{third}");
+        assert_eq!(target.len(), target_len);
+        let target_path = fixture.join(&target);
+        std::fs::create_dir_all(target_path.parent().unwrap()).unwrap();
+        symlink(&expected, &target_path).unwrap();
+        std::fs::write(fixture.join(".git"), format!("gitdir: {target}")).unwrap();
+        assert_eq!(
+            read_gitdir_pointer(&fixture),
+            should_read.then(|| expected.clone())
+        );
+    }
+}
+
+/// A gitdir without `commondir` is its own common directory.
+#[test]
+fn git_reader_uses_gitdir_when_commondir_is_missing() {
+    let source = fakes::git::repo("support-git-reader-no-commondir");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(gitdir.parent().unwrap()).unwrap();
+    std::fs::rename(source.path().join(".git"), &gitdir).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    assert_eq!(
+        read_gitdir_pointer(&fixture),
+        Some(std::fs::canonicalize(gitdir).unwrap())
+    );
+}
+
+/// A worktree pointer resolves through `commondir` to the main repository.
+#[test]
+fn git_reader_resolves_a_worktrees_commondir() {
+    let repo = fakes::git::repo("support-git-reader-worktree");
+    let linked = repo.path().join("linked");
+    fakes::git::git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        read_gitdir_pointer(&linked),
+        Some(std::fs::canonicalize(repo.path().join(".git")).unwrap())
+    );
+}
+
+/// A symlinked `.git` pointer and a pointer whose target escapes `.git` decline.
+#[test]
+fn git_reader_declines_symlinks_and_pointer_escapes() {
+    use std::os::unix::fs::symlink;
+
+    let repo = fakes::git::repo("support-git-reader-unsafe");
+    let escaped = repo.path().join("not-dot-git");
+    std::fs::create_dir_all(&escaped).unwrap();
+    let fixture = repo.path().join("fixture");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::write(
+        fixture.join(".git"),
+        format!("gitdir: {}", escaped.display()),
+    )
+    .unwrap();
+    assert_eq!(read_gitdir_pointer(&fixture), None);
+
+    let symlinked = repo.path().join("symlinked");
+    std::fs::create_dir_all(&symlinked).unwrap();
+    symlink(repo.path().join(".git"), symlinked.join(".git")).unwrap();
+    assert_eq!(read_gitdir_pointer(&symlinked), None);
+}
+
 /// The scrubbed pairs, pins and removals each builder carries.
 #[test]
 fn builders_carry_the_scrubbed_environment() {

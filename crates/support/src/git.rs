@@ -18,10 +18,8 @@ pub fn read_gitdir_pointer(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     if meta.is_dir() {
-        if is_bare(dir) {
-            return None;
-        }
-        return git.canonicalize().ok().filter(|path| path.is_dir());
+        let common = git.canonicalize().ok()?;
+        return is_gitdir(&common).then_some(common);
     }
     if !meta.is_file() {
         return None;
@@ -39,15 +37,20 @@ pub fn read_gitdir_pointer(dir: &Path) -> Option<PathBuf> {
             }
             let target = parse_pointer(&read_pointer(&commondir)?, "")?;
             let common = gitdir.join(target).canonicalize().ok()?;
-            (common.is_dir() && under_dot_git(&common)).then_some(common)
+            (is_gitdir(&common) && under_dot_git(&common)).then_some(common)
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(gitdir),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            is_gitdir(&gitdir).then_some(gitdir)
+        }
         Err(_) => None,
     }
 }
 
 /// Find the nearest verified `.git` directory at or above `start`.
 pub fn common_dir_above(start: &Path) -> Option<PathBuf> {
+    if !std::fs::metadata(start).ok()?.is_dir() {
+        return None;
+    }
     let mut current = start.to_path_buf();
     loop {
         match std::fs::symlink_metadata(current.join(".git")) {
@@ -95,6 +98,12 @@ pub fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     file.take(bound as u64 + 1).read_to_end(&mut bytes).ok()?;
     Some(bytes)
+}
+
+fn is_gitdir(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir.join("HEAD")).is_ok_and(|meta| meta.is_file())
+        && std::fs::symlink_metadata(dir.join("objects")).is_ok_and(|meta| meta.is_dir())
+        && std::fs::symlink_metadata(dir.join("refs")).is_ok_and(|meta| meta.is_dir())
 }
 
 /// Whether a directory carries the markers of a bare repository.
