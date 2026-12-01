@@ -205,7 +205,7 @@ impl ProtectedPaths {
         home: &Path,
         workspace: &Path,
     ) -> Result<(Arc<Self>, Option<Report>), ProtectedPathsOpenError> {
-        if home.join("projects").is_dir() {
+        if config::has_project_state(home) {
             Self::open(home, workspace)
         } else {
             Self::deferred(home, workspace).map(|handle| (handle, None))
@@ -773,6 +773,19 @@ fn sorted(values: &[u64]) -> Vec<u64> {
 #[cfg(test)]
 mod deferred_tests {
     use super::*;
+
+    #[test]
+    fn open_or_defer_uses_existing_project_state() {
+        let temp = fakes::TempDir::new("fiber-protected-existing-project-state");
+        let home = temp.path().join("home");
+        std::fs::create_dir_all(home.join("projects")).expect("project state directory created");
+        let workspace = temp.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace created");
+
+        let (handle, _) =
+            ProtectedPaths::open_or_defer(&home, &workspace).expect("existing project state opens");
+        assert!(!handle.deferred_identity);
+    }
 
     #[test]
     fn deferred_rejects_a_home_that_is_a_file() {
