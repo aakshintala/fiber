@@ -372,25 +372,26 @@ impl Setup {
         }
     }
 
-    /// The installed extension files, the docs, and the commit journal:
+    /// Every installed extension and docs file, and the commit journal:
     /// what a failure before the first rename must leave alone.
     fn installed_state(&self) -> (Vec<(PathBuf, Vec<u8>)>, bool, bool) {
         let mut files = Vec::new();
-        let root = self.home().join("extensions");
-        if root.exists() {
-            let mut stack = vec![root];
-            while let Some(dir) = stack.pop() {
-                for entry in fs::read_dir(&dir).unwrap() {
-                    let path = entry.unwrap().path();
-                    if path.is_dir() {
-                        stack.push(path);
-                    } else {
-                        files.push((path.clone(), fs::read(&path).unwrap()));
+        for root in [self.home().join("extensions"), self.home().join("docs")] {
+            if root.exists() {
+                let mut stack = vec![root];
+                while let Some(dir) = stack.pop() {
+                    for entry in fs::read_dir(&dir).unwrap() {
+                        let path = entry.unwrap().path();
+                        if path.is_dir() {
+                            stack.push(path);
+                        } else {
+                            files.push((path.clone(), fs::read(&path).unwrap()));
+                        }
                     }
                 }
             }
-            files.sort();
         }
+        files.sort();
         let docs = self.home().join("docs").exists();
         let journal = self.home().join("extensions/.commit").exists();
         (files, docs, journal)
@@ -1065,6 +1066,8 @@ fn a_binary_archive_without_fiber_errors_before_any_rename() {
     setup.member("github.com/acme/widget", "1.0.0");
     setup.install("github.com/acme/widget");
     setup.tag_release();
+    fs::create_dir_all(setup.home().join("docs")).unwrap();
+    fs::write(setup.home().join("docs/README.md"), b"installed docs").unwrap();
     let before = setup.installed_state();
     let binary = gzip(&archive(&[(
         header("not-fiber", b'0', 6, 0o755, ""),
@@ -1090,6 +1093,46 @@ fn a_binary_archive_without_fiber_errors_before_any_rename() {
         panic!("a binary archive without fiber fails the layout: {err}");
     };
     assert_eq!(archive, &binary_file);
+    assert_eq!(setup.installed_state(), before);
+}
+
+#[test]
+fn a_non_file_keeper_archive_member_errors_before_any_rename() {
+    let mut setup = Setup::new();
+    setup.member("github.com/acme/widget", "1.0.0");
+    setup.install("github.com/acme/widget");
+    setup.tag_release();
+    fs::create_dir_all(setup.home().join("docs")).unwrap();
+    fs::write(setup.home().join("docs/README.md"), b"installed docs").unwrap();
+    let before = setup.installed_state();
+    let binary = gzip(&archive(&[
+        (header("fiber", b'0', 6, 0o755, ""), b"marker".as_slice()),
+        (header("fiber-keeper", b'5', 0, 0o755, ""), b"".as_slice()),
+    ]));
+    let binary_file = format!("fiber-{TRIPLE}.tar.gz");
+    let server = fakes::ProviderServer::start_routed(
+        [
+            (
+                format!("/download/v{RELEASE}/{binary_file}").as_str(),
+                fakes::Response::status(200, binary.clone()),
+            ),
+            (
+                format!("/download/v{RELEASE}/{binary_file}.sha256").as_str(),
+                fakes::Response::status(200, sha(&binary).into_bytes()),
+            ),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let err = setup.stage_err(&server);
+    let Error::BadArchive { archive, why } = &err else {
+        panic!("a non-file keeper member fails the archive: {err}");
+    };
+    assert_eq!(archive, &binary_file);
+    assert!(
+        why.contains("fiber-keeper"),
+        "the error names the member: {err}"
+    );
     assert_eq!(setup.installed_state(), before);
 }
 
