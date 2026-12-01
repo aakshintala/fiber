@@ -3821,6 +3821,7 @@ const SLOW_MODEL: &str = "AMD EPYC 7763 64-Core Processor";
 const SLOW_ADVISORY_MODEL: &str = "AMD EPYC 9V74 80-Core Processor";
 const UNCLASSIFIED_MODEL: &str = "INTEL(R) XEON(R) PLATINUM 8573C";
 const XEON_6975P_MODEL: &str = "Intel(R) Xeon(R) 6975P-C";
+const XEON_6975P_STORED: usize = 44;
 
 /// Every scalar timing row, by comment lookup prefix and metric id, with
 /// its ruled class ceilings (ms) and fast/slow tolerances (%).
@@ -5717,6 +5718,136 @@ fn a_head_failure_with_a_missing_base_metric_shows_unavailable() {
 // --- #2427 the 9V45 session_list class data pins its own ceiling ---
 const PERFORMANCE_DOC: &str = include_str!("../../docs/performance.md");
 
+#[cfg(target_os = "linux")]
+#[test]
+fn generalized_class_data_matches_old_output_for_offline_fixture() {
+    use std::fs;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "fiber-class-data-{}-{}",
+        std::process::id(),
+        NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&root).expect("create the test's unique scratch directory");
+    let _cleanup = ClassDataScratch(root.clone());
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::create_dir_all(root.join("tmp")).unwrap();
+    fs::write(root.join("docs/performance.md"), PERFORMANCE_DOC).unwrap();
+
+    let fixture = root.join("fixture");
+    fs::create_dir_all(&fixture).unwrap();
+    let assets = [
+        (
+            "listing.json",
+            include_str!("../tests/class_data/class-data-equivalence/listing.json"),
+        ),
+        (
+            "benchmarks-1111111111111111111111111111111111111111/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-1111111111111111111111111111111111111111/head.json"
+            ),
+        ),
+        (
+            "benchmarks-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/head.json"
+            ),
+        ),
+        (
+            "benchmarks-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/head.json"
+            ),
+        ),
+        (
+            "benchmarks-cccccccccccccccccccccccccccccccccccccccc/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-cccccccccccccccccccccccccccccccccccccccc/head.json"
+            ),
+        ),
+    ];
+    for (relative, content) in assets {
+        let path = fixture.join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    let script = include_str!("../../scripts/class-data");
+    let fixture_path = fixture.to_str().unwrap();
+    let temporary_path = root.join("tmp");
+    let cases = [
+        (
+            "fast",
+            "`session_list`, waiting for every running session's status",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/fast-session-list.expected.json"
+            ),
+        ),
+        (
+            "fast",
+            "Listing 1,000 sessions in one project, warm cache",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/fast-sessions-list.expected.json"
+            ),
+        ),
+        (
+            "slow",
+            "`session_list`, waiting for every running session's status",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/slow-session-list.expected.json"
+            ),
+        ),
+        (
+            "slow",
+            "Listing 1,000 sessions in one project, warm cache",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/slow-sessions-list.expected.json"
+            ),
+        ),
+    ];
+    for (class, row, expected) in cases {
+        let output = Command::new("timeout")
+            .args([
+                "30s",
+                "bash",
+                "-c",
+                script,
+                "class-data",
+                class,
+                row,
+                "none",
+                fixture_path,
+            ])
+            .current_dir(&root)
+            .env("TMPDIR", &temporary_path)
+            .output()
+            .expect("run the generalized class-data script");
+        assert!(
+            output.status.success(),
+            "class-data {class} {row}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            expected.as_bytes(),
+            "class-data {class} {row} differs from the old script's pinned fixture output"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct ClassDataScratch(std::path::PathBuf);
+
+#[cfg(target_os = "linux")]
+impl Drop for ClassDataScratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).expect("remove the test's own scratch directory");
+    }
+}
+
 /// A gated row's fast ceiling (ms) and fast tolerance (%) in
 /// `docs/performance.md`: the row whose text starts with `prefix`.
 fn doc_gate(prefix: &str) -> (f64, f64) {
@@ -5821,6 +5952,12 @@ fn session_list_ceiling_covers_every_stored_sample_and_tolerance_the_medians() {
 const SESSIONS_LIST_FAST_DATA: &str = include_str!("../tests/class_data/9v45-sessions-list.json");
 /// Every stored slow-class file's listing samples, with the head's cpu per file.
 const SESSIONS_LIST_SLOW_DATA: &str = include_str!("../tests/class_data/slow-sessions-list.json");
+/// The new model's generated session-list samples.
+const SESSIONS_LIST_6975P_SESSION_DATA: &str =
+    include_str!("../tests/class_data/6975p-session-list.json");
+/// The new model's generated listing samples.
+const SESSIONS_LIST_6975P_LISTING_DATA: &str =
+    include_str!("../tests/class_data/6975p-sessions-list.json");
 
 /// The slow-listing pin: the ceiling covers every slow-file sample, while the
 /// tolerance uses only the 7763-cpu medians, so the advisory 9V74 never widens
@@ -5898,6 +6035,57 @@ fn listing_cells_cover_every_stored_sample_and_tolerance_the_medians() {
         true,
     );
     pinned_slow_listing_gate(SESSIONS_LIST_SLOW_DATA, "| Listing 1,000 sessions");
+}
+
+fn pin_6975p_samples(data: &str, budget: &str, expected_slow_ceiling: f64) {
+    let files: Vec<Value> = serde_json::from_str(data).unwrap();
+    assert_eq!(files.len(), XEON_6975P_STORED);
+    let samples: Vec<f64> = files
+        .iter()
+        .flat_map(|file| {
+            assert_eq!(
+                file["cpu"].as_str().unwrap_or("").to_ascii_lowercase(),
+                XEON_6975P_MODEL.to_ascii_lowercase()
+            );
+            file["samples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|sample| sample.as_f64().unwrap())
+        })
+        .collect();
+    assert!(
+        samples
+            .iter()
+            .all(|sample| sample.is_finite() && *sample >= 0.0),
+        "6975P-C samples must be finite and non-negative"
+    );
+    let max_sample = samples.iter().copied().fold(0.0, f64::max);
+    let line = PERFORMANCE_DOC
+        .lines()
+        .find(|line| line.starts_with(budget))
+        .unwrap_or_else(|| panic!("no performance row starting with {budget:?}"));
+    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    let slow_ceiling: f64 = cells[7].split_whitespace().next().unwrap().parse().unwrap();
+    assert_eq!(slow_ceiling, expected_slow_ceiling, "{budget}");
+    assert!(
+        slow_ceiling >= max_sample,
+        "6975P-C {budget} sample {max_sample} exceeds slow ceiling {slow_ceiling}"
+    );
+}
+
+#[test]
+fn xeon_6975p_samples_fit_existing_slow_pins() {
+    pin_6975p_samples(
+        SESSIONS_LIST_6975P_SESSION_DATA,
+        "| `session_list`, waiting for every running",
+        72.0,
+    );
+    pin_6975p_samples(
+        SESSIONS_LIST_6975P_LISTING_DATA,
+        "| Listing 1,000 sessions",
+        109.0,
+    );
 }
 
 // --- #3503 the 1 ms quantum: one tick of runner jitter passes ---
