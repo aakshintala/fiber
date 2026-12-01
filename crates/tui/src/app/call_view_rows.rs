@@ -263,7 +263,7 @@ pub(in crate::app) fn build_frame(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "y copies the whole call".to_owned(),
+        footer: "y copy · ↑↓ scroll · PgUp/PgDn page · Ctrl+F find · Esc close".to_owned(),
     }
 }
 

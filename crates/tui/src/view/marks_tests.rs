@@ -571,7 +571,7 @@ fn the_bar_is_a_forty_column_slab_at_width_100() {
     // cell past its right edge keeps the default background.
     let past = buf.cell((last + 1, y)).expect("the cell past the slab");
     assert_eq!(past.symbol(), " ");
-    assert_eq!(past.bg, ratatui::style::Color::Reset);
+    assert_eq!(past.bg, crate::theme::Role::Background.color());
 }
 
 #[test]
@@ -892,7 +892,7 @@ fn the_bar_hides_while_the_results_are_open() {
         text.lines().next().is_some_and(|row| {
             // Past the grip's column.
             let row: String = row.chars().skip(1).collect();
-            row.starts_with(" Search  ⌕ needle") && row.ends_with("Esc returns")
+            row.starts_with(" Search  ⌕ needle") && !row.contains("Esc")
         }),
         "the results top row draws without the bar over it: {text:?}"
     );

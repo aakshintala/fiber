@@ -10,10 +10,11 @@ use crate::keyset::Keyset;
 use crate::keyset::edit::Refused;
 use crate::rows::Join;
 use crate::stroke::{Code, Mods, Stroke};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
+use crate::swapped::{Chrome, Frame, GUTTER, Ink, List, Span, Spot, rows_height};
 
 /// The browse footer: the screen's fixed controls.
-const BROWSE_FOOTER: &str = "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close";
+const BROWSE_FOOTER: &str =
+    "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete unbind · Esc close";
 
 /// The clash prompt's footer.
 const SWAP_FOOTER: &str = "Enter swap · Esc cancel";
@@ -530,6 +531,20 @@ impl KeysScreen {
         } else if let Mode::Clash { other, stroke, .. } = &self.mode {
             below.push(clash_line(other, stroke));
         }
+        let capture = match &self.mode {
+            Mode::Capture { at, got } => {
+                let description = BINDINGS.get(*at).map_or_else(
+                    || "?".to_owned(),
+                    |binding| {
+                        let variant = Keyset::variant(binding.id, got.len())
+                            .map_or_else(String::new, |name| format!(" ({name})"));
+                        format!("{}{variant}", binding.description)
+                    },
+                );
+                Some(description)
+            }
+            Mode::Browse | Mode::Clash { .. } => None,
+        };
         let mut frame = Frame {
             title: "Keys".to_owned(),
             command: "/keys".to_owned(),
@@ -540,7 +555,11 @@ impl KeysScreen {
             below,
             field: None,
             footer: self.footer(),
-            chrome: None,
+            chrome: capture.map(|description| Chrome {
+                top: Vec::new(),
+                draft: None,
+                footer: capture_footer(&description),
+            }),
         };
         let shown = rows_height(&frame, height);
         frame.list = place(self.selected, self.top, &grown, shown);
@@ -565,6 +584,22 @@ impl KeysScreen {
             Mode::Clash { .. } => SWAP_FOOTER.to_owned(),
         }
     }
+}
+
+/// Capture prompt prose is already muted, so the shared frame renderer
+/// does not mistake its first words for a key label.
+fn capture_footer(description: &str) -> Vec<Span> {
+    vec![
+        (
+            format!("Press the key for {description} · "),
+            Ink::Muted.style(),
+        ),
+        (
+            "Esc".to_owned(),
+            ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::BOLD),
+        ),
+        (" cancel".to_owned(), Ink::Muted.style()),
+    ]
 }
 
 /// The keys, id and description widths sharing `width`: the natural

@@ -397,7 +397,7 @@ fn running_delegate_header_with_held_status() {
     open_item(&mut app);
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows[0].contains("Delegate  ◆ review the parser"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(!rows[0].contains("Esc"));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ◆ review the parser"));
     assert!(rows[2].contains("harness fiber"));
@@ -577,34 +577,23 @@ fn breadcrumb_names_the_session() {
 }
 
 #[test]
-fn a_click_anywhere_on_the_top_row_closes_the_view() {
+fn the_footer_label_closes_the_item_view() {
     let mut app = home(80, 24);
     opened(&mut app);
     start_delegate(&mut app, 0);
     open_item(&mut app);
-    let area = Rect::new(3, 2, 80, 5);
-    let mut buf = Buffer::empty(area);
-    let mut targets = Vec::new();
-    super::draw_header(&app, area, &mut buf, &mut targets);
-    let close: Vec<_> = targets
+    let (rows, targets) = rendered(&app, 80, 24);
+    let close = targets
         .iter()
-        .filter(|target| target.id == TargetId::Item(Spot::Close))
-        .collect();
-    assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(3, 2, 80, 1));
-    assert!(
-        !crate::view::text(&buf)
-            .lines()
-            .next()
-            .unwrap()
-            .contains('✕')
+        .find(|target| target.id == TargetId::Item(Spot::Close))
+        .expect("the Esc close footer target");
+    assert!(close.rect.y > 0, "{close:?}");
+    assert!(rows[0].contains("Delegate"), "{:?}", rows[0]);
+    assert!(!rows[0].contains("Esc"), "{:?}", rows[0]);
+    assert_eq!(
+        crate::mouse::hit(&targets, close.rect.x, close.rect.y),
+        Some(TargetId::Item(Spot::Close))
     );
-    for x in area.left()..area.right() {
-        assert_eq!(
-            crate::mouse::hit(&targets, x, area.y),
-            Some(TargetId::Item(Spot::Close))
-        );
-    }
     let stop = targets
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Stop))
@@ -845,13 +834,13 @@ fn a_drag_selection_starts_at_the_transcript_first_row() {
     let header = u16::try_from(crate::view::item::ITEM_HEADER_ROWS).unwrap_or(u16::MAX);
     assert_eq!(app.conversation_area().y, body_y.saturating_add(header));
     assert!(!app.conversation_covered());
-    // The view bottom-aligns a short transcript: the press goes on its
-    // last drawn row, the drag to the area's top clamps to its first.
+    // The footer takes the last conversation row; the press goes on the
+    // transcript's last drawn row, then the drag clamps to its first.
     let area = app.conversation_area();
     let press = Mouse {
         kind: MouseKind::Press(Button::Left),
         col: area.x,
-        row: area.bottom().saturating_sub(1),
+        row: area.bottom().saturating_sub(2),
     };
     assert_eq!(app.on_select(&press, &targets), crate::app::Effect::None);
     let drag = Mouse {
@@ -923,7 +912,7 @@ fn the_transcript_keeps_the_gutter() {
     assert_ne!(tint, Color::Reset);
     assert_eq!(
         buf.cell((layout.column().x, y)).map(|cell| cell.bg),
-        Some(Color::Reset)
+        Some(crate::theme::Role::Background.color())
     );
     assert_eq!(
         buf.cell((layout.column().x.saturating_add(1), y))
@@ -1006,7 +995,7 @@ fn header_draws_each_row_only_with_room_for_it() {
                 .iter()
                 .filter(|target| target.id == TargetId::Item(Spot::Close))
                 .count(),
-            1,
+            0,
             "height {height}"
         );
     }
@@ -1203,7 +1192,7 @@ fn job_header_draws_the_status_and_live_screen_line() {
     open_job(&mut app, "j_2");
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows[0].contains("Job  ◆ build the workspace"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(!rows[0].contains("Esc"));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ▸ build the workspace"));
     assert!(rows[2].contains("job j_2 · build the workspace · running 11s"));

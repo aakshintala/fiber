@@ -59,6 +59,42 @@ fn rows(buf: &Buffer) -> Vec<String> {
 }
 
 #[test]
+fn the_overlay_keeps_the_shared_background_outside_its_surface_in_both_themes() {
+    for setting in [
+        crate::look::ThemeSetting::Dark,
+        crate::look::ThemeSetting::Light,
+    ] {
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        buf.set_style(
+            area,
+            ratatui::style::Style::new().bg(Role::Background.color()),
+        );
+        let slab = draw(&mut buf, area, &overlay(), Place::Centre, &mut Vec::new());
+        let (look, notice) = crate::look::Look::new(setting.clone(), &|name| {
+            (name == "COLORTERM").then(|| "truecolor".to_owned())
+        });
+        assert_eq!(notice, None);
+        look.paint(&mut buf);
+        let mut expected = Buffer::empty(Rect::new(0, 0, 1, 1));
+        expected[(0, 0)].set_bg(Role::Background.color());
+        look.paint(&mut expected);
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                if slab.contains(Position::new(x, y)) {
+                    continue;
+                }
+                assert_eq!(
+                    buf[(x, y)].bg,
+                    expected[(0, 0)].bg,
+                    "{setting:?} at {x},{y}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn edges_pad_title_body_and_footer() {
     let area = Rect::new(0, 0, 80, 24);
     let (buf, slab, _) = drawn(&overlay(), area, Place::Centre);

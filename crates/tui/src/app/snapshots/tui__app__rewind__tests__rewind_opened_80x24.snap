@@ -2,7 +2,7 @@
 source: crates/tui/src/app/rewind_tests.rs
 expression: shot(&app)
 ---
- Rewind  /rewind                                                     Esc returns
+ Rewind  /rewind
 before: first
   start of turn
   after input
@@ -25,4 +25,4 @@ Files written since the point: /w/a.rs
 Calls that may have changed files: shell
 None of it is undone.
 Jobs that stop: task one, delegate work
-↑↓ move · Enter open/send · Esc close
+↑↓/PgUp/PgDn scroll · Enter/Space open or send · Esc close

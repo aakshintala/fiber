@@ -75,7 +75,7 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
             .into_iter()
             .collect(),
         field: None,
-        footer: String::new(),
+        footer: "↑↓/PgUp/PgDn move · Enter/Space open · Esc close".to_owned(),
     }
 }
 
@@ -247,7 +247,7 @@ fn frame(
         gutter_mark: ratatui::style::Style::default(),
         below: none.then(|| empty.to_owned()).into_iter().collect(),
         field: None,
-        footer: String::new(),
+        footer: "↑↓/PgUp/PgDn move · Enter/Space open · Esc close".to_owned(),
     }
 }
 

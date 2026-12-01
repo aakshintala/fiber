@@ -1118,7 +1118,7 @@ fn the_view_opens_on_appearance_with_the_autosave_line_and_tab_bar() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1152,7 +1152,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
     expect(
         &screen(&tab(&fake, SettingsTab::Appearance)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1181,7 +1181,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
     expect(
         &screen(&tab(&fake, SettingsTab::Notifications)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1210,7 +1210,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
     expect(
         &screen(&tab(&fake, SettingsTab::Models)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1239,7 +1239,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
     expect(
         &screen(&tab(&fake, SettingsTab::Permissions)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1268,7 +1268,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
     expect(
         &screen(&tab(&fake, SettingsTab::Sessions)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1297,7 +1297,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
     expect(
         &screen(&tab(&fake, SettingsTab::Advanced)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1671,7 +1671,7 @@ fn an_empty_tab_says_so_and_takes_no_focus() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1713,7 +1713,7 @@ fn a_failed_read_says_why_and_shows_no_rows() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -2980,7 +2980,7 @@ fn a_list_opens_its_own_page_titled_with_its_label() {
     expect(
         &screen(&settings),
         r#"
-| Sandbox writable paths  /settings                                   Esc returns
+| Sandbox writable paths  /settings
 |› a/b
 |  c/d
 |  + Add
@@ -3019,7 +3019,7 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
     expect(
         &screen(&empty),
         r#"
-| Sandbox writable paths  /settings                                   Esc returns
+| Sandbox writable paths  /settings
 |› + Add
 |
 |
@@ -3052,7 +3052,7 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
     expect(
         &screen(&objects),
         r#"
-| Repository extensions  /settings                                    Esc returns
+| Repository extensions  /settings
 |› ext/a   [x] required
 |  ext/bb  [ ] required
 |  + Add
@@ -3127,7 +3127,7 @@ fn widgets_ctx(fake: &Fake, width: usize, height: usize) -> Ctx<'_> {
 }
 
 #[test]
-fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
+fn panel_cards_checklist_screen_names_esc_back_in_its_footer() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
         "Panel cards",
@@ -3138,13 +3138,12 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
         SettingControl::StringList,
     ));
     let settings = cards_settings(&fake);
-    // The top row is the key's label with `Esc back` at its right, and
-    // the shared `Esc returns` gives way (`docs/tui.md`, "Swapped
-    // views").
+    // The title carries only the label and command; the footer owns the
+    // back action (`docs/tui.md`, "Swapped views").
     expect(
         &drawn(&settings, None, 80, 24),
         r#"
-| Panel cards                                                            Esc back
+| Panel cards  /settings
 |› [x] session
 |  [ ] changed_files
 |  [ ] delegates
@@ -3173,19 +3172,12 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
 }
 
 #[test]
-fn panel_cards_top_row_cuts_the_label_to_leave_room_for_esc_back() {
-    // `Esc back` takes 8 columns plus one space: at width 20 the room is
-    // 19, so a longer label cuts to 10 columns with one pad space before
-    // `Esc back` (`docs/tui.md`, "Swapped views").
+fn panel_cards_top_row_cuts_the_label_to_its_width() {
     assert_eq!(
         super::cards_top_row("abcdefghijklmnopqrstuvwxyz", 20),
-        "abcdefghi… Esc back"
+        "abcdefghijklmnopqr…"
     );
-    // A label that fits keeps the pad space before `Esc back`.
-    assert_eq!(
-        super::cards_top_row("Panel cards", 80),
-        format!("Panel cards{}Esc back", " ".repeat(60))
-    );
+    assert_eq!(super::cards_top_row("Panel cards", 80), "Panel cards");
 }
 
 #[test]
@@ -3214,7 +3206,7 @@ fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
     expect(
         &drawn(&settings, None, 80, 6),
         r#"
-| Panel cards                                                            Esc back
+| Panel cards  /settings
 |  [x] one/tasks
 |  [x] two/list
 |› [ ] quota
@@ -3240,7 +3232,7 @@ fn adding_saves_the_whole_list_once_at_the_layer_the_value_comes_from() {
     expect(
         &screen(&settings),
         r#"
-| Hook order  /settings                                               Esc returns
+| Hook order  /settings
 |  a/b
 |  c/d
 |›
@@ -3422,7 +3414,7 @@ fn a_refused_save_keeps_the_entries_the_focus_and_an_open_field() {
     expect(
         &screen(&settings),
         r#"
-| Hook order  /settings                                               Esc returns
+| Hook order  /settings
 |  a
 |  b
 |› zz
@@ -4175,7 +4167,7 @@ fn the_theme_command_opens_on_auto_dark_light_then_the_theme_files() {
     expect(
         &screen(&settings),
         r#"
-| Settings › tui.theme  /settings                                     Esc returns
+| Settings › tui.theme  /settings
 |› auto
 |  dark
 |  light
@@ -4249,7 +4241,7 @@ fn choosing_a_theme_writes_the_global_tui_theme_queues_it_and_returns_to_the_tab
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -5855,7 +5847,7 @@ fn settings_search_matches_label_and_path_across_tabs() {
     expect(
         &screen(&searched(&fake, "reviewer.model")),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ reviewer.model
@@ -6087,7 +6079,7 @@ fn settings_search_matches_zero_results_says_so_and_takes_no_row() {
     expect(
         &screen(&searched(&fake, "zzz")),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ zzz
@@ -6184,7 +6176,7 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
     expect(
         &drawn(&searched(&fake, "sandbox"), None, 40, 24),
         r#"
-| Settings  /settings         Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ sandbox
@@ -6249,7 +6241,7 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ tui
@@ -6286,7 +6278,7 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced

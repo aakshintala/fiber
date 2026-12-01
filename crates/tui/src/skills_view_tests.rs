@@ -1271,6 +1271,16 @@ fn navigation_keeps_the_selected_row_visible_at_small_heights() {
 }
 
 #[test]
+fn clicking_the_text_pane_esc_footer_returns_to_the_skills_list() {
+    let fake = text_fake("Skill text");
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    skills.key(&Key::Enter, &ctx(&fake));
+    assert_eq!(skills.frame(80, 24).title, "Skill tdd");
+    assert!(matches!(skills.click(Spot::Close, &ctx(&fake)), Act::Stay));
+    assert_eq!(skills.frame(80, 24).title, "Skills");
+}
+
+#[test]
 fn skills_text_80x24() {
     let fake = text_fake("Test first, then write the test.\nA second paragraph.");
     let mut win = repository("tdd");
@@ -1377,7 +1387,7 @@ fn initial_frame_selects_the_first_skill() {
     assert!(head.contains("[on]"), "{head:?}");
     assert_eq!(
         frame.footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
+        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close"
     );
     assert_eq!(frame.below[0], "Checks a diff.");
     // A row with no shadows names none.
@@ -1421,18 +1431,18 @@ fn initial_frame_selects_the_first_skill() {
     let footer = buf_row(&buf, 21, 160);
     assert!(
         footer.contains(
-            "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
+            "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close"
         ),
         "{footer:?}"
     );
-    for x in 0..160 {
-        if buf[(x, 21)].symbol() != " " {
-            assert!(
-                buf[(x, 21)].modifier.contains(Modifier::DIM),
-                "the footer is dim"
-            );
-        }
-    }
+    let description_at = footer.find("move").expect("the move description");
+    let move_column = footer.chars().take(description_at).count();
+    assert!(buf[(0, 21)].modifier.contains(Modifier::BOLD));
+    assert!(
+        buf[(u16::try_from(move_column).expect("footer column"), 21)]
+            .modifier
+            .contains(Modifier::DIM)
+    );
 }
 
 #[test]

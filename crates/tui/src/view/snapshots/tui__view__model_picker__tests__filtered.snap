@@ -2,7 +2,7 @@
 source: crates/tui/src/view/model_picker_tests.rs
 expression: "screen(&app, 160, 48)"
 ---
-                       Models  /model                                                                                  Esc returns
+                       Models  /model
                                   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
                                     › m1█

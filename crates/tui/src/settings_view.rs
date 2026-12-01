@@ -1592,6 +1592,9 @@ impl Settings {
     /// A click: the ✕ closes, a row is focused, and a theme choice is
     /// chosen.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
+        if spot == Spot::Close {
+            return self.key(&Key::Esc, ctx);
+        }
         // A click on a checklist row does what Enter does on it.
         if self.cards.is_some() {
             if let Spot::Row(at) = spot {
@@ -2959,18 +2962,11 @@ fn footer(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
     (plain, spans)
 }
 
-/// The panel-cards checklist's top row, rendered locally: the key's
-/// label with `Esc back` at its right (`docs/tui.md`, "Swapped views",
-/// `/settings`). It is the frame's title, padded to the draw width so
-/// the shared top row draws it whole: with no room left, the shared
-/// row's own `Esc returns` gives way, as it does on a narrow screen.
-/// Every other view keeps the shared row.
+/// The panel-cards checklist's title, cut to its available width. The
+/// shared top row draws the command alongside it; Esc belongs in the
+/// footer (`docs/tui.md`, "Swapped views").
 fn cards_top_row(label: &str, width: usize) -> String {
-    const ESC: &str = "Esc back";
-    let room = width.saturating_sub(1);
-    let label = text::cut(label, room.saturating_sub(ESC.len() + 1), "…");
-    let pad = room.saturating_sub(text::width(&label) + ESC.len());
-    format!("{label}{}Esc back", " ".repeat(pad))
+    text::cut(label, width.saturating_sub(1), "…")
 }
 
 impl Settings {

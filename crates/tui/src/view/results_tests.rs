@@ -27,7 +27,7 @@ fn small_results_areas_draw_only_complete_entries() {
                 .iter()
                 .filter(|target| target.id == crate::mouse::TargetId::CloseOverlay)
                 .count(),
-            usize::from(height > 0)
+            usize::from(height > 1)
         );
         assert_eq!(
             targets
@@ -37,7 +37,7 @@ fn small_results_areas_draw_only_complete_entries() {
             if height >= 7 { 2 } else { 0 }
         );
         assert_eq!(
-            crate::view::text(&buf).contains("Enter jumps to the match"),
+            crate::view::text(&buf).contains("Enter jump · Esc close"),
             height > 1
         );
         assert!(
@@ -170,8 +170,7 @@ fn the_view_matches_the_doc() {
         .lines()
         .map(|row| row.chars().skip(1).collect())
         .collect();
-    assert!(rows[0].starts_with(" Search  ⌕ needle"));
-    assert!(rows[0].ends_with("Esc returns"));
+    assert_eq!(rows[0], " Search  ⌕ needle");
     assert_eq!(rows[1], "1 of 3 · ⌕ needle");
     assert_eq!(rows[2], "");
     assert!(buf[(1, 1)].modifier.contains(Modifier::DIM));
@@ -180,7 +179,7 @@ fn the_view_matches_the_doc() {
         .filter(|target| target.id == crate::mouse::TargetId::CloseOverlay)
         .collect();
     assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(1, 0, 79, 1));
+    assert_eq!(close[0].rect, Rect::new(14, 18, 9, 1));
     for (at, y) in [(0, 3), (1, 6), (2, 9)] {
         let rows: Vec<_> = targets
             .iter()
@@ -197,7 +196,7 @@ fn the_view_matches_the_doc() {
     }
     assert!(buf[(1, 3)].modifier.contains(Modifier::REVERSED));
     assert!(buf[(1, 4)].modifier.contains(Modifier::REVERSED));
-    assert_eq!(rows[18], "Enter jumps to the match");
+    assert_eq!(rows[18], "Enter jump · Esc close");
     assert!(buf[(1, 18)].modifier.contains(Modifier::DIM));
 }
 

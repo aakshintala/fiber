@@ -525,7 +525,10 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
     use crate::swapped::Ink;
     use ratatui::style::{Modifier, Style};
     let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
-    assert_eq!(frame.footer, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter diff · Ctrl+G open editor · Esc close"
+    );
     let chrome = frame.chrome.expect("the list carries styled keys");
     assert!(chrome.top.is_empty());
     assert!(chrome.draft.is_none());
@@ -534,12 +537,18 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
         .iter()
         .map(|(text, _)| text.as_str())
         .collect();
-    assert_eq!(text, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        text,
+        "↑↓/PgUp/PgDn move · Enter diff · Ctrl+G open editor · Esc close"
+    );
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    assert_eq!(chrome.footer[0].1, bold);
-    assert_eq!(chrome.footer[1].1, Ink::Muted.style());
-    assert_eq!(chrome.footer[2].1, bold);
-    assert_eq!(chrome.footer[3].1, Ink::Muted.style());
+    assert_eq!(chrome.footer.len(), 8);
+    for at in [0, 2, 4, 6] {
+        assert_eq!(chrome.footer[at].1, bold);
+    }
+    for at in [1, 3, 5, 7] {
+        assert_eq!(chrome.footer[at].1, Ink::Muted.style());
+    }
 }
 
 #[test]
@@ -1068,7 +1077,10 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     assert_eq!(row(&list, 2), "    M  b.rs  +1 −0");
     assert!(row(&list, 3).chars().all(|cell| cell == '─'));
     assert_eq!(list.below, ["2 files  +5 −2"]);
-    assert_eq!(list.footer, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        list.footer,
+        "↑↓/PgUp/PgDn move · Enter diff · Ctrl+G open editor · Esc close"
+    );
 
     let reading = frame(
         &changes,
@@ -1105,7 +1117,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     assert_eq!(row(&local_diff, 1), "+new");
     assert_eq!(
         local_diff.footer,
-        "↑↓ scroll · Ctrl+G edits · ← files · Esc close"
+        "↑↓/PgUp/PgDn scroll · Ctrl+G edit · ← files · Esc close"
     );
     let remote_diff = frame(
         &changes,
@@ -1119,7 +1131,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     );
     assert_eq!(
         remote_diff.footer,
-        "↑↓ scroll · Ctrl+G edits · ← files · Esc close"
+        "↑↓/PgUp/PgDn scroll · Ctrl+G edit · ← files · Esc close"
     );
     let empty = frame(
         &changes,

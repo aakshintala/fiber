@@ -660,9 +660,8 @@ two-column gutter, as overlay choices do, without the bar.
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
 
-- **Esc** is named once. A swapped view names it in its top row, "Esc
-  returns", or "Esc back" on a sub-page, and its footer leaves it out. An
-  overlay has no top row, so its footer ends "Esc close".
+- **Esc** is named once, as the footer's last entry: "Esc close", or "Esc
+  back" on a sub-page. Clicking that label does the same as pressing Esc.
 - **The main action** on the focused row is Enter, and Space does the same,
   except in an approval and in the hooks install offer
   (`docs/extensions.md`), where Space does nothing. Each takes the keyboard
@@ -670,8 +669,8 @@ design:
   the call or install the extension. Delete removes or resets the row; Backspace is a synonym only where no
   text field is open.
 - **A footer** names every key the view takes, keys bold and words dim,
-  joined by " · ", on the last row. A view that takes only ↑↓ and Esc has
-  no footer.
+  joined by " · ", on the last row. A view whose doc names no footer gets
+  one holding only its Esc action.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
   rules yet. Rules appear when you allow a call always.").
@@ -681,8 +680,10 @@ design:
 
 A view swaps into the conversation area and takes all of it. Esc returns to
 the conversation. Its top row, on the `surface` tint, is the view's name
-bold, its command dim ("  /context"), and "Esc returns" dim, right-aligned;
-a click on it returns too. The mouse wheel over a view moves its visible rows 3 a step and never the conversation under it. The views are:
+bold and its command dim ("  /context"), and nothing else; the footer's Esc
+label is "Esc close" or, on a sub-page, "Esc back". Clicking the footer label
+does the same as Esc. The mouse wheel over a view moves its visible rows 3 a
+step and never the conversation under it. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
   ("main › ◆ review: …"). A status card gives harness, model, calls, elapsed
@@ -1057,9 +1058,9 @@ install still running.
   model's view ──" where it stops and "── the model's view resumes ──" where
   it resumes. A result cut at one end only has the one marker. The view
   scrolls as the conversation does, y copies the whole call, and search
-  ("Search") matches inside the view only. The last row is "y copies the
-  whole call", dim. Esc returns to the conversation with the call's row
-  still focused.
+  ("Search") matches inside the view only. The footer is "y copy · ↑↓ scroll ·
+  PgUp/PgDn page · Ctrl+F find · Esc close", with keys bold. Esc returns to
+  the conversation with the call's row still focused.
 - **Search results:** every match with its surrounding lines ("Search").
   The first row is "3 of 5 · ⌕ <query>". Each match is the lines around it
   under a row with the file of the tool call it sits in, ending in `turn N`,
@@ -1082,7 +1083,10 @@ install still running.
   marks the focused switch, and ← and → move it between the two. The mark
   takes the place of the space before the switch, so columns do not move. It
   shows on the focused row only. The last row is "a change rebuilds the
-  cache (~84k tokens · $0.31) on reload", dim.
+  cache (~84k tokens · $0.31) on reload", dim. With no switch-taking rows,
+  this row is replaced by the dim sentence "Built-in tools are always on.
+  Tools from MCP servers and extensions get switches here." The footer omits
+  ←→ in that state and names the remaining controls.
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
   registered, hooks first in hook-point table order and run order, then
   watchers in registration order. One row per hook: its source (the declared
@@ -1113,7 +1117,9 @@ install still running.
   "Remembering a decision"); on a remote terminal it opens the hub's file
   instead ("Swapped views"). "Global" and "This project" are bold headings;
   a rule's row is "allow shell:git status · added 2d ago in review #688 · "
-  and the ✕ in `error`. The last row is "Ctrl+G opens the rules file", dim.
+  and the ✕ in `error`. The footer is exactly "↑↓ move · Delete/Backspace
+  revoke · Ctrl+G open file · Esc close"; both Delete and Backspace revoke
+  the focused rule, while Ctrl+G opens the rules file.
 - **`/settings`:** every configuration key with no `*` in its path, sorted
   into tabs by what it is for, except `hub.port`, which `fiber config set`
   and `fiber hub install --port` write. The design is from #4280, and
@@ -1365,9 +1371,13 @@ install still running.
   the whole "shadows …" clause. When the row runs out of width
   the description is cut first, then the name, then the skill's own source,
   keeping room for " · shadows …"; the clause is left out only when the
-  fixed fields and both switches leave less than that minimum. The last row
-  is "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file", dim.
-- **`/rewind`** ("Rewind").
+  fixed fields and both switches leave less than that minimum. The list
+  footer is "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open
+  file · Esc close". In the text pane, "↑↓/PgUp/PgDn scroll · Ctrl+G open
+  file · Esc back" returns to the list.
+- **`/rewind`** ("Rewind"): its footer is "↑↓/PgUp/PgDn scroll ·
+  Enter/Space open or send · Esc close". Esc closes unless a rewind is
+  already sending.
 - **`/fork`:** rewinds to the end of the conversation ("Rewind").
 - **A repository's offer**, before a new session's first request ("Approving
   what a repository ships").

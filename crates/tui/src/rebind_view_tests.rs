@@ -150,6 +150,42 @@ fn keys_capture_80x24() {
 }
 
 #[test]
+fn capture_footer_keeps_prompt_prose_dim_and_esc_bold() {
+    let mut app = home(160, 48);
+    slash_keys(&mut app);
+    for _ in 0..5 {
+        tap(&mut app, "down");
+    }
+    tap(&mut app, "enter");
+    let area = Rect::new(0, 0, 160, 48);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let footer = (0..area.width)
+        .map(|x| buf[(x, area.bottom() - 1)].symbol())
+        .collect::<String>();
+    let esc = footer.find("Esc").expect("the capture footer's Esc label");
+    let esc_column = footer.chars().take(esc).count();
+    assert!(
+        buf[(0, area.bottom() - 1)]
+            .modifier
+            .contains(ratatui::style::Modifier::DIM)
+    );
+    assert!(
+        !buf[(0, area.bottom() - 1)]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD)
+    );
+    assert!(
+        buf[(
+            u16::try_from(esc_column).expect("footer column"),
+            area.bottom() - 1
+        )]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD)
+    );
+}
+
+#[test]
 fn keys_clash_80x24() {
     let mut app = attached(80, 24);
     slash_keys(&mut app);

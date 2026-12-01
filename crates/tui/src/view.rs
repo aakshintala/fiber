@@ -500,6 +500,9 @@ fn render_frame(
     // unreserved, and the overlay over the whole area (`docs/tui.md`,
     // "Notices").
     if app.swapped_view_open() && app.on_home() {
+        // The terminal's own background shows nowhere, including beneath
+        // swapped views and overlays (`docs/tui.md`, "Themes").
+        buf.set_style(area, Style::new().bg(Role::Background.color()));
         let mut targets = Vec::new();
         let slab = crate::swapped::draw(app, area, buf, &mut targets);
         note_swapped(app, slab);
@@ -533,6 +536,9 @@ fn render_frame(
     if let Some(screen) = app.home_screen() {
         return home::render(app, &screen, area, buf, pointer);
     }
+    // The terminal's own background shows nowhere, including beneath
+    // conversation surfaces and overlays (`docs/tui.md`, "Themes").
+    buf.set_style(area, Style::new().bg(Role::Background.color()));
     let base_layout = app.chrome().layout();
     let fallback = crate::layout::Layout::bare(area);
     let placement = placement(app)
@@ -663,7 +669,8 @@ fn render_frame(
             );
             item::draw_header(app, header, buf, &mut targets);
             let body_y = conversation.y.saturating_add(header_height);
-            let body_height = conversation.height.saturating_sub(header_height);
+            let footer_y = conversation.bottom().saturating_sub(1);
+            let body_height = footer_y.saturating_sub(body_y);
             let body = Rect::new(conversation.x, body_y, conversation.width, body_height);
             if app.item_view().is_some_and(|view| view.has_transcript) {
                 let inset = crate::layout::past_gutter(body, app.chrome().gutter());
@@ -671,6 +678,23 @@ fn render_frame(
                 painted.extend(keys);
             } else {
                 item::draw_body(app, body, buf);
+            }
+            if !conversation.is_empty() {
+                let key = Style::new().add_modifier(Modifier::BOLD);
+                let description = Style::new()
+                    .fg(Role::Muted.color())
+                    .add_modifier(Modifier::DIM);
+                let (x, _) = buf.set_stringn(conversation.x, footer_y, "Esc", 3, key);
+                let (end, _) = buf.set_stringn(x, footer_y, " close", 6, description);
+                targets.push(Target {
+                    id: TargetId::Item(crate::app::items::Spot::Close),
+                    rect: Rect::new(
+                        conversation.x,
+                        footer_y,
+                        end.saturating_sub(conversation.x),
+                        1,
+                    ),
+                });
             }
             let slab = notice_rows::overlay(
                 app,

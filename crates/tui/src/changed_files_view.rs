@@ -698,7 +698,7 @@ pub(crate) fn frame(
         gutter_mark,
         below: vec![below],
         field: None,
-        footer: "↑↓ file · Ctrl+G open in editor".to_owned(),
+        footer: "↑↓/PgUp/PgDn move · Enter diff · Ctrl+G open editor · Esc close".to_owned(),
     }
 }
 
@@ -784,10 +784,14 @@ fn row_width(row: &[(String, Option<Spot>, Ink)]) -> usize {
 fn footer_spans() -> Vec<Span> {
     let bold = Style::new().add_modifier(Modifier::BOLD);
     vec![
-        ("↑↓".to_owned(), bold),
-        (" file · ".to_owned(), Ink::Muted.style()),
+        ("↑↓/PgUp/PgDn".to_owned(), bold),
+        (" move · ".to_owned(), Ink::Muted.style()),
+        ("Enter".to_owned(), bold),
+        (" diff · ".to_owned(), Ink::Muted.style()),
         ("Ctrl+G".to_owned(), bold),
-        (" open in editor".to_owned(), Ink::Muted.style()),
+        (" open editor · ".to_owned(), Ink::Muted.style()),
+        ("Esc".to_owned(), bold),
+        (" close".to_owned(), Ink::Muted.style()),
     ]
 }
 
@@ -858,7 +862,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "↑↓ scroll · Ctrl+G edits · ← files · Esc close".to_owned(),
+        footer: "↑↓/PgUp/PgDn scroll · Ctrl+G edit · ← files · Esc close".to_owned(),
     }
 }
 

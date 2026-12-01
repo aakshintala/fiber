@@ -208,7 +208,10 @@ fn the_headings_are_bold_and_the_x_is_in_error() {
             Ink::Role(Role::Error)
         )
     );
-    assert_eq!(frame.footer, "Ctrl+G opens the rules file");
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+    );
     assert!(frame.list.is_gutter());
 }
 

@@ -309,7 +309,14 @@ impl Skills {
     /// selected and flipped. In the text pane a row scrolls to the line.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         match spot {
-            Spot::Close => Act::Close,
+            Spot::Close => {
+                if self.text.is_some() {
+                    self.text = None;
+                    Act::Stay
+                } else {
+                    Act::Close
+                }
+            }
             Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
                 let shown = self.shown(ctx);
@@ -490,7 +497,7 @@ impl Skills {
                 gutter_mark: ratatui::style::Style::default(),
                 below: self.said.clone(),
                 field: None,
-                footer: "↑↓ scroll · Ctrl+G open the file · Esc back".to_owned(),
+                footer: "↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back".to_owned(),
             };
         }
         let rows = self
@@ -522,7 +529,7 @@ impl Skills {
             below,
             field: None,
             footer:
-                "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
+                "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close"
                     .to_owned(),
         }
     }

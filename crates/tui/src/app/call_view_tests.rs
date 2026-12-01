@@ -306,8 +306,11 @@ fn the_frame_names_the_kind_and_target_with_a_copy_footer() {
     let top = shown.lines().next().unwrap_or_default().to_owned();
     assert!(top.contains("Shell"), "{top:?}");
     assert!(top.contains(COMMAND), "{top:?}");
-    assert!(top.contains("Esc returns"), "{top:?}");
-    assert!(shown.contains("y copies the whole call"), "{shown:?}");
+    assert!(!top.contains("Esc"), "{top:?}");
+    assert!(
+        shown.contains("y copy · ↑↓ scroll · PgUp/PgDn page · Ctrl+F find · Esc close"),
+        "{shown:?}"
+    );
     // The whole call draws with no 20-line cap: the shell's command
     // row and its closing draw around the pages.
     let rows = frame_text(&app);

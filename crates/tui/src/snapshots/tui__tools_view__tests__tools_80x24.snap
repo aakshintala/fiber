@@ -2,7 +2,7 @@
 source: crates/tui/src/tools_view_tests.rs
 expression: "text.join(\"\\n\")"
 ---
- Tools  /tools                                                       Esc returns
+ Tools  /tools
   Built-in
   read · full · 100 bytes
 
@@ -24,5 +24,5 @@ expression: "text.join(\"\\n\")"
 
 
 
-
 a change rebuilds the cache (~84k tokens · $0.31) on reload
+↑↓ move · ←→ switch · Space toggle · Esc close

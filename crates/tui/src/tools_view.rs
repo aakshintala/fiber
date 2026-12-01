@@ -114,6 +114,9 @@ struct ToolRow {
 pub(crate) struct Tools {
     /// The `tools` command's id until its answer arrives.
     awaiting: Option<String>,
+    /// Whether a complete `tools` answer has arrived, including an empty
+    /// answer rather than a rejection.
+    received_answer: bool,
     /// The answer's tools.
     infos: Vec<ToolInfo>,
     /// Every group's lists, re-read after each switch.
@@ -140,6 +143,7 @@ impl Tools {
         };
         let mut tools = Self {
             awaiting: Some(id),
+            received_answer: false,
             infos: Vec::new(),
             switches,
             unlisted: Vec::new(),
@@ -285,6 +289,7 @@ impl Tools {
             return;
         }
         self.infos = tools.to_vec();
+        self.received_answer = true;
         self.awaiting = None;
         self.rebuild(ctx);
     }
@@ -378,18 +383,26 @@ impl Tools {
                 Entry::Tool(row) => self.tool_cells(index, row, width),
             })
             .collect();
-        let below = if self.awaiting.is_some() {
+        let has_switches = !self.takes().is_empty();
+        let mut below = if self.awaiting.is_some() {
             let mut below = vec!["Reading the tools…".to_owned()];
             below.extend(self.said.clone());
             below
         } else {
             self.said.clone()
         };
-        let footer = match cost {
-            Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
-            None => "a change rebuilds the cache on reload".to_owned(),
+        let footer = if has_switches {
+            below.push(match cost {
+                Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
+                None => "a change rebuilds the cache on reload".to_owned(),
+            });
+            "↑↓ move · ←→ switch · Space toggle · Esc close".to_owned()
+        } else if self.received_answer {
+            below.push("Built-in tools are always on. Tools from MCP servers and extensions get switches here.".to_owned());
+            "↑↓ move · Esc close".to_owned()
+        } else {
+            "↑↓ move · Esc close".to_owned()
         };
-        // With no row that takes a switch there is nothing to focus.
         let list = if self.takes().is_empty() {
             self.list.blur()
         } else {

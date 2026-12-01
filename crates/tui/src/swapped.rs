@@ -1,10 +1,8 @@
-//! The frame every configuration view draws in (`docs/tui.md`, "Swapped
-//! views"): a top row with the view's name, its command and `Esc
-//! returns`, the rows with one selected, the lines below them, an edit
-//! field when one is open, and a footer naming the view's keys.
-//! Attached, a view takes the conversation area; on home it takes the
-//! whole screen.
-
+/// The frame every configuration view draws in (`docs/tui.md`, "Swapped
+/// views"): a top row with the view's name and command, the rows with
+/// one selected, the lines below them, an edit field when one is open,
+/// and a footer naming the view's keys. Attached, a view takes the
+/// conversation area; on home it takes the whole screen.
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -531,24 +529,22 @@ pub(crate) fn tinted(style: Style) -> Style {
     }
 }
 
-/// The top row: `" " + name` bold, `"  " + command` dim and `Esc
-/// returns` dim right-aligned, all on the `surface` tint across the
-/// full width (`docs/tui.md`, "Swapped views"). The whole row is one
-/// click target closing the view, pushed before any row's own target,
-/// so a row's target still wins on its cells. With no colour the row
-/// is plain: bold and dim stay, with no tint and no box.
+/// The top row: the name bold, the command dim, and the remaining
+/// padding, all on the `surface` tint across the full width
+/// (`docs/tui.md`, "Swapped views"). The footer holds the close or back
+/// label and its click target. With no colour the row is plain: bold and
+/// dim stay, with no tint and no box.
 pub(crate) fn draw_top_row(
     buf: &mut Buffer,
     area: Rect,
     name: &str,
     command: &str,
-    close: TargetId,
-    targets: &mut Vec<Target>,
+    _close: TargetId,
+    _targets: &mut Vec<Target>,
 ) {
-    targets.push(Target {
-        id: close,
-        rect: Rect::new(area.x, area.y, area.width, 1),
-    });
+    // The name and command are the only title-row labels. Close targets
+    // belong to the footer so the visible Esc label and click region agree.
+
     // The tint runs the whole row, padding included; each part paints
     // its own cells over it.
     let paint = tinted;
@@ -564,9 +560,6 @@ pub(crate) fn draw_top_row(
         parts.push((command, dim));
     }
     parts.push((" ".repeat(layout.pad), Style::new()));
-    if layout.esc {
-        parts.push(("Esc returns".to_owned(), dim));
-    }
     let mut x = area.x;
     for (text, style) in parts {
         let (end, _) = buf.set_stringn(
@@ -769,6 +762,22 @@ fn focused_span(frame: &Frame, at: usize) -> bool {
         .all(|row| matches!(frame.joins.get(row), Some(Join::Wrap | Join::WrapSpace)))
 }
 
+/// A footer whose Esc label is also a click target.
+fn footer_close_target(text: &str, area: Rect, row: u16, id: TargetId) -> Option<Target> {
+    let (label, before) = ["Esc close", "Esc back"]
+        .iter()
+        .find_map(|label| text.find(label).map(|at| (*label, &text[..at])))?;
+    let x = area
+        .x
+        .saturating_add(crate::text::to_u16(crate::format::width(before)));
+    let width =
+        crate::text::to_u16(crate::format::width(label)).min(area.right().saturating_sub(x));
+    (width > 0).then_some(Target {
+        id,
+        rect: Rect::new(x, row, width, 1),
+    })
+}
+
 /// Draws `frame` into `area`: the top row, then what fits top down,
 /// the footer on the last row.
 pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
@@ -917,7 +926,59 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
                 x = end;
             }
         } else if !frame.footer.is_empty() {
-            buf.set_stringn(area.x, footer, &frame.footer, width, Ink::Muted.style());
+            draw_footer(&frame.footer, area.x, footer, area.width, buf);
+        }
+        let text = if let Some(spans) = styled {
+            spans
+                .iter()
+                .map(|(text, _)| text.as_str())
+                .collect::<String>()
+        } else {
+            frame.footer.clone()
+        };
+        if let Some(target) = footer_close_target(&text, area, footer, TargetId::View(Spot::Close))
+        {
+            targets.push(target);
+        }
+    }
+}
+
+/// Draws footer keys in bold and their descriptions dim, separated by
+/// dimmed middle dots. Each segment starts with its key label.
+fn draw_footer(text: &str, x: u16, y: u16, width: u16, buf: &mut Buffer) {
+    let key = Style::new().add_modifier(Modifier::BOLD);
+    let description = Ink::Muted.style();
+    let separator = Ink::Muted.style();
+    let mut column = x;
+    for (at, segment) in text.split(" · ").enumerate() {
+        if at > 0 {
+            let (end, _) = buf.set_stringn(
+                column,
+                y,
+                " · ",
+                usize::from(x.saturating_add(width).saturating_sub(column)),
+                separator,
+            );
+            column = end;
+        }
+        let (label, words) = segment.split_once(' ').unwrap_or((segment, ""));
+        let (end, _) = buf.set_stringn(
+            column,
+            y,
+            label,
+            usize::from(x.saturating_add(width).saturating_sub(column)),
+            key,
+        );
+        column = end;
+        if !words.is_empty() {
+            let (end, _) = buf.set_stringn(
+                column,
+                y,
+                format!(" {words}"),
+                usize::from(x.saturating_add(width).saturating_sub(column)),
+                description,
+            );
+            column = end;
         }
     }
 }

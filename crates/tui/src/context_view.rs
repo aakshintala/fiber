@@ -503,7 +503,7 @@ pub(crate) fn frame(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: String::new(),
+        footer: "Esc close".to_owned(),
     }
 }
 

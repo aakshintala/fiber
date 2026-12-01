@@ -895,8 +895,8 @@ fn approval_standing_ask() {
     for row in 3..11 {
         assert_eq!(bg(&buf, row), super::APPROVAL_TINT.bg, "row {row}");
     }
-    assert_eq!(bg(&buf, 2), Some(ratatui::style::Color::Reset));
-    assert_eq!(bg(&buf, 11), Some(ratatui::style::Color::Reset));
+    assert_eq!(bg(&buf, 2), Some(Role::Background.color()));
+    assert_eq!(bg(&buf, 11), Some(Role::Background.color()));
 }
 
 #[test]
@@ -1992,9 +1992,9 @@ fn styles_reach_the_screen() {
     // The bubble is tinted to the last text column, and blank to its
     // left.
     let bubble = row("fix the failing test");
-    let reset = Some(ratatui::style::Color::Reset);
-    assert_ne!(cell(WIDTH - 2, bubble).bg, reset);
-    assert_eq!(cell(3, bubble).bg, reset);
+    let background = Some(crate::theme::Role::Background.color());
+    assert_ne!(cell(WIDTH - 2, bubble).bg, background);
+    assert_eq!(cell(3, bubble).bg, background);
     // The card's turn tint reaches the last text column: past the end
     // of a short card row, and on the split rows of a long one
     // (`docs/tui.md`, "Look"). The time row keeps the background.
@@ -2008,7 +2008,7 @@ fn styles_reach_the_screen() {
         .position(|row| row.ends_with("you 00:00"))
         .and_then(|at| u16::try_from(at).ok())
         .unwrap_or(u16::MAX);
-    assert_eq!(cell(2, time).bg, reset);
+    assert_eq!(cell(2, time).bg, background);
 }
 
 #[test]
@@ -4262,17 +4262,23 @@ fn home_app() -> App {
 fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
     let mut app = home_app();
     app.open_config_view(crate::app::ConfigView::Settings);
-    let (hovered, _) = pointed(&mut app, WIDTH, HEIGHT, Some((WIDTH - 1, 0)));
-    // The whole top row is the one close target, so the hover lifts
-    // the whole row and no row under it (`docs/tui.md`, "Swapped views").
+    let (_, targets) = pointed(&mut app, 80, 24, None);
+    let close = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Close))
+        .expect("the footer's Esc label is a close target");
+    let at = (close.rect.right().saturating_sub(1), close.rect.y);
+    let (hovered, _) = pointed(&mut app, 80, 24, Some(at));
+    // The visible footer label is the close target; the title row is not.
     let tint = Some(crate::theme::hover_bg(Role::Surface.color()));
-    for x in 1..WIDTH {
+    for x in close.rect.left()..close.rect.right() {
         assert_eq!(
-            hovered.cell((x, 0)).map(|cell| cell.bg),
+            hovered.cell((x, close.rect.y)).map(|cell| cell.bg),
             tint,
             "no hover tint at {x}"
         );
     }
+    assert_ne!(hovered.cell((79, 0)).map(|cell| cell.bg), tint);
     assert_ne!(hovered.cell((0, 1)).map(|cell| cell.bg), tint);
 }
 

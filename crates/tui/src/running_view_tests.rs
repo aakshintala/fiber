@@ -238,7 +238,10 @@ fn delegates_frame_lists_two_rows_per_delegate_in_start_order() {
         frame.rows[6],
         [("a row opens that item's view".to_owned(), None, Ink::Muted)]
     );
-    assert!(frame.footer.is_empty());
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
 }
 
 #[test]
@@ -264,7 +267,10 @@ fn jobs_frame_lists_one_row_per_job_and_no_delegate() {
     assert_eq!(serials(&frame), [first, third]);
     assert!(frame.rows[1][0].0.contains("task j_1"));
     assert!(frame.rows[2][0].0.contains("task j_3"));
-    assert!(frame.footer.is_empty());
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
 }
 
 fn text(cells: &[(String, Option<Spot>, Ink)]) -> String {
@@ -557,7 +563,10 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
             .flatten()
             .all(|(_, _, ink)| *ink != Ink::Role(Role::Attention))
     );
-    assert!(frame.footer.is_empty());
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
 }
 
 #[test]

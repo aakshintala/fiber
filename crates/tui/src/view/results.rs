@@ -93,10 +93,21 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
         buf.set_stringn(
             area.x,
             area.bottom() - 1,
-            "Enter jumps to the match",
+            "Enter jump · Esc close",
             usize::from(area.width),
             dim,
         );
+        let label = "Esc close";
+        let x = area
+            .x
+            .saturating_add(to_u16(crate::format::width("Enter jump · ")));
+        let width = to_u16(crate::format::width(label)).min(area.right().saturating_sub(x));
+        if width > 0 {
+            targets.push(Target {
+                id: TargetId::CloseOverlay,
+                rect: Rect::new(x, area.bottom() - 1, width, 1),
+            });
+        }
     }
 }
 

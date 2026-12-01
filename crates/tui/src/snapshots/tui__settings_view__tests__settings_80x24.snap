@@ -2,7 +2,7 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: "drawn(&settings, Some(180_000), 80, 24)"
 ---
- Settings  /settings                                                 Esc returns
+ Settings  /settings
 Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced

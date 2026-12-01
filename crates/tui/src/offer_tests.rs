@@ -666,7 +666,7 @@ fn the_rows_show_each_item_and_the_tui_files_line() {
     assert_eq!(
         texts(&offer, 40),
         [
-            " Offer  repository code      Esc returns",
+            " Offer  repository code",
             "",
             "▸ Extension lint · 1.2.0",
             "  extension lint",
@@ -692,7 +692,7 @@ fn the_rows_show_each_item_and_the_tui_files_line() {
 #[test]
 fn the_top_row_names_the_offer_with_its_command_dim() {
     let offer = holding(1);
-    let pad = " ".repeat(80 - 6 - 17 - 11);
+    let pad = " ".repeat(80 - 6 - 17);
     assert_eq!(
         spans(&offer, 80)[0],
         [
@@ -700,7 +700,6 @@ fn the_top_row_names_the_offer_with_its_command_dim() {
             ("Offer".to_owned(), bold_on_surface()),
             ("  repository code".to_owned(), dim_on_surface()),
             (pad, surface()),
-            ("Esc returns".to_owned(), dim_on_surface()),
         ]
     );
     // A click anywhere on the top row puts the offer aside.
@@ -712,16 +711,11 @@ fn the_top_row_names_the_offer_with_its_command_dim() {
 }
 
 #[test]
-fn a_narrow_top_row_drops_the_command_first() {
+fn a_narrow_top_row_drops_the_command_before_truncating_the_name() {
     let offer = holding(1);
-    // `" Offer"` is 6 cells, `"  repository code"` 17, `Esc returns`
-    // 11: the full row needs 35, the name with Esc 18.
-    assert_eq!(texts(&offer, 35)[0], " Offer  repository code Esc returns");
-    assert_eq!(
-        texts(&offer, 34)[0],
-        format!(" Offer{}Esc returns", " ".repeat(17))
-    );
-    assert_eq!(texts(&offer, 18)[0], " Offer Esc returns");
+    assert_eq!(texts(&offer, 35)[0], " Offer  repository code");
+    assert_eq!(texts(&offer, 34)[0], " Offer  repository code");
+    assert_eq!(texts(&offer, 18)[0], " Offer");
     assert_eq!(texts(&offer, 17)[0], " Offer");
 }
 
@@ -731,10 +725,7 @@ fn a_narrow_top_row_pads_the_tint_to_the_width() {
     let row = &spans(&offer, 34)[0];
     let joined: String = row.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(crate::format::width(&joined), 34);
-    assert_eq!(
-        row.last(),
-        Some(&("Esc returns".to_owned(), dim_on_surface()))
-    );
+    assert_eq!(row.last(), Some(&(" ".repeat(11), surface())));
 }
 
 #[test]
@@ -753,12 +744,9 @@ fn a_name_filling_the_row_pads_nothing() {
 }
 
 #[test]
-fn a_tiny_top_row_drops_esc_before_truncating_the_name() {
+fn a_tiny_top_row_truncates_the_name_only_when_it_does_not_fit() {
     let offer = holding(1);
-    assert_eq!(
-        texts(&offer, 20)[0],
-        format!(" Offer{}Esc returns", " ".repeat(3))
-    );
+    assert_eq!(texts(&offer, 20)[0], " Offer");
     assert_eq!(texts(&offer, 6)[0], " Offer");
     assert_eq!(texts(&offer, 5)[0], " Offe");
     assert_eq!(texts(&offer, 4)[0], " Off");
@@ -802,7 +790,7 @@ fn a_narrow_view_drops_the_clipped_targets() {
         .first()
         .map(|row| row.line.to_string())
         .unwrap_or_default();
-    // Too narrow for the command with `Esc returns`: the name draws.
+    // Too narrow for the command; the name stays whole.
     assert_eq!(header, format!(" Offer{}", " ".repeat(6)));
     assert_eq!(crate::format::width(&header), 12);
 }
@@ -1094,10 +1082,7 @@ fn the_header_row_carries_the_surface_tint_across_its_width() {
     let y = row_with(&buf, "Offer  repository code", 80);
     assert_eq!(
         row_text(&buf, y, 80),
-        format!(
-            " Offer  repository code{}Esc returns",
-            " ".repeat(80 - 6 - 17 - 11)
-        )
+        format!(" Offer  repository code{}", " ".repeat(80 - 6 - 17))
     );
     // The tint runs the whole row, padding included.
     for x in 0..80u16 {
@@ -1114,14 +1099,7 @@ fn the_header_row_carries_the_surface_tint_across_its_width() {
         assert_eq!(cell.symbol(), ch.to_string().as_str());
         assert_eq!(cell.fg, Role::Muted.color(), "not dim at {i}");
     }
-    // "Esc returns" ends the row, dim.
-    let end = row_text(&buf, y, 80);
-    let at = col(end.find("Esc returns").expect("Esc draws"));
-    for (i, ch) in "Esc returns".chars().enumerate() {
-        let cell = &buf[(at.saturating_add(col(i)), y)];
-        assert_eq!(cell.symbol(), ch.to_string().as_str());
-        assert_eq!(cell.fg, Role::Muted.color(), "Esc not dim at {i}");
-    }
+    assert!(!row_text(&buf, y, 80).contains("Esc"));
 }
 
 #[test]

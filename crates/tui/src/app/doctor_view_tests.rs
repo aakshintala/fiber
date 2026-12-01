@@ -105,7 +105,7 @@ fn slash_doctor_opens_the_report_view_on_home_and_attached() {
     assert_eq!(frame.command, "/doctor");
     assert!(frame.below.is_empty());
     assert!(frame.field.is_none());
-    assert!(frame.footer.is_empty());
+    assert_eq!(frame.footer, "Esc close");
     // One plain row per snapshot line: the view renders the capture
     // verbatim, so it never differs from the headless door's output.
     let expected: Vec<String> = report.lines().map(str::to_owned).collect();
