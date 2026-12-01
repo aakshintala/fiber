@@ -40,35 +40,55 @@ fn dim_row(text: &str) -> Row {
     }
 }
 
-/// The tabs row: "All" and then each area, two columns apart. The chosen
-/// tab is bold dark on white, the rest dim.
-fn tabs_row(tab: usize) -> Row {
-    let mut spans = Vec::new();
-    for (at, name) in std::iter::once("All").chain(keymap::areas()).enumerate() {
-        if at != 0 {
-            spans.push(Span::raw("  ".to_owned()));
-        }
-        if at == tab {
-            spans.push(Span::styled(
-                name.to_owned(),
-                Style::new()
-                    .fg(crate::look::BAR_TEXT)
-                    .bg(crate::look::TAB_BAR)
-                    .add_modifier(Modifier::BOLD),
-            ));
-        } else {
-            spans.push(Span::styled(
-                name.to_owned(),
-                Style::new().add_modifier(Modifier::DIM),
-            ));
-        }
-    }
-    Row {
-        spans,
+/// The tabs, greedily packed into rows with a two-column gap. Each tab's
+/// content columns are its click target; the gap has no target.
+fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
+    let mut rows = Vec::with_capacity(keymap::tab_rows(inner));
+    rows.push(Row {
+        spans: Vec::new(),
         right: Vec::new(),
         targets: Vec::new(),
         barred: false,
+    });
+    let mut used = 0u16;
+    let mut first = true;
+    for (at, name) in std::iter::once("All").chain(keymap::areas()).enumerate() {
+        let wide = u16::try_from(width(name)).unwrap_or(u16::MAX);
+        if !first && used.saturating_add(2).saturating_add(wide) > inner {
+            rows.push(Row {
+                spans: Vec::new(),
+                right: Vec::new(),
+                targets: Vec::new(),
+                barred: false,
+            });
+            used = 0;
+            first = true;
+        }
+        if !first {
+            if let Some(row) = rows.last_mut() {
+                row.spans.push(Span::raw("  ".to_owned()));
+            }
+            used = used.saturating_add(2);
+        }
+        let start = used;
+        let end = start.saturating_add(wide);
+        let style = if at == tab {
+            Style::new()
+                .fg(crate::look::BAR_TEXT)
+                .bg(crate::look::TAB_BAR)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::DIM)
+        };
+        if let Some(row) = rows.last_mut() {
+            row.spans.push(Span::styled(name.to_owned(), style));
+            row.targets.push((start, end, TargetId::KeymapTab(at)));
+        }
+        used = end;
+        first = false;
     }
+    debug_assert_eq!(rows.len(), keymap::tab_rows(inner));
+    rows
 }
 
 /// The search line: what it matches, the prompt, the typed query and its
@@ -208,7 +228,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     let inner = overlay::inner(area.width);
     let cols = keymap::columns(&visible, keys, inner);
     let grown = keymap::heights(&visible, keys, &cols);
-    let chrome = keymap::chrome(usize::from(area.height));
+    let chrome = keymap::chrome(usize::from(area.height), inner);
     // The columns wrap and the body shortens after the last key
     // settled the scroll: settle again from this layout, so the
     // focused binding stays whole instead of vanishing below the
@@ -237,7 +257,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
             barred: false,
         });
     }
-    body.push(tabs_row(map.tab()));
+    body.extend(tabs_rows(map.tab(), inner));
     body.push(search_row(map.query()));
     // While bindings hide above, the last line counts them by binding.
     let counts = top > 0;

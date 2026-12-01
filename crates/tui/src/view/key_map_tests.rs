@@ -295,7 +295,7 @@ fn shrinking_keeps_the_focused_binding_whole() {
     let inner = app.column_width().saturating_sub(4);
     let cols = crate::keymap::columns(&visible, &keys, inner);
     let grown = crate::keymap::heights(&visible, &keys, &cols);
-    let body = crate::keymap::chrome(app.conversation_height()).body;
+    let body = crate::keymap::chrome(app.conversation_height(), inner).body;
     let height = grown[focus];
     // Preconditions: the old scroll hides the focus, while the new
     // body fits it whole, so the test discriminates the reconcile.
