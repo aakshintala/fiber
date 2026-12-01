@@ -777,3 +777,7 @@ providers/opencode/providers/opencode-go.lua:88-89	fiber-5194	plan	2026-12-01T06
 providers/opencode/providers/opencode-go.lua:92-93	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 providers/opencode/tests/quota-recorded-usage-returns-three-windows.json:1-1	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 crates/config/src/lib_tests.rs	fiber-5169	plan	2026-12-01T06:29:25Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5199
+crates/cli/src/login.rs	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/cli/src/login_tests.rs	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/providers/login.rs	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/user/login.md	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
