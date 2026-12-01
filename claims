@@ -799,3 +799,5 @@ crates/tui/src/view/scroll_bar_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	rou
 crates/tui/src/app_tests.rs	fiber-5186	plan	2026-12-01T21:11:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
 crates/main/tests/screens/terminal.rs:2220-2220	fiber-5265	plan	2026-12-01T21:22:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5265-macos-resume-refusal	
 crates/main/tests/screens/terminal.rs:2247-2247	fiber-5265	plan	2026-12-01T21:22:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5265-macos-resume-refusal	
+scripts/check	fiber-5268	plan	2026-12-01T21:48:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+scripts/test-check-rules-by-path	fiber-5268	plan	2026-12-01T21:48:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
