@@ -654,3 +654,4 @@ crates/hub/src/start.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:
 crates/hub/src/start_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
 crates/hub/src/first_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
 crates/hub/src/timing_tests.rs	fiber-5140	plan	2026-12-01T07:28:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	5208
+crates/cli/src/login/reviewer_tests.rs	fiber-5177	plan	2026-12-01T08:01:11Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
