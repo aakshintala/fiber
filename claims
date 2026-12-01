@@ -788,3 +788,11 @@ crates/tui/src/turn/snapshots	fiber-5186	plan	2026-12-01T19:39:54Z	Amoghs-MacBoo
 crates/tui/src/view/model_picker/snapshots	fiber-5186	plan	2026-12-01T19:39:54Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/tui/src/view/panel/snapshots	fiber-5186	plan	2026-12-01T19:39:54Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/main/tests/screens/snapshots	fiber-5186	plan	2026-12-01T19:39:54Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/tui/src/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/tui/src/view/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/tui/src/app/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/tui/src/app/home/prompt/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/tui/src/turn/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/tui/src/view/model_picker/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/tui/src/view/panel/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+crates/main/tests/screens/snapshots/	fiber-5186	plan	2026-12-01T19:41:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
