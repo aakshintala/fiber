@@ -86,7 +86,7 @@ fn opening_a_keeper_socket_starts_one_resume_and_writes_nothing_to_it() {
 fn target_read() -> fakes::process_read::ProcessReadScript {
     use fakes::process_read::{ProcessReadScript, ScriptedReads};
 
-    ProcessReadScript::Scripted(ScriptedReads {
+    ProcessReadScript::Scripted(Box::new(ScriptedReads {
         current: support::peer::EffectiveUid(1000),
         euids: [
             (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
@@ -106,7 +106,7 @@ fn target_read() -> fakes::process_read::ProcessReadScript {
             .into_iter()
             .collect(),
         ..Default::default()
-    })
+    }))
 }
 
 #[test]
@@ -6779,10 +6779,10 @@ mod shell_parent_refusal_tests {
     type Script = fakes::process_read::ScriptedReads;
 
     fn empty_script() -> fakes::process_read::ProcessReadScript {
-        fakes::process_read::ProcessReadScript::Scripted(Script {
+        fakes::process_read::ProcessReadScript::Scripted(Box::new(Script {
             current: support::peer::EffectiveUid(1000),
             ..Default::default()
-        })
+        }))
     }
 
     fn session_argv() -> Vec<Vec<u8>> {
@@ -6824,7 +6824,7 @@ mod shell_parent_refusal_tests {
         if let Some(pid) = shell {
             script.argvs.insert(pid, vec![b"/bin/sh".to_vec()]);
         }
-        fakes::process_read::ProcessReadScript::Scripted(script)
+        fakes::process_read::ProcessReadScript::Scripted(Box::new(script))
     }
 
     fn local(peer: support::peer::Pid) -> crate::connection::Attribution {

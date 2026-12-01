@@ -484,7 +484,7 @@ mod refusal_tests {
 
     fn scripted(gate: &Arc<Gate>, script: Script) {
         *::support::lock(&gate.test_read) = Some(Arc::new(
-            fakes::process_read::ProcessReadScript::Scripted(script),
+            fakes::process_read::ProcessReadScript::Scripted(Box::new(script)),
         ));
     }
 

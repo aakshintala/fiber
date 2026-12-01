@@ -13,7 +13,7 @@ pub enum ProcessReadScript {
     #[default]
     Unrelated,
     /// Reads process details from the supplied per-pid script.
-    Scripted(ScriptedReads),
+    Scripted(Box<ScriptedReads>),
 }
 
 /// Per-pid process data and controlled behavior for [`ProcessReadScript::Scripted`].

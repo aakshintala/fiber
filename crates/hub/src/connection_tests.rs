@@ -4350,7 +4350,7 @@ fn refresh_with_an_argument_is_invalid_arguments() {
 type PeerScript = fakes::process_read::ScriptedReads;
 
 fn process_read(script: PeerScript) -> fakes::process_read::ProcessReadScript {
-    fakes::process_read::ProcessReadScript::Scripted(script)
+    fakes::process_read::ProcessReadScript::Scripted(Box::new(script))
 }
 
 /// Tests for the hub side of the session-socket refusals: the caller
@@ -4423,7 +4423,7 @@ mod session_refusal_tests {
             let temp = Temp::new();
             let hub = temp.hub(FakeStarter::hang(&temp.dir));
             *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
-                fakes::process_read::ProcessReadScript::Scripted(script),
+                fakes::process_read::ProcessReadScript::Scripted(Box::new(script)),
             ));
             let (write, read) = UnixStream::pair().unwrap();
             read.set_read_timeout(Some(super::DEADLINE)).unwrap();
@@ -5316,7 +5316,7 @@ mod session_refusal_tests {
         let temp = Temp::new();
         let hub = temp.hub(FakeStarter::hang(&temp.dir));
         *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
-            fakes::process_read::ProcessReadScript::Scripted(script),
+            fakes::process_read::ProcessReadScript::Scripted(Box::new(script)),
         ));
         let mut client = super::Client::connect(&hub);
         client.hello();

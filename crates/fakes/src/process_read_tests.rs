@@ -52,7 +52,7 @@ fn scripted_reads_return_configured_values_and_default_the_current_uid_to_zero()
             .collect(),
         ..ScriptedReads::default()
     };
-    let reader = ProcessReadScript::Scripted(configured);
+    let reader = ProcessReadScript::Scripted(Box::new(configured));
 
     assert_eq!(reader.current_euid(), Ok(EffectiveUid(81)));
     assert_eq!(reader.euid(PID), Ok(EffectiveUid(82)));
@@ -62,14 +62,14 @@ fn scripted_reads_return_configured_values_and_default_the_current_uid_to_zero()
         Ok(vec![b"/path/to/program".to_vec(), b"arg".to_vec()])
     );
     assert_eq!(
-        ProcessReadScript::Scripted(ScriptedReads::default()).current_euid(),
+        ProcessReadScript::Scripted(Box::new(ScriptedReads::default())).current_euid(),
         Ok(EffectiveUid(0))
     );
 }
 
 #[test]
 fn missing_scripted_entries_name_the_pid_and_read() {
-    let reader = ProcessReadScript::Scripted(ScriptedReads::default());
+    let reader = ProcessReadScript::Scripted(Box::new(ScriptedReads::default()));
 
     assert_eq!(
         reader.euid(PID),
@@ -107,17 +107,17 @@ fn configured_reads() -> ScriptedReads {
 
 #[test]
 fn forced_unreadable_entries_override_configured_values() {
-    let configured = ProcessReadScript::Scripted(configured_reads());
+    let configured = ProcessReadScript::Scripted(Box::new(configured_reads()));
     assert_eq!(configured.euid(PID), Ok(EffectiveUid(82)));
     assert_eq!(configured.parent(PID), Ok(Pid(43)));
     assert_eq!(configured.argv(PID), Ok(vec![b"/path/to/program".to_vec()]));
 
-    let forced = ProcessReadScript::Scripted(ScriptedReads {
+    let forced = ProcessReadScript::Scripted(Box::new(ScriptedReads {
         unreadable_euid: [PID].into_iter().collect::<HashSet<_>>(),
         unreadable_parent: [PID].into_iter().collect(),
         unreadable_argv: [PID].into_iter().collect(),
         ..configured_reads()
-    });
+    }));
     assert_eq!(
         forced.euid(PID),
         Err(ReadError::Unreadable {
@@ -143,11 +143,11 @@ fn forced_unreadable_entries_override_configured_values() {
 
 #[test]
 fn parent_sequences_answer_first_then_repeat_the_later_value() {
-    let reader = ProcessReadScript::Scripted(ScriptedReads {
+    let reader = ProcessReadScript::Scripted(Box::new(ScriptedReads {
         parents: [(PID, Pid(99))].into_iter().collect(),
         parent_after: [(PID, (Pid(43), Pid(44)))].into_iter().collect(),
         ..ScriptedReads::default()
-    });
+    }));
 
     assert_eq!(reader.parent(PID), Ok(Pid(43)));
     assert_eq!(reader.parent(PID), Ok(Pid(44)));
@@ -162,7 +162,7 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     let (result_tx, result_rx) = mpsc::channel();
-    let reader = Arc::new(ProcessReadScript::Scripted(ScriptedReads {
+    let reader = Arc::new(ProcessReadScript::Scripted(Box::new(ScriptedReads {
         parents: [(PID, Pid(43))].into_iter().collect(),
         pause_first_parent: Some((
             entered_tx,
@@ -170,7 +170,7 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
             crate::MUST_SUCCEED_WITHIN,
         )),
         ..ScriptedReads::default()
-    }));
+    })));
     let worker_reader = Arc::clone(&reader);
     std::thread::spawn(move || {
         result_tx.send(worker_reader.parent(PID)).unwrap_or(());
@@ -206,11 +206,11 @@ fn parent_read_counter_is_shared_and_counts_each_pid() {
     let parent_reads = Arc::new(Mutex::new(HashMap::new()));
     let observed = Arc::clone(&parent_reads);
     let other_pid = Pid(43);
-    let reader = ProcessReadScript::Scripted(ScriptedReads {
+    let reader = ProcessReadScript::Scripted(Box::new(ScriptedReads {
         parents: [(PID, Pid(43)), (other_pid, Pid(1))].into_iter().collect(),
         parent_reads,
         ..ScriptedReads::default()
-    });
+    }));
 
     assert_eq!(reader.parent(PID), Ok(Pid(43)));
     assert_eq!(reader.parent(PID), Ok(Pid(43)));

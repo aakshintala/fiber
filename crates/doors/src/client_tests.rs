@@ -1020,7 +1020,7 @@ mod attribution_tests {
     type PeerScript = fakes::process_read::ScriptedReads;
 
     fn process_read(script: PeerScript) -> fakes::process_read::ProcessReadScript {
-        fakes::process_read::ProcessReadScript::Scripted(script)
+        fakes::process_read::ProcessReadScript::Scripted(Box::new(script))
     }
 
     fn session_argv(id: &str) -> Vec<Vec<u8>> {
@@ -1236,7 +1236,7 @@ mod refusal_tests {
     type Script = fakes::process_read::ScriptedReads;
 
     fn process_read(script: Script) -> fakes::process_read::ProcessReadScript {
-        fakes::process_read::ProcessReadScript::Scripted(script)
+        fakes::process_read::ProcessReadScript::Scripted(Box::new(script))
     }
 
     fn session_argv(id: &str) -> Vec<Vec<u8>> {
