@@ -19,20 +19,22 @@ fn main() -> ExitCode {
     };
     let id = args.next().and_then(|argument| argument.into_string().ok());
     let has_extra = args.next().is_some();
-    if let Err(code) = validate_args(id.as_deref(), has_extra) {
-        return code;
-    }
-    let id = id.expect("validated session id");
+    let id = match validate_args(id.as_deref(), has_extra) {
+        Ok(id) => id,
+        Err(code) => return code,
+    };
     let clock: Arc<dyn contract::clock::Clock> = Arc::new(support::clock::System);
-    ExitCode::from(u8::try_from(keeper_child::run(id, clock)).unwrap_or(1))
+    ExitCode::from(u8::try_from(keeper_child::run(id.to_owned(), clock)).unwrap_or(1))
 }
 
-fn validate_args(id: Option<&str>, has_extra: bool) -> Result<(), ExitCode> {
-    if id.is_none_or(|id| !valid_session_id(id)) || has_extra {
-        Err(ExitCode::from(2))
-    } else {
-        Ok(())
+fn validate_args(id: Option<&str>, has_extra: bool) -> Result<&str, ExitCode> {
+    if has_extra {
+        return Err(ExitCode::from(2));
     }
+    let Some(id) = id.filter(|id| valid_session_id(id)) else {
+        return Err(ExitCode::from(2));
+    };
+    Ok(id)
 }
 
 fn valid_session_id(id: &str) -> bool {
@@ -69,6 +71,9 @@ mod tests {
 
     #[test]
     fn keeper_argv_validation_accepts_one_valid_session_id() {
-        assert_eq!(validate_args(Some("s_0123456789abcdef"), false), Ok(()));
+        assert_eq!(
+            validate_args(Some("s_0123456789abcdef"), false),
+            Ok("s_0123456789abcdef")
+        );
     }
 }
