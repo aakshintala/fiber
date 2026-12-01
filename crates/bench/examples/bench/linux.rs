@@ -191,8 +191,9 @@ pub(crate) fn rss_kib(pid: u32) -> Result<(u64, RssSplit), String> {
 
 /// Every thread of `pid` and its switch counters and name, by thread id. A
 /// name that cannot be read is left out, and a thread whose status vanished
-/// after the directory scan is omitted; an error is returned if no thread
-/// survives with a readable, parseable status.
+/// after the directory scan is omitted. A malformed status fails the whole
+/// call; an error is returned if no thread survives with a readable, parseable
+/// status.
 pub(crate) fn threads(pid: u32) -> Result<BTreeMap<u32, Counts>, String> {
     let dir = Path::new("/proc").join(pid.to_string()).join("task");
     threads_in(&dir)
