@@ -2304,7 +2304,7 @@ use contract::HubEventKind;
 use fakes::clock::{FakeClock, Miss};
 
 use crate::hub_start::{
-    connect_attempt, hello_bound, is_hello_timeout, slices_shown, truncate_section,
+    CAPTURE_CHARS, connect_attempt, hello_bound, is_hello_timeout, slices_shown, truncate_section,
 };
 use crate::support::{CapturedStderr, Deadline, Setup};
 
