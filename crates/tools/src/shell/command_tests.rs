@@ -426,7 +426,7 @@ fn run(dir: &std::path::Path, command: String) -> mpsc::Receiver<super::Finished
             &dir,
             None,
             None,
-            alive,
+            support::group::alive,
             std::path::Path::new("ps"),
             super::super::sandbox::install,
         )
@@ -1289,7 +1289,7 @@ impl Job {
             &workspace,
             None,
             None,
-            alive,
+            support::group::alive,
             std::path::Path::new("ps"),
             super::super::sandbox::install,
         )
@@ -3042,7 +3042,7 @@ fn execute_hooked(
             &work,
             None,
             None,
-            alive,
+            support::group::alive,
             std::path::Path::new("ps"),
             super::super::sandbox::install,
         );
@@ -3089,7 +3089,7 @@ fn execute_hooked_on(
             &work,
             None,
             None,
-            alive,
+            support::group::alive,
             std::path::Path::new("ps"),
             super::super::sandbox::install,
         );
