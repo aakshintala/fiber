@@ -167,7 +167,6 @@ providers/opencode/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:
 providers/openrouter/providers/openrouter.lua	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/openrouter/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/tools.md	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/ci.md	fiber-5196	plan	2026-12-01T03:21:51Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/Cargo.toml	fiber-4969	plan	2026-12-01T03:35:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/contract/src/session_process.rs	fiber-4969	plan	2026-12-01T03:35:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/contract/src/session_process_tests.rs	fiber-4969	plan	2026-12-01T03:35:58Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -366,9 +365,6 @@ docs/tui.md:1876-1877	fiber-5111	plan	2026-12-01T04:34:30Z	roundhouse-7010-plus-
 providers/muse/tests/models-listed.json	fiber-5179	plan	2026-12-01T04:37:24Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/extensions/tests/models.rs	fiber-5179	plan	2026-12-01T04:40:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 docs/testing/fakes.md	fiber-5179	plan	2026-12-01T04:40:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
-.github/workflows/ci.yml	fiber-5196	plan	2026-12-01T04:43:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-xtask/tests/cli.rs	fiber-5196	plan	2026-12-01T04:43:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-xtask/src/ci_needs_tests.rs	fiber-5196	plan	2026-12-01T04:43:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/fakes-contract/Cargo.toml	fiber-5144	plan	2026-12-01T04:44:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/performance.md:148-150	fiber-5127	plan	2026-12-01T04:46:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5127-6975p-speed-class	
 docs/performance.md:172-172	fiber-5127	plan	2026-12-01T04:46:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5127-6975p-speed-class	
