@@ -753,7 +753,7 @@ fn build_inner(
 /// Runs one confined call on macOS: the shell spawns wrapped through
 /// `sandbox-exec` with the prepared profile and bindings, its reader strips
 /// the confinement marker, and the shared execution pipeline below hands off
-/// only after the marker. The same helper serves production and the
+/// only after the marker. The same helper serves production and the tests.
 // Mutants run on Linux, where this is not compiled.
 #[cfg_attr(false, mutants::skip)]
 #[cfg(target_os = "macos")]

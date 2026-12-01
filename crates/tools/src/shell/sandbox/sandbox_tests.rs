@@ -325,10 +325,10 @@ impl HomeFixture {
     }
 
     fn confined(&self, command: &str) -> super::super::command::Finished {
-        use super::super::command::{MovePolicy, execute};
+        use super::super::command::{MovePolicy, execute_inner_with_session};
         let clock = fakes::clock::FakeClock::new();
         let cancel = fakes::CancelToken::new();
-        let ran = execute(
+        let ran = execute_inner_with_session(
             std::path::Path::new("/bin/sh"),
             command,
             &self.home,
@@ -343,6 +343,10 @@ impl HomeFixture {
             &self.settings,
             &self.workspace,
             None,
+            None,
+            support::group::alive,
+            std::path::Path::new("ps"),
+            super::super::sandbox::install,
         )
         .expect("a confined spawn succeeds");
         let super::super::command::Ran::Finished(finished, _) = ran else {
@@ -538,7 +542,7 @@ fn a_dangling_link_created_after_setup_stays_unreadable() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_created_missing_deny_stays_unreadable_during_the_call() {
-    use super::super::command::{MovePolicy, execute};
+    use super::super::command::{MovePolicy, execute_inner_with_session};
     let dir = fixture();
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
@@ -575,7 +579,7 @@ fn a_created_missing_deny_stays_unreadable_during_the_call() {
         move || {
             let clock = fakes::clock::FakeClock::new();
             let cancel = fakes::CancelToken::new();
-            let ran = execute(
+            let ran = execute_inner_with_session(
                 std::path::Path::new("/bin/sh"),
                 &script,
                 &home,
@@ -590,6 +594,10 @@ fn a_created_missing_deny_stays_unreadable_during_the_call() {
                 &settings,
                 &workspace,
                 None,
+                None,
+                support::group::alive,
+                std::path::Path::new("ps"),
+                super::super::sandbox::install,
             )
             .expect("a confined spawn succeeds");
             let super::super::command::Ran::Finished(finished, _) = ran else {
