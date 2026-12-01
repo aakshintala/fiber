@@ -752,6 +752,10 @@ const RSS_SPLIT: &[(&str, (&str, &str))] = &[
         "Terminal, idle",
         ("terminal_idle_rss_anon_kib", "terminal_idle_rss_file_kib"),
     ),
+    (
+        "Keeper, one running job",
+        ("keeper_rss_anon_kib", "keeper_rss_file_kib"),
+    ),
 ];
 
 /// A ceiling cell's first quantity, in KiB or milliseconds.
