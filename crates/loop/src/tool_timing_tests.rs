@@ -1518,6 +1518,24 @@ fn build(setup: &Setup, home: fakes::TempDir, script: Vec<Answer>) -> World {
     }
 }
 
+fn arrange(
+    tools: Vec<Arc<ProbeTool>>,
+    script: Vec<Answer>,
+    prompt_text: Option<&str>,
+    configure: impl FnOnce(&mut Setup),
+) -> (World, Arc<FakeRules>) {
+    let rules = Arc::new(FakeRules::default());
+    let mut setup = Setup::new(Arc::clone(&rules));
+    setup.tools = tools;
+    configure(&mut setup);
+    let home = fakes::TempDir::new("fiber-tool-timing");
+    let world = build(&setup, home, script);
+    if let Some(text) = prompt_text {
+        prompt(&world, text);
+    }
+    (world, rules)
+}
+
 fn prompt(world: &World, text: &str) {
     world
         .inbox_tx
@@ -1968,14 +1986,9 @@ fn suspend_on_approval(world: &mut World) -> String {
 // line, and the tool ran with the registered name alone recorded.
 #[test]
 fn a_fast_read_times_one_permission_without_a_decision_line() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer(
                 "atlas",
@@ -1984,8 +1997,9 @@ fn a_fast_read_times_one_permission_without_a_decision_line() {
             ),
             text_answer("Done.", 0),
         ],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1, "the allowed call ran");
     let records = ops(&world, "tool.permission");
@@ -2002,18 +2016,14 @@ fn a_fast_read_times_one_permission_without_a_decision_line() {
 // work sets the recorded duration.
 #[test]
 fn a_slow_rules_read_sets_the_permission_duration() {
-    let rules = Arc::new(FakeRules::default());
-    *lock(&rules.read_ms) = 5;
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    *lock(&rules.read_ms) = 5;
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     let records = ops(&world, "tool.permission");
     assert_eq!(records.len(), 1);
@@ -2025,18 +2035,14 @@ fn a_slow_rules_read_sets_the_permission_duration() {
 // line naming the rule.
 #[test]
 fn a_standing_allow_runs_with_one_permission_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(allow_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(allow_rule("atlas", "atlas"));
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1);
     let records = ops(&world, "tool.permission");
@@ -2051,18 +2057,14 @@ fn a_standing_allow_runs_with_one_permission_record() {
 // A standing deny refuses with one permission record and never runs.
 #[test]
 fn a_standing_deny_refuses_with_one_permission_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(deny_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(deny_rule("atlas", "atlas"));
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0, "the refused call never ran");
     let records = ops(&world, "tool.permission");
@@ -2077,7 +2079,6 @@ fn a_standing_deny_refuses_with_one_permission_record() {
 // The credential deny refuses with one permission record and never runs.
 #[test]
 fn a_credential_deny_refuses_with_one_permission_record() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::classified(
         "atlas",
         json!({"type": "object"}),
@@ -2096,15 +2097,12 @@ fn a_credential_deny_refuses_with_one_permission_record() {
         }),
         "read it",
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0, "the refused call never ran");
     let records = ops(&world, "tool.permission");
@@ -2119,18 +2117,14 @@ fn a_credential_deny_refuses_with_one_permission_record() {
 // Unreadable rules fail closed with one permission record and never run.
 #[test]
 fn unreadable_rules_deny_with_one_permission_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.fail("global rules: line 1 is not a rule");
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.fail("global rules: line 1 is not a rule");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     let records = ops(&world, "tool.permission");
@@ -2145,17 +2139,13 @@ fn unreadable_rules_deny_with_one_permission_record() {
 // A call naming no registered tool never enters the permission order.
 #[test]
 fn an_unknown_tool_enters_no_phase() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("ghost", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert!(tool_records(&world).is_empty(), "{:?}", op_records(&world));
@@ -2168,20 +2158,16 @@ fn an_unknown_tool_enters_no_phase() {
 // Arguments that are not an object never enter the permission order.
 #[test]
 fn non_object_arguments_enter_no_phase() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer("atlas", json!("oops"), 0),
             text_answer("Done.", 0),
         ],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert!(tool_records(&world).is_empty(), "{:?}", op_records(&world));
@@ -2190,7 +2176,6 @@ fn non_object_arguments_enter_no_phase() {
 // Arguments that miss the schema never enter the permission order.
 #[test]
 fn schema_failing_arguments_enter_no_phase() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::classified(
         "atlas",
         json!({"type": "object", "required": ["target"]}),
@@ -2209,15 +2194,12 @@ fn schema_failing_arguments_enter_no_phase() {
         }),
         "read it",
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert!(tool_records(&world).is_empty(), "{:?}", op_records(&world));
@@ -2226,22 +2208,18 @@ fn schema_failing_arguments_enter_no_phase() {
 // An effects failure never enters the permission order.
 #[test]
 fn an_effects_failure_enters_no_phase() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::classified(
         "atlas",
         json!({"type": "object"}),
         Err(EffectsError::Arguments("no such ledger".into())),
         "read it",
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert!(tool_records(&world).is_empty(), "{:?}", op_records(&world));
@@ -2250,18 +2228,17 @@ fn an_effects_failure_enters_no_phase() {
 // A hook refusal settles the call in preparation: no permission order.
 #[test]
 fn a_hook_refusal_never_enters_permission() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::new(ProbeHooks::refusing()));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::new(ProbeHooks::refusing()));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     // The refused preparation emits its entered hook dispatch, and nothing
@@ -2277,7 +2254,6 @@ fn a_hook_refusal_never_enters_permission() {
 // A rewrite that fails its re-check settles the call in preparation.
 #[test]
 fn an_invalid_rewrite_never_enters_permission() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::classified(
         "atlas",
         json!({"type": "object", "required": ["target"]}),
@@ -2296,19 +2272,19 @@ fn an_invalid_rewrite_never_enters_permission() {
         }),
         "read it",
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::new(ProbeHooks::rewriting(Map::new())));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer("atlas", json!({"target": "x"}), 0),
             text_answer("Done.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::new(ProbeHooks::rewriting(Map::new())));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert_eq!(
@@ -2323,18 +2299,14 @@ fn an_invalid_rewrite_never_enters_permission() {
 // while the loop waits on the answer is inside the recorded duration.
 #[test]
 fn a_persons_allow_holds_the_wait_inside_permission() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let thread =
         Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&flight.thread, "the turn starts");
@@ -2375,18 +2347,14 @@ fn a_persons_allow_holds_the_wait_inside_permission() {
 // A person's deny ends the order with one record and never runs.
 #[test]
 fn a_persons_deny_ends_permission_without_running() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -2434,21 +2402,21 @@ fn wait_requested_payload(
 // names onto its `permission_requested`.
 #[test]
 fn permission_requested_rewrite_on_a_standing_ask_carries_the_rewritten_arguments() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
+
     let mut rewritten = Map::new();
     rewritten.insert("mode".to_owned(), json!("fast"));
-    setup.hooks = Some(Arc::new(ProbeHooks::rewriting(rewritten.clone())));
-    let home = fakes::TempDir::new("fiber-4400-ask");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::new(ProbeHooks::rewriting(rewritten.clone())));
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let flight = spawn_turn(&mut world);
     let requested = wait_requested_payload(
@@ -2470,19 +2438,18 @@ fn permission_requested_rewrite_on_a_standing_ask_carries_the_rewritten_argument
 // With nobody to answer, the approval is denied with one record.
 #[test]
 fn a_headless_approval_is_denied_with_one_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.answerable = false;
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.answerable = false;
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     let records = ops(&world, "tool.permission");
@@ -2493,18 +2460,14 @@ fn a_headless_approval_is_denied_with_one_record() {
 // A closed inbox denies the waiting approval with one record.
 #[test]
 fn a_closed_inbox_denies_the_waiting_approval() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let _ = wait_requested(
@@ -2526,18 +2489,14 @@ fn a_closed_inbox_denies_the_waiting_approval() {
 // `close` taken while waiting denies the request with one record.
 #[test]
 fn close_while_waiting_denies_with_one_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let _ = wait_requested(
@@ -2565,18 +2524,14 @@ fn close_while_waiting_denies_with_one_record() {
 // A cancel while waiting ends the call cancelled with one record.
 #[test]
 fn a_cancel_while_waiting_ends_cancelled_with_one_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let _ = wait_requested(
@@ -2613,18 +2568,14 @@ fn a_cancel_while_waiting_ends_cancelled_with_one_record() {
 // A stale reply and an unfit reply are rejected; the fitting allow runs.
 #[test]
 fn a_stale_and_an_unfit_reply_are_rejected_before_an_allow() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -2681,19 +2632,18 @@ fn a_stale_and_an_unfit_reply_are_rejected_before_an_allow() {
 // The idle delay unwinds the turn with the abandoned segment's record.
 #[test]
 fn an_idle_wait_suspends_with_the_abandoned_segment_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     assert!(!request.is_empty());
     assert_eq!(tool.ran(), 0);
@@ -2709,18 +2659,14 @@ fn an_idle_wait_suspends_with_the_abandoned_segment_record() {
 // A shutdown while waiting abandons the segment with one record.
 #[test]
 fn a_shutdown_while_waiting_abandons_with_one_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let _ = wait_requested(
@@ -2749,19 +2695,15 @@ fn a_shutdown_while_waiting_abandons_with_one_record() {
 // A failed decision write ends the turn with the original error.
 #[test]
 fn a_failed_decision_write_fails_the_turn() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(allow_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
+    rules.set(allow_rule("atlas", "atlas"));
     arm_fail_decision_write();
-    prompt(&world, "hi");
     let Err(error) = turn(&mut world) else {
         panic!("a failed decision write fails the turn");
     };
@@ -2774,23 +2716,22 @@ fn a_failed_decision_write_fails_the_turn() {
 // A remembered session grant allows the next call with its own record.
 #[test]
 fn a_session_grant_allows_the_next_call() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.no_reviewer = true;
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer("atlas", json!({}), 0),
             text_answer("First.", 0),
             tool_answer("atlas", json!({}), 0),
             text_answer("Second.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.no_reviewer = true;
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -2835,19 +2776,18 @@ fn a_session_grant_allows_the_next_call() {
 // its id, and the new segment times only the new process's wait.
 #[test]
 fn a_resumed_allow_starts_a_fresh_segment() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     assert_eq!(ops(&world, "tool.permission").len(), 1);
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
@@ -2894,19 +2834,18 @@ fn a_resumed_allow_starts_a_fresh_segment() {
 // A resumed deny ends its segment with a record and never runs.
 #[test]
 fn a_resumed_deny_ends_its_segment_without_running() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
     let flight = spawn_turn(&mut world);
@@ -2931,19 +2870,18 @@ fn a_resumed_deny_ends_its_segment_without_running() {
 // A resumed approval with nobody to answer is denied with its record.
 #[test]
 fn a_resumed_headless_approval_is_denied_with_its_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     world.answerable = false;
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
@@ -2958,8 +2896,6 @@ fn a_resumed_headless_approval_is_denied_with_its_record() {
 // approval in its own segment.
 #[test]
 fn a_resumed_credential_deny_refuses_in_its_segment() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::classified(
         "atlas",
         json!({"type": "object"}),
@@ -2978,16 +2914,17 @@ fn a_resumed_credential_deny_refuses_in_its_segment() {
         }),
         "ran it",
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     world.credential_files = vec![world.home.path().join("workspace").join("ledger.md")];
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
@@ -3002,19 +2939,18 @@ fn a_resumed_credential_deny_refuses_in_its_segment() {
 // A cancel while the resumed approval waits ends it with its record.
 #[test]
 fn a_resumed_cancel_ends_its_segment_cancelled() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
     let flight = spawn_turn(&mut world);
@@ -3048,19 +2984,18 @@ fn a_resumed_cancel_ends_its_segment_cancelled() {
 // Idling again on the resumed approval abandons its own segment.
 #[test]
 fn a_resumed_idle_abandons_its_own_segment() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
     let flight = spawn_turn(&mut world);
@@ -3096,19 +3031,18 @@ fn a_resumed_idle_abandons_its_own_segment() {
 // A shutdown while the resumed approval waits abandons its own segment.
 #[test]
 fn a_resumed_shutdown_abandons_its_own_segment() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
     let flight = spawn_turn(&mut world);
@@ -3137,19 +3071,18 @@ fn a_resumed_shutdown_abandons_its_own_segment() {
 // failed commit writes no line and emits no timer.
 #[test]
 fn a_failed_commit_on_resume_settles_nothing() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     let (entered_tx, entered_rx) = mpsc::channel();
     let (gate_tx, gate_rx) = mpsc::channel();
@@ -3177,19 +3110,18 @@ fn a_failed_commit_on_resume_settles_nothing() {
 // and never opens a resumed segment: the historic name is not validated.
 #[test]
 fn a_resumed_schema_failure_completes_unchecked() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     world.tools = vec![Arc::new(ProbeTool::classified(
         "atlas",
@@ -3239,19 +3171,18 @@ fn a_resumed_schema_failure_completes_unchecked() {
 // unchecked with no resumed segment.
 #[test]
 fn a_resumed_unknown_tool_completes_unchecked() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     world.tools.clear();
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
@@ -3279,19 +3210,18 @@ fn a_resumed_unknown_tool_completes_unchecked() {
 // the decision is a deny, and the request is never raised again.
 #[test]
 fn a_resumed_hook_refusal_settles_with_no_segment() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
+
     let request = suspend_on_approval(&mut world);
     world.hooks = Some(Arc::new(ProbeHooks::refusing()));
     exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
@@ -3404,18 +3334,17 @@ fn wait_interaction_nth(
 // call was already allowed before the exit.
 #[test]
 fn a_resumed_interaction_runs_with_no_second_permission() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").confirming());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let asked = wait_interaction(
@@ -3460,18 +3389,17 @@ fn a_resumed_interaction_runs_with_no_second_permission() {
 // provider call.
 #[test]
 fn a_first_stage_allow_times_one_reviewer_record() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![review_text("allow", 3)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![review_text("allow", 3)]);
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1, "the allowed call ran");
     let records = ops(&world, "tool.reviewer");
@@ -3490,18 +3418,18 @@ fn a_first_stage_allow_times_one_reviewer_record() {
 // A check carries the call to a second stage: two stages, two records.
 #[test]
 fn a_check_then_second_allow_times_two_reviewer_records() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![review_text("check", 3), review_text("fine\nallow", 5)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script =
+                Some(vec![review_text("check", 3), review_text("fine\nallow", 5)]);
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1);
     let records = ops(&world, "tool.reviewer");
@@ -3520,18 +3448,17 @@ fn a_check_then_second_allow_times_two_reviewer_records() {
 // An unreadable verdict is re-asked inside the same stage: still one record.
 #[test]
 fn an_unreadable_verdict_reasks_inside_one_stage_record() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![review_text("maybe", 3), review_text("allow", 3)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![review_text("maybe", 3), review_text("allow", 3)]);
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     let records = ops(&world, "tool.reviewer");
     assert_eq!(records.len(), 1, "the re-ask stays inside the stage");
@@ -3542,18 +3469,17 @@ fn an_unreadable_verdict_reasks_inside_one_stage_record() {
 // A failing first stage escalates to a person with its record kept.
 #[test]
 fn a_failing_first_stage_escalates_with_its_record() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![review_error(ErrorCode::Other("down".into()), 3)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![review_error(ErrorCode::Other("down".into()), 3)]);
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -3576,21 +3502,20 @@ fn a_failing_first_stage_escalates_with_its_record() {
 // A failing second stage keeps both stages' records and escalates.
 #[test]
 fn a_failing_second_stage_keeps_both_records() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![
-        review_text("check", 3),
-        review_error(ErrorCode::Other("down".into()), 5),
-    ]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![
+                review_text("check", 3),
+                review_error(ErrorCode::Other("down".into()), 5),
+            ]);
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -3615,23 +3540,23 @@ fn a_failing_second_stage_keeps_both_records() {
 // Cancelling a running stage completes the call cancelled with its record.
 #[test]
 fn cancelling_a_stage_ends_cancelled_with_its_record() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![ReviewReply::Hold]);
+
     let (entered_tx, entered_rx) = mpsc::channel();
-    setup.reviewer_wake = Some(entered_tx);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer("atlas", json!({}), 0),
             text_answer("Done.", 0),
             text_answer("Spare.", 0),
             text_answer("Spare.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![ReviewReply::Hold]);
+            setup.reviewer_wake = Some(entered_tx);
+        },
     );
     // Declared after `world`: a panic drops the sender first and frees
     // the held run before `world` drops.
@@ -3642,7 +3567,7 @@ fn cancelling_a_stage_ends_cancelled_with_its_record() {
         .as_ref()
         .expect("a reviewer")
         .pause_hold(cancelled_tx, release_rx);
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "the stage starts its request");
     assert!(
@@ -3674,23 +3599,23 @@ fn cancelling_a_stage_ends_cancelled_with_its_record() {
 // the hold: the pause forces the early-cancel order on every run.
 #[test]
 fn a_cancel_before_the_hold_stores_its_release_still_ends_the_hold() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![ReviewReply::Hold]);
+
     let (entered_tx, entered_rx) = mpsc::channel();
-    setup.reviewer_wake = Some(entered_tx);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer("atlas", json!({}), 0),
             text_answer("Done.", 0),
             text_answer("Spare.", 0),
             text_answer("Spare.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![ReviewReply::Hold]);
+            setup.reviewer_wake = Some(entered_tx);
+        },
     );
     // Declared after `world`: a panic drops the sender first and frees
     // the held run before `world` drops.
@@ -3701,7 +3626,7 @@ fn a_cancel_before_the_hold_stores_its_release_still_ends_the_hold() {
         .as_ref()
         .expect("a reviewer")
         .pause_hold(cancelled_tx, release_rx);
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "the stage starts its request");
     assert!(
@@ -3730,26 +3655,26 @@ fn a_cancel_before_the_hold_stores_its_release_still_ends_the_hold() {
 // A budget reached between stages times the first stage only.
 #[test]
 fn a_budget_reached_between_stages_times_only_the_first() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.budget = Some(1.0);
-    setup.reviewer_cost = Some(contract::provider::Cost {
-        input: 1_000_000.0,
-        output: 1_000_000.0,
-        cache_read: None,
-        cache_write: None,
-        tiers: Vec::new(),
-    });
-    setup.reviewer_script = Some(vec![review_text("check", 0), review_text("fine\nallow", 0)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.budget = Some(1.0);
+            setup.reviewer_cost = Some(contract::provider::Cost {
+                input: 1_000_000.0,
+                output: 1_000_000.0,
+                cache_read: None,
+                cache_write: None,
+                tiers: Vec::new(),
+            });
+            setup.reviewer_script =
+                Some(vec![review_text("check", 0), review_text("fine\nallow", 0)]);
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Failed));
     assert_eq!(tool.ran(), 0, "the over-budget call never ran");
     let records = ops(&world, "tool.reviewer");
@@ -3764,19 +3689,18 @@ fn a_budget_reached_between_stages_times_only_the_first() {
 // A budget already reached admits no stage and times nothing.
 #[test]
 fn a_budget_reached_before_any_stage_times_nothing() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.budget = Some(0.0);
-    setup.reviewer_script = Some(vec![review_text("allow", 0)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.budget = Some(0.0);
+            setup.reviewer_script = Some(vec![review_text("allow", 0)]);
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Failed));
     assert_eq!(tool.ran(), 0);
     assert!(world.reviewer.as_ref().expect("a reviewer").called() == 0);
@@ -3793,18 +3717,17 @@ fn a_budget_reached_before_any_stage_times_nothing() {
 // With no reviewer model the call escalates with no stage timer.
 #[test]
 fn no_reviewer_model_escalates_with_no_stage_timer() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.no_reviewer = true;
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.no_reviewer = true;
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -3828,17 +3751,13 @@ fn no_reviewer_model_escalates_with_no_stage_timer() {
 // A fast path runs no reviewer stage and times none.
 #[test]
 fn a_fast_path_runs_no_reviewer_stage() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert!(
         ops(&world, "tool.reviewer").is_empty(),
@@ -3850,19 +3769,19 @@ fn a_fast_path_runs_no_reviewer_stage() {
 // duration, and the permission order holds both stages and the wait.
 #[test]
 fn an_escalated_block_splits_stage_and_wait_durations() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_limits = Some((1, 20));
-    setup.reviewer_script = Some(vec![review_text("check", 3), review_text("nope\nblock", 3)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_limits = Some((1, 20));
+            setup.reviewer_script =
+                Some(vec![review_text("check", 3), review_text("nope\nblock", 3)]);
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let thread =
         Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&flight.thread, "the turn starts");
@@ -3901,18 +3820,17 @@ fn an_escalated_block_splits_stage_and_wait_durations() {
 // path but times no tool stage.
 #[test]
 fn a_compaction_selection_reviews_with_no_tool_stage() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.reviewer_script = Some(vec![review_text("allow", 0), review_text("1", 0)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![review_text("allow", 0), review_text("1", 0)]);
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(ops(&world, "tool.reviewer").len(), 1);
     let turn_id = log::read(&world.home.path().join("s_test"))
@@ -3939,13 +3857,16 @@ fn a_compaction_selection_reviews_with_no_tool_stage() {
 // reviewer_script, and build harness, as required by the change brief.
 #[test]
 fn headless_compaction_keeps_first_message_when_selection_omits_it() {
-    let rules = Arc::new(FakeRules::default());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.answerable = false;
-    setup.reviewer_script = Some(vec![review_text("none", 0)]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
-    prompt(&world, "The exact first prompt.");
+    let (mut world, _) = arrange(
+        vec![],
+        vec![text_answer("Done.", 0)],
+        Some("The exact first prompt."),
+        |setup| {
+            setup.answerable = false;
+            setup.reviewer_script = Some(vec![review_text("none", 0)]);
+        },
+    );
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     let lines = log::read(&world.home.path().join("s_test")).unwrap();
     let first_message = lines
@@ -4219,7 +4140,6 @@ fn prompt_dropped(events: &[contract::Envelope]) -> Option<String> {
 // An unchanged before and a passing check time one hook line each.
 #[test]
 fn unchanged_before_and_check_time_two_hook_lines() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4229,16 +4149,16 @@ fn unchanged_before_and_check_time_two_hook_lines() {
         1,
         0,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1);
     let records = ops(&world, "tool.hooks");
@@ -4264,7 +4184,6 @@ fn unchanged_before_and_check_time_two_hook_lines() {
 // A valid rewrite runs with the rewritten arguments and two hook lines.
 #[test]
 fn a_valid_rewrite_runs_rewritten_with_two_hook_lines() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::classified(
         "atlas",
         json!({"type": "object", "required": ["target"]}),
@@ -4294,19 +4213,19 @@ fn a_valid_rewrite_runs_rewritten_with_two_hook_lines() {
         1,
         0,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer("atlas", json!({"target": "orig"}), 0),
             text_answer("Done.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1);
     assert_eq!(
@@ -4323,7 +4242,6 @@ fn a_valid_rewrite_runs_rewritten_with_two_hook_lines() {
 // A before refusal emits its own dispatch line and never reaches check.
 #[test]
 fn a_before_refusal_emits_one_line_and_skips_check() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Refused(Refusal {
@@ -4336,16 +4254,16 @@ fn a_before_refusal_emits_one_line_and_skips_check() {
         0,
         0,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     let records = ops(&world, "tool.hooks");
@@ -4367,7 +4285,6 @@ fn a_before_refusal_emits_one_line_and_skips_check() {
 // A rewrite that fails its schema re-check emits before only.
 #[test]
 fn an_invalid_schema_rewrite_emits_before_only() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::classified(
         "atlas",
         json!({"type": "object", "required": ["target"]}),
@@ -4387,19 +4304,19 @@ fn an_invalid_schema_rewrite_emits_before_only() {
         "read it",
     ));
     let hooks = Arc::new(ProbeHooks::rewriting(Map::new()));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![
             tool_answer("atlas", json!({"target": "x"}), 0),
             text_answer("Done.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert_eq!(ops(&world, "tool.hooks").len(), 1);
@@ -4414,7 +4331,6 @@ fn an_invalid_schema_rewrite_emits_before_only() {
 // A rewrite that fails its effects re-check emits before only.
 #[test]
 fn an_invalid_effects_rewrite_emits_before_only() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(
         ProbeTool::classified(
             "atlas",
@@ -4440,16 +4356,16 @@ fn an_invalid_effects_rewrite_emits_before_only() {
         "__boom__".to_owned(),
         json!("boom"),
     )])));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert_eq!(ops(&world, "tool.hooks").len(), 1);
@@ -4459,7 +4375,6 @@ fn an_invalid_effects_rewrite_emits_before_only() {
 // A check refusal emits before and check, and never permission.
 #[test]
 fn a_check_refusal_emits_two_lines_and_no_permission() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4472,16 +4387,16 @@ fn a_check_refusal_emits_two_lines_and_no_permission() {
         1,
         0,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     let records = ops(&world, "tool.hooks");
@@ -4497,7 +4412,6 @@ fn a_check_refusal_emits_two_lines_and_no_permission() {
 // A failing check emits before and check, and never permission.
 #[test]
 fn a_failing_check_emits_two_lines_and_no_permission() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4510,16 +4424,16 @@ fn a_failing_check_emits_two_lines_and_no_permission() {
         0,
         0,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 0);
     assert_eq!(ops(&world, "tool.hooks").len(), 2);
@@ -4529,20 +4443,19 @@ fn a_failing_check_emits_two_lines_and_no_permission() {
 // A shutdown before any dispatch emits nothing.
 #[test]
 fn a_shutdown_before_any_dispatch_emits_nothing() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::passing());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
     world.cancel.shutdown(0);
-    prompt(&world, "hi");
+
     let outcome = turn(&mut world);
     assert_eq!(outcome.unwrap(), None);
     assert_eq!(hooks.before_calls.load(Ordering::SeqCst), 0);
@@ -4552,7 +4465,6 @@ fn a_shutdown_before_any_dispatch_emits_nothing() {
 // A shutdown between before and check emits before only.
 #[test]
 fn a_shutdown_between_before_and_check_emits_before_only() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let mut hooks = ProbeHooks::passing();
     let (entered_tx, entered_rx) = mpsc::channel();
@@ -4561,16 +4473,16 @@ fn a_shutdown_between_before_and_check_emits_before_only() {
     *lock(&hooks.gate) = Some(gate_rx);
     hooks.before_ms = 1;
     let hooks = Arc::new(hooks);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "the before hooks run");
     world.cancel.shutdown(0);
@@ -4591,17 +4503,13 @@ fn a_shutdown_between_before_and_check_emits_before_only() {
 // Without hooks no dispatch is fabricated.
 #[test]
 fn without_hooks_no_dispatch_is_fabricated() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1);
     assert!(ops(&world, "tool.hooks").is_empty());
@@ -4611,7 +4519,6 @@ fn without_hooks_no_dispatch_is_fabricated() {
 // An unchanged after dispatch adds the third hook line with its duration.
 #[test]
 fn an_unchanged_after_adds_the_third_hook_line() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4621,16 +4528,16 @@ fn an_unchanged_after_adds_the_third_hook_line() {
         0,
         1,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(hooks.after_calls.load(Ordering::SeqCst), 1);
     let records = ops(&world, "tool.hooks");
@@ -4645,7 +4552,6 @@ fn an_unchanged_after_adds_the_third_hook_line() {
 // A changed after dispatch keeps its single line and the turn completes.
 #[test]
 fn a_changed_after_keeps_its_single_line() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4659,16 +4565,16 @@ fn a_changed_after_keeps_its_single_line() {
         0,
         1,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(ops(&world, "tool.hooks").len(), 3);
     assert_eq!(hooks.after_calls.load(Ordering::SeqCst), 1);
@@ -4677,7 +4583,6 @@ fn a_changed_after_keeps_its_single_line() {
 // A failed after dispatch keeps its single line and fails the call.
 #[test]
 fn a_failed_after_keeps_its_single_line() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4690,16 +4595,16 @@ fn a_failed_after_keeps_its_single_line() {
         0,
         1,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(ops(&world, "tool.hooks").len(), 3);
 }
@@ -4707,7 +4612,6 @@ fn a_failed_after_keeps_its_single_line() {
 // A withheld after dispatch keeps its single line.
 #[test]
 fn a_withheld_after_keeps_its_single_line() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4719,16 +4623,16 @@ fn a_withheld_after_keeps_its_single_line() {
         0,
         1,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(ops(&world, "tool.hooks").len(), 3);
 }
@@ -4736,20 +4640,19 @@ fn a_withheld_after_keeps_its_single_line() {
 // A persisted spill dispatches after exactly once.
 #[test]
 fn a_persisted_spill_dispatches_after_once() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     tool.spilling(SpillMode::Persisted);
     let hooks = Arc::new(ProbeHooks::passing());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(hooks.after_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
@@ -4762,20 +4665,19 @@ fn a_persisted_spill_dispatches_after_once() {
 // An unsaved spill dispatches after exactly once.
 #[test]
 fn an_unsaved_spill_dispatches_after_once() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     tool.spilling(SpillMode::Unsaved);
     let hooks = Arc::new(ProbeHooks::passing());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(hooks.after_calls.load(Ordering::SeqCst), 1);
     assert_eq!(ops(&world, "tool.hooks").len(), 3);
@@ -4784,20 +4686,19 @@ fn an_unsaved_spill_dispatches_after_once() {
 // A spill the loop cannot clean up fails before any after dispatch.
 #[test]
 fn an_unclean_spill_fails_before_any_after_dispatch() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     tool.spilling(SpillMode::UnsavedBadLeft);
     let hooks = Arc::new(ProbeHooks::passing());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     let Err(error) = turn(&mut world) else {
         panic!("an unremovable spill fails the turn");
     };
@@ -4813,17 +4714,16 @@ fn an_unclean_spill_fails_before_any_after_dispatch() {
 // A shutdown suppresses the after dispatch: the completion carries no output.
 #[test]
 fn a_shutdown_suppresses_the_after_dispatch() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::passing());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        None,
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
     world.cancel.shutdown(0);
     let looped = world.loop_mut();
@@ -4859,7 +4759,6 @@ fn a_shutdown_suppresses_the_after_dispatch() {
 // Later cap work stays outside the closed after timer.
 #[test]
 fn later_cap_work_stays_outside_the_after_timer() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas"));
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
@@ -4869,17 +4768,17 @@ fn later_cap_work_stays_outside_the_after_timer() {
         0,
         1,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
     arm_after_dispatch_advance(10);
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert!(
         world
@@ -4903,7 +4802,7 @@ fn later_cap_work_stays_outside_the_after_timer() {
 fn a_job_bearing_result_reaches_one_after_dispatch() {
     use contract::JobId;
     use contract::events::{EventKind, JobCompleted, Outcome};
-    let rules = Arc::new(FakeRules::default());
+
     let tool = Arc::new(ProbeTool::reads("atlas"));
     tool.queue_jobs(vec![contract::jobs::JobRecord::Completed(JobCompleted {
         job_id: JobId("j_1".into()),
@@ -4917,16 +4816,16 @@ fn a_job_bearing_result_reaches_one_after_dispatch() {
         protected_paths: None,
     })]);
     let hooks = Arc::new(ProbeHooks::passing());
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(hooks.after_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
@@ -4946,12 +4845,15 @@ fn an_autonomous_job_end_writes_no_tool_timer() {
     use contract::JobId;
     use contract::events::{EventKind, JobCompleted, Outcome};
     use contract::inbox::{Claim, JobNotice};
-    let rules = Arc::new(FakeRules::default());
+
     let tool = Arc::new(ProbeTool::reads("atlas"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
+        vec![text_answer("Done.", 0)],
+        None,
+        |_| {},
+    );
     world
         .inbox_tx
         .as_ref()
@@ -4990,20 +4892,16 @@ fn an_autonomous_job_end_writes_no_tool_timer() {
 // An entered outer run times its work: the 2 ms hold sets the record.
 #[test]
 fn an_entered_outer_run_times_its_hold() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").hold_run());
     let (entered_tx, entered_rx) = mpsc::channel();
     let (gate_tx, gate_rx) = mpsc::channel();
     tool.gate_run(entered_tx, gate_rx);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "the run is entered");
     let worker = tool
@@ -5035,17 +4933,13 @@ fn an_entered_outer_run_times_its_hold() {
 // Synchronous tool work inside the run sets the record.
 #[test]
 fn synchronous_tool_work_sets_the_run_record() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").with_work(2));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     let records = ops(&world, "tool.run");
     assert_eq!(records.len(), 1);
@@ -5056,18 +4950,14 @@ fn synchronous_tool_work_sets_the_run_record() {
 // A tool error still closes its run record exactly once.
 #[test]
 fn a_tool_error_closes_its_run_record_once() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").with_work(2));
     tool.failing_run("the ledger is locked");
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     let records = ops(&world, "tool.run");
     assert_eq!(records.len(), 1);
@@ -5077,20 +4967,16 @@ fn a_tool_error_closes_its_run_record_once() {
 // A cancel held out of the run completes the call cancelled with its record.
 #[test]
 fn a_cancel_mid_run_completes_cancelled_with_its_record() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").hold_run());
     let (entered_tx, entered_rx) = mpsc::channel();
     let (gate_tx, gate_rx) = mpsc::channel();
     tool.gate_run(entered_tx, gate_rx);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "the run is entered");
     assert!(
@@ -5120,18 +5006,14 @@ fn a_cancel_mid_run_completes_cancelled_with_its_record() {
 // A cancel before the run check starts nothing and times nothing.
 #[test]
 fn a_cancel_before_the_run_check_times_no_run() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(ask_rule("atlas", "atlas"));
     let tool = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(ask_rule("atlas", "atlas"));
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let _ = wait_requested(
@@ -5164,7 +5046,6 @@ fn a_cancel_before_the_run_check_times_no_run() {
 // Two concurrent runs keep independent spans and complete in request order.
 #[test]
 fn concurrent_runs_keep_independent_spans_in_request_order() {
-    let rules = Arc::new(FakeRules::default());
     let first = Arc::new(ProbeTool::reads("atlas").hold_run());
     let second = Arc::new(ProbeTool::reads("boreal").hold_run());
     let (rehold_tx, rehold_rx) = mpsc::channel();
@@ -5175,19 +5056,17 @@ fn concurrent_runs_keep_independent_spans_in_request_order() {
     let (second_tx, second_rx) = mpsc::channel();
     let (second_gate_tx, second_gate_rx) = mpsc::channel();
     second.gate_run(second_tx, second_gate_rx);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&first));
-    setup.tools.push(Arc::clone(&second));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&first), Arc::clone(&second)],
         vec![
             tool_answer_two(("atlas", json!({})), ("boreal", json!({})), 0),
             text_answer("Done.", 0),
         ],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&first_rx, "the first run is entered");
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&second_rx, "the second run is entered");
@@ -5292,7 +5171,6 @@ fn completed_statuses(world: &World) -> Vec<String> {
 // A consumer error after the run still leaves exactly one run record.
 #[test]
 fn a_consumer_error_after_the_run_keeps_one_record() {
-    let rules = Arc::new(FakeRules::default());
     // A hook's artifact text is written after the worker returned; with
     // the artifacts path a file, that write fails the turn.
     let tool = Arc::new(ProbeTool::reads("atlas").with_work(2));
@@ -5308,14 +5186,14 @@ fn a_consumer_error_after_the_run_keeps_one_record() {
         0,
         1,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
     // Break the artifacts directory before the turn: the artifact write
     // fails, the run does not.
@@ -5329,7 +5207,7 @@ fn a_consumer_error_after_the_run_keeps_one_record() {
         std::fs::remove_dir_all(&artifacts).unwrap();
     }
     std::fs::write(&artifacts, b"not a directory").unwrap();
-    prompt(&world, "hi");
+
     let Err(error) = turn(&mut world) else {
         panic!("a failed artifact write fails the turn");
     };
@@ -5343,20 +5221,17 @@ fn a_consumer_error_after_the_run_keeps_one_record() {
 // reviewer and no person asked.
 #[test]
 fn an_admitted_inner_call_times_permission_and_run() {
-    let rules = Arc::new(FakeRules::default());
-    *lock(&rules.read_ms) = 5;
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::reads("boreal").with_work(2));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    *lock(&rules.read_ms) = 5;
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(outer.ran(), 1);
     assert_eq!(inner.ran(), 1, "the inner call ran");
@@ -5391,7 +5266,6 @@ fn an_admitted_inner_call_times_permission_and_run() {
 // An inner credential deny refuses with its own order record and no run.
 #[test]
 fn an_inner_credential_deny_refuses_with_its_record() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::classified(
         "boreal",
@@ -5411,16 +5285,14 @@ fn an_inner_credential_deny_refuses_with_its_record() {
         }),
         "inner",
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(inner.ran(), 0, "the refused inner call never ran");
     let permission = ops(&world, "tool.permission");
@@ -5440,20 +5312,17 @@ fn an_inner_credential_deny_refuses_with_its_record() {
 // An inner standing deny refuses with its own order record and no run.
 #[test]
 fn an_inner_standing_deny_refuses_with_its_record() {
-    let rules = Arc::new(FakeRules::default());
-    rules.set(deny_rule("boreal", "boreal"));
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::executes("boreal", "boreal run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, rules) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+    rules.set(deny_rule("boreal", "boreal"));
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(inner.ran(), 0);
     let permission = ops(&world, "tool.permission");
@@ -5464,17 +5333,13 @@ fn an_inner_standing_deny_refuses_with_its_record() {
 // An inner call naming no tool enters no phase.
 #[test]
 fn an_inner_unknown_tool_enters_no_phase() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("ghost", json!({})));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(
         ops(&world, "tool.permission").len(),
@@ -5487,7 +5352,6 @@ fn an_inner_unknown_tool_enters_no_phase() {
 // An inner call failing its schema enters no phase.
 #[test]
 fn an_inner_schema_failure_enters_no_phase() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::classified(
         "boreal",
@@ -5507,16 +5371,14 @@ fn an_inner_schema_failure_enters_no_phase() {
         }),
         "inner",
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(inner.ran(), 0);
     assert_eq!(ops(&world, "tool.permission").len(), 1);
@@ -5526,17 +5388,13 @@ fn an_inner_schema_failure_enters_no_phase() {
 // A tool calling itself is refused with no phase of its own.
 #[test]
 fn a_self_call_is_refused_with_no_phase() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("atlas", json!({})));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(
         ops(&world, "tool.permission").len(),
@@ -5549,19 +5407,16 @@ fn a_self_call_is_refused_with_no_phase() {
 // Eight nested levels run; the ninth is refused at the depth cap.
 #[test]
 fn eight_nested_levels_run_and_the_ninth_is_refused() {
-    let rules = Arc::new(FakeRules::default());
     let left = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let right = Arc::new(ProbeTool::reads("boreal").calling("atlas", json!({})));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&left));
-    setup.tools.push(Arc::clone(&right));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&left), Arc::clone(&right)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     // Five atlas runs (outer plus depths 2, 4, 6, 8) and four boreal runs.
     assert_eq!(left.ran(), 5);
@@ -5596,20 +5451,17 @@ fn eight_nested_levels_run_and_the_ninth_is_refused() {
 // An inner worker that fails still closes its run record exactly once.
 #[test]
 fn an_inner_error_closes_its_run_record_once() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::reads("boreal").with_work(2));
     inner.failing_run("the boreal ledger is locked");
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(inner.ran(), 1);
     let runs = ops(&world, "tool.run");
@@ -5629,22 +5481,19 @@ fn an_inner_error_closes_its_run_record_once() {
 // Cancelling an inner run completes it cancelled with its records.
 #[test]
 fn cancelling_an_inner_run_completes_it_cancelled() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::reads("boreal").hold_run());
     let (entered_tx, entered_rx) = mpsc::channel();
     let (gate_tx, gate_rx) = mpsc::channel();
     inner.gate_run(entered_tx, gate_rx);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "the inner run is entered");
     assert!(world.cancel.cancel(), "the turn is armed");
@@ -5664,7 +5513,6 @@ fn cancelling_an_inner_run_completes_it_cancelled() {
 // An inner call runs its entered hooks with their own lines.
 #[test]
 fn an_inner_call_runs_its_entered_hooks() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::reads("boreal"));
     let hooks = Arc::new(ProbeHooks::staged(
@@ -5675,17 +5523,16 @@ fn an_inner_call_runs_its_entered_hooks() {
         1,
         1,
     ));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     // Both calls run the full hook chain: two befores, two checks, two afters.
     assert_eq!(ops(&world, "tool.hooks").len(), 6);
@@ -5695,7 +5542,6 @@ fn an_inner_call_runs_its_entered_hooks() {
 // Cancelling while an inner call is hooked ends it before any run.
 #[test]
 fn cancelling_a_hooked_inner_call_never_runs_it() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::reads("boreal"));
     let hooks = ProbeHooks::passing();
@@ -5704,17 +5550,16 @@ fn cancelling_a_hooked_inner_call_never_runs_it() {
     *lock(&hooks.entered) = Some(entered_tx);
     *lock(&hooks.gate) = Some(gate_rx);
     let hooks = Arc::new(hooks);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    setup.hooks = Some(Arc::clone(&hooks));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     // The outer call's hooks run first; releasing them lets the inner
     // call reach its own hooks, where the cancel lands.
@@ -5749,7 +5594,6 @@ struct ReturnedAnchor {
 }
 
 fn returned_anchor() -> ReturnedAnchor {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let middle = Arc::new(ProbeTool::reads("boreal").forgetting("coral", json!({})));
     let leaf = Arc::new(ProbeTool::reads("coral"));
@@ -5760,15 +5604,12 @@ fn returned_anchor() -> ReturnedAnchor {
     leaf.gate_run(leaf_entered_tx, leaf_gate_rx);
     let (report_tx, report_rx) = mpsc::channel();
     middle.reporting(report_tx);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&middle));
-    setup.tools.push(Arc::clone(&leaf));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let world = build(
-        &setup,
-        home,
+
+    let (world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&middle), Arc::clone(&leaf)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        None,
+        |_| {},
     );
     ReturnedAnchor {
         world,
@@ -5890,12 +5731,13 @@ fn a_returned_anchor_cancels_a_descendant_released_early() {
 #[test]
 fn a_command_inner_call_runs_alone_with_its_timers() {
     use contract::inbox::InnerCallRequest;
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").with_work(2));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
+        vec![text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
+    );
     let (answer_tx, answer_rx) = mpsc::channel();
     world
         .inbox_tx
@@ -5915,7 +5757,6 @@ fn a_command_inner_call_runs_alone_with_its_timers() {
         .unwrap();
     // The command runs in the idle drain; the prompt starts the turn that
     // follows it.
-    prompt(&world, "hi");
     let flight = spawn_turn(&mut world);
     assert!(join_turn(&mut world, flight).is_ok());
     assert_eq!(tool.ran(), 1);
@@ -5936,15 +5777,16 @@ fn a_command_inner_call_runs_alone_with_its_timers() {
 fn cancelling_a_command_inner_run_completes_it_cancelled() {
     use contract::events::CallStatus;
     use contract::inbox::InnerCallRequest;
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").hold_run());
     let (entered_tx, entered_rx) = mpsc::channel();
     let (gate_tx, gate_rx) = mpsc::channel();
     tool.gate_run(entered_tx, gate_rx);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
+        vec![text_answer("Done.", 0)],
+        Some("hi"),
+        |_| {},
+    );
     let token = Arc::new(fakes::CancelToken::new());
     let (answer_tx, answer_rx) = mpsc::channel();
     world
@@ -5963,7 +5805,6 @@ fn cancelling_a_command_inner_run_completes_it_cancelled() {
             }),
         }))
         .unwrap();
-    prompt(&world, "hi");
     let flight = spawn_turn(&mut world);
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "the command run is entered");
     token.cancel();
@@ -5995,18 +5836,17 @@ fn a_closed_slot_answers_cancelled_without_a_worker() {
 // At `info` the same outer work runs with no timer and no diagnostic file.
 #[test]
 fn info_runs_outer_work_with_no_timer() {
-    let rules = Arc::new(FakeRules::default());
     let tool = Arc::new(ProbeTool::reads("atlas").with_work(2));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&tool));
-    setup.debug = false;
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&tool)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.debug = false;
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(tool.ran(), 1, "untimed work still runs");
     assert!(tool_records(&world).is_empty());
@@ -6025,20 +5865,18 @@ fn info_runs_outer_work_with_no_timer() {
 // At `info` the same inner work runs with no timer and no worker context.
 #[test]
 fn info_runs_inner_work_with_no_timer() {
-    let rules = Arc::new(FakeRules::default());
     let outer = Arc::new(ProbeTool::reads("atlas").calling("boreal", json!({})));
     let inner = Arc::new(ProbeTool::reads("boreal").with_work(2));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&outer));
-    setup.tools.push(Arc::clone(&inner));
-    setup.debug = false;
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&outer), Arc::clone(&inner)],
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)],
+        Some("hi"),
+        |setup| {
+            setup.debug = false;
+        },
     );
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(inner.ran(), 1, "untimed inner work still runs");
     assert!(tool_records(&world).is_empty());
@@ -6051,12 +5889,9 @@ fn a_failed_diagnostics_file_changes_no_output() {
         vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)]
     }
     let run = |broken: bool| {
-        let rules = Arc::new(FakeRules::default());
         let tool = Arc::new(ProbeTool::reads("atlas").with_work(2));
-        let mut setup = Setup::new(Arc::clone(&rules));
-        setup.tools.push(Arc::clone(&tool));
-        let home = fakes::TempDir::new("fiber-tool-timing");
-        let mut world = build(&setup, home, script());
+
+        let (mut world, _) = arrange(vec![Arc::clone(&tool)], script(), Some("hi"), |_| {});
         if broken {
             // The diagnostic file path becomes a directory: every
             // diagnostic write fails silently.
@@ -6065,7 +5900,7 @@ fn a_failed_diagnostics_file_changes_no_output() {
             std::fs::create_dir_all(world.home.path().join("logs")).unwrap();
             std::fs::create_dir(&path).unwrap();
         }
-        prompt(&world, "hi");
+
         let outcome = turn(&mut world).unwrap();
         let kinds = kinds(&world);
         (outcome, kinds, tool.ran())
@@ -6089,28 +5924,28 @@ fn a_failed_diagnostics_file_changes_no_output() {
 // A reviewer hold answers one tool call, then the turn completes.
 #[test]
 fn an_entered_hold_already_queues_its_release() {
-    let rules = Arc::new(FakeRules::default());
     let atlas = Arc::new(ProbeTool::executes("atlas", "atlas run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&atlas));
-    setup.reviewer_script = Some(vec![ReviewReply::HoldAnswer]);
+
     let (entered_tx, entered_rx) = mpsc::channel();
-    setup.reviewer_hold_entered = Some(entered_tx);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&atlas)],
         vec![
             tool_answer("atlas", json!({}), 0),
             text_answer("Done.", 0),
             text_answer("Spare.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![ReviewReply::HoldAnswer]);
+            setup.reviewer_hold_entered = Some(entered_tx);
+        },
     );
     let judging = Arc::clone(world.reviewer.as_ref().expect("a reviewer"));
     let (parked_tx, parked_rx) = mpsc::channel();
     let (gate_tx, gate_rx) = mpsc::channel();
     judging.pause_held(parked_tx, gate_rx);
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     deadline.recv_or_fail(&parked_rx, "the held call reaches its release pause");
@@ -6135,25 +5970,14 @@ fn an_entered_hold_already_queues_its_release() {
 // any `tool_call_started`.
 #[test]
 fn three_first_stages_fly_together_and_resolve_in_request_order() {
-    let rules = Arc::new(FakeRules::default());
     let atlas = Arc::new(ProbeTool::executes("atlas", "atlas run"));
     let bruno = Arc::new(ProbeTool::executes("bruno", "bruno run"));
     let coral = Arc::new(ProbeTool::executes("coral", "coral run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&atlas));
-    setup.tools.push(Arc::clone(&bruno));
-    setup.tools.push(Arc::clone(&coral));
-    setup.reviewer_script = Some(vec![
-        ReviewReply::HoldAnswer,
-        ReviewReply::HoldAnswer,
-        ReviewReply::HoldAnswer,
-    ]);
+
     let (entered_tx, entered_rx) = mpsc::channel();
-    setup.reviewer_hold_entered = Some(entered_tx);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&atlas), Arc::clone(&bruno), Arc::clone(&coral)],
         vec![
             tool_answer_three(
                 ("atlas", json!({})),
@@ -6165,8 +5989,17 @@ fn three_first_stages_fly_together_and_resolve_in_request_order() {
             text_answer("Spare.", 0),
             text_answer("Spare.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![
+                ReviewReply::HoldAnswer,
+                ReviewReply::HoldAnswer,
+                ReviewReply::HoldAnswer,
+            ]);
+            setup.reviewer_hold_entered = Some(entered_tx);
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     for _ in 0..3 {
@@ -6274,18 +6107,19 @@ fn three_first_stages_fly_together_and_resolve_in_request_order() {
 // the second call.
 #[test]
 fn carried_hook_state_stays_with_its_already_decided_call() {
-    let rules = Arc::new(FakeRules::default());
     let atlas = Arc::new(ProbeTool::reads("atlas"));
     let bruno = Arc::new(ProbeTool::reads("bruno"));
     let coral = Arc::new(ProbeTool::reads("coral"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&atlas));
-    setup.tools.push(Arc::clone(&bruno));
-    setup.tools.push(Arc::clone(&coral));
-    setup.hooks = Some(Arc::new(ProbeHooks::passing()));
-    setup.reviewer_script = Some(Vec::new());
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(&setup, home, Vec::new());
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&atlas), Arc::clone(&bruno), Arc::clone(&coral)],
+        Vec::new(),
+        None,
+        |setup| {
+            setup.hooks = Some(Arc::new(ProbeHooks::passing()));
+            setup.reviewer_script = Some(Vec::new());
+        },
+    );
     let turn = TurnId("t_test".into());
     let call = |name: &str| ToolCallRequested {
         name: name.into(),
@@ -6371,30 +6205,28 @@ fn carried_hook_state_stays_with_its_already_decided_call() {
 // from them. Skipping the commit would leave the cursor behind.
 #[test]
 fn an_idle_unwind_commits_the_cursor_past_the_applied_first_stage() {
-    let rules = Arc::new(FakeRules::default());
     let atlas = Arc::new(ProbeTool::executes("atlas", "atlas run"));
     let bruno = Arc::new(ProbeTool::executes("bruno", "bruno run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&atlas));
-    setup.tools.push(Arc::clone(&bruno));
-    setup.reviewer_script = Some(vec![
-        review_text("allow", 0),
-        review_text("check", 0),
-        review_text("its reason\nblock", 0),
-    ]);
-    setup.reviewer_limits = Some((1, 20));
-    setup.idle = Some(IDLE);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&atlas), Arc::clone(&bruno)],
         vec![tool_answer_two(
             ("atlas", json!({})),
             ("bruno", json!({})),
             0,
         )],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![
+                review_text("allow", 0),
+                review_text("check", 0),
+                review_text("its reason\nblock", 0),
+            ]);
+            setup.reviewer_limits = Some((1, 20));
+            setup.idle = Some(IDLE);
+        },
     );
-    prompt(&world, "hi");
+
     suspend_on_approval(&mut world);
     assert!(
         world.loop_mut().reviewer_sent.is_some(),
@@ -6408,27 +6240,12 @@ fn an_idle_unwind_commits_the_cursor_past_the_applied_first_stage() {
 // stage 2 in request order.
 #[test]
 fn a_second_blocks_count_lands_the_escalation_on_the_third_call() {
-    let rules = Arc::new(FakeRules::default());
     let atlas = Arc::new(ProbeTool::executes("atlas", "atlas run"));
     let bruno = Arc::new(ProbeTool::executes("bruno", "bruno run"));
     let coral = Arc::new(ProbeTool::executes("coral", "coral run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&atlas));
-    setup.tools.push(Arc::clone(&bruno));
-    setup.tools.push(Arc::clone(&coral));
-    setup.reviewer_script = Some(vec![
-        review_text("check", 1),
-        review_text("check", 1),
-        review_text("check", 1),
-        review_text("allow", 1),
-        review_text("second reason\nblock", 1),
-        review_text("third reason\nblock", 1),
-    ]);
-    setup.reviewer_limits = Some((2, 20));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&atlas), Arc::clone(&bruno), Arc::clone(&coral)],
         vec![
             tool_answer_three(
                 ("atlas", json!({})),
@@ -6440,8 +6257,20 @@ fn a_second_blocks_count_lands_the_escalation_on_the_third_call() {
             text_answer("Spare.", 0),
             text_answer("Spare.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![
+                review_text("check", 1),
+                review_text("check", 1),
+                review_text("check", 1),
+                review_text("allow", 1),
+                review_text("second reason\nblock", 1),
+                review_text("third reason\nblock", 1),
+            ]);
+            setup.reviewer_limits = Some((2, 20));
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -6539,24 +6368,12 @@ fn a_mixed_batch_matches_the_serial_event_stream() {
     }
 
     fn run(budget: Option<f64>, script: Vec<ReviewReply>) -> Run {
-        let rules = Arc::new(FakeRules::default());
-        rules.set(deny_rule("bruno", "bruno"));
-        let mut setup = Setup::new(Arc::clone(&rules));
-        setup
-            .tools
-            .push(Arc::new(ProbeTool::executes("atlas", "atlas run")));
-        setup
-            .tools
-            .push(Arc::new(ProbeTool::executes("bruno", "bruno run")));
-        setup
-            .tools
-            .push(Arc::new(ProbeTool::executes("coral", "coral run")));
-        setup.reviewer_script = Some(script);
-        setup.budget = budget;
-        let home = fakes::TempDir::new("fiber-tool-timing");
-        let mut world = build(
-            &setup,
-            home,
+        let (mut world, rules) = arrange(
+            vec![
+                Arc::new(ProbeTool::executes("atlas", "atlas run")),
+                Arc::new(ProbeTool::executes("bruno", "bruno run")),
+                Arc::new(ProbeTool::executes("coral", "coral run")),
+            ],
             vec![
                 tool_answer_three(
                     ("atlas", json!({})),
@@ -6569,8 +6386,14 @@ fn a_mixed_batch_matches_the_serial_event_stream() {
                 text_answer("Done.", 0),
                 text_answer("Spare.", 0),
             ],
+            Some("hi"),
+            |setup| {
+                setup.reviewer_script = Some(script);
+                setup.budget = budget;
+            },
         );
-        prompt(&world, "hi");
+        rules.set(deny_rule("bruno", "bruno"));
+
         let outcome = turn(&mut world).unwrap();
         assert_eq!(outcome, Some(TurnOutcome::Completed));
         let kinds: Vec<String> = kinds(&world)
@@ -6702,25 +6525,11 @@ fn a_mixed_batch_matches_the_serial_event_stream() {
 // way.
 #[test]
 fn a_grant_remembers_across_the_rest_of_the_batch() {
-    let rules = Arc::new(FakeRules::default());
     let atlas = Arc::new(ProbeTool::executes("atlas", "atlas run"));
     let bruno = Arc::new(ProbeTool::executes("bruno", "bruno run"));
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.tools.push(Arc::clone(&atlas));
-    setup.tools.push(Arc::clone(&bruno));
-    setup.reviewer_script = Some(vec![
-        review_text("check", 1),
-        review_text("check", 1),
-        review_text("check", 1),
-        review_text("atlas reason\nblock", 1),
-        review_text("allow", 1),
-        review_text("allow", 1),
-    ]);
-    setup.reviewer_limits = Some((1, 20));
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![Arc::clone(&atlas), Arc::clone(&bruno)],
         vec![
             tool_answer_three(
                 ("atlas", json!({})),
@@ -6731,8 +6540,20 @@ fn a_grant_remembers_across_the_rest_of_the_batch() {
             text_answer("Done.", 0),
             text_answer("Spare.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.reviewer_script = Some(vec![
+                review_text("check", 1),
+                review_text("check", 1),
+                review_text("check", 1),
+                review_text("atlas reason\nblock", 1),
+                review_text("allow", 1),
+                review_text("allow", 1),
+            ]);
+            setup.reviewer_limits = Some((1, 20));
+        },
     );
-    prompt(&world, "hi");
+
     let flight = spawn_turn(&mut world);
     let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
     let (request, _) = wait_requested(
@@ -6814,7 +6635,6 @@ fn a_grant_remembers_across_the_rest_of_the_batch() {
 // stage fans out, so no fanned-out usage can slip ahead of a notice.
 #[test]
 fn hook_notices_come_before_the_fanned_out_usages() {
-    let rules = Arc::new(FakeRules::default());
     let hooks = Arc::new(ProbeHooks::staged(
         BeforeToolOutcome::Unchanged,
         CheckOutcome::Passed,
@@ -6824,29 +6644,13 @@ fn hook_notices_come_before_the_fanned_out_usages() {
         0,
     ));
     hooks.notice_each.store(true, Ordering::SeqCst);
-    let mut setup = Setup::new(Arc::clone(&rules));
-    setup.hooks = Some(Arc::clone(&hooks));
-    setup
-        .tools
-        .push(Arc::new(ProbeTool::executes("atlas", "atlas run")));
-    setup
-        .tools
-        .push(Arc::new(ProbeTool::executes("bruno", "bruno run")));
-    setup
-        .tools
-        .push(Arc::new(ProbeTool::executes("coral", "coral run")));
-    setup.reviewer_script = Some(vec![
-        review_text("check", 1),
-        review_text("check", 1),
-        review_text("check", 1),
-        review_text("allow", 1),
-        review_text("allow", 1),
-        review_text("allow", 1),
-    ]);
-    let home = fakes::TempDir::new("fiber-tool-timing");
-    let mut world = build(
-        &setup,
-        home,
+
+    let (mut world, _) = arrange(
+        vec![
+            Arc::new(ProbeTool::executes("atlas", "atlas run")),
+            Arc::new(ProbeTool::executes("bruno", "bruno run")),
+            Arc::new(ProbeTool::executes("coral", "coral run")),
+        ],
         vec![
             tool_answer_three(
                 ("atlas", json!({})),
@@ -6857,11 +6661,23 @@ fn hook_notices_come_before_the_fanned_out_usages() {
             text_answer("Done.", 0),
             text_answer("Spare.", 0),
         ],
+        Some("hi"),
+        |setup| {
+            setup.hooks = Some(Arc::clone(&hooks));
+            setup.reviewer_script = Some(vec![
+                review_text("check", 1),
+                review_text("check", 1),
+                review_text("check", 1),
+                review_text("allow", 1),
+                review_text("allow", 1),
+                review_text("allow", 1),
+            ]);
+        },
     );
     // Notices are ephemeral: they stream but never reach the durable
     // log, so a watcher registered before the turn captures them.
     let mut watcher = world.log.as_ref().expect("the log is open").watch();
-    prompt(&world, "hi");
+
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     let mut streamed = Vec::new();
