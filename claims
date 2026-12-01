@@ -797,3 +797,4 @@ crates/tui/src/app/results_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundho
 crates/tui/src/app/top_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/view/chrome_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/view/scroll_bar_tests.rs	fiber-5185	plan	2026-12-01T20:27:13Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/app_tests.rs	fiber-5186	plan	2026-12-01T21:11:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
