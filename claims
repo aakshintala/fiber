@@ -767,3 +767,4 @@ crates/extensions/src/update_tests.rs:1025-1025	fiber-5232	plan	2026-12-01T18:17
 crates/extensions/src/update_tests.rs:1206-1206	fiber-5232	plan	2026-12-01T18:17:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
 crates/extensions/src/update_tests.rs:1281-1281	fiber-5232	plan	2026-12-01T18:17:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
 docs/releasing.md:295-296	fiber-5232	plan	2026-12-01T18:17:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
+crates/tui/src/app/session_views.rs	fiber-5185	grant	2026-12-01T18:25:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer-2	
