@@ -644,3 +644,4 @@ providers/muse/providers/muse.json	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-M
 crates/main/tests/providers/login.rs	fiber-5177	plan	2026-12-01T08:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 Cargo.toml	fiber-5172	plan	2026-12-01T08:29:24Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/bench/judge.rs	fiber-5127	plan	2026-12-01T08:34:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/doors/src/signals.rs	fiber-5222	plan	2026-12-01T08:43:53Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
