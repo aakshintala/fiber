@@ -4584,11 +4584,18 @@ fn disabled_catalog_load_rejects_malformed_provider_models_before_admission() {
         &installed.join("providers/broken.json"),
         &malformed.to_string(),
     );
-    let disabled = config(&setup, &["model_lists.models_dev=false"]);
+    for setting in [
+        "model_lists.models_dev=false",
+        "model_lists.models_dev=true",
+    ] {
+        let configuration = config(&setup, &[setting]);
+        let loaded = Providers::load_enabled(&setup.home(), &configuration);
 
-    let loaded = Providers::load_enabled(&setup.home(), &disabled);
-
-    assert!(matches!(loaded, Err(extensions::Error::Config(_))));
+        assert!(
+            matches!(loaded, Err(extensions::Error::Config(_))),
+            "{setting}: {loaded:?}"
+        );
+    }
 }
 
 #[test]
