@@ -63,6 +63,34 @@ mod tests {
     }
 
     #[test]
+    fn past_end_cursor_reverses_the_text_coloured_block() {
+        let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
+        assert_eq!(symbol, "█");
+        assert_eq!(
+            style,
+            Style::new()
+                .fg(Role::Text.color())
+                .add_modifier(Modifier::REVERSED)
+        );
+        assert_eq!(style.bg, None);
+    }
+
+    #[test]
+    fn painted_past_end_cursor_keeps_reversal_with_terminal_text() {
+        use crate::look::Look;
+        use ratatui::buffer::Buffer;
+        use ratatui::layout::Rect;
+        use ratatui::style::Color;
+
+        let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
+        buf.set_string(0, 0, &symbol, style);
+        Look::default().paint(&mut buf);
+        assert_eq!(buf[(0, 0)].fg, Color::Reset);
+        assert!(buf[(0, 0)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
     fn covered_keeps_a_whole_grapheme() {
         // A combining mark rides with its base, and an emoji ZWJ
         // sequence stays one symbol: the helper never splits what the
