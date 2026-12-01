@@ -180,3 +180,7 @@ crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5169	plan	2026-12-01T
 crates/tools/src/shell/sandbox/protected.rs	fiber-5169	plan	2026-12-01T00:20:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/main/src/parts.rs	fiber-5169	plan	2026-12-01T00:20:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/main/src/parts_tests.rs	fiber-5169	plan	2026-12-01T00:20:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
+docs/performance.md	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/src/bench/judge.rs	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/src/bench_tests.rs	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+xtask/tests/class_data	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
