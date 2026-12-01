@@ -272,11 +272,21 @@ pub(crate) const MAX_BACKOFF: Duration = Duration::from_secs(1);
 /// run on a wake at least this often.
 const POLL: Duration = Duration::from_secs(1);
 
+#[cfg(test)]
+type TestHook = Box<dyn FnOnce() + Send>;
+
+/// Takes a one-shot test hook under its mutex; callers invoke it after
+/// returning so a paused test never holds the static lock.
+#[cfg(test)]
+fn take_test_hook(slot: &Mutex<Option<TestHook>>) -> Option<TestHook> {
+    lock(slot).take()
+}
+
 /// Test-only pause between computing the drain deadline and parking on it:
 /// the test installs a one-shot hook, which the drain wait takes and runs
 /// once. Empty means no effect and production never sets it.
 #[cfg(test)]
-static AFTER_DRAIN_DEADLINE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+static AFTER_DRAIN_DEADLINE: Mutex<Option<TestHook>> = Mutex::new(None);
 
 /// Test-only pause between taking the watch result and deciding the next
 /// launch: the test installs a one-shot hook, which the drive loop takes
@@ -284,7 +294,7 @@ static AFTER_DRAIN_DEADLINE: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::ne
 /// this one holds the runner. Empty means no effect and production never
 /// sets it.
 #[cfg(test)]
-static AFTER_TAKE_RESULT: Mutex<Option<Box<dyn FnOnce() + Send>>> = Mutex::new(None);
+static AFTER_TAKE_RESULT: Mutex<Option<TestHook>> = Mutex::new(None);
 #[cfg(test)]
 type BeforeHostWatchDecision = Box<dyn FnOnce() + Send>;
 #[cfg(test)]
@@ -805,7 +815,7 @@ impl Runner {
             // Taken under the lock but run past it: the hook blocks
             // while the test stages the next pause, which needs the lock.
             #[cfg(test)]
-            let hook = lock(&AFTER_TAKE_RESULT).take();
+            let hook = take_test_hook(&AFTER_TAKE_RESULT);
             #[cfg(test)]
             if let Some(hook) = hook {
                 hook();
@@ -956,7 +966,7 @@ impl Runner {
         // test's driver stages the 1 s move, which needs no lock here but
         // must not wait on one this thread holds.
         #[cfg(test)]
-        let hook = lock(&AFTER_DRAIN_DEADLINE).take();
+        let hook = take_test_hook(&AFTER_DRAIN_DEADLINE);
         #[cfg(test)]
         if let Some(hook) = hook {
             hook();

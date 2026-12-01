@@ -214,7 +214,8 @@ seconds on a pull request, the "Release build and size" job included, and 60
 in the release workflow (`docs/releasing.md`). A truly idle process switches
 zero times in either. The idle-session and idle-terminal benchmarks also report
 RssAnon and RssFile from `/proc/<pid>/status` at the end of the idle window, as
-diagnostics; the budget stays on peak RSS. fsyncs are the session's `fdatasync` calls, counted
+diagnostics; the budget stays on peak RSS. The keeper benchmark likewise reports
+RssAnon and RssFile with peak RSS as non-gating diagnostics. fsyncs are the session's `fdatasync` calls, counted
 with strace in one more run of the busy turn, which is never a timing or
 memory sample, and log bytes are the size of `events.jsonl`, so both are
 exact.

@@ -90,8 +90,15 @@ fn keeper_rss_kib(
     read_status: impl FnOnce() -> Result<String, String>,
 ) -> Result<Samples, String> {
     idle::settle(clock, within, &mut read)?;
-    let rss = linux::vm_hwm_kib(&read_status()?)?;
-    Ok(vec![("keeper_rss_kib", json!(rss))])
+    let status = read_status()?;
+    let rss = linux::vm_hwm_kib(&status)?;
+    let split = linux::rss_split_kib(&status).ok();
+    let mut samples = vec![("keeper_rss_kib", json!(rss))];
+    if let Some((anon, file)) = split {
+        samples.push(("keeper_rss_anon_kib", json!(anon)));
+        samples.push(("keeper_rss_file_kib", json!(file)));
+    }
+    Ok(samples)
 }
 
 /// Ends the session gracefully: `close` with `now` starts a shutdown

@@ -2625,7 +2625,9 @@ fn the_level_is_recorded_before_its_acknowledgement_is_forwarded() {
     // the relay records before it forwards.
     *crate::connection::lock(&hub.before_forward) = Some(Box::new(move |line, relays| {
         assert!(
-            crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == "c_2"),
+            crate::relay::acknowledgement_and_seq(line)
+                .0
+                .is_some_and(|ack| ack.id == "c_2"),
             "{line:?}"
         );
         let level = crate::connection::lock(relays)
@@ -2977,7 +2979,9 @@ fn an_accepted_subscribe_is_replayed(prior: Option<&str>) {
     // acceptance is still unrecorded.
     *crate::connection::lock(&hub.before_accepted) = Some(Box::new(move |line: &[u8], _| {
         assert!(
-            crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == accepted),
+            crate::relay::acknowledgement_and_seq(line)
+                .0
+                .is_some_and(|ack| ack.id == accepted),
             "{line:?}"
         );
         parked_tx.send(()).unwrap_or(());
@@ -3243,7 +3247,9 @@ fn an_acknowledgement_is_forwarded_before_the_next_queued_command_passes_on() {
     let (go_tx, go_rx) = mpsc::channel();
     *crate::connection::lock(&hub.before_accepted) = Some(Box::new(move |line, _| {
         assert!(
-            crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == "c_2"),
+            crate::relay::acknowledgement_and_seq(line)
+                .0
+                .is_some_and(|ack| ack.id == "c_2"),
             "{line:?}"
         );
         go_rx.recv().expect("the test releases the forward");
@@ -3264,7 +3270,10 @@ fn an_acknowledgement_is_forwarded_before_the_next_queued_command_passes_on() {
     // by the resumed session's answer.
     let logging = Arc::clone(&log);
     *crate::connection::lock(&hub.before_forward) = Some(Box::new(move |line, _| {
-        if crate::relay::acknowledgement(line).is_some_and(|ack| ack.id == "c_2") {
+        if crate::relay::acknowledgement_and_seq(line)
+            .0
+            .is_some_and(|ack| ack.id == "c_2")
+        {
             logging.lock().unwrap().push("Forward(c_2)".to_owned());
         }
     }));
