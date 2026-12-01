@@ -450,21 +450,10 @@ crates/cli/src/update.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-pl
 crates/cli/src/update_tests.rs	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/releasing.md	fiber-5232	plan	2026-12-01T09:34:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/app.rs	fiber-5175	grant	2026-12-01T09:48:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5175	
-crates/cli/src/login/reviewer.rs:127-128	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
-crates/cli/src/login/reviewer.rs:189-192	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
-crates/cli/src/login/reviewer.rs:193-194	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
-crates/cli/src/login/reviewer.rs:195-196	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
-crates/cli/src/login/reviewer.rs:200-200	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
-crates/cli/src/login/reviewer_tests.rs:484-484	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
-crates/cli/src/login/reviewer_tests.rs:488-494	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
-crates/main/tests/providers/login.rs:1244-1245	fiber-5177	plan	2026-12-01T09:53:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
 docs/performance.md	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 scripts/class-data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 scripts/test-class-data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/tests/class_data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/extensions/src/providers.rs	fiber-5177	plan	2026-12-01T10:27:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	5233
-crates/extensions/tests/models.rs	fiber-5177	plan	2026-12-01T10:27:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	5233
-crates/extensions/src/lib.rs	fiber-5177	plan	2026-12-01T10:27:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	5233
 crates/jobs/src/delegate/run.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/run_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/group.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -638,3 +627,41 @@ crates/main/tests/support/mod.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse
 crates/main/tests/session_turns/reload.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
 crates/main/tests/extension_host/hooks.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
 crates/main/tests/tool_calls/tools.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
+crates/cli/src/login/reviewer.rs:112-125	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer.rs:177-177	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer.rs:181-181	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer.rs:189-192	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer.rs:194-194	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer.rs:195-196	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer.rs:200-200	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer_tests.rs:484-484	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/cli/src/login/reviewer_tests.rs:488-494	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/lib.rs:126-127	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:31-32	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:170-171	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:173-174	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:178-186	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:212-216	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:222-230	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:234-241	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:660-661	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:670-671	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:678-680	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:713-720	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:821-822	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:833-833	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:847-847	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:851-851	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:853-853	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:883-883	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:887-887	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:906-906	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:910-910	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:917-918	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:924-924	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:928-928	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:931-931	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:1238-1239	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/src/providers.rs:1242-1242	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/extensions/tests/models.rs:2426-2427	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
+crates/main/tests/providers/login.rs:1244-1245	fiber-5177	plan	2026-12-01T14:43:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5177-muse-login-dropped-models	
