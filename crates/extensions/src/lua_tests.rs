@@ -923,7 +923,6 @@ fn the_thread_quits_after_the_running_callback_once_stopped() {
 /// registered observer before it opens the file; the observer reports that
 /// and `require` reads an empty module, so the code runs on. Nothing stays
 /// blocked in it. Each name is used once per VM, because `require` caches.
-#[allow(clippy::unwrap_used, reason = "a test helper; a failure is the test's")]
 fn go_module(dir: &Path, name: &str) -> mpsc::Receiver<()> {
     let path = dir.join(format!("go_{name}.lua"));
     std::fs::File::create(&path).unwrap();
