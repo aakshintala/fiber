@@ -42,6 +42,130 @@ fn keeper_handover_is_restored_only_when_jobs_are_running() {
 }
 
 #[test]
+fn assemble_session_restores_only_a_handover_with_running_jobs() {
+    use std::os::unix::net::UnixStream;
+    use std::path::PathBuf;
+
+    use contract::{
+        JobId, SessionId,
+        clock::Clock,
+        events::{Event, SessionStarted, Variables, VariablesSource},
+        keeper::KeptJob,
+    };
+    use log::Log;
+
+    fn assemble(running: Vec<KeptJob>) -> Result<i32, contract::shapes::Failure> {
+        let root = fakes::TempDir::new("main-assemble-handover");
+        let home = root.path().join("home");
+        let workspace = root.path().join("workspace");
+        let sessions = home.join("sessions");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::write(home.join("config.json"), r#"{"model":"scripted/s.json"}"#).unwrap();
+        std::fs::write(workspace.join("s.json"), r#"{"steps":[{"text":"done"}]}"#).unwrap();
+
+        let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+        let reads = Arc::new(crate::switch::Reads::default());
+        let mut parts = crate::parts_in(
+            home.clone(),
+            workspace.clone(),
+            Vec::new(),
+            Some("scripted/s.json"),
+            crate::credential::Labels::default(),
+            None,
+            Arc::clone(&clock),
+            None,
+            None,
+            Arc::clone(&reads),
+            log::diag::Process::Session,
+            extensions::StateSeed::new(),
+            crate::session_extensions::RepositoryScope::default(),
+        )
+        .unwrap();
+
+        let id = SessionId("s_0123456789abcdef".into());
+        let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap());
+        log.append(
+            &Event::SessionStarted(SessionStarted {
+                workspace: workspace.display().to_string(),
+                variables: Variables {
+                    path: "/usr/bin:/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+                parent: None,
+                forked_from: None,
+                rewind: None,
+                worktree: None,
+                supervised: false,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+        let dir = log::SessionDir::new(&sessions, &id);
+        parts.pending_mcp = Some(
+            crate::mcp_servers::start_session_tools(
+                &home,
+                &workspace,
+                &dir.artifacts(),
+                &clock,
+                &parts.project,
+                Ok((Vec::new(), Vec::new())),
+                Vec::new(),
+                crate::builtin::session_images(PathBuf::from("fiber"), &dir.artifacts(), None),
+                None,
+                None,
+            )
+            .unwrap(),
+        );
+        let folded = r#loop::resumed(dir.path()).unwrap();
+        let (stream, peer) = UnixStream::pair().unwrap();
+        let handover = crate::keeper::handover_over(stream, running).unwrap();
+        drop(peer);
+        let resume = super::ResumeStart::new(dir, log, folded, None)
+            .unwrap()
+            .with_handover(Some(handover));
+        let inputs = super::SessionInputs {
+            prompt: Some("hello".into()),
+            admission: super::StartupAdmission::Ask,
+            start: super::Start::Resume(resume),
+            fiber_path: PathBuf::from("fiber"),
+            reads,
+        };
+        let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
+        let process = crate::startup::Process {
+            clock,
+            exe: Err(crate::failed(ErrorCode::IoFailed, "not needed")),
+        };
+        super::assemble_session(parts, inputs, &signals, &process)
+    }
+
+    let empty_handover = assemble(Vec::new());
+    assert_eq!(
+        empty_handover.unwrap(),
+        0,
+        "a handover with no running jobs is discarded without restoration"
+    );
+
+    let running_handover = assemble(vec![KeptJob {
+        id: "j_0123456789abcdef".into(),
+        job_id: JobId("j_0123456789abcdef".into()),
+        output_path: "/missing/output.log".into(),
+        errors_path: None,
+        tty: false,
+        lines: false,
+    }]);
+    let failure = running_handover.expect_err("running keeper jobs must be restored");
+    assert!(
+        failure.message.contains("could not be taken back"),
+        "unexpected assembly failure: {}",
+        failure.message
+    );
+}
+
+#[test]
 fn nonzero_session_stdout_error_keeps_existing_exit_and_stderr() {
     for error in [
         std::io::Error::from(std::io::ErrorKind::BrokenPipe),
