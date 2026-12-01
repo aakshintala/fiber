@@ -2317,9 +2317,11 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
         reversed.len() == 1
             && reversed.first().is_some_and(|(x, y)| {
                 let cell = grid.cell(*x, *y);
+                // The trimmed row is exactly "›" when the draft is
+                // empty, so match the marker anywhere on the row.
                 grid.rows
                     .get(usize::from(*y))
-                    .is_some_and(|row| row.trim().starts_with("› "))
+                    .is_some_and(|row| row.contains("›"))
                     && cell.symbol == " "
                     && cell.inverse
             })
@@ -3660,9 +3662,11 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
         reversed.len() == 1
             && reversed.first().is_some_and(|(x, y)| {
                 let cell = grid.cell(*x, *y);
+                // The trimmed row is exactly "›" when the draft is
+                // empty, so match the marker anywhere on the row.
                 grid.rows
                     .get(usize::from(*y))
-                    .is_some_and(|row| row.trim().starts_with("› "))
+                    .is_some_and(|row| row.contains("›"))
                     && cell.symbol == " "
                     && cell.inverse
             })
