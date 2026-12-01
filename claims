@@ -700,3 +700,4 @@ crates/support/src/clock/manual_clock/queries.rs	fiber-5148	plan	2026-12-01T15:0
 crates/main/tests/commands/delete.rs	fiber-5156	plan	2026-12-01T15:05:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/session_turns/session_command.rs	fiber-5155	plan	2026-12-01T15:09:47Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
 clippy.toml	fiber-5160	plan	2026-12-01T15:20:40Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/testing/screens.md	fiber-5185	grant	2026-12-01T15:29:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer-2	
