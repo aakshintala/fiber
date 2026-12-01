@@ -31,12 +31,14 @@ const WITHIN: &str = "within the busy session's ";
 const FAST_CPU: &str = "AMD EPYC 9V45 96-Core Processor";
 const MIDDLE_CPU: &str = "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz";
 const SLOW_7763_CPU: &str = "AMD EPYC 7763 64-Core Processor";
+const SLOW_6975P_CPU: &str = "Intel(R) Xeon(R) 6975P-C";
 const SLOW_9V74_CPU: &str = "AMD EPYC 9V74 80-Core Processor";
 /// A recorded model with no speed class: one stored file, advisory.
 const UNCLASSIFIED_8573C_CPU: &str = "INTEL(R) XEON(R) PLATINUM 8573C";
 const FAST_STORED: usize = 6;
 const MIDDLE_STORED: usize = 2;
 const SLOW_7763_STORED: usize = 13;
+const SLOW_6975P_STORED: usize = 44;
 const SLOW_9V74_STORED: usize = 4;
 const UNCLASSIFIED_8573C_STORED: usize = 1;
 /// A CPU model gates only with at least this many stored result files.
@@ -82,6 +84,8 @@ fn model_info(cpu: Option<&str>) -> ModelInfo {
         (Some(SpeedClass::Middle), Some(MIDDLE_STORED))
     } else if model.eq_ignore_ascii_case(SLOW_7763_CPU) {
         (Some(SpeedClass::Slow), Some(SLOW_7763_STORED))
+    } else if model.eq_ignore_ascii_case(SLOW_6975P_CPU) {
+        (Some(SpeedClass::Slow), Some(SLOW_6975P_STORED))
     } else if model.eq_ignore_ascii_case(SLOW_9V74_CPU) {
         (Some(SpeedClass::Slow), Some(SLOW_9V74_STORED))
     } else if model.eq_ignore_ascii_case(UNCLASSIFIED_8573C_CPU) {

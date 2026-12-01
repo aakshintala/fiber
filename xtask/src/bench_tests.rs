@@ -3820,6 +3820,7 @@ const MIDDLE_MODEL: &str = "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz";
 const SLOW_MODEL: &str = "AMD EPYC 7763 64-Core Processor";
 const SLOW_ADVISORY_MODEL: &str = "AMD EPYC 9V74 80-Core Processor";
 const UNCLASSIFIED_MODEL: &str = "INTEL(R) XEON(R) PLATINUM 8573C";
+const XEON_6975P_MODEL: &str = "Intel(R) Xeon(R) 6975P-C";
 
 /// Every scalar timing row, by comment lookup prefix and metric id, with
 /// its ruled class ceilings (ms) and fast/slow tolerances (%).
@@ -4134,6 +4135,29 @@ fn eligible_models_gate_and_advisory_models_stay_advisory() {
 #[test]
 fn model_matching_is_case_insensitive_but_not_a_substring() {
     let id = "session_start_ms";
+    let upper = XEON_6975P_MODEL.to_ascii_uppercase();
+    let (h, b) = scalar_pair(id, json!(vec![2000.0; 5]), json!(vec![1.0; 5]), &upper);
+    let out = judge(&h, Some(&b), Event::PullRequest);
+    assert_eq!(
+        out.failures.len(),
+        1,
+        "upper-case 6975P-C should gate: {:?}",
+        out.failures
+    );
+    for near_match in [
+        "Intel(R) Xeon(R) 6975P",
+        "prefix Intel(R) Xeon(R) 6975P-C suffix",
+    ] {
+        let (h, b) = scalar_pair(id, json!(vec![2000.0; 5]), json!(vec![1.0; 5]), near_match);
+        let out = judge(&h, Some(&b), Event::PullRequest);
+        assert_eq!(out.failures, Vec::<String>::new(), "{near_match}");
+        assert!(
+            row(&out.comment, "Session start").contains("unknown or not recorded"),
+            "{}",
+            out.comment
+        );
+    }
+
     let upper = SLOW_MODEL.to_ascii_uppercase();
     let (h, b) = scalar_pair(id, json!(vec![2000.0; 5]), json!(vec![1.0; 5]), &upper);
     let out = judge(&h, Some(&b), Event::PullRequest);
