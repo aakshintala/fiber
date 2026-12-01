@@ -38,7 +38,12 @@ pub fn read_gitdir_pointer(dir: &Path) -> Option<PathBuf> {
             let common = gitdir.join(target).canonicalize().ok()?;
             (common.is_dir() && under_dot_git(&common)).then_some(common)
         }
-        Err(_) => gitdir.is_dir().then_some(gitdir),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            gitdir.is_dir().then_some(gitdir)
+        }
+        // Any other I/O error leaves the repository unverified, so the
+        // reader declines and the caller falls back (plan Interfaces).
+        Err(_) => None,
     }
 }
 

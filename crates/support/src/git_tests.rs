@@ -139,6 +139,42 @@ fn git_reader_declines_a_commondir_escape() {
     assert_eq!(read_gitdir_pointer(&fixture), None);
 }
 
+/// A `commondir` stat error other than not-found declines, so an
+/// unreadable worktree gitdir falls back instead of reading as its own
+/// common directory (plan Interfaces). A missing `commondir` still falls
+/// back to the gitdir itself; only the error kind decides.
+#[test]
+fn git_reader_declines_a_commondir_stat_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let source = fakes::git::repo("support-git-reader-commondir-error");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    // No `commondir` file: the gitdir itself is the common directory.
+    assert_eq!(
+        read_gitdir_pointer(&fixture),
+        Some(std::fs::canonicalize(&gitdir).unwrap())
+    );
+    // Removing every permission makes stating the `commondir` child fail
+    // with `PermissionDenied`, not `NotFound`, so the reader declines.
+    std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let stat = std::fs::symlink_metadata(gitdir.join("commondir"));
+    match stat {
+        // Running as root (or a platform that ignores mode bits) still
+        // stats the child: there is no error to pin, so skip the decline
+        // assertion rather than asserting on an error that never fired.
+        Ok(_) => {}
+        Err(error) => {
+            assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+            assert_eq!(read_gitdir_pointer(&fixture), None);
+        }
+    }
+    std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// The scrubbed pairs, pins and removals each builder carries.
 #[test]
 fn builders_carry_the_scrubbed_environment() {
