@@ -375,13 +375,20 @@ impl LuaProvider {
     fn start_flight(self: &Arc<Self>, pair: &CredentialPair, key: Option<Secret>, id: u64) {
         let this = Arc::clone(self);
         let pair = pair.clone();
-        thread::spawn(move || {
-            let fetched = this
-                .fetch_quota(&pair, key.as_ref())
-                .map(|(quota, _)| quota)
-                .map_err(|_| ());
-            this.finish_quota(&pair, id, fetched);
-        });
+        #[allow(
+            clippy::expect_used,
+            reason = "preserve thread::spawn's panic-on-failure behavior"
+        )]
+        let _worker = thread::Builder::new()
+            .name("quota-flight".to_owned())
+            .spawn(move || {
+                let fetched = this
+                    .fetch_quota(&pair, key.as_ref())
+                    .map(|(quota, _)| quota)
+                    .map_err(|_| ());
+                this.finish_quota(&pair, id, fetched);
+            })
+            .expect("starting quota-flight worker");
     }
 
     /// Starts a fetch for `pair` when none is in flight, whatever the

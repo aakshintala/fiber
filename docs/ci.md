@@ -134,9 +134,8 @@ A pull request runs only what its diff can affect.
   the code against them. A change to `docs/extensions.md` runs `extensions`,
   whose tests check its hook keys table against the code. A change to `docs/tui.md` runs `contract` and
   `tui`. A change to `docs/ci.md` or `docs/performance.md` runs `xtask`, whose tests pin the fast session_list ceiling to the 9V45 class data in `xtask/tests/class_data/`, recomputed from it by the `docs/performance.md` rule. A change to a built-in skill under `docs/skills/` runs `loop`, whose
-  tests check it parses, and `main`, whose tests install it. The selector lists these files. The gate fails when
-  the list and the source disagree, or when an include's argument is not a
-  string literal. Tests read a repository file only by compiling it in,
+  tests check it parses, and `main`, whose tests install it. The selector derives these files from the sources: every `include_str!` or `include_bytes!` string literal, and every `#[path]` module file, that names a Markdown file anywhere or any file outside its own crate maps that file to the crate that compiles it in. The gate fails when
+  an include's argument is not a string literal. Tests read a repository file only by compiling it in,
   except a package reader's read of a first-party package through
   `CARGO_MANIFEST_DIR` (next item); the gate fails on any other run-time read.
   An `include_str!` path resolves from the source file that holds it.
@@ -151,8 +150,8 @@ A pull request runs only what its diff can affect.
   runs them. `xtask` ships in no binary, so a change to it alone runs its
   own tests. A changed file that is documentation, under `providers/` or
   `extensions/`, or a file a crate compiles in is not a candidate — docs
-  files do not own a crate, and listed files run their crate without
-  dependents. For each crate the diff touches, when every candidate file in
+  files do not own a crate, and files a crate compiles in run their crate
+  without dependents. For each crate the diff touches, when every candidate file in
   that crate is a test file — under `tests/`, named `tests.rs` or ending
   `_tests.rs`, or under a `snapshots/` directory — the diff runs that crate
   without the crates that depend on it, except the crates that depend on it
@@ -387,8 +386,8 @@ On Linux x86_64 alone:
 - no test file holds a wait bound of 1 s up to `fakes::MUST_SUCCEED_WITHIN`, in a `const`, a `Deadline::after` or `.within`, a wait call such as `await_requests`, a `.min` cap or a socket timeout setter (`cargo xtask must-succeed`, `docs/testing.md`, "Waits and timeouts"); the check scans Rust tokens, so comments never count, and its allow-list names only each kept bound (a poll slice, a fake-clock grace or step, a bound the code under test reads, a "nothing arrives" check); it reports each site by file path, then line
 - a raised `WAITS`, `BUDGET` or `CLEANUP` bound, and a `Deadline::after` in a test that is 60 s or more or that the check cannot read, fail (`cargo xtask budget-bounds --base "$base"`, `xtask/src/budget_bounds.rs`); only lines changed against the merge base are scanned, as Rust tokens, so comments never count and unchanged lines never fail. A bound the check cannot read — a shared name outside its known list, or a computed `Duration` — fails closed: the long names (`WAITS`, `BUDGET`, `CLEANUP`, `MAX`) fail while the short ones (`WAIT`, `DEADLINE`, `MUST_SUCCEED_WITHIN`, `WHOLE_SUBSYSTEM_WITHIN`, `ZERO`) pass unruled, and anything else fails as not shown below 60 s; the check reports `Deadline::after({spelling}) is 60 s or more`, or `Deadline::after({spelling}) (readable: WAIT, DEADLINE, MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, Duration::ZERO) is not shown below 60 s`. A site is cleared by `// ruling: #N` on the source line holding the `after` ident, as in `crates/main/tests/support/mod.rs` (`Deadline::after(fakes::MUST_SUCCEED_WITHIN * 2) // ruling: #4075`); the doubled bound is the relation (`docs/testing.md`, "Waits and timeouts") asks for
 - `narrating-comments --base "$base"` (`xtask/src/narrating_comments.rs`); checks added comment lines in Rust, shell, Python, TOML and YAML sources, plus files under `scripts/`, using the stateless line rules in [`docs/code-quality/lints.md`](code-quality/lints.md)
-- the compiled-in list matches the files crates compile in, Markdown
-  anywhere or any file outside the crate, every include argument is a
+- every file a crate compiles in, Markdown anywhere or any file outside
+  the crate, is derived from the sources, every include argument is a
   string literal, and no crate reads a repository file at run time but a
   package reader reading a first-party package ("Selection")
 - no crate but `picture` and `main` has `image` or `fast_image_resize` in its
@@ -588,9 +587,11 @@ The same job, on every pull request and every push to `main`, checks that
 the `unsafe` table in `docs/code-quality.md` matches the code
 (`cargo xtask unsafe-table`) and that every crate from outside the workspace
 that a `Cargo.toml` names is listed in `docs/dependencies.md`
-(`cargo xtask dependency-list`). Each
-compares a doc with the source, so a change to either side can break it,
-and a docs-only diff, which runs no other job, would otherwise skip it.
+(`cargo xtask dependency-list`), and checks that every workspace dependency
+edge is allowed by the quotes in `docs/architecture.md`, "The call rules"
+(`cargo xtask crate-edges`). Each compares a doc with the source, so a change
+to either side can break it, and a docs-only diff, which runs no other job,
+would otherwise skip it.
 
 ## Advisories
 

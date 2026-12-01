@@ -789,20 +789,6 @@ fn two_successive_target_requests_keep_a_stable_prefix() {
         line["payload"].get("command_id").and_then(Value::as_str) == Some("c_two")
     });
     let answer = ack.last().unwrap();
-    if answer["kind"] == "command_rejected"
-        && answer["payload"]["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("cannot send `prompt`"))
-    {
-        let hub_pid = hubbed
-            .hub
-            .lock()
-            .unwrap()
-            .as_ref()
-            .expect("the detached hub is running")
-            .hub_pid;
-        support::print_process_ancestry(std::process::id(), hub_pid);
-    }
     assert_eq!(answer["kind"], "command_accepted", "{ack:?}");
     until(hubbed.client(), "the c_two turn_completed", |line| {
         line["kind"] == "turn_completed" && line["session_id"] == child

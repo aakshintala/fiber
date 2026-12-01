@@ -28,8 +28,6 @@ use support::*;
 const FORK: &str = "s_00000000000000d2";
 const MOVED: &str = "s_00000000000000d3";
 
-type DetachedPty = support::DetachedTerminal;
-
 fn recent_rows(answer: &Value) -> Vec<String> {
     answer["payload"]["result"]["sessions"]
         .as_array()
@@ -414,7 +412,13 @@ fn allow_shell(setup: &Setup, command: &str) {
 fn launch_blocked(
     setup: &Setup,
     tail: &[Value],
-) -> (DetachedPty, SessionGuard, String, File, fakes::Watchdog) {
+) -> (
+    support::DetachedTerminal,
+    SessionGuard,
+    String,
+    File,
+    fakes::Watchdog,
+) {
     let held = setup.workspace().join("held");
     fakes::fifo(&held);
     // Held read-write, the FIFO always has a writer: opening it never
@@ -440,7 +444,7 @@ fn launch_blocked(
     allow_shell(setup, &command);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(setup, COLS, ROWS, &[], &[]);
+    let mut run = support::DetachedTerminal::spawn(setup, COLS, ROWS, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     run.wait_screen("the running shell job", |grid| {
@@ -455,7 +459,7 @@ fn launch_blocked(
 /// Quits the terminal from any screen and reaps what remains: Ctrl-C
 /// twice leaves an attached session for the resume line, and quits from
 /// home; either way the run exits cleanly.
-fn quit_pty(mut run: DetachedPty, guard: SessionGuard) {
+fn quit_pty(mut run: support::DetachedTerminal, guard: SessionGuard) {
     run.write(b"\x03\x03\r");
     run.stop_hub();
     let output = run.run.wait();
@@ -471,7 +475,7 @@ fn no_session_delete_shows_the_shared_notice() {
     scripted(&setup, json!([]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
     run.ready();
     // `ready` means the first frame drew, not that the Hub link is up;
     // offline `/delete` is deliberately a no-op and preserves the draft.
@@ -489,7 +493,6 @@ fn no_session_delete_shows_the_shared_notice() {
     });
     assert!(notice.contents.contains("No session on screen."));
     quit_pty(run, guard);
-    stop_hub(&setup);
 }
 
 /// Esc cancels `/delete` and the live session answers a distinct second
@@ -503,7 +506,7 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
     scripted(&setup, json!([{"text": ["first."]}, {"text": ["second."]}]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     let first = run.wait_screen("the first reply", |grid| grid.contents.contains("first."));
@@ -680,7 +683,6 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
         turn_completed[0] < turn_started[1],
         "the second turn starts after the first completes: {kinds:?}"
     );
-    stop_hub(&setup);
 }
 
 /// `/delete` on the live parent stops it through the app and deletes the
@@ -780,7 +782,6 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
     );
     drop(feed_watch);
     quit_pty(run, guard);
-    stop_hub(&setup);
 }
 
 /// A fork held at confirm time refuses the whole delete at its stop: the
@@ -843,7 +844,6 @@ fn held_fork_refusal_keeps_both_sessions() {
         "no retry deletes the parent after"
     );
     assert!(b_dir.exists(), "no retry deletes the fork after");
-    stop_hub(&setup);
 }
 
 /// A real live fork delegate is in a cascading delete set but absent from
@@ -919,7 +919,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(
+    let mut run = support::DetachedTerminal::spawn(
         &setup,
         COLS,
         ROWS,
@@ -1013,7 +1013,6 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     drop(hold_writer);
     drop(feed_watch);
     quit_pty(run, guard);
-    stop_hub(&setup);
 }
 
 /// A cascade that changes between the dry run and the confirm refuses as
@@ -1073,5 +1072,4 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
     assert!(session_dir(&setup, c).exists(), "the kept fork stays");
     drop(feed_watch);
     quit_pty(run, guard);
-    stop_hub(&setup);
 }

@@ -1886,6 +1886,26 @@ fn login_stores_a_key_for_an_approved_repository_provider() {
 }
 
 #[test]
+fn a_device_login_for_a_key_provider_is_refused_before_asking() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+
+    let output = setup.login_run_with_input(&["login", "acme", "--device"], "");
+
+    assert_eq!(output.code, Some(2), "{}", output.stderr);
+    assert_eq!(output.stdout, "");
+    assert!(output.stderr.contains("acme"), "{}", output.stderr);
+    assert!(
+        output.stderr.contains("logs in with a key"),
+        "{}",
+        output.stderr
+    );
+    assert!(output.stderr.contains("--device"), "{}", output.stderr);
+    assert!(!output.stderr.contains("Key for"), "{}", output.stderr);
+    assert!(!setup.home().join("credentials").exists());
+}
+
+#[test]
 fn login_outside_the_project_finds_no_repository_provider() {
     let setup = Setup::new_with_fl_root();
     git_init(&setup.workspace());
