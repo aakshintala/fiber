@@ -746,8 +746,8 @@ What each source item maps to:
 
 | Source | Fiber destination |
 |---|---|
-| Claude Code `skills/*/SKILL.md` | A personal skill: one directory per skill in `skills/` in Fiber home, discovered at session start like every other personal skill (`docs/system-prompt.md`, "Skills") |
-| Claude Code `commands/*.md` | A prompt template: the same directory shape holding a synthesized header (its name from the file stem, its description from the first non-empty line, model invocation disabled) plus the file's bytes as the body, so the person runs it by name and the model listing leaves it out |
+| Claude Code `skills/*/SKILL.md` | A personal skill: one directory per skill in `~/.agents/skills/`, discovered at session start like every other personal skill (`docs/system-prompt.md`, "Skills") |
+| Claude Code `commands/*.md` | A prompt template in `~/.agents/skills/`: the same directory shape holding a synthesized header (its name from the file stem, its description from the first non-empty line, model invocation disabled) plus the file's bytes as the body, so the person runs it by name and the model listing leaves it out |
 | Claude Code `CLAUDE.md` | `CLAUDE.md` at the top of Fiber home |
 | Claude Code `settings.json` `mcpServers` | User-scope MCP servers in the global layer, with the field map `docs/mcp.md` ("Configuration") lists |
 | Codex `skills/*/SKILL.md` | A personal skill, as above |
@@ -766,11 +766,13 @@ reason; nothing is lost silently.
 
 Each source directory (`skills/`, `commands/`, `prompts/`) is read for at most 512 entries. A directory holding more keeps 512 of them, which 512 is unspecified, and adds one left-behind line for that item: "more than 512 entries, keeping the first 512". The kept entries are imported in name order.
 
-The import never overwrites: a colliding skill, command or server name is
-suffixed and reported, while a colliding instruction target is never
-suffixed, since a suffixed fixed name is never read — the existing file
-stands and the item goes to left-behind with the occupied target as its
-reason. Identical bytes are skipped without error.
+The import never overwrites: a skill or template whose name already exists in
+`~/.agents/skills/` goes to left-behind, never overwritten or suffixed.
+Colliding server names are suffixed and reported. A colliding instruction
+target is never suffixed, since a suffixed fixed name is never read — the
+existing file stands and the item goes to left-behind with the occupied
+target as its reason. Identical bytes are skipped without error for servers
+and instructions.
 
 A skill Fiber already reads from another source, such as a Claude Code skill whose directory is a link into `~/.agents/skills/` or one whose name is already in `~/.agents/skills/`, is not copied: it goes to left-behind with "already read from <path>", whatever other reason would also leave it behind. Here "already read" means that discovery would load it.
 
