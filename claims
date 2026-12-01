@@ -386,3 +386,4 @@ scripts/check-docs	fiber-4969	plan	2026-12-01T03:45:09Z	roundhouse-7010-plus-1:/
 crates/bench/examples/bench/keeper.rs	fiber-4969	plan	2026-12-01T03:45:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-fiber-keeper-binary	
 xtask/src/bench/judge.rs	fiber-4969	plan	2026-12-01T03:45:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-fiber-keeper-binary	
 docs/adr/0002-module-boundaries-are-crate-boundaries.md	fiber-4969	plan	2026-12-01T03:45:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-fiber-keeper-binary	
+crates/main/tests/providers/credential_signals.rs	fiber-5001	plan	2026-12-01T03:46:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
