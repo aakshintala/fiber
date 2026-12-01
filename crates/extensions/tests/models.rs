@@ -335,7 +335,8 @@ fn muse_models_callback_excludes_non_chat_models() {
         vec![extensions::HttpEntry {
             request: http["request"].clone(),
             reply: Ok((
-                http["reply"]["status"].as_u64().unwrap() as u16,
+                u16::try_from(http["reply"]["status"].as_u64().unwrap())
+                    .expect("fixture HTTP status fits in u16"),
                 http["reply"]["body"].as_str().unwrap().as_bytes().to_vec(),
             )),
         }],
