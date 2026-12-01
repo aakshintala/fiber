@@ -174,3 +174,5 @@ docs/performance.md	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:
 xtask/src/bench/judge.rs	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/bench_tests.rs	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/tests/class_data	fiber-5127	plan	2026-12-01T00:21:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/cli/src/approve.rs	fiber-5138	plan	2026-12-01T00:31:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/cli/src/mcp.rs	fiber-5138	plan	2026-12-01T00:31:27Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
