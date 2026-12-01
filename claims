@@ -524,7 +524,6 @@ crates/support/src/clock.rs	fiber-5148	plan	2026-12-01T11:47:10Z	roundhouse-7010
 crates/support/src/clock_tests.rs	fiber-5148	plan	2026-12-01T11:47:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/support/src/manual_clock.rs	fiber-5148	plan	2026-12-01T11:55:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/support/src/manual_clock_tests.rs	fiber-5148	plan	2026-12-01T11:55:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/loop/src/tool_timing_tests.rs	fiber-5150	plan	2026-12-01T12:08:49Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/src/client_tests.rs	fiber-4969	plan	2026-12-01T12:14:23Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/src/session_tests.rs	fiber-4969	plan	2026-12-01T12:14:23Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/connection_tests.rs	fiber-4969	plan	2026-12-01T12:14:23Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
