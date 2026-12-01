@@ -1,0 +1,7 @@
+{
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "metrics": {
+    "session_list_ms": [1.234, 1.111, 0.999, 1.001, 1.555],
+    "sessions_list_ms": [43.25, 42.75, 41.5, 40.25, 44.125]
+  }
+}

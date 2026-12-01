@@ -5735,7 +5735,11 @@ fn generalized_class_data_matches_old_output_for_offline_fixture() {
     let _cleanup = ClassDataScratch(root.clone());
     fs::create_dir_all(root.join("docs")).unwrap();
     fs::create_dir_all(root.join("tmp")).unwrap();
-    fs::write(root.join("docs/performance.md"), PERFORMANCE_DOC).unwrap();
+    fs::write(
+        root.join("docs/performance.md"),
+        include_str!("../tests/class_data/class-data-equivalence/performance-main.md"),
+    )
+    .unwrap();
 
     let fixture = root.join("fixture");
     fs::create_dir_all(&fixture).unwrap();
@@ -5766,6 +5770,12 @@ fn generalized_class_data_matches_old_output_for_offline_fixture() {
             "benchmarks-cccccccccccccccccccccccccccccccccccccccc/head.json",
             include_str!(
                 "../tests/class_data/class-data-equivalence/benchmarks-cccccccccccccccccccccccccccccccccccccccc/head.json"
+            ),
+        ),
+        (
+            "benchmarks-dddddddddddddddddddddddddddddddddddddddd/head.json",
+            include_str!(
+                "../tests/class_data/class-data-equivalence/benchmarks-dddddddddddddddddddddddddddddddddddddddd/head.json"
             ),
         ),
     ];
@@ -5836,6 +5846,52 @@ fn generalized_class_data_matches_old_output_for_offline_fixture() {
             "class-data {class} {row} differs from the old script's pinned fixture output"
         );
     }
+
+    fs::write(root.join("docs/performance.md"), PERFORMANCE_DOC).unwrap();
+    let model_row = "`session_list`, waiting for every running session's status";
+    let output = Command::new("timeout")
+        .args([
+            "30s",
+            "bash",
+            "-c",
+            script,
+            "class-data",
+            "slow",
+            model_row,
+            "none",
+            fixture_path,
+            "intel(r) xeon(r) 6975p-c",
+        ])
+        .current_dir(&root)
+        .env("TMPDIR", &temporary_path)
+        .output()
+        .expect("run class-data for the case-insensitive CPU filter");
+    assert!(output.status.success());
+    assert_eq!(
+        output.stdout,
+        include_bytes!(
+            "../tests/class_data/class-data-equivalence/6975p-session-list.expected.json"
+        )
+    );
+
+    let output = Command::new("timeout")
+        .args([
+            "30s",
+            "bash",
+            "-c",
+            script,
+            "class-data",
+            "slow",
+            model_row,
+            "none",
+            fixture_path,
+            "Intel(R) Xeon(R) 6975P",
+        ])
+        .current_dir(&root)
+        .env("TMPDIR", &temporary_path)
+        .output()
+        .expect("run class-data for a non-matching CPU prefix");
+    assert_eq!(output.status.code(), Some(2));
 }
 
 #[cfg(target_os = "linux")]
