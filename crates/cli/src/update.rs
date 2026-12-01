@@ -186,7 +186,7 @@ fn run(
     };
     let Some(tag) = tag else {
         return Err(CliError::Forwarded(Failure {
-            code: ErrorCode::FetchFailed,
+            code: ErrorCode::NotFound,
             message: "The stable channel has no release yet. Run `fiber update --channel nightly`."
                 .into(),
             provider: None,

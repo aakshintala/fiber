@@ -294,7 +294,7 @@ fn stable_update_without_a_release() {
     let CliError::Forwarded(failure) = error else {
         panic!("the no-release result is a forwarded CLI failure");
     };
-    assert_eq!(failure.code, ErrorCode::FetchFailed);
+    assert_eq!(failure.code, ErrorCode::NotFound);
     let requests = world.server.requests();
     assert_eq!(
         requests[requests_before..]
