@@ -1385,7 +1385,7 @@ pub(crate) fn timeout_message(what: &str, got: &[Value], stderr: &str, log_tail:
 /// dump cannot push the diagnostics past the CI output cap. The empty
 /// marker never says the session is still running: the socket already
 /// closed.
-pub(crate) fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
+fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
     let stderr = if stderr.is_empty() {
         "(no stderr captured)"
     } else {

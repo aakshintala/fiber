@@ -2404,7 +2404,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         panic!("the held model answered while waiting for the timeout; got {got:?}");
     }))
     .unwrap_err();
-    let message = expired
+    let _message = expired
         .downcast_ref::<String>()
         .cloned()
         .unwrap_or_default();
