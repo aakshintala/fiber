@@ -112,14 +112,22 @@ fn serve(
         }
     }
     let mut latest = fakes::Response::status(302, "");
-    latest
-        .headers
-        .push(("location".to_owned(), format!("/releases/tag/{redirect}")));
+    latest.headers.push((
+        "location".to_owned(),
+        if redirect == "/releases" {
+            "/releases".to_owned()
+        } else {
+            format!("/releases/tag/{redirect}")
+        },
+    ));
     routes.push(("/releases/latest".to_owned(), latest));
     routes.push((
         format!("/releases/tag/{redirect}"),
         fakes::Response::status(200, ""),
     ));
+    if redirect == "/releases" {
+        routes.push(("/releases".to_owned(), fakes::Response::status(200, "")));
+    }
     if let Some(nightly) = nightly {
         routes.push((
             "/releases".to_owned(),
@@ -263,6 +271,41 @@ fn member_version(home: &std::path::Path) -> String {
         .as_str()
         .unwrap()
         .to_owned()
+}
+
+#[test]
+fn stable_update_without_a_release() {
+    let world = World::new("0.1.0", "0.2.0", "/releases", None, OLD_BINARY);
+    let binary_before = fs::read(&world.binary).unwrap();
+    let member_before = fs::read(world.home.join("extensions/anthropic/extension.json")).unwrap();
+    let docs_before = fs::read(world.home.join("docs/README.md")).unwrap();
+    let home_entries_before = fs::read_dir(&world.home)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect::<std::collections::BTreeSet<_>>();
+
+    let (result, _) = world.run("0.1.0", Channel::Stable, false, b"", &World::no_restart);
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The stable channel has no release yet. Run `fiber update --channel nightly`."
+    );
+    assert_eq!(fs::read(&world.binary).unwrap(), binary_before);
+    assert_eq!(
+        fs::read(world.home.join("extensions/anthropic/extension.json")).unwrap(),
+        member_before
+    );
+    assert_eq!(
+        fs::read(world.home.join("docs/README.md")).unwrap(),
+        docs_before
+    );
+    assert_eq!(
+        fs::read_dir(&world.home)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>(),
+        home_entries_before
+    );
 }
 
 #[test]
