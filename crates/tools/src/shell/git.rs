@@ -4,11 +4,7 @@
 //! file whose target Fiber cannot verify: the new directory can hold hooks
 //! or configuration the person never saw, and neither case is proven safe.
 
-use std::io::Read;
 use std::path::Path;
-
-/// The most bytes read from a `.git` file: a longer file is `executes`.
-pub(super) const MAX_GITFILE_BYTES: usize = 512;
 
 /// Whether `dir` is a safe place to run a git read: every ancestor up to
 /// the filesystem root holds no bare repository, and the nearest `.git`
@@ -82,42 +78,7 @@ fn marker_dir(path: &Path) -> bool {
 /// to `dir` to a directory under a `.git`, where worktrees
 /// and submodules live. Anything else is `executes`.
 fn gitfile_ok(dir: &Path) -> bool {
-    let Ok(file) = std::fs::File::open(dir.join(".git")) else {
-        return false;
-    };
-    let mut bytes = Vec::new();
-    let Ok(_) = file
-        .take(MAX_GITFILE_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-    else {
-        return false;
-    };
-    if bytes.len() > MAX_GITFILE_BYTES {
-        return false;
-    }
-    let Ok(text) = std::str::from_utf8(&bytes) else {
-        return false;
-    };
-    let line = text.strip_suffix('\n').unwrap_or(text);
-    if line.contains('\n') {
-        return false;
-    }
-    let Some(target) = line.strip_prefix("gitdir: ") else {
-        return false;
-    };
-    if target.is_empty() {
-        return false;
-    }
-    let joined = dir.join(target);
-    let Ok(canonical) = joined.canonicalize() else {
-        return false;
-    };
-    if !canonical.is_dir() {
-        return false;
-    }
-    canonical
-        .components()
-        .any(|component| component.as_os_str() == ".git")
+    support::git::read_gitdir_pointer(dir).is_some()
 }
 
 #[cfg(test)]

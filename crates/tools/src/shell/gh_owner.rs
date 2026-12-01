@@ -8,7 +8,6 @@
 //! remotes the person never saw.
 
 use std::collections::BTreeSet;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use super::entry::{WordAt, word_at};
@@ -18,10 +17,6 @@ use super::syntax::Word;
 /// The most bytes read from a git `config`: a longer file has no owners, so
 /// every `gh` read stays reviewed.
 const MAX_CONFIG_BYTES: usize = 64 * 1024;
-
-/// The most bytes read from a `.git` or `commondir` pointer file: the same
-/// bound the git repository guards hold (`super::git::MAX_GITFILE_BYTES`).
-const MAX_POINTER_BYTES: usize = super::git::MAX_GITFILE_BYTES;
 
 /// Whether a built-in `gh` stage is own: every repository it names belongs
 /// to a workspace remote owner. Anything else stays reviewed.
@@ -209,133 +204,7 @@ fn workspace_owners(workspace: &Path) -> BTreeSet<String> {
 /// `.git`, and any I/O error but a missing `.git` have no common
 /// directory, so every `gh` read stays reviewed.
 fn common_dir(start: &Path) -> Option<PathBuf> {
-    let mut current = start.to_path_buf();
-    loop {
-        match std::fs::symlink_metadata(current.join(".git")) {
-            Ok(meta) => {
-                if meta.is_symlink() {
-                    return None;
-                }
-                if meta.is_dir() {
-                    // The canonical path always ends in `.git` here, so it
-                    // is always under a `.git` component; only the
-                    // directory check decides.
-                    return current
-                        .join(".git")
-                        .canonicalize()
-                        .ok()
-                        .filter(|dir| dir.is_dir());
-                }
-                if meta.is_file() {
-                    return gitdir_common(&current);
-                }
-                return None;
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return None,
-        }
-        if super::git::is_bare(&current) {
-            return None;
-        }
-        if !current.pop() {
-            return None;
-        }
-    }
-}
-
-/// The common directory for a `.git` file naming `gitdir: <path>`: the
-/// `commondir` file beside a worktree gitdir, else the gitdir itself. The
-/// pointer is bounded like the guards bound it, and the canonical gitdir
-/// and common directory must both sit under a `.git` component, so a
-/// pointer escape has no owners.
-fn gitdir_common(dir: &Path) -> Option<PathBuf> {
-    let pointer = read_pointer(&dir.join(".git"))?;
-    let gitdir = parse_pointer(&pointer, "gitdir: ")?;
-    let joined = dir.join(gitdir);
-    let canonical = joined.canonicalize().ok()?;
-    if !canonical.is_dir() || !under_dot_git(&canonical) {
-        return None;
-    }
-    commondir_common(&canonical)
-}
-
-/// The common directory for a canonical gitdir: the `commondir` pointer it
-/// holds for a worktree, else the gitdir itself. A symlinked `commondir`
-/// file, an unbounded pointer, and a target outside a `.git` component
-/// have no owners.
-fn commondir_common(gitdir: &Path) -> Option<PathBuf> {
-    let pointer = gitdir.join("commondir");
-    match std::fs::symlink_metadata(&pointer) {
-        Ok(_) => {
-            // `read_pointer` opens with `NOFOLLOW` and accepts regular files
-            // only, so an extra metadata check would duplicate that boundary.
-            let bytes = read_pointer(&pointer)?;
-            let target = parse_pointer(&bytes, "")?;
-            let joined = gitdir.join(target);
-            let canonical = joined.canonicalize().ok()?;
-            if !canonical.is_dir() || !under_dot_git(&canonical) {
-                return None;
-            }
-            Some(canonical)
-        }
-        // A missing file falls back to the gitdir itself; any other I/O
-        // error does the same and still fails closed through the
-        // unreadable config, so the distinction needs no branch.
-        Err(_) => Some(gitdir.to_path_buf()),
-    }
-}
-
-/// Whether every component of `dir` up to and including one sits under a
-/// `.git` component, so a pointer escape outside version control has no
-/// owners. The comparison is exact: a suffix host directory such as
-/// `x.git` never counts.
-fn under_dot_git(dir: &Path) -> bool {
-    dir.components()
-        .any(|component| component.as_os_str() == ".git")
-}
-
-/// One pointer file's target: one line with at most one trailing newline,
-/// after the `prefix` the format requires (`gitdir: `, or none for
-/// `commondir`). Anything else has no owners.
-fn parse_pointer(bytes: &[u8], prefix: &str) -> Option<String> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    let line = text.strip_suffix('\n').unwrap_or(text);
-    if line.contains('\n') {
-        return None;
-    }
-    let target = line.strip_prefix(prefix)?;
-    if target.is_empty() {
-        return None;
-    }
-    Some(target.to_owned())
-}
-
-/// The whole of a pointer file when it holds at most 512 bytes: a longer
-/// file has no owners, exactly as the git repository guards hold.
-fn read_pointer(path: &Path) -> Option<Vec<u8>> {
-    let bytes = read_bounded(path, MAX_POINTER_BYTES)?;
-    (bytes.len() <= MAX_POINTER_BYTES).then_some(bytes)
-}
-
-/// At most `bound + 1` bytes of `path`: `None` when the file cannot be
-/// read, so the caller fails closed. The file is opened without following
-/// a trailing symlink, and the opened descriptor must be a regular file
-/// before a byte is read, so a swap between check and open cannot redirect
-/// the read and a FIFO cannot block the classifier.
-fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
-    use rustix::fs::OFlags;
-    let flags = OFlags::RDONLY
-        .union(OFlags::NOFOLLOW)
-        .union(OFlags::CLOEXEC)
-        .union(OFlags::NONBLOCK);
-    let fd: std::os::fd::OwnedFd = rustix::fs::open(path, flags, rustix::fs::Mode::empty()).ok()?;
-    let file = std::fs::File::from(fd);
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(bound as u64 + 1).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+    support::git::common_dir_above(start)
 }
 
 /// The `github.com` remote owners in `config`: at most 64 KiB, parsed
@@ -343,7 +212,7 @@ fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
 /// values on `github.com`. A longer file, an unreadable one, and any
 /// malformed line yield no owners rather than partial ones.
 fn read_owners(config: &Path) -> BTreeSet<String> {
-    let Some(bytes) = read_bounded(config, MAX_CONFIG_BYTES) else {
+    let Some(bytes) = support::git::read_bounded(config, MAX_CONFIG_BYTES) else {
         return BTreeSet::new();
     };
     if bytes.len() > MAX_CONFIG_BYTES {

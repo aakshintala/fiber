@@ -17,7 +17,20 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::{command, hooked_command};
+use super::{command, common_dir_above, hooked_command, read_gitdir_pointer};
+
+/// A normal repository resolves directly to its shared `.git` directory.
+#[test]
+fn git_reader_finds_plain_repository() {
+    let temp = fakes::TempDir::new("support-git-reader");
+    let repo = temp.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    fakes::git::git(&repo, &["init", "--quiet"]);
+    let expected = std::fs::canonicalize(repo.join(".git")).unwrap();
+    assert_eq!(read_gitdir_pointer(&repo), Some(expected.clone()));
+    std::fs::create_dir_all(repo.join("nested")).unwrap();
+    assert_eq!(common_dir_above(&repo.join("nested")), Some(expected));
+}
 
 /// The scrubbed pairs, pins and removals each builder carries.
 #[test]
