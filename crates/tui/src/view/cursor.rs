@@ -90,13 +90,12 @@ mod tests {
         use crate::look::Look;
         use ratatui::buffer::Buffer;
         use ratatui::layout::Rect;
-        use ratatui::style::Color;
 
         let (symbol, style) = cursor_cell(None, Role::Surface, Role::Text);
         let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
         buf.set_string(0, 0, &symbol, style);
         Look::default().paint(&mut buf);
-        assert_eq!(buf[(0, 0)].fg, Color::Reset);
+        assert_eq!(buf[(0, 0)].fg, ratatui::buffer::Cell::default().fg);
         assert!(buf[(0, 0)].modifier.contains(Modifier::REVERSED));
     }
 
