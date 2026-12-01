@@ -57,6 +57,51 @@ fn shared_projection_reads_catalog_once_for_multiple_requests() {
 }
 
 #[test]
+fn shared_projection_rows_match_admission_and_application() {
+    let models: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test"
+    }]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test",
+        "name": "Package model",
+        "context_window": 4096
+    }]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: generated.clone(),
+        meta: CatalogMeta {
+            source: Some("vendor".to_owned()),
+            ..Default::default()
+        },
+        has_meta: true,
+    };
+    let request = super::ProjectionRequest {
+        models: models.clone(),
+        meta: metadata.meta.clone(),
+    };
+    let prepared = super::PreparedProjection::prepare(
+        br#"{"vendor":{"m":{"name":"Catalog model","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":0.1,"output":0.2},"tool_call":true}}}"#.as_slice(),
+        &[request],
+    )
+    .unwrap();
+    let rows = prepared.rows(0).unwrap();
+    let admitted = super::merge_admission_prepared(models, Some(&metadata), Some(rows));
+    let applied = super::enrich(admitted.clone(), &metadata.generated, &metadata.meta, rows);
+
+    assert_eq!(applied, admitted);
+    assert_eq!(admitted[0].name.as_deref(), Some("Catalog model"));
+    assert_eq!(admitted[0].context_window, Some(8192));
+    assert_eq!(admitted[0].max_output_tokens, Some(512));
+    assert_eq!(admitted[0].input, ["text", "image"]);
+    assert_eq!(admitted[0].cost.as_ref().unwrap().input, 0.1);
+}
+
+#[test]
 fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
     let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
         "id": "generated",

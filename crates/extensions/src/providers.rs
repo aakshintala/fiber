@@ -515,6 +515,9 @@ impl Providers {
         } else {
             None
         };
+        let catalog_version = catalog_reader
+            .as_ref()
+            .and_then(crate::models_dev::catalog_version);
         let mut requests = Vec::new();
         let mut loaded = Vec::with_capacity(candidates.len());
         for (candidate, staged) in candidates {
@@ -774,7 +777,10 @@ impl Providers {
             }
         }
         providers.models_dev = Some(if projection_ready {
-            crate::models_dev::PreparedApply::Ready(prepared_for_apply)
+            crate::models_dev::PreparedApply::Ready {
+                providers: prepared_for_apply,
+                version: catalog_version,
+            }
         } else {
             crate::models_dev::PreparedApply::Unavailable
         });
@@ -1114,6 +1120,7 @@ impl Providers {
                 );
             }
         }
+        self.invalidate_models_dev();
         notices
     }
 
@@ -1388,6 +1395,7 @@ impl Providers {
         data.models = models;
         self.by_name.insert(name.to_owned(), data);
         self.extension_of.insert(name.to_owned(), owner);
+        self.invalidate_models_dev();
         Some(notices)
     }
 
@@ -1426,6 +1434,12 @@ impl Providers {
                 .iter()
                 .map(|notice| (notice.code.clone(), notice.message.clone())),
         );
+    }
+
+    fn invalidate_models_dev(&mut self) {
+        if let Some(prepared) = &mut self.models_dev {
+            prepared.invalidate();
+        }
     }
 
     /// Replaces a provider's models after enriching a refreshed list from
@@ -1487,6 +1501,7 @@ impl Providers {
             }
         }
         self.extension_of.insert(name.to_owned(), owner);
+        self.invalidate_models_dev();
         notices
     }
 

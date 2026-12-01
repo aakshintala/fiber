@@ -4551,6 +4551,7 @@ fn shared_projection_preserves_admission_and_application() {
             })
             .collect::<Vec<_>>()
     };
+    let cached_models = |ids: &[&str]| serde_json::from_value(json!(cached_rows(ids))).unwrap();
     write_model_cache(
         &setup.home(),
         "alpha",
@@ -4652,11 +4653,49 @@ fn shared_projection_preserves_admission_and_application() {
         ])
     );
 
+    let initial_apply = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(
+        initial_apply.notices.is_empty(),
+        "{:?}",
+        initial_apply.notices
+    );
+    assert!(
+        initial_apply.deprecated.is_empty(),
+        "{:?}",
+        initial_apply.deprecated
+    );
+    assert_eq!(
+        rows(&providers, "alpha")["catalog"].0.as_deref(),
+        Some("Catalog from first pass")
+    );
+    assert_eq!(
+        rows(&providers, "beta")["beta-dynamic"].0.as_deref(),
+        Some("Beta from first pass")
+    );
+
     config::write_models_dev(
         &setup.home(),
-        br#"{"alpha-catalog":{"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}},"beta-catalog":{"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true}}}"#,
+        br#"{"alpha-catalog":{"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}},"beta-catalog":{"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true}}}"#,
     )
     .unwrap();
+    providers.set_models_with_catalog(
+        &setup.home(),
+        true,
+        "alpha",
+        cached_models(&["generated", "catalog", "blocked"]),
+    );
+    providers.set_models_with_catalog(
+        &setup.home(),
+        true,
+        "beta",
+        cached_models(&["beta-static", "beta-dynamic"]),
+    );
     let applied = extensions::models_dev::apply(
         &setup.home(),
         true,
@@ -4665,14 +4704,62 @@ fn shared_projection_preserves_admission_and_application() {
         &mut providers,
     );
     assert!(applied.notices.is_empty(), "{:?}", applied.notices);
-    assert!(applied.deprecated.is_empty(), "{:?}", applied.deprecated);
     assert_eq!(
-        rows(&providers, "alpha")["catalog"].0.as_deref(),
-        Some("Catalog from first pass")
+        applied.deprecated,
+        ["alpha/generated", "alpha/catalog", "beta/beta-dynamic"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
     );
     assert_eq!(
-        rows(&providers, "beta")["beta-dynamic"].0.as_deref(),
-        Some("Beta from first pass")
+        rows(&providers, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    Some("Changed after load".to_owned()),
+                    Some(99999),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+    assert_eq!(
+        rows(&providers, "beta"),
+        BTreeMap::from([
+            (
+                "beta-static".to_owned(),
+                (
+                    Some("Changed beta".to_owned()),
+                    Some(99999),
+                    None,
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "beta-dynamic".to_owned(),
+                (
+                    Some("Changed beta dynamic".to_owned()),
+                    Some(99999),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+        ])
     );
 
     let disabled = config(&setup, &["model_lists.models_dev=false"]);
@@ -4731,4 +4818,48 @@ fn shared_projection_preserves_admission_and_application() {
     );
     assert!(disabled_apply.notices.is_empty());
     assert!(disabled_apply.deprecated.is_empty());
+}
+
+#[test]
+fn models_dev_catalog_created_after_provider_load_is_projected_for_application() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["m"]);
+    data["models_dev"] = json!({"source": "acme"});
+    data["models"][0]["name"] = json!("Package model");
+    data["models"][0]["context_window"] = json!(4096);
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Package model")
+    );
+
+    let models = providers.get("acme").unwrap().models.clone();
+    providers.set_models("acme", models);
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"m":{"name":"Latest catalog","limit":{"context":8192}}}}"#,
+    )
+    .unwrap();
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.name.as_deref(), Some("Latest catalog"));
+    assert_eq!(model.context_window, Some(8192));
+    assert!(!model.is_new);
 }

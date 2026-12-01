@@ -267,10 +267,69 @@ pub(crate) struct PreparedProvider {
 }
 
 /// Whether the loader found a usable catalog projection for the application pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CatalogVersion {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl CatalogVersion {
+    fn from_metadata(metadata: &std::fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+
+        Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            device: metadata.dev(),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+        }
+    }
+
+    fn current(home: &Path) -> Option<Self> {
+        let path = config::models_dev_cache_file(home).ok()?;
+        fs::metadata(path)
+            .ok()
+            .map(|metadata| Self::from_metadata(&metadata))
+    }
+}
+
+pub(crate) fn catalog_version(reader: &BufReader<File>) -> Option<CatalogVersion> {
+    reader
+        .get_ref()
+        .metadata()
+        .ok()
+        .map(|metadata| CatalogVersion::from_metadata(&metadata))
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum PreparedApply {
     Unavailable,
-    Ready(BTreeMap<String, PreparedProvider>),
+    Ready {
+        providers: BTreeMap<String, PreparedProvider>,
+        version: Option<CatalogVersion>,
+    },
+    Stale(BTreeMap<String, ProviderMetadata>),
+}
+
+impl PreparedApply {
+    pub(crate) fn invalidate(&mut self) {
+        let Self::Ready { providers, .. } = self else {
+            return;
+        };
+        *self = Self::Stale(
+            std::mem::take(providers)
+                .into_iter()
+                .map(|(name, provider)| (name, provider.metadata))
+                .collect(),
+        );
+    }
 }
 
 fn valid_catalog(reader: impl Read) -> bool {
@@ -632,6 +691,62 @@ impl ModelDeprecations {
     }
 }
 
+fn prepare_current_projection(
+    home: &Path,
+    providers: &Providers,
+    prepared: Option<&BTreeMap<String, ProviderMetadata>>,
+) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
+    let reader = config::open_models_dev(home).ok().flatten()?;
+    let version = catalog_version(&reader)?;
+    let mut requests = Vec::new();
+    let mut pending = Vec::new();
+    for name in providers.names().map(str::to_owned) {
+        let metadata = prepared
+            .and_then(|metadata| metadata.get(&name).cloned())
+            .or_else(|| {
+                let base = providers
+                    .provider_source_dir(&name)
+                    .unwrap_or_else(|| home.join("providers").join(&name));
+                provider_metadata(&base, &name)
+            });
+        let Some(metadata) = metadata.filter(|metadata| metadata.has_meta) else {
+            continue;
+        };
+        let index = requests.len();
+        requests.push(ProjectionRequest {
+            models: providers.data(&name).models,
+            meta: metadata.meta.clone(),
+        });
+        pending.push((name, metadata, index));
+    }
+    if requests.is_empty() {
+        return Some((BTreeMap::new(), version));
+    }
+    let projection = PreparedProjection::prepare(reader, &requests).ok()?;
+    let prepared = pending
+        .into_iter()
+        .map(|(name, metadata, index)| {
+            Some((
+                name,
+                PreparedProvider {
+                    metadata,
+                    rows: projection.rows(index)?.clone(),
+                },
+            ))
+        })
+        .collect::<Option<BTreeMap<String, PreparedProvider>>>()?;
+    Some((prepared, version))
+}
+
+fn metadata_from_prepared(
+    prepared: &BTreeMap<String, PreparedProvider>,
+) -> BTreeMap<String, ProviderMetadata> {
+    prepared
+        .iter()
+        .map(|(name, provider)| (name.clone(), provider.metadata.clone()))
+        .collect()
+}
+
 /// Merge cached catalog fields into installed provider rows without adding models.
 pub fn apply(
     home: &Path,
@@ -643,46 +758,41 @@ pub fn apply(
     if !enabled {
         return Applied::default();
     }
-    if matches!(
-        providers.models_dev.as_ref(),
-        Some(PreparedApply::Unavailable)
-    ) {
+    let prepared = match providers.models_dev.as_ref() {
+        Some(PreparedApply::Ready {
+            providers: prepared,
+            version,
+        }) => {
+            if let Some(version) = version
+                && CatalogVersion::current(home).as_ref() == Some(version)
+            {
+                Some((prepared.clone(), version.clone()))
+            } else {
+                let metadata = metadata_from_prepared(prepared);
+                prepare_current_projection(home, providers, Some(&metadata))
+            }
+        }
+        Some(PreparedApply::Stale(metadata)) => {
+            prepare_current_projection(home, providers, Some(metadata))
+        }
+        Some(PreparedApply::Unavailable) | None => {
+            prepare_current_projection(home, providers, None)
+        }
+    };
+    let Some((prepared, version)) = prepared else {
         return Applied::default();
-    }
+    };
     let fresh = matches!(config::models_dev_age(home, now), Ok(Some(age)) if max_age.is_none_or(|max| age <= max));
     let names: Vec<String> = providers.names().map(str::to_owned).collect();
     let mut applied = Applied::default();
     let mut updates = Vec::new();
     for name in names {
-        let mut data = providers.data(&name);
-        let (metadata, projected) = match providers.models_dev.as_ref() {
-            Some(PreparedApply::Unavailable) => return Applied::default(),
-            Some(PreparedApply::Ready(prepared)) => {
-                let Some(provider) = prepared.get(&name) else {
-                    continue;
-                };
-                (provider.metadata.clone(), provider.rows.clone())
-            }
-            None => {
-                let base = providers
-                    .provider_source_dir(&name)
-                    .unwrap_or_else(|| home.join("providers").join(&name));
-                let Some(metadata) = provider_metadata(&base, &name) else {
-                    continue;
-                };
-                if !metadata.has_meta {
-                    continue;
-                }
-                let Ok(Some(catalog_reader)) = config::open_models_dev(home) else {
-                    continue;
-                };
-                let Ok(projected) = retained_rows(catalog_reader, &data.models, &metadata.meta)
-                else {
-                    continue;
-                };
-                (metadata, projected)
-            }
+        let Some(provider) = prepared.get(&name) else {
+            continue;
         };
+        let metadata = &provider.metadata;
+        let projected = &provider.rows;
+        let mut data = providers.data(&name);
         if fresh {
             for model in &data.models {
                 let (source, id) = resolve(&model.id, &metadata.meta);
@@ -697,12 +807,16 @@ pub fn apply(
                 }
             }
         }
-        data.models = enrich(data.models, &metadata.generated, &metadata.meta, &projected);
+        data.models = enrich(data.models, &metadata.generated, &metadata.meta, projected);
         updates.push((name, data.models));
     }
     for (name, models) in updates {
         applied.notices.extend(providers.set_models(&name, models));
     }
+    providers.models_dev = Some(PreparedApply::Ready {
+        providers: prepared,
+        version: Some(version),
+    });
     applied
 }
 
