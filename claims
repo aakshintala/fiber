@@ -654,3 +654,5 @@ xtask/src/select/runtime_read_tests.rs:2006-2010	fiber-5149	plan	2026-12-01T12:5
 xtask/src/select/runtime_read_tests.rs:2011-2012	fiber-5149	plan	2026-12-01T12:52:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5149-runtime-read-table	
 xtask/src/select/runtime_read_tests.rs:2013-2018	fiber-5149	plan	2026-12-01T12:52:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5149-runtime-read-table	
 crates/main/tests/commands/clear.rs	fiber-4503	plan	2026-12-01T13:00:26Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/tests/screens/terminal.rs	fiber-5186	plan	2026-12-01T13:01:38Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/tui/src/view/cursor.rs	fiber-5186	plan	2026-12-01T13:01:38Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
