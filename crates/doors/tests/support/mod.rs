@@ -140,6 +140,26 @@ impl Opened {
         }
     }
 
+    /// Runs `behave` on the session, then closes it and returns its
+    /// temporary directory. The run carries no first deliveries and is
+    /// never cancelled; a run failure fails the test at the caller's line.
+    /// `behave` reads the session through the borrowed [`Opened`] while
+    /// the run holds only a shared borrow of the session, so both borrows
+    /// coexist. The teardown is exactly [`Opened::close`]'s.
+    #[track_caller]
+    pub(crate) fn run(
+        self,
+        behave: impl FnOnce(
+            &Opened,
+            std::sync::mpsc::Receiver<contract::inbox::Delivery>,
+        ) -> Result<(), contract::shapes::Failure>,
+    ) -> Temp {
+        self.session
+            .run(Vec::new(), Arc::new(|| false), |inbox| behave(&self, inbox))
+            .unwrap();
+        self.close()
+    }
+
     /// Closes the session and returns its temporary directory, still present
     /// when the session kept it.
     #[track_caller]
