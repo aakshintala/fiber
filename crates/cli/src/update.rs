@@ -13,6 +13,10 @@ use contract::clock::Clock;
 use crate::error::CliError;
 use crate::extension::Io;
 
+fn rename_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to)
+}
+
 /// The release channel `fiber update` installs from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
@@ -104,6 +108,7 @@ pub fn update(
         io,
         &binary,
         origin,
+        &rename_file,
         &crate::hub_service::hub_restart,
     ))
 }
@@ -143,10 +148,10 @@ fn check_writable(directory: &Path) -> Result<(), CliError> {
 
 /// The run `update` calls: resolves the channel's tag, stages that
 /// release (or the running one when already newest), asks once over the
-/// combined member summaries, commits extensions then the staged docs,
-/// renames the staged binary last unless already newest, and restarts
-/// the hub with the sessions kept. Already newest updates only the
-/// extensions, staging the docs only when `docs/` is missing.
+/// combined member summaries, commits extensions and docs, renames the
+/// staged keeper before `fiber`, and restarts the hub with sessions kept.
+/// An already-newest run still updates extensions and installs a missing
+/// keeper; it stages docs only when `docs/` is missing.
 #[allow(
     clippy::too_many_arguments,
     reason = "the run takes what main parsed plus the seams tests replace"
@@ -161,6 +166,7 @@ fn run(
     io: Io<'_>,
     binary: &Path,
     origin: &extensions::Origin,
+    rename_binary: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
     restart: &dyn Fn(&Path) -> Result<bool, CliError>,
 ) -> Result<i32, CliError> {
     // The platform check runs before any download, even the channel tag
@@ -238,17 +244,17 @@ fn run(
         writeln!(io.err, "fiber: updated docs").unwrap_or(());
     }
     if let Some(staged_keeper) = staged_keeper {
-        fs::rename(&staged_keeper, binary.with_file_name("fiber-keeper")).map_err(|source| {
-            CliError::UpdateBinaryRename {
+        rename_binary(&staged_keeper, &binary.with_file_name("fiber-keeper")).map_err(
+            |source| CliError::UpdateBinaryRename {
                 staged: staged_keeper,
                 binary: binary.with_file_name("fiber-keeper"),
                 source,
-            }
-        })?;
+            },
+        )?;
     }
-    if !already {
-        fs::rename(&staged_binary, binary).map_err(|source| CliError::UpdateBinaryRename {
-            staged: staged_binary.clone(),
+    if let Some(staged_binary) = staged_binary.filter(|_| !already) {
+        rename_binary(&staged_binary, binary).map_err(|source| CliError::UpdateBinaryRename {
+            staged: staged_binary,
             binary: binary.to_path_buf(),
             source,
         })?;
