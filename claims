@@ -546,16 +546,9 @@ providers/opencode/providers/opencode-go.lua:74-77	fiber-5194	plan	2026-12-01T06
 providers/opencode/providers/opencode-go.lua:88-89	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 providers/opencode/providers/opencode-go.lua:92-93	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 providers/opencode/tests/quota-recorded-usage-returns-three-windows.json:1-1	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
-crates/cli/src/login.rs	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/cli/src/login_tests.rs	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/tests/providers/login.rs	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/user/login.md	fiber-5176	plan	2026-12-01T06:29:52Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/resume.rs	fiber-5175	plan	2026-12-01T06:41:19Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/src/resume_tests.rs	fiber-5175	plan	2026-12-01T06:41:19Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/hub_daemon/hub_resume.rs	fiber-5175	plan	2026-12-01T06:41:19Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/cli/src/error.rs	fiber-5176	plan	2026-12-01T06:43:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/cli/src/error_tests.rs	fiber-5176	plan	2026-12-01T06:43:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/cli/src/login/browser_tests.rs	fiber-5176	plan	2026-12-01T06:43:36Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 xtask/src/bench_tests.rs	fiber-5127	plan	2026-12-01T06:45:22Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 Cargo.lock:1007-1008	fiber-5144	plan	2026-12-01T06:46:28Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
 crates/fakes-contract/Cargo.toml:11-12	fiber-5144	plan	2026-12-01T06:46:28Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5144-one-commandhost-fake	
