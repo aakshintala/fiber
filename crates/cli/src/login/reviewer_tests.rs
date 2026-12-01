@@ -495,6 +495,47 @@ fn an_invalid_discovered_model_is_left_out_with_its_typed_notice() {
 }
 
 #[test]
+fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct() {
+    let setup = Setup::new();
+    setup.install(
+        "acme",
+        "acme",
+        json!({"name": "acme", "models": []}),
+        &["http://x/v1"],
+        Some(&models_lua(
+            "acme",
+            &format!(
+                "return {{{}, {}, {}}}",
+                r#"{id = "good-m", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000}"#,
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000, web_search = "web_search_20250305"}"#,
+            ),
+        )),
+    );
+    setup.store("acme");
+    let choices = setup.choices("acme");
+    assert_eq!(choices.models, ["good-m"]);
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        choices.notices[0].contains("bad-a"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(
+        choices.notices[0].contains("bad-b"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(!choices.notices[0].contains("lists no models"));
+
+    let empty = Setup::new();
+    empty.install_data("acme", &[]);
+    let choices = empty.choices("acme");
+    assert_eq!(choices.notices.len(), 1);
+    assert!(choices.notices[0].contains("lists no models"));
+}
+
+#[test]
 fn only_the_admitted_owners_endpoints_are_listed() {
     // Two packages declare `p`; `bbb` loads last and owns it. Discovery
     // through `bbb` admits its endpoint and rejects `aaa`'s.
