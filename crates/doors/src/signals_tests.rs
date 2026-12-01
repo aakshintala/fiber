@@ -17,7 +17,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ::support::deadline::Deadline as SupportDeadline;
 use contract::SessionId;
 use contract::clock::Clock as _;
 use fakes::Deadline;
@@ -706,10 +705,10 @@ fn query_reply_between_receive_and_park_does_not_lose_wakeup() {
         let _sent = result_tx.send(query.query());
     });
 
-    SupportDeadline::after(MUST_SUCCEED_WITHIN)
+    Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&paused_rx, "the query's empty receive before park");
     send_reply_tx.send(()).expect("release the keeper reply");
-    let reply_read = SupportDeadline::after(MUST_SUCCEED_WITHIN);
+    let reply_read = Deadline::after(MUST_SUCCEED_WITHIN);
     loop {
         let bytes_read = reply_read.recv_or_fail(
             &read_entries_rx,
@@ -721,8 +720,7 @@ fn query_reply_between_receive_and_park_does_not_lose_wakeup() {
     }
     release_pause_tx.send(()).expect("release the query pause");
     assert_eq!(
-        SupportDeadline::after(MUST_SUCCEED_WITHIN)
-            .recv_or_fail(&result_rx, "the lifeline query result"),
+        Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&result_rx, "the lifeline query result"),
         Some(42),
         "a reply waking the query in the receive/park gap is returned"
     );
