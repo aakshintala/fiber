@@ -166,10 +166,6 @@ fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
     );
     run.write(b"\x03\x03\r");
     drop(hub_client);
-    hub.lock()
-        .unwrap()
-        .take()
-        .expect("the detached hub started")
-        .stop();
+    support::stop_detached(&hub);
     assert_eq!(run.wait().status.code(), Some(0));
 }
