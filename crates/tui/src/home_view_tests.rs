@@ -4844,6 +4844,13 @@ fn the_typed_picker_row_styles() {
         "{shown}"
     );
     assert!(
+        buf[(cursor, typed)]
+            .style()
+            .add_modifier
+            .contains(Modifier::REVERSED),
+        "{shown}"
+    );
+    assert!(
         !buf[(cursor, typed)]
             .style()
             .add_modifier

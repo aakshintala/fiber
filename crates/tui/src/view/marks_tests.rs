@@ -600,6 +600,12 @@ fn the_bar_draws_its_prefix_query_block_and_count() {
     assert_eq!(cell(first + 5).symbol(), "█");
     assert_eq!(cell(first + 5).fg, Role::Text.color());
     assert!(
+        cell(first + 5)
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED),
+        "the text-coloured block reverses"
+    );
+    assert!(
         !cell(first + 5)
             .modifier
             .contains(ratatui::style::Modifier::DIM)

@@ -95,6 +95,13 @@ fn the_prompt_is_info_and_the_cursor_is_a_text_coloured_block() {
     assert_eq!(buf[(7, 8)].style().fg, Some(Role::Text.color()));
     assert_eq!(buf[(7, 8)].bg, Role::Surface.color());
     assert!(
+        buf[(7, 8)]
+            .style()
+            .add_modifier
+            .contains(ratatui::style::Modifier::REVERSED),
+        "the text-coloured block reverses"
+    );
+    assert!(
         !buf[(7, 8)]
             .style()
             .add_modifier
