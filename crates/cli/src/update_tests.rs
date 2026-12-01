@@ -295,10 +295,14 @@ fn stable_update_without_a_release() {
         panic!("the no-release result is a forwarded CLI failure");
     };
     assert_eq!(failure.code, ErrorCode::FetchFailed);
+    let requests = world.server.requests();
     assert_eq!(
-        world.server.requests().len(),
-        requests_before,
-        "no release is staged"
+        requests[requests_before..]
+            .iter()
+            .map(|request| (request.method.as_str(), request.path.as_str()))
+            .collect::<Vec<_>>(),
+        [("GET", "/releases/latest"), ("GET", "/releases")],
+        "the lookup follows the redirect to `/releases`"
     );
     assert_eq!(fs::read(&world.binary).unwrap(), binary_before);
     assert_eq!(
@@ -575,6 +579,18 @@ fn nightly_equal_to_running_is_already_newest() {
     );
     assert_eq!(result.unwrap(), 0, "{err}");
     assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+}
+
+#[test]
+fn stable_redirect_to_an_empty_tag_is_still_a_bad_version() {
+    let world = World::new("0.1.0", "0.2.0", "", None, OLD_BINARY);
+    let (result, _) = world.run("0.1.0", Channel::Stable, false, b"", &World::no_restart);
+    let CliError::Extensions(extensions::Error::BadVersion { text }) = result.unwrap_err() else {
+        panic!("an empty tag component is an invalid version, not no release");
+    };
+    assert_eq!(text, "");
+    assert_eq!(fs::read(&world.binary).unwrap(), OLD_BINARY);
+    assert_eq!(member_version(&world.home), "0.1.0");
 }
 
 #[test]

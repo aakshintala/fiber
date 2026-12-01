@@ -766,7 +766,7 @@ fn an_observed_nightly_tag_writes_its_lists_line() {
 /// A stable redirect to `/releases` has no tag, rather than the word
 /// `releases` being treated as a version.
 #[test]
-fn latest_stable_tag_returns_empty_for_releases_without_a_tag() {
+fn latest_stable_tag_returns_none_for_releases_without_a_tag() {
     let mut redirect = fakes::Response::status(302, "");
     redirect
         .headers
