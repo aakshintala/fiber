@@ -708,3 +708,4 @@ crates/extensions/tests/host_exec_env.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Am
 crates/extensions/tests/host_model.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/tests/lua.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/extensions/tests/lua_hooks.rs	fiber-5160	plan	2026-12-01T15:36:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/code-quality/lints.md	fiber-5160	plan	2026-12-01T15:38:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
