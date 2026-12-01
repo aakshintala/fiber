@@ -641,16 +641,19 @@ fn resize_redraws_the_grid_at_the_new_size() {
     // at the new size lays the frame out this way.
     let grid = run.wait_screen("the redrawn grid at the new size", |grid| {
         grid.rows.len() == 10
-            && grid
-                .rows
-                .get(5)
-                .is_some_and(|row| row.trim() == "› █? for shortcuts")
+            && grid.rows.get(5).is_some_and(|row| {
+                let row = row.trim();
+                row.starts_with("› ") && row.ends_with("? for shortcuts")
+            })
             && grid
                 .rows
                 .get(9)
                 .is_some_and(|row| row.contains("Enter open"))
     });
     assert_eq!(grid.cursor, (5, 4));
+    let cursor = grid.cell(2, 5);
+    assert_eq!(cursor.symbol, " ");
+    assert!(cursor.inverse);
     // The hub `fiber` started is up before the quit, so `wait` sees it
     // idle out rather than start after the home is gone.
     until_socket(
@@ -2307,7 +2310,18 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
         !grid.contents.contains("`nope`. The labels for `fake` are:")
     });
     second.write(b"\x1b[27u");
-    second.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    second.wait_screen("the input box back", |grid| {
+        let reversed = reversed_cells(grid);
+        reversed.len() == 1
+            && reversed.first().is_some_and(|(x, y)| {
+                let cell = grid.cell(*x, *y);
+                grid.rows
+                    .get(usize::from(*y))
+                    .is_some_and(|row| row.trim().starts_with("› "))
+                    && cell.symbol == " "
+                    && cell.inverse
+            })
+    });
     // Nothing ran on its own: no new request, no turn, no change event.
     assert_eq!(
         server.requests().len(),
@@ -3639,7 +3653,18 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
         !grid.contents.contains("skills are shadowed")
     });
     run.write(b"\x1b[27u");
-    run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    run.wait_screen("the input box back", |grid| {
+        let reversed = reversed_cells(grid);
+        reversed.len() == 1
+            && reversed.first().is_some_and(|(x, y)| {
+                let cell = grid.cell(*x, *y);
+                grid.rows
+                    .get(usize::from(*y))
+                    .is_some_and(|row| row.trim().starts_with("› "))
+                    && cell.symbol == " "
+                    && cell.inverse
+            })
+    });
     // `/new` goes home with the cursor in the input box; the next prompt
     // starts the second session beside the first. Its identical opening
     // notice shows no row again, since the run already showed it

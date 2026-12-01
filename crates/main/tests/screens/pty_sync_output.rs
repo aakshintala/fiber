@@ -124,16 +124,19 @@ fn every_frame_is_wrapped_in_synchronized_output() {
     // at the new size lays the frame out this way.
     let grid = run.wait_screen("the redrawn grid at the new size", |grid| {
         grid.rows.len() == 10
-            && grid
-                .rows
-                .get(5)
-                .is_some_and(|row| row.trim() == "› █? for shortcuts")
+            && grid.rows.get(5).is_some_and(|row| {
+                let row = row.trim();
+                row.starts_with("› ") && row.ends_with("? for shortcuts")
+            })
             && grid
                 .rows
                 .get(9)
                 .is_some_and(|row| row.contains("Enter open"))
     });
     assert_eq!(grid.cursor, (5, 4));
+    let cursor = grid.cell(2, 5);
+    assert_eq!(cursor.symbol, " ");
+    assert!(cursor.inverse);
     // The hub `fiber` started is up before the quit, so `wait` sees it
     // idle out rather than start after the home is gone.
     until_socket(
