@@ -183,7 +183,10 @@ fn live_attach_with_stdout(stdout: Stdio) -> std::process::Output {
         .parse::<i32>()
         .unwrap();
     assert_eq!(status, 143);
-    assert!(!fakes::group_alive(group));
+    assert!(fakes::group_empties(
+        group,
+        fakes::Deadline::after(MUST_SUCCEED_WITHIN)
+    ));
     support::stop_detached(&holder);
     drop(hub_client);
     support::stop_detached(&hub);
