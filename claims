@@ -424,3 +424,4 @@ docs/permissions.md:373-375	fiber-5111	plan	2026-12-01T04:34:30Z	roundhouse-7010
 docs/permissions.md:382-385	fiber-5111	plan	2026-12-01T04:34:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5111-keep-headless-task	
 docs/permissions.md:753-753	fiber-5111	plan	2026-12-01T04:34:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5111-keep-headless-task	
 docs/tui.md:1876-1877	fiber-5111	plan	2026-12-01T04:34:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5111-keep-headless-task	
+providers/muse/tests/models-listed.json	fiber-5179	plan	2026-12-01T04:37:24Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
