@@ -1293,7 +1293,7 @@ fn the_key_map_scrolls_by_binding_and_searches() {
     app.on_key(Key::Down, now());
     // Wrapped tabs reserve more rows for the key map chrome, so this
     // small body need not scroll at this binding boundary
-    // (`docs/tui.md`, "The key map": "the row wraps onto further rows").
+    // (`docs/tui.md`, "Bindings": "the row wraps onto further rows").
     assert_eq!(app.keymap_top(), top);
     // Typing narrows the rows to the query; the draft keeps nothing.
     app.on_key(Key::Esc, now());
