@@ -498,10 +498,7 @@ providers/codex/tests/quota-two-labels.json	fiber-5194	plan	2026-12-01T11:14:36Z
 providers/openrouter/tests/quota-malformed-response-raises.json	fiber-5194	plan	2026-12-01T11:14:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 research/codex-usage/README.md	fiber-5194	plan	2026-12-01T11:14:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 research/opencode-probe/README.md	fiber-5194	plan	2026-12-01T11:14:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
-crates/support/src/clock.rs	fiber-5148	plan	2026-12-01T11:47:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/support/src/clock_tests.rs	fiber-5148	plan	2026-12-01T11:47:10Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/support/src/manual_clock.rs	fiber-5148	plan	2026-12-01T11:55:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/support/src/manual_clock_tests.rs	fiber-5148	plan	2026-12-01T11:55:56Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/doors/src/client_tests.rs	fiber-4969	plan	2026-12-01T12:14:23Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/src/session_tests.rs	fiber-4969	plan	2026-12-01T12:14:23Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/hub/src/connection_tests.rs	fiber-4969	plan	2026-12-01T12:14:23Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -598,9 +595,6 @@ crates/jobs/src/delegate/run_tests.rs:3176-3179	fiber-4708	plan	2026-12-01T14:44
 crates/jobs/src/delegate/run_tests.rs:3181-3181	fiber-4708	plan	2026-12-01T14:44:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4708-delegate-run-flake	
 crates/jobs/src/delegate/run_tests.rs:3185-3185	fiber-4708	plan	2026-12-01T14:44:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4708-delegate-run-flake	
 crates/jobs/src/delegate/run_tests.rs:3186-3187	fiber-4708	plan	2026-12-01T14:44:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4708-delegate-run-flake	
-crates/support/src/clock/manual_clock.rs	fiber-5148	plan	2026-12-01T15:01:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5241
-crates/support/src/clock/manual_clock/advance.rs	fiber-5148	plan	2026-12-01T15:01:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5241
-crates/support/src/clock/manual_clock/queries.rs	fiber-5148	plan	2026-12-01T15:01:07Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5241
 crates/main/tests/commands/delete.rs	fiber-5156	plan	2026-12-01T15:05:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/session_turns/session_command.rs	fiber-5155	plan	2026-12-01T15:09:47Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
 clippy.toml	fiber-5160	plan	2026-12-01T15:20:40Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -663,3 +657,13 @@ crates/extensions/tests/models.rs:656-657	fiber-5170	plan	2026-12-01T15:43:42Z	r
 crates/extensions/tests/models.rs:700-701	fiber-5170	plan	2026-12-01T15:43:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5170	
 crates/extensions/tests/models.rs:705-706	fiber-5170	plan	2026-12-01T15:43:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5170	
 crates/extensions/tests/models.rs:4514-4515	fiber-5170	plan	2026-12-01T15:43:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5170	
+crates/support/src/clock.rs:6-8	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock.rs:203-205	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock.rs:207-1505	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock/manual_clock.rs	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock/manual_clock/advance.rs	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock/manual_clock/queries.rs	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock_tests.rs:7-8	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock_tests.rs:14-14	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/clock_tests.rs:326-5856	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
+crates/support/src/manual_clock_tests.rs	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
