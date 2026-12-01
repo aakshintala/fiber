@@ -175,6 +175,10 @@ nextest cannot check the load between its own attempts. Each run first prints
 its `cargo xtask threads` line, and a run counts only when the load it reports
 is at least the CPU count; an unloaded run is inconclusive and reruns, and a
 failure under any load is a failure. The pull request says how the load was made.
+A pull request that only adds failure context to a flaky file's tests, such as
+a log tail in a panic message, is not that pull request: it closes nothing, names
+no cause, changes no wait, timeout, retry, fixture or test step, and so needs no
+30 runs.
 
 Crate-level and cross-crate tests never retry: they are deterministic, so a
 failure there is signal.
