@@ -40,18 +40,22 @@ fn resume_without_a_tty_returns_two_before_startup() {
     assert_eq!(resume(None, None, None, &process), 2);
 }
 
-/// Session `id` in `sessions` with a first line at `first` and a last
-/// line at `last`.
-fn logged(sessions: &Path, id: &str, first: u64, last: u64) {
+fn logged_at(sessions: &Path, id: &str, first: u64, last: u64, workspace: &Path) {
     let dir = sessions.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     let started = serde_json::json!({"kind": "session_started", "session_id": id,
         "ts": first, "schema_version": 1,
-        "payload": {"workspace": "/w",
+        "payload": {"workspace": workspace,
             "variables": {"path": "/usr/bin", "names": [], "source": "inherited"}}});
     let last = serde_json::json!({"kind": "fiber_exited", "session_id": id,
         "ts": last, "schema_version": 1, "payload": {}});
     std::fs::write(dir.join("events.jsonl"), format!("{started}\n{last}\n")).unwrap();
+}
+
+/// Session `id` in `sessions` with a first line at `first` and a last
+/// line at `last` in the usual fixture workspace.
+fn logged(sessions: &Path, id: &str, first: u64, last: u64) {
+    logged_at(sessions, id, first, last, Path::new("/w"));
 }
 
 #[test]
@@ -132,6 +136,34 @@ fn select_latest_without_a_session_is_a_usage_error_naming_fiber() {
     assert_eq!(
         e.message,
         "No session in this project to continue; run `fiber` to start one. Run `fiber --help` for usage."
+    );
+}
+
+#[test]
+fn in_project_accepts_a_missing_workspace_from_its_stored_project() {
+    let home = fakes::TempDir::new("fiber-open-deleted-workspace");
+    let repository = home.path().join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&repository)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let project = worktree::project(&repository);
+    let workspace = repository.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let sessions = log::candidate_sessions_dirs(home.path(), &project)[1].clone();
+    std::fs::create_dir_all(&sessions).unwrap();
+    logged_at(&sessions, "s_deleted", 100, 200, &workspace);
+    std::fs::remove_dir_all(&workspace).unwrap();
+    let in_project = in_project(&project, &worktree::project);
+
+    assert_eq!(
+        resolve_project_sessions(home.path(), &project, "s_deleted", &in_project)
+            .unwrap()
+            .0,
+        "s_deleted"
     );
 }
 
