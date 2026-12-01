@@ -448,8 +448,6 @@ scripts/test-class-data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plu
 xtask/tests/class_data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/group.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/group_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/src/open.rs	fiber-5228	plan	2026-12-01T10:36:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/src/open_tests.rs	fiber-5228	plan	2026-12-01T10:36:09Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/screens/terminal.rs	fiber-5228	grant	2026-12-01T10:45:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
 crates/contract/src/events.rs	fiber-5194	plan	2026-12-01T11:14:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 crates/extensions/src/case/call.rs	fiber-5194	plan	2026-12-01T11:14:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
@@ -538,7 +536,6 @@ scripts/test-script-selftests	fiber-5220	plan	2026-12-01T13:04:58Z	Amoghs-MacBoo
 docs/ci.md	fiber-5220	plan	2026-12-01T13:04:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/workflow.md	fiber-5220	plan	2026-12-01T13:04:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/tests/support/mod.rs:crates/doors/tests/socket.rs:crates/doors/tests/levels.rs:crates/doors/tests/watch.rs:crates/doors/tests/attended.rs:crates/doors/tests/sessions.rs:crates/doors/tests/steer.rs	fiber-5159	grant	2026-12-01T13:33:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5159-doors-session-helper	
-crates/main/tests/commands/main.rs	fiber-5228	plan	2026-12-01T13:39:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/view/model_picker.rs	fiber-5185	plan	2026-12-01T14:03:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
 crates/tui/src/view/model_picker_tests.rs	fiber-5185	plan	2026-12-01T14:03:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
 scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T14:17:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
@@ -715,3 +712,13 @@ crates/cli/src/login/reviewer_tests.rs:570-572	fiber-5257	plan	2026-12-01T16:52:
 crates/loop/tests/support/review.rs	fiber-5259	plan	2026-12-01T16:53:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/loop/tests/reviewer_eval.rs	fiber-5259	plan	2026-12-01T16:53:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/testing/fakes.md	fiber-5259	plan	2026-12-01T16:53:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/main/src/open.rs:5-5	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open.rs:288-293	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open.rs:309-309	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open_tests.rs:43-45	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open_tests.rs:50-50	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open_tests.rs:56-57	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open_tests.rs:137-138	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open_tests.rs:156-157	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/src/open_tests.rs:158-159	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/main/tests/commands/main.rs:43-44	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
