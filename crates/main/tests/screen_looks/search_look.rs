@@ -178,7 +178,7 @@ fn slab_cells(grid: &Grid) -> Option<(u16, u16, u16)> {
     if !(first..=last).all(|x| grid.cell(x, y).bg == SURFACE) {
         return None;
     }
-    // The content row reads " ⌕ lock█" then the count with one trailing
+    // The content row reads " ⌕ lock " then the count with one trailing
     // blank, right-aligned in its 40 columns.
     let content: String = (first..=last)
         .map(|x| grid.cell(x, y).symbol.clone())
@@ -208,6 +208,7 @@ fn slab_cells(grid: &Grid) -> Option<(u16, u16, u16)> {
     }
     let block = query.checked_add(4)?;
     if grid.cell(block, y).symbol != " "
+        // settled: probed by the search-bar wait below.
         || !grid.cell(block, y).inverse
         || grid.cell(block, y).fg != Colour::Default
         || grid.cell(block, y).dim
@@ -352,6 +353,7 @@ fn the_search_bar_matches_the_doc() {
         assert!(grid.cell(x, y).bold, "query ({x}, {y})");
     }
     assert_eq!(grid.cell(query + 4, y).symbol, " ");
+    // settled: `grid` is the grid the search-bar wait above returned.
     assert!(grid.cell(query + 4, y).inverse);
     assert_eq!(grid.cell(query + 4, y).fg, Colour::Default);
     assert!(!grid.cell(query + 4, y).dim);

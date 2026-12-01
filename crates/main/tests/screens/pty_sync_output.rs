@@ -134,6 +134,7 @@ fn every_frame_is_wrapped_in_synchronized_output() {
                 .is_some_and(|row| row.contains("Enter open"))
     });
     assert_eq!(grid.cursor, (5, 4));
+    // settled: `grid` is the grid the redrawn-grid wait above returned.
     let cursor = grid.cell(2, 5);
     assert_eq!(cursor.symbol, " ");
     assert!(cursor.inverse);
