@@ -1176,30 +1176,6 @@ fn is_approval_reply(command: &Command) -> bool {
     )
 }
 
-/// The `from_session` refusal for one socket command, if any
-/// (`docs/permissions.md`, "Sessions on the sockets"). Refusal 1 rejects
-/// an approval answer from a local connection whose walk passes a session
-/// process, or whose walk could not be read, with no exception. Refusal 2
-/// rejects `prompt`, `steer`, every `reply` and `sandbox` when the target
-/// pid is on the caller's walk, or when a session-process pid from the
-/// target session's parent walk is also on the caller's walk, unless the
-/// target's direct parent is keeper-classified and that keeper's kernel
-/// parent is the connecting peer, or the live keeper lifeline identifies
-/// that peer as the owner. An incomplete caller walk can use only the
-/// readable parent-of-parent exception. A `message` is a session message,
-/// never a person's words, so it is never refused. An unreadable target pid,
-/// parent, or walk fails closed.
-#[cfg(test)]
-pub(crate) fn session_command_refusal(
-    attribution: &Attribution,
-    command: &Command,
-    target: &contract::SessionId,
-    target_pid: support::peer::Pid,
-    read: &dyn support::peer::ProcessRead,
-) -> Option<Refused> {
-    session_command_refusal_inner(attribution, command, target, target_pid, read, None, &[])
-}
-
 fn session_command_refusal_inner(
     attribution: &Attribution,
     command: &Command,

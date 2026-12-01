@@ -1,5 +1,5 @@
-//! The session-host argv predicate: the `fiber` executable with exactly one
-//! of the session-hosting subcommands, and nothing else.
+//! The session-host argv predicate: Fiber session-hosting commands, including
+//! the `fiber-keeper` executable, and nothing else.
 
 #![allow(
     clippy::unwrap_used,
@@ -63,6 +63,12 @@ fn only_the_keeper_command_is_a_keeper_process() {
         b"--id".as_slice(),
         b"s_1".as_slice(),
     ])));
+    assert!(is_keeper_process(&argv(&[b"fiber-keeper".as_slice()])));
+    assert!(is_keeper_process(&argv(&[
+        b"/usr/local/bin/fiber-keeper".as_slice(),
+        b"--id".as_slice(),
+        b"s_1".as_slice(),
+    ])));
     for words in [
         [].as_slice(),
         [b"fiber".as_slice()].as_slice(),
@@ -70,6 +76,9 @@ fn only_the_keeper_command_is_a_keeper_process() {
         [b"fiber".as_slice(), b"ask"].as_slice(),
         [b"fiber".as_slice(), b"keeperx"].as_slice(),
         [b"other".as_slice(), b"keeper"].as_slice(),
+        [b"fiber-keeper-x".as_slice()].as_slice(),
+        [b"xfiber-keeper".as_slice()].as_slice(),
+        [b"/a/fiber-keeper-x".as_slice()].as_slice(),
     ] {
         assert!(!is_keeper_process(&argv(words)), "{words:?}");
     }

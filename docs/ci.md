@@ -588,9 +588,11 @@ The same job, on every pull request and every push to `main`, checks that
 the `unsafe` table in `docs/code-quality.md` matches the code
 (`cargo xtask unsafe-table`) and that every crate from outside the workspace
 that a `Cargo.toml` names is listed in `docs/dependencies.md`
-(`cargo xtask dependency-list`). Each
-compares a doc with the source, so a change to either side can break it,
-and a docs-only diff, which runs no other job, would otherwise skip it.
+(`cargo xtask dependency-list`), and checks that every workspace dependency
+edge is allowed by the quotes in `docs/architecture.md`, "The call rules"
+(`cargo xtask crate-edges`). Each compares a doc with the source, so a change
+to either side can break it, and a docs-only diff, which runs no other job,
+would otherwise skip it.
 
 ## Advisories
 
@@ -719,8 +721,7 @@ renamed in the new release fails it, because `unknown_lints` is denied
 ## The model catalog
 
 `.github/workflows/models-catalog.yml` runs `cargo xtask models-dev` every
-night at 03:00 UTC on `main` and opens a pull request when a committed model
-list or `providers/models-corrections.toml` changes
+night at 03:00 UTC on `main` and opens a pull request when a committed file changes
 (`docs/model-routing.md`, "What a provider extension declares"). It fetches
 models.dev's public catalog with no credential, and opens its pull request
 with the toolchain bump token so that CI runs ("Toolchain"). When an open

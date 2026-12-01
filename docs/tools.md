@@ -1135,8 +1135,7 @@ The kinds are `docs/events.md`.
   stops every job (`docs/invocation.md`, "Shutdown").
 - When a session is about to end with jobs still running — a non-interactive
   run whose model has given its final answer, `close` without `now`, or a delegate
-  finishing its task — Fiber wakes the model once with a notice listing the running jobs, telling it to stop the ones it
-  does not need and that the rest will be waited for. A process meant to outlive the session must be started with `shell` and `detach: true`. Whatever is still
+  finishing its task — Fiber wakes the model once with a notice listing the running jobs. A job doing the work the model was asked to do will be waited for; the model must not stop it. The notice tells the model to stop only jobs it no longer needs, such as one started by mistake. A process meant to outlive the session must be started with `shell` and `detach: true`. Whatever is still
   running after that is waited for, and each completion wakes the model.
   Detached entries are not included in the notice or wait, so they do not hold
   the session open and send no completion notice. The session ends when it is
