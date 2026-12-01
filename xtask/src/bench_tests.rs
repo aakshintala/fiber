@@ -409,6 +409,49 @@ fn memory_at_the_ceiling_passes_and_one_kib_over_fails() {
 }
 
 #[test]
+fn keeper_rss_split_is_shown_after_peak() {
+    let headed = with_metric(
+        with_metric(head(), "keeper_rss_anon_kib", json!(vec![1440; 5])),
+        "keeper_rss_file_kib",
+        json!(vec![5000; 5]),
+    );
+    let out = judge(&headed, Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    let keeper = row(&out.comment, "Keeper, one running job");
+    assert!(
+        keeper.contains("keeper_rss_kib: 6880 KiB (anon 1440, file 5000)"),
+        "{keeper}"
+    );
+
+    let over_peak = with_metric(headed, "keeper_rss_kib", json!(vec![13761; 5]));
+    assert!(has(&failures_of(&over_peak), "Keeper, one running job"));
+}
+
+#[test]
+fn missing_keeper_rss_split_is_omitted() {
+    let out = judge(&head(), Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    let keeper = row(&out.comment, "Keeper, one running job");
+    assert!(keeper.contains("keeper_rss_kib: 6880 KiB"), "{keeper}");
+    assert!(!keeper.contains("anon"), "{keeper}");
+    assert!(!keeper.contains("file"), "{keeper}");
+
+    let headed = with_metric(
+        with_metric(head(), "keeper_rss_anon_kib", json!(vec![1440; 5])),
+        "keeper_rss_file_kib",
+        json!([1, 2, 3, 4]),
+    );
+    let out = judge(&headed, Some(&base()), Event::PullRequest);
+    assert_eq!(out.failures, Vec::<String>::new(), "{:?}", out.failures);
+    let keeper = row(&out.comment, "Keeper, one running job");
+    assert!(
+        keeper.contains("keeper_rss_kib: 6880 KiB (anon 1440)"),
+        "{keeper}"
+    );
+    assert!(!keeper.contains("file"), "{keeper}");
+}
+
+#[test]
 fn the_idle_rows_show_their_rss_split_after_the_peak() {
     let headed = with_metric(
         with_metric(
