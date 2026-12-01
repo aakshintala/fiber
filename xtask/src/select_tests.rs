@@ -1492,3 +1492,145 @@ fn historical_diffs_select_as_before() {
         );
     }
 }
+
+#[test]
+fn rules_test_filter_selects_only_the_changed_module_tests() {
+    use crate::test_index::{TestBinary, TestIndex};
+
+    let members = members();
+    let make_test = |name: &str| TestRef {
+        package: "main".to_owned(),
+        binary: None,
+        name: name.to_owned(),
+        unit: true,
+    };
+    let index = TestIndex::from_fixtures(vec![(
+        "crates/main/src/cache.rs".to_owned(),
+        TestBinary {
+            tests: vec![
+                make_test("cache::tests::loads"),
+                make_test("cache::nested::tests::evicts"),
+                make_test("config::tests::reads"),
+            ],
+        },
+    )]);
+    let selected = super::test_filter::module_tests(
+        &["crates/main/src/cache.rs".to_owned()],
+        &members,
+        &index,
+    )
+    .expect("module test selection");
+    assert_eq!(
+        selected,
+        vec![
+            make_test("cache::tests::loads"),
+            make_test("cache::nested::tests::evicts"),
+        ]
+    );
+}
+
+#[test]
+fn rules_test_filter_includes_only_changed_test_functions() {
+    use crate::rules::RustFile;
+    use crate::test_index::{TestBinary, TestIndex};
+
+    let members = members();
+    let make_test = |name: &str| TestRef {
+        package: "main".to_owned(),
+        binary: Some("cache".to_owned()),
+        name: name.to_owned(),
+        unit: false,
+    };
+    let sources = vec![RustFile {
+        krate: "main".to_owned(),
+        path: "crates/main/tests/cache.rs".to_owned(),
+        rel: "tests/cache.rs".to_owned(),
+        source: "#[test]\nfn changed() {}\n\n#[test]\nfn untouched() {}\n".to_owned(),
+    }];
+    let index = TestIndex::from_fixtures(vec![(
+        "crates/main/tests/cache.rs".to_owned(),
+        TestBinary {
+            tests: vec![make_test("changed"), make_test("untouched")],
+        },
+    )]);
+    let diff = "diff --git a/crates/main/tests/cache.rs b/crates/main/tests/cache.rs\n--- a/crates/main/tests/cache.rs\n+++ b/crates/main/tests/cache.rs\n@@ -2,1 +2,1 @@\n-fn changed() {}\n+fn changed() { let _ = 1; }\n";
+    let selected = super::test_filter::rules_test_filter(
+        &["crates/main/tests/cache.rs".to_owned()],
+        diff,
+        &members,
+        &sources,
+        &index,
+    )
+    .expect("changed test selection");
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].0, "main");
+    assert!(selected[0].1.contains("test(=changed)"));
+    assert!(!selected[0].1.contains("test(=untouched)"));
+}
+
+#[test]
+fn rules_test_filter_unions_module_tests_with_changed_test_files() {
+    use crate::rules::RustFile;
+    use crate::test_index::{TestBinary, TestIndex};
+
+    let members = members();
+    let unit_test = |name: &str| TestRef {
+        package: "main".to_owned(),
+        binary: None,
+        name: name.to_owned(),
+        unit: true,
+    };
+    let integration_test = |name: &str| TestRef {
+        package: "main".to_owned(),
+        binary: Some("cache-integration".to_owned()),
+        name: name.to_owned(),
+        unit: false,
+    };
+    let sources = vec![RustFile {
+        krate: "main".to_owned(),
+        path: "crates/main/tests/cache_integration.rs".to_owned(),
+        rel: "tests/cache_integration.rs".to_owned(),
+        source: "#[test]\nfn changed_integration() {}\n\n#[test]\nfn untouched_integration() {}\n"
+            .to_owned(),
+    }];
+    let index = TestIndex::from_fixtures(vec![
+        (
+            "crates/main/src/cache.rs".to_owned(),
+            TestBinary {
+                tests: vec![
+                    unit_test("cache::tests::loads"),
+                    unit_test("cache::tests::stores"),
+                    unit_test("config::tests::reads"),
+                ],
+            },
+        ),
+        (
+            "crates/main/tests/cache_integration.rs".to_owned(),
+            TestBinary {
+                tests: vec![
+                    integration_test("changed_integration"),
+                    integration_test("untouched_integration"),
+                ],
+            },
+        ),
+    ]);
+    let diff = "diff --git a/crates/main/tests/cache_integration.rs b/crates/main/tests/cache_integration.rs\n--- a/crates/main/tests/cache_integration.rs\n+++ b/crates/main/tests/cache_integration.rs\n@@ -2,1 +2,1 @@\n-fn changed_integration() {}\n+fn changed_integration() { let _ = 1; }\n";
+    let selected = super::test_filter::rules_test_filter(
+        &[
+            "crates/main/src/cache.rs".to_owned(),
+            "crates/main/tests/cache_integration.rs".to_owned(),
+        ],
+        diff,
+        &members,
+        &sources,
+        &index,
+    )
+    .expect("combined module and test-file selection");
+    assert_eq!(selected.len(), 1);
+    let filter = &selected[0].1;
+    assert!(filter.contains("test(=cache::tests::loads)"));
+    assert!(filter.contains("test(=cache::tests::stores)"));
+    assert!(filter.contains("test(=changed_integration)"));
+    assert!(!filter.contains("config::tests::reads"));
+    assert!(!filter.contains("untouched_integration"));
+}

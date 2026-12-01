@@ -102,3 +102,88 @@ pub(crate) fn test_filter(
     }
     Ok((super::filter(&tests), packages.into_iter().collect()))
 }
+
+/// The compiler-indexed tests in each changed production module, with no
+/// tests from sibling modules in the same test binary.
+pub(crate) fn module_tests(
+    files: &[String],
+    members: &Members,
+    index: &TestIndex,
+) -> Result<Vec<super::changed_tests::TestRef>, String> {
+    let mut selected = Vec::new();
+    for path in files {
+        let Some(package) = owner(path, members) else {
+            continue;
+        };
+        let Some(member) = members.get(package) else {
+            continue;
+        };
+        let Some(module) = source_module(path, &member.dir) else {
+            continue;
+        };
+        for binary in index.binaries_for(path) {
+            for test in &binary.tests {
+                if (module.is_empty() || test.name.starts_with(&format!("{module}::")))
+                    && !selected.contains(test)
+                {
+                    selected.push(test.clone());
+                }
+            }
+        }
+    }
+    Ok(selected)
+}
+
+/// The module path for a conventional Rust source under `<crate>/src`.
+/// Files outside that tree are test targets or build scripts, not modules
+/// whose production-module tests this local selector should infer.
+fn source_module(path: &str, crate_dir: &str) -> Option<String> {
+    let relative = path.strip_prefix(&format!("{crate_dir}/src/"))?;
+    let without_extension = relative.strip_suffix(".rs")?;
+    let module = if without_extension == "lib" || without_extension == "main" {
+        ""
+    } else if let Some(parent) = relative.strip_suffix("/mod.rs") {
+        parent
+    } else if without_extension == "mod" {
+        ""
+    } else {
+        without_extension
+    };
+    Some(
+        module
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("::"),
+    )
+}
+
+/// Tests selected by a rules-by-path diff: changed production modules plus
+/// the test functions touched by the diff hunks.
+pub(crate) fn rules_test_filter(
+    files: &[String],
+    diff: &str,
+    members: &Members,
+    sources: &[RustFile],
+    index: &TestIndex,
+) -> Result<Vec<(String, String)>, String> {
+    let mut tests = module_tests(files, members, index)?;
+    for test in super::changed_tests::changed_tests(diff, members, sources, index)? {
+        if !tests.contains(&test) {
+            tests.push(test);
+        }
+    }
+    let mut by_package =
+        std::collections::BTreeMap::<String, Vec<super::changed_tests::TestRef>>::new();
+    for test in tests {
+        let package = test.package.clone();
+        let package_tests = by_package.entry(package).or_default();
+        if !package_tests.contains(&test) {
+            package_tests.push(test);
+        }
+    }
+    Ok(by_package
+        .into_iter()
+        .map(|(package, tests)| (package, super::filter(&tests)))
+        .collect())
+}
