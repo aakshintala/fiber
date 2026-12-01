@@ -509,8 +509,6 @@ crates/main/tests/commands/update.rs:397-398	fiber-5178	plan	2026-12-01T12:18:56
 docs/errors.md:112-113	fiber-5178	plan	2026-12-01T12:18:56Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
 docs/errors.md:342-342	fiber-5178	plan	2026-12-01T12:18:56Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
 docs/errors.md:383-383	fiber-5178	plan	2026-12-01T12:18:56Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5178	
-crates/main/tests/hub_daemon/keeper.rs	fiber-5155	plan	2026-12-01T12:33:48Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-crates/main/tests/delegation/delegates.rs	fiber-5155	plan	2026-12-01T12:33:48Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/tests/attach.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/tests/attended.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/doors/tests/connect_args.rs	fiber-5159	plan	2026-12-01T12:51:06Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -535,12 +533,6 @@ crates/tui/src/view/model_picker_tests.rs	fiber-5185	plan	2026-12-01T14:03:07Z	r
 scripts/test-check-session-ancestor	fiber-5220	plan	2026-12-01T14:17:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/contract/examples/session-ancestor-check.rs	fiber-5220	plan	2026-12-01T14:17:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 docs/testing.md	fiber-5220	plan	2026-12-01T14:31:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
-crates/main/tests/hub_daemon/support_helpers.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
-crates/main/tests/support/mod.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
-crates/main/tests/session_turns/reload.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
-crates/main/tests/extension_host/hooks.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
-crates/main/tests/tool_calls/tools.rs	fiber-5155	plan	2026-12-01T14:36:17Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
-crates/main/tests/session_turns/session_command.rs	fiber-5155	plan	2026-12-01T15:09:47Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
 docs/testing/screens.md	fiber-5185	grant	2026-12-01T15:29:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer-2	
 crates/hub/src/resume.rs	fiber-5235	plan	2026-12-01T15:44:05Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/support/src/clock.rs:6-8	fiber-5148	plan	2026-12-01T15:58:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5148-clock-table	
@@ -684,7 +676,6 @@ crates/main/src/open_tests.rs:137-138	fiber-5228	plan	2026-12-01T16:55:32Z	round
 crates/main/src/open_tests.rs:156-157	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
 crates/main/src/open_tests.rs:158-159	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
 crates/main/tests/commands/main.rs:43-44	fiber-5228	plan	2026-12-01T16:55:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
-crates/main/tests/screen_looks/approval_look.rs	fiber-5155	plan	2026-12-01T17:02:50Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5248
 crates/support/src/git.rs:1-8	fiber-5187	plan	2026-12-01T17:10:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5187-project-without-git	
 crates/support/src/git.rs:9-10	fiber-5187	plan	2026-12-01T17:10:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5187-project-without-git	
 crates/support/src/git.rs:12-13	fiber-5187	plan	2026-12-01T17:10:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5187-project-without-git	
@@ -764,3 +755,25 @@ crates/extensions/src/update_tests.rs:1025-1025	fiber-5232	plan	2026-12-01T17:22
 crates/extensions/src/update_tests.rs:1206-1206	fiber-5232	plan	2026-12-01T17:22:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
 crates/extensions/src/update_tests.rs:1281-1281	fiber-5232	plan	2026-12-01T17:22:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
 docs/releasing.md:295-296	fiber-5232	plan	2026-12-01T17:22:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5232-update-installs-keeper	
+crates/main/tests/delegation/delegates.rs:1506-1760	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/extension_host/hooks.rs:1280-1280	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/extension_host/hooks.rs:1416-1416	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/extension_host/hooks.rs:1429-1429	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/extension_host/hooks.rs:1471-1471	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/extension_host/hooks.rs:1475-1476	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/hub_daemon/keeper.rs:2472-3204	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/hub_daemon/support_helpers.rs:619-790	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/hub_daemon/support_helpers.rs:2803-2810	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/hub_daemon/support_helpers.rs:2849-2852	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/hub_daemon/support_helpers.rs:2940-2943	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/screen_looks/approval_look.rs:616-619	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/session_turns/reload.rs:285-294	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/session_turns/reload.rs:303-303	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/session_turns/reload.rs:314-314	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/session_turns/reload.rs:345-345	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/session_turns/reload.rs:349-350	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/session_turns/session_command.rs:2407-2407	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/session_turns/session_command.rs:2411-2412	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/support/mod.rs:1364-1377	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/support/mod.rs:1402-1402	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
+crates/main/tests/tool_calls/tools.rs:41-56	fiber-5155	plan	2026-12-01T17:25:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5155-failure-dump-tests	
