@@ -2177,6 +2177,70 @@ fn resume_with_a_credential_after_the_recorded_key_was_deleted() {
     quit_live(run);
 }
 
+fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> String {
+    provider(setup, server);
+    let asked = ask(setup, &["ask", "say hi"]);
+    assert_eq!(asked.status.code(), Some(0));
+    let id = only_session(setup);
+    let events = events_bytes(setup, &id);
+    assert!(
+        kinds_of_bytes(&events).contains(&"fiber_exited".to_owned()),
+        "the seeded session exited before the socket refusal"
+    );
+    let socket = setup.home().join("run").join(&id);
+    fs::create_dir_all(&socket).unwrap();
+    assert!(socket.is_dir(), "the session socket path is a directory");
+    id
+}
+
+#[test]
+fn resume_refusal_is_shown_on_screen() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume", &id], &[]);
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && grid.contents.contains("could not resume")
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice + 1 == input)
+    });
+    quit_clean(run);
+}
+
+#[test]
+fn home_row_resume_refusal_is_shown_on_screen() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
+    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    run.wait_screen("the seeded session row", |grid| {
+        grid.contents.contains("say hi")
+    });
+    run.write(b"\r");
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && grid.contents.contains("could not resume")
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice + 1 == input)
+    });
+    quit_clean(run);
+}
+
 #[test]
 fn resume_with_an_unknown_credential_on_an_exited_session_stays_home() {
     let setup = support::Setup::new();
