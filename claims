@@ -712,3 +712,6 @@ crates/cli/src/login/reviewer_tests.rs:533-533	fiber-5257	plan	2026-12-01T16:52:
 crates/cli/src/login/reviewer_tests.rs:554-563	fiber-5257	plan	2026-12-01T16:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
 crates/cli/src/login/reviewer_tests.rs:565-565	fiber-5257	plan	2026-12-01T16:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
 crates/cli/src/login/reviewer_tests.rs:570-572	fiber-5257	plan	2026-12-01T16:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5257-login-all-invalid	
+crates/loop/tests/support/review.rs	fiber-5259	plan	2026-12-01T16:53:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/tests/reviewer_eval.rs	fiber-5259	plan	2026-12-01T16:53:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/testing/fakes.md	fiber-5259	plan	2026-12-01T16:53:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
