@@ -826,3 +826,9 @@ xtask/src/select/changed_tests.rs	fiber-5268	plan	2026-12-01T22:45:19Z	Amoghs-Ma
 xtask/src/select/changed_tests_tests.rs	fiber-5268	plan	2026-12-01T22:45:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 xtask/src/select/plan.rs	fiber-5268	plan	2026-12-01T22:45:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 xtask/src/select/plan_tests.rs	fiber-5268	plan	2026-12-01T22:45:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+scripts/check-docs	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+docs/workflow.md	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+docs/testing/fakes.md	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+docs/ci.md	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+scripts/test-script-selftests	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+xtask/Cargo.toml	fiber-5268	plan	2026-12-01T23:17:05Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
