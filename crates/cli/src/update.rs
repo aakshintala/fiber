@@ -205,8 +205,10 @@ fn run(
         origin,
         clock,
         stage_docs,
-        (!already).then_some(binary),
-        Some(&binary.with_file_name("fiber-keeper")),
+        extensions::BinaryDestinations {
+            fiber: (!already).then_some(binary),
+            keeper: Some(&binary.with_file_name("fiber-keeper")),
+        },
         &observe,
     )?;
     // The plan's damaged directories are named before approval, so a

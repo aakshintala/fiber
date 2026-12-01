@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    Observe, PUBLISHED_ARCHIVES, Target, release_triple, stage_update, stage_update_observed,
+    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, release_triple, stage_update,
+    stage_update_observed,
 };
 use crate::Error;
 use crate::manage::{Request, plan};
@@ -479,15 +480,60 @@ fn pair_archive_stages_both_binaries_beside_the_install() {
         &setup.origin(),
         clock.as_ref(),
         true,
-        Some(&binary),
-        Some(&keeper),
+        BinaryDestinations {
+            fiber: Some(&binary),
+            keeper: Some(&keeper),
+        },
         &observe,
     )
     .unwrap();
     let (staged_binary, staged_keeper) = staged.commit().unwrap();
     let staged_keeper = staged_keeper.unwrap();
+    assert_eq!(staged_binary.parent(), Some(bindir.as_path()));
+    assert_eq!(staged_keeper.parent(), Some(bindir.as_path()));
     assert_eq!(fs::read(staged_binary).unwrap(), b"fiber staged");
     assert_eq!(fs::read(staged_keeper).unwrap(), b"keeper staged");
+}
+
+#[test]
+fn fiber_only_archive_stages_only_the_fiber_binary() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let server = serve(
+        b"fiber staged",
+        b"new",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let bindir = setup.root.path().join("bin");
+    fs::create_dir(&bindir).unwrap();
+    let binary = bindir.join("fiber");
+    let keeper = bindir.join("fiber-keeper");
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        BinaryDestinations {
+            fiber: Some(&binary),
+            keeper: Some(&keeper),
+        },
+        &observe,
+    )
+    .unwrap();
+    let (staged_binary, staged_keeper) = staged.commit().unwrap();
+    assert_eq!(staged_keeper, None);
+    assert_eq!(staged_binary.parent(), Some(bindir.as_path()));
+    assert_eq!(fs::read(staged_binary).unwrap(), b"fiber staged");
 }
 
 #[test]
@@ -1260,8 +1306,10 @@ fn an_observed_stage_writes_one_extension_release_line_per_archive() {
         &setup.origin(),
         clock.as_ref(),
         true,
-        None,
-        None,
+        BinaryDestinations {
+            fiber: None,
+            keeper: None,
+        },
         &observe,
     )
     .unwrap();
@@ -1336,8 +1384,10 @@ fn an_unlisted_platform_stage_writes_no_line() {
         &setup.origin(),
         clock.as_ref(),
         true,
-        None,
-        None,
+        BinaryDestinations {
+            fiber: None,
+            keeper: None,
+        },
         &observe,
     ) {
         Ok(_) => panic!("an unlisted platform stages no update"),

@@ -147,7 +147,7 @@ pub use tui_vm::{
     Span, TuiCommand, TuiVm,
 };
 pub use update::release_triple;
-pub use update::{StagedUpdate, Target, stage_update, stage_update_observed};
+pub use update::{BinaryDestinations, StagedUpdate, Target, stage_update, stage_update_observed};
 
 /// The extension API's major version this Fiber speaks
 /// (`docs/extensions.md`, "The extension API version").

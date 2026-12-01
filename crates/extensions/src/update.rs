@@ -78,6 +78,15 @@ pub struct Target {
     pub triple: String,
 }
 
+/// The installed binary destinations beside which release binaries stage.
+#[derive(Clone, Copy)]
+pub struct BinaryDestinations<'a> {
+    /// The installed `fiber` path; absent when the update keeps it in place.
+    pub fiber: Option<&'a Path>,
+    /// The installed `fiber-keeper` path, including on an already-newest run.
+    pub keeper: Option<&'a Path>,
+}
+
 /// The staged update: every installed extension resolved, the release's
 /// archives unpacked and checked, the docs fresh beside `docs/`, the
 /// staged binary in the scratch directory. Commit puts the extensions in
@@ -178,8 +187,10 @@ pub fn stage_update<'c>(
         origin,
         clock,
         stage_docs,
-        installed_binary,
-        None,
+        BinaryDestinations {
+            fiber: installed_binary,
+            keeper: None,
+        },
         &Observe {
             debug: None,
             clock: &support::clock::System,
@@ -188,18 +199,13 @@ pub fn stage_update<'c>(
 }
 
 /// As [`stage_update`], writing the downloads' lines on `observe`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the staging entry takes the release, filesystem destinations, and observation seam"
-)]
 pub fn stage_update_observed<'c>(
     home: &Path,
     release: &Target,
     origin: &Origin,
     clock: &'c dyn Clock,
     stage_docs: bool,
-    installed_binary: Option<&Path>,
-    installed_keeper: Option<&Path>,
+    binaries: BinaryDestinations<'_>,
     observe: &Observe<'_>,
 ) -> Result<StagedUpdate<'c>, Error> {
     // Both entries map the same way: a Linux build stages its
@@ -286,8 +292,9 @@ pub fn stage_update_observed<'c>(
         docs_fresh,
         binary,
         keeper,
-        binary_dir: installed_binary
-            .or(installed_keeper)
+        binary_dir: binaries
+            .fiber
+            .or(binaries.keeper)
             .and_then(Path::parent)
             .map(Path::to_path_buf),
     })
