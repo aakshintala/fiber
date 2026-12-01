@@ -82,6 +82,7 @@ debug = "line-tables-only"
 
 [profile.release]
 panic = "abort"
+strip = "symbols"
 overflow-checks = true
 lto = "fat"
 codegen-units = 1
