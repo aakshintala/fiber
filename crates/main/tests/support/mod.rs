@@ -331,6 +331,9 @@ impl Setup {
             provider["models"][0]["base_url"] = json!(url);
             write_json(&provider_path, &provider);
         }
+        // `src/` is reused by fixtures that install other local providers;
+        // do not leave this provider in that shared source directory.
+        fs::remove_file(self.root.path().join("src/providers/fake.json")).unwrap();
     }
 
     pub(crate) fn home(&self) -> PathBuf {
