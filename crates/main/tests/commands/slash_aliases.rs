@@ -23,17 +23,15 @@ use support::{Deadline, Setup, write_json};
 /// (`docs/tui.md`, "Performance").
 const FRAME_END: &[u8] = b"\x1b[?2026l";
 
-type DetachedRun = support::DetachedTerminal;
-
 /// The terminal on home: an offline model keeps boot free of the
 /// network, and teardown stops the hub explicitly, so `wait` stays within
 /// the test's deadline.
-fn terminal(setup: &Setup) -> DetachedRun {
+fn terminal(setup: &Setup) -> support::DetachedTerminal {
     write_json(
         &setup.home().join("config.json"),
         &json!({"model": "fake/m"}),
     );
-    DetachedRun::spawn(
+    support::DetachedTerminal::spawn(
         setup,
         120,
         32,
@@ -62,7 +60,7 @@ fn rules_setup() -> Setup {
 
 /// Quits from home after Ctrl+C clears any remaining input, then checks
 /// the restored terminal and a clean exit.
-fn quit(mut run: DetachedRun, command: &str) {
+fn quit(mut run: support::DetachedTerminal, command: &str) {
     let input = run.output().len();
     run.write(b"\x03");
     run.wait_bytes(input, FRAME_END, "the cleared home-input frame");
@@ -289,8 +287,8 @@ fn until_no_sessions(deadline: Deadline, setup: &Setup, what: &str) {
 
 /// The scripted run: spawns after the scripted `config.json` lands,
 /// since `terminal()` also writes its offline-model configuration.
-fn scripted(setup: &Setup) -> DetachedRun {
-    DetachedRun::spawn(
+fn scripted(setup: &Setup) -> support::DetachedTerminal {
+    support::DetachedTerminal::spawn(
         setup,
         120,
         32,

@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use support::pty::Run;
 use support::{
-    DetachedHub, SessionGuard, Setup, Socket, connect_detached_hub, session_dir, subscribe, until,
-    until_after, write_json,
+    DetachedHub, SessionGuard, Setup, Socket, connect_detached_hub, session_dir, stop_detached,
+    subscribe, until, until_after, write_json,
 };
 
 /// The pty size the journeys draw on.
@@ -89,7 +89,7 @@ fn quit(mut run: Run, hub: Arc<Mutex<Option<DetachedHub>>>) {
     run.wait_screen("the primary screen with the resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
-    hub.lock().unwrap().take().expect("the starter ran").stop();
+    stop_detached(&hub);
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -110,7 +110,7 @@ fn finish_home(hub: Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard, mut ru
     run.wait_screen("the primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
-    hub.lock().unwrap().take().expect("the starter ran").stop();
+    stop_detached(&hub);
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
     guard.wait_gone();
