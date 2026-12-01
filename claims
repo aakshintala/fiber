@@ -275,16 +275,6 @@ crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5169	grant	2026-12-01
 crates/tools/src/shell/sandbox/protected.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/main/src/parts.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
 crates/main/src/parts_tests.rs	fiber-5169	grant	2026-12-01T01:57:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5169-no-git-at-start	
-crates/contract/src/session_process.rs:3-7	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process.rs:9-12	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process.rs:20-20	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process.rs:23-24	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process_tests.rs:1-2	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process_tests.rs:65-66	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-crates/contract/src/session_process_tests.rs:72-73	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-docs/permissions.md:816-816	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-docs/permissions.md:818-819	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
-docs/permissions.md:849-850	fiber-5181	plan	2026-12-01T02:01:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
 crates/loop/src/jobs_tests.rs	fiber-5204	plan	2026-12-01T02:03:32Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/keyboard_tests.rs	fiber-5183	plan	2026-12-01T02:03:55Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	5202
 docs/events.md	fiber-5194	plan	2026-12-01T02:09:44Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
@@ -315,3 +305,13 @@ providers/opencode/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:
 providers/openrouter/providers/openrouter.lua	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 providers/openrouter/tests/quota-401-raises.json	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 docs/tools.md	fiber-5194	plan	2026-12-01T02:25:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/contract/src/session_process.rs:3-7	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+crates/contract/src/session_process.rs:9-12	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+crates/contract/src/session_process.rs:20-20	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+crates/contract/src/session_process.rs:23-24	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+crates/contract/src/session_process_tests.rs:1-2	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+crates/contract/src/session_process_tests.rs:65-66	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+crates/contract/src/session_process_tests.rs:72-73	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+docs/permissions.md:816-816	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+docs/permissions.md:818-819	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
+docs/permissions.md:849-850	fiber-5181	plan	2026-12-01T02:29:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5181-fiber-keeper-trust-match	
