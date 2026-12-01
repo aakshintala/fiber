@@ -388,12 +388,20 @@ impl LuaProvider {
             return None;
         }
         let this = Arc::clone(self);
-        Some(thread::spawn(move || {
-            // Held until the cache is written: dropping the file
-            // releases the lock.
-            let _held = lock;
-            this.discover(&arg)
-        }))
+        #[allow(
+            clippy::expect_used,
+            reason = "preserve thread::spawn's panic-on-failure behavior"
+        )]
+        let worker = thread::Builder::new()
+            .name("lua-discovery".to_owned())
+            .spawn(move || {
+                // Held until the cache is written: dropping the file
+                // releases the lock.
+                let _held = lock;
+                this.discover(&arg)
+            })
+            .expect("starting lua-discovery worker");
+        Some(worker)
     }
 
     /// Whether an age-checked refresh has nothing to do: the cached list
@@ -530,7 +538,14 @@ impl LuaProvider {
                     entry.refreshing = true;
                     let this = Arc::clone(self);
                     let pair = pair.clone();
-                    thread::spawn(move || this.refresh_token(pair));
+                    #[allow(
+                        clippy::expect_used,
+                        reason = "preserve thread::spawn's panic-on-failure behavior"
+                    )]
+                    let _worker = thread::Builder::new()
+                        .name("token-refresh".to_owned())
+                        .spawn(move || this.refresh_token(pair))
+                        .expect("starting token-refresh worker");
                 }
                 return Ok(current);
             }

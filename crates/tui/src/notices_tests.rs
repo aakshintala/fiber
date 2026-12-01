@@ -579,7 +579,7 @@ fn overlay_entries_covers_the_cap_edges_and_the_emptied_list() {
 }
 
 /// Every event code the kind table names.
-const EVENTS: [ErrorCode; 28] = [
+const EVENTS: [ErrorCode; 29] = [
     ErrorCode::CacheRebuild,
     ErrorCode::Closing,
     ErrorCode::CommandConflict,
@@ -599,6 +599,7 @@ const EVENTS: [ErrorCode; 28] = [
     ErrorCode::ModelUnconfigured,
     ErrorCode::NoModel,
     ErrorCode::RepositoryCodeSkipped,
+    ErrorCode::ReviewerPromptDropped,
     ErrorCode::ReviewerSelectionFailed,
     ErrorCode::SessionHeld,
     ErrorCode::SessionNotFound,
