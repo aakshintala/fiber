@@ -2248,6 +2248,39 @@ fn resume_with_an_unknown_credential_on_an_exited_session_stays_home() {
     quit_clean(run);
 }
 
+fn wait_for_input_box_back(run: &mut support::pty::Run, context: &str) {
+    let recording = std::cell::RefCell::new(String::new());
+    let grid = run.wait_screen_leading(
+        "the input box back",
+        |grid| {
+            *recording.borrow_mut() = input_box_back_recording(grid);
+            reversed_cells(grid).is_empty()
+        },
+        || format!("{context}: latest frame: {}\n", recording.borrow()),
+    );
+    eprintln!(
+        "{context}: matching frame: {}",
+        input_box_back_recording(&grid)
+    );
+}
+
+fn input_box_back_recording(grid: &support::pty::Grid) -> String {
+    let inverse_cells = reversed_cells(grid)
+        .into_iter()
+        .map(|(x, y)| format!("({x}, {y}) {:?}", grid.cell(x, y).symbol))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let entry_rows = grid
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.contains('›'))
+        .map(|(y, row)| format!("row {y}: {row:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("inverse cells: [{inverse_cells}]; entry row(s): [{entry_rows}]")
+}
+
 #[test]
 fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
     let setup = support::Setup::new();
@@ -2307,7 +2340,7 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
         !grid.contents.contains("`nope`. The labels for `fake` are:")
     });
     second.write(b"\x1b[27u");
-    second.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    wait_for_input_box_back(&mut second, "unknown credential");
     // Nothing ran on its own: no new request, no turn, no change event.
     assert_eq!(
         server.requests().len(),
@@ -3639,7 +3672,7 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
         !grid.contents.contains("skills are shadowed")
     });
     run.write(b"\x1b[27u");
-    run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    wait_for_input_box_back(&mut run, "shadowed skills");
     // `/new` goes home with the cursor in the input box; the next prompt
     // starts the second session beside the first. Its identical opening
     // notice shows no row again, since the run already showed it
