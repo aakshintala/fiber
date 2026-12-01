@@ -292,9 +292,7 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
             "a change rebuilds the cache (~84k tokens) on reload",
         )
         && find_row(grid, "↑↓ move · ←→ switch · Space toggle · Esc close")
-            .is_some_and(|row| {
-                is_dim(grid, row, "↑↓ move · ←→ switch · Space toggle · Esc close")
-            })
+            .is_some_and(|row| is_dim(grid, row, "↑↓ move · ←→ switch · Space toggle · Esc close"))
 }
 
 #[test]

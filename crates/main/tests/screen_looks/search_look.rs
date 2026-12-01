@@ -541,7 +541,10 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
         text.starts_with(&head),
         "the top row names its view: {text:?}"
     );
-    assert!(!text.contains("Esc"), "the top row has no Esc label: {text:?}");
+    assert!(
+        !text.contains("Esc"),
+        "the top row has no Esc label: {text:?}"
+    );
     assert!(!text.contains('✕'), "no ✕ on the top row: {text:?}");
     let name_at = first + 1;
     for (dx, _cell) in name.chars().enumerate() {

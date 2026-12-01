@@ -122,10 +122,7 @@ fn doctor_view_matches_headless_doctor_output() {
     );
     // Clicking the visible Esc footer label closes the view.
     run.click_where("the doctor Esc close footer", |grid| {
-        let y = grid
-            .rows
-            .iter()
-            .position(|row| row.contains("Esc close"))? as u16;
+        let y = grid.rows.iter().position(|row| row.contains("Esc close"))? as u16;
         let x = (0..grid.size().0).find(|x| grid.cell(*x, y).symbol == "E")?;
         Some((x + 4, y))
     });
