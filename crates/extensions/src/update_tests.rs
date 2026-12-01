@@ -448,6 +448,7 @@ fn cross_device_commit_falls_back_to_copy() {
     )
     .unwrap();
     let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     assert_eq!(binary.parent(), Some(shm.path()));
 }
@@ -489,6 +490,7 @@ fn pair_archive_stages_both_binaries_beside_the_install() {
     )
     .unwrap();
     let (staged_binary, staged_keeper) = staged.commit().unwrap();
+    let staged_binary = staged_binary.unwrap();
     let staged_keeper = staged_keeper.unwrap();
     assert_eq!(staged_binary.parent(), Some(bindir.as_path()));
     assert_eq!(staged_keeper.parent(), Some(bindir.as_path()));
@@ -532,6 +534,7 @@ fn fiber_only_archive_stages_only_the_fiber_binary() {
     )
     .unwrap();
     let (staged_binary, staged_keeper) = staged.commit().unwrap();
+    let staged_binary = staged_binary.unwrap();
     assert_eq!(staged_keeper, None);
     assert_eq!(staged_binary.parent(), Some(bindir.as_path()));
     assert_eq!(fs::read(staged_binary).unwrap(), b"fiber staged");
@@ -574,6 +577,7 @@ fn an_update_moves_every_member_and_leaves_a_removed_first_party_absent() {
     let names: Vec<String> = staged.plan().items().map(|i| i.name.clone()).collect();
     assert_eq!(names, ["github.com/acme/widget"]);
     let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     assert_eq!(binary.parent(), Some(bindir.as_path()));
     assert_eq!(
@@ -634,6 +638,7 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     let names: Vec<String> = staged.plan().items().map(|i| i.name.clone()).collect();
     assert_eq!(names, [memory]);
     let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(std::fs::read(&binary).unwrap(), b"marker");
     let record = setup.record("memory");
     assert_eq!(record["version"], NIGHTLY);
@@ -1061,6 +1066,64 @@ fn a_member_binary_mismatch_in_pre_stage_renames_nothing() {
 }
 
 #[test]
+fn binary_staging_failure_leaves_installed_state_and_staged_keeper_untouched() {
+    let mut setup = Setup::new();
+    setup.member("github.com/acme/widget", "1.0.0");
+    setup.install("github.com/acme/widget");
+    setup.release("github.com/acme/widget", "1.1.0");
+    setup.tag_release();
+    fs::create_dir_all(setup.home().join("docs")).unwrap();
+    fs::write(setup.home().join("docs/README.md"), b"installed docs").unwrap();
+    let before = setup.installed_state();
+    let blocked_parent = setup.root.path().join("not-a-directory");
+    fs::write(&blocked_parent, b"not a directory").unwrap();
+    let installed_binary = blocked_parent.join("fiber");
+    let keeper_dir = setup.root.path().join("keeper-install");
+    fs::create_dir(&keeper_dir).unwrap();
+    let installed_keeper = keeper_dir.join("fiber-keeper");
+    let server = serve_binary(
+        b"new fiber",
+        Some(b"new keeper"),
+        b"new docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        BinaryDestinations {
+            fiber: Some(&installed_binary),
+            keeper: Some(&installed_keeper),
+        },
+        &Observe {
+            debug: None,
+            clock: clock.as_ref(),
+        },
+    )
+    .unwrap();
+    let err = match staged.commit() {
+        Ok(_) => panic!("a fiber staging destination that is not a directory fails"),
+        Err(err) => err,
+    };
+    assert!(
+        matches!(err, Error::Io { .. }),
+        "the failed staging is an I/O error: {err}"
+    );
+    assert_eq!(setup.installed_state(), before);
+    assert!(
+        fs::read_dir(&keeper_dir).unwrap().next().is_none(),
+        "a keeper staged before the fiber failure is removed"
+    );
+}
+
+#[test]
 fn a_binary_archive_without_fiber_errors_before_any_rename() {
     let mut setup = Setup::new();
     setup.member("github.com/acme/widget", "1.0.0");
@@ -1169,6 +1232,7 @@ fn a_gnu_linux_build_stages_the_musl_archive() {
     )
     .unwrap();
     let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     // Only the musl archive is ever fetched: no request names the gnu
     // archive the binary was built against.
