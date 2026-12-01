@@ -712,3 +712,4 @@ crates/tools/src/shell_tests.rs:1079-1079	fiber-5140	plan	2026-12-01T06:40:49Z	A
 crates/tools/src/shell_tests.rs:1093-1094	fiber-5140	plan	2026-12-01T06:40:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5140-drop-test-wrappers	
 crates/cli/src/update.rs	fiber-5178	plan	2026-12-01T06:55:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/cli/src/update_tests.rs	fiber-5178	plan	2026-12-01T06:55:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
+xtask/src/select/compiled_in.rs	fiber-5179	grant	2026-12-01T07:04:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5179	
