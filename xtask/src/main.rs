@@ -204,10 +204,17 @@ fn run(args: &[String]) -> Result<bool, String> {
             let members = workspace_members()?;
             let rules = rest.iter().any(|arg| arg == "--rules-by-path");
             let changed = changed_files(&flag(rest, "--base")?)?;
+            let sources = rust_files(&members)?;
+            let rows = select::compiled_in_rows(&sources, &members)
+                .map_err(|failures| failures.join("\n"))?;
+            let listed: Vec<(&str, &str)> = rows
+                .iter()
+                .map(|(path, krate)| (path.as_str(), krate.as_str()))
+                .collect();
             let selection = if rules {
-                select::rules_selection(&changed, &members)
+                select::rules_selection(&changed, &members, &listed)
             } else {
-                select::classify(&changed, &members)
+                select::classify(&changed, &members, &listed)
             };
             let package_specs: Vec<String> = selection
                 .packages()
@@ -603,7 +610,10 @@ fn run(args: &[String]) -> Result<bool, String> {
         "compiled-in" => {
             let members = workspace_members()?;
             let files = rust_files(&members)?;
-            let mut failures = select::compiled_in_mismatches(&files, &members)?;
+            let mut failures = match select::compiled_in_rows(&files, &members) {
+                Ok(_) => Vec::new(),
+                Err(unresolved) => unresolved,
+            };
             failures.extend(select::package_reader_mismatches(&files, &members)?);
             failures.extend(select::runtime_read_mismatches(&files, &members)?);
             report("compiled-in", &failures, "ok")

@@ -41,6 +41,44 @@ pub(super) fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
 
+/// The compiled-in rows the selection tests pin: a small stand-in for the
+/// source-derived mapping, naming only the rows these diffs need. The
+/// derivation itself is covered in `compiled_in_tests.rs`.
+fn listed() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("crates/loop/prompt/system.md", "loop"),
+        ("crates/loop/tests/support/review.rs", "loop"),
+        ("crates/loop/tests/support/review.rs", "main"),
+        ("crates/picture/tests/fixtures/cmyk.jpg", "main"),
+        ("crates/provider/tests/support/probes.rs", "main"),
+        ("crates/provider/tests/support/probes.rs", "provider"),
+        ("crates/tui/assets/logo-mask.bin", "tui"),
+        ("crates/tui/assets/logo-mask.bin", "xtask"),
+        ("docs/ci.md", "xtask"),
+        ("docs/errors.md", "contract"),
+        ("docs/errors.md", "tui"),
+        ("docs/events.md", "contract"),
+        ("docs/invocation.md", "contract"),
+        ("docs/invocation.md", "main"),
+        ("docs/performance.md", "xtask"),
+        ("docs/skills/using-fiber/SKILL.md", "loop"),
+        ("docs/skills/using-fiber/SKILL.md", "main"),
+        ("docs/tui.md", "contract"),
+        ("docs/tui.md", "extensions"),
+        ("docs/tui.md", "tui"),
+    ]
+}
+
+/// `super::classify` against the pinned rows.
+fn classify(files: &[String], members: &Members) -> Selection {
+    super::classify(files, members, &listed())
+}
+
+/// `super::rules_selection` against the pinned rows.
+fn rules_selection(files: &[String], members: &Members) -> Selection {
+    super::rules_selection(files, members, &listed())
+}
+
 #[test]
 fn test_files_are_named_or_under_tests() {
     assert!(is_test_file("src/tests.rs"));
@@ -308,7 +346,7 @@ fn a_provider_package_diff_runs_the_package_readers() {
     let selection = classify_with(
         &strings(&["providers/opencode/extension.json"]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config", "main"],
     );
     assert_eq!(selection, Selection::Crates(strings(&["config", "main"])));
@@ -320,7 +358,7 @@ fn an_extension_readme_is_a_package_file_not_a_docs_only_diff() {
     let selection = classify_with(
         &strings(&["extensions/x/README.md"]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config", "main"],
     );
     assert_eq!(selection, Selection::Crates(strings(&["config", "main"])));
@@ -331,7 +369,7 @@ fn a_file_under_crates_extensions_is_not_a_package_file() {
     let selection = classify_with(
         &strings(&["crates/extensions/src/lib.rs"]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config", "main"],
     );
     assert_eq!(selection, Selection::Crates(strings(&["extensions"])));
@@ -587,7 +625,7 @@ fn a_selection_sentence_matches_classify_with() {
             "crates/log/src/x_tests.rs",
         ]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config"],
     );
     assert_eq!(
@@ -626,7 +664,7 @@ fn a_package_file_plus_a_manifest_runs_everything() {
             "crates/log/Cargo.toml",
         ]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config", "main"],
     );
     assert_eq!(selection, Selection::All(everything));
@@ -637,7 +675,7 @@ fn a_package_file_unions_with_a_crate_change() {
     let selection = classify_with(
         &strings(&["providers/opencode/extension.json", "crates/log/src/lib.rs"]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config", "main"],
     );
     assert_eq!(
@@ -651,7 +689,7 @@ fn a_package_file_plus_a_plain_doc_runs_only_the_package_readers() {
     let selection = classify_with(
         &strings(&["providers/opencode/extension.json", "docs/ci.md"]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config", "main"],
     );
     assert_eq!(selection, Selection::Crates(strings(&["config", "main"])));
@@ -662,7 +700,7 @@ fn a_package_diff_runs_the_binary_tests_beside_the_listed_readers() {
     let selection = classify_with(
         &strings(&["providers/opencode/extension.json"]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config"],
     );
     assert_eq!(selection, Selection::Crates(strings(&["config", "main"])));
@@ -696,7 +734,7 @@ fn a_providers_lookalike_diff_selects_as_before() {
             "research/topic/providers/notes.md",
         ]),
         &members(),
-        COMPILED_IN,
+        &listed(),
         &["config", "main"],
     );
     assert_eq!(selection, Selection::Crates(Vec::new()));
@@ -1079,5 +1117,376 @@ fn rules_selection_runs_docs_only_diffs_as_docs() {
         let selection = rules_selection(&strings(files), &members_with_tools());
         assert_eq!(selection, Selection::Docs, "{files:?}");
         assert_eq!(selection.mode(), "docs", "{files:?}");
+    }
+}
+
+// The last-20-merged-PRs acceptance (#5135): each historical diff selects
+// the same crates through the derived mapping as through the hand-kept
+// rows it replaces. The row sets were proved identical during the change;
+// this pins the selections. `workspace_sources` reads the tree from the
+// workspace root rather than the working directory, so the test runs
+// under any runner. Each diff is `gh pr diff <n> --name-only` at the merge.
+const HISTORICAL_DIFFS: &[(u32, &[&str])] = &[
+    (
+        5209,
+        &[
+            "crates/jobs/src/tool.rs",
+            "crates/jobs/src/tool_tests.rs",
+            "crates/loop/prompt/messages.md",
+            "crates/loop/src/jobs_tests.rs",
+            "crates/loop/src/prompt_tests.rs",
+            "crates/main/src/tool_budget_tests.rs",
+            "docs/tools.md",
+        ],
+    ),
+    (
+        5206,
+        &[
+            "crates/hub/src/relay.rs",
+            "crates/hub/src/relay/ack.rs",
+            "crates/hub/src/relay_tests.rs",
+            "crates/hub/src/resume_tests.rs",
+            "crates/hub/src/rewind_tests.rs",
+        ],
+    ),
+    (5205, &["docs/testing/running.md"]),
+    (
+        5203,
+        &[
+            "crates/cli/src/approve.rs",
+            "crates/cli/src/error.rs",
+            "crates/cli/src/error_tests.rs",
+            "crates/cli/src/lib.rs",
+            "crates/cli/src/mcp.rs",
+        ],
+    ),
+    (
+        5201,
+        &[
+            "crates/contract/src/session_process.rs",
+            "crates/contract/src/session_process_tests.rs",
+            "docs/permissions.md",
+        ],
+    ),
+    (
+        5193,
+        &[
+            "crates/doors/src/client.rs",
+            "crates/doors/src/client_tests.rs",
+            "crates/doors/src/signals.rs",
+            "crates/doors/src/signals_tests.rs",
+            "crates/jobs/src/delegate/run.rs",
+        ],
+    ),
+    (
+        5188,
+        &[
+            "docs/ci.md",
+            "docs/model-routing.md",
+            "providers/models-corrections.toml",
+            "xtask/src/main.rs",
+            "xtask/src/models_dev.rs",
+            "xtask/src/models_dev_corrections.rs",
+            "xtask/src/models_dev_tests.rs",
+            "xtask/src/select/compiled_in.rs",
+            "xtask/tests/models_dev.rs",
+        ],
+    ),
+    (
+        5184,
+        &[
+            "crates/bench/examples/bench/home.rs",
+            "crates/bench/examples/bench/home_tests.rs",
+            "xtask/src/rules.rs",
+        ],
+    ),
+    (
+        5182,
+        &[
+            "crates/config/src/cache.rs",
+            "crates/extensions/src/models_dev.rs",
+            "crates/extensions/src/models_dev_tests.rs",
+        ],
+    ),
+    (
+        5180,
+        &[
+            "crates/bench/examples/bench/keeper.rs",
+            "crates/bench/examples/bench/keeper_tests.rs",
+            "docs/performance.md",
+            "xtask/src/bench/judge.rs",
+            "xtask/src/bench_tests.rs",
+        ],
+    ),
+    (
+        5174,
+        &[
+            "docs/adr/0002-module-boundaries-are-crate-boundaries.md",
+            "docs/architecture.md",
+        ],
+    ),
+    (
+        5121,
+        &[
+            "crates/doors/src/session_tests.rs",
+            "crates/fakes/src/lib.rs",
+            "crates/fakes/src/process_read.rs",
+            "crates/hub/src/rejoin_tests.rs",
+            "crates/hub/src/resume_tests.rs",
+            "crates/hub/src/rewind_tests.rs",
+            "docs/testing/fakes.md",
+        ],
+    ),
+    (
+        5120,
+        &[
+            ".github/workflows/models-catalog.yml",
+            "crates/config/tests/provider_deferral.rs",
+            "crates/config/tests/providers_data.rs",
+            "crates/extensions/tests/first_party_providers.rs",
+            "crates/main/tests/delegation/ask.rs",
+            "docs/ci.md",
+            "providers/anthropic/providers/anthropic.json",
+            "providers/bedrock/providers/bedrock.json",
+            "providers/databricks/thinking.lua",
+            "providers/gemini/providers/gemini.json",
+            "providers/openai/providers/openai.json",
+            "providers/opencode/providers/opencode-go.json",
+            "providers/opencode/providers/opencode-zen.json",
+            "providers/vertex/providers/vertex.json",
+            "xtask/src/models_dev_table.rs",
+            "xtask/src/models_dev_table/bedrock.rs",
+            "xtask/tests/models-dev.json",
+        ],
+    ),
+    (
+        5119,
+        &[
+            ".github/workflows/ci.yml",
+            "docs/ci.md",
+            "docs/dependencies.md",
+            "scripts/check",
+        ],
+    ),
+    (
+        5118,
+        &[
+            "crates/main/tests/extension_host/hooks.rs",
+            "crates/main/tests/extension_host/hooks_entries.rs",
+            "crates/main/tests/extension_host/opening.rs",
+            "crates/main/tests/providers/bedrock.rs",
+            "crates/main/tests/providers/databricks.rs",
+            "crates/main/tests/providers/provider_request_builtin_tools.rs",
+            "crates/main/tests/providers/vertex.rs",
+            "crates/main/tests/support/mod.rs",
+            "crates/main/tests/timings/alloc_stats.rs",
+            "crates/main/tests/timings/dhat_heap.rs",
+            "crates/main/tests/timings/log_search_timing.rs",
+            "crates/main/tests/timings/tool_timing.rs",
+        ],
+    ),
+    (5114, &["crates/doors/src/session_tests.rs"]),
+    (5110, &[".github/workflows/release.yml"]),
+    (
+        5106,
+        &[
+            "crates/main/tests/screen_looks/opened_call_look.rs",
+            "crates/main/tests/screen_looks/swapped_panels_look.rs",
+            "crates/main/tests/support/mod.rs",
+        ],
+    ),
+    (
+        5105,
+        &[
+            "GLOSSARY.md",
+            "crates/config/src/keys.rs",
+            "crates/config/src/keys_tests.rs",
+            "crates/tui/src/app/config_views.rs",
+            "crates/tui/src/app/config_views_tests.rs",
+            "crates/tui/src/login_view_tests.rs",
+            "crates/tui/src/logout_view_tests.rs",
+            "crates/tui/src/mcp_view_tests.rs",
+            "crates/tui/src/rules_view_tests.rs",
+            "crates/tui/src/settings_view.rs",
+            "crates/tui/src/settings_view_tests.rs",
+            "crates/tui/src/skills_view_tests.rs",
+            "crates/tui/src/tools_view_tests.rs",
+            "crates/tui/src/view/panel.rs",
+            "crates/tui/src/view/panel_tests.rs",
+            "docs/configuration.md",
+            "docs/tui.md",
+        ],
+    ),
+    (
+        5101,
+        &[
+            "crates/doors/src/client.rs",
+            "crates/doors/src/client_tests.rs",
+            "crates/doors/src/session_tests.rs",
+            "crates/hub/src/connection.rs",
+            "crates/hub/src/connection_tests.rs",
+            "crates/hub/src/relay.rs",
+            "crates/hub/src/relay_tests.rs",
+            "crates/main/tests/session_turns/from_session.rs",
+            "docs/permissions.md",
+        ],
+    ),
+];
+
+/// Every Rust source in the workspace, read from the workspace root rather
+/// than the working directory, so the history test runs under any runner.
+fn workspace_sources(members: &Members, root: &str) -> Vec<crate::rules::RustFile> {
+    let mut args = vec![
+        "-C".to_owned(),
+        root.to_owned(),
+        "ls-files".to_owned(),
+        "--cached".to_owned(),
+        "--others".to_owned(),
+        "--exclude-standard".to_owned(),
+        "--".to_owned(),
+    ];
+    args.extend(members.values().map(|m| m.dir.clone()));
+    let output = std::process::Command::new("git")
+        .args(&args)
+        .output()
+        .expect("git ls-files lists the workspace");
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).expect("git output is utf-8");
+    let mut seen = std::collections::BTreeSet::new();
+    let mut files = Vec::new();
+    for path in stdout.lines().filter(|l| !l.is_empty()) {
+        if !seen.insert(path.to_owned()) {
+            continue;
+        }
+        let Some(krate) = crate::select::owner(path, members) else {
+            continue;
+        };
+        let disk = std::path::Path::new(root).join(path);
+        if !path.ends_with(".rs") || !disk.exists() {
+            continue;
+        }
+        let Some(member) = members.get(krate) else {
+            continue;
+        };
+        let rel = path
+            .get(member.dir.len() + 1..)
+            .unwrap_or_default()
+            .to_owned();
+        let source = std::fs::read_to_string(&disk).expect("source reads");
+        files.push(crate::rules::RustFile {
+            krate: krate.to_owned(),
+            path: path.to_owned(),
+            rel,
+            source,
+        });
+    }
+    files
+}
+
+/// The selections the hand-kept mapping gave the historical diffs at
+/// #5135's base, captured while both mappings agreed row for row.
+fn historical_expectation(pr: u32, everything: &[String]) -> Selection {
+    let crates = |names: &[&str]| Selection::Crates(strings(names));
+    match pr {
+        5209 => crates(&["config", "jobs", "loop", "main"]),
+        5206 => crates(&["bench", "hub", "main"]),
+        5205 => Selection::Docs,
+        5203 => crates(&["cli", "main"]),
+        5201 => crates(&[
+            "bench",
+            "cli",
+            "config",
+            "contract",
+            "diag",
+            "doors",
+            "extensions",
+            "fakes-contract",
+            "hub",
+            "jobs",
+            "log",
+            "loop",
+            "main",
+            "mcp",
+            "net",
+            "provider",
+            "routing",
+            "tools",
+            "tui",
+            "worktree",
+        ]),
+        5193 => crates(&["bench", "cli", "doors", "jobs", "loop", "main"]),
+        5188 => crates(&["cli", "config", "extensions", "main", "xtask"]),
+        5184 => crates(&["bench", "xtask"]),
+        5182 => crates(&[
+            "bench",
+            "cli",
+            "config",
+            "doors",
+            "extensions",
+            "main",
+            "routing",
+            "tools",
+        ]),
+        5180 => crates(&["bench", "xtask"]),
+        5174 => Selection::Docs,
+        5121 => crates(&[
+            "bench",
+            "config",
+            "contract",
+            "diag",
+            "doors",
+            "fakes",
+            "fakes-contract",
+            "hub",
+            "log",
+            "net",
+            "picture",
+            "provider",
+            "support",
+            "tui",
+            "worktree",
+            "xtask",
+        ]),
+        5120 | 5119 | 5110 => Selection::All(everything.to_vec()),
+        5118 => crates(&["main"]),
+        5114 => crates(&["bench", "doors"]),
+        5106 => crates(&["main"]),
+        5105 => crates(&[
+            "bench",
+            "cli",
+            "config",
+            "contract",
+            "doors",
+            "extensions",
+            "main",
+            "routing",
+            "tools",
+            "tui",
+        ]),
+        5101 => crates(&["bench", "cli", "doors", "hub", "main"]),
+        _ => panic!("historical diffs name every PR the test covers: {pr}"),
+    }
+}
+
+#[test]
+fn historical_diffs_select_as_before() {
+    let (root, packages) = crate::packages().expect("cargo metadata lists the workspace");
+    let members = crate::members_from(&root, &packages);
+    let sources = workspace_sources(&members, &root);
+    let rows = crate::select::compiled_in_rows(&sources, &members)
+        .expect("the tree resolves every include");
+    let listed: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|(path, krate)| (path.as_str(), krate.as_str()))
+        .collect();
+    let everything: Vec<String> = members.keys().cloned().collect();
+    for (pr, paths) in HISTORICAL_DIFFS {
+        let files: Vec<String> = paths.iter().map(|s| (*s).to_owned()).collect();
+        let selection = classify_with(&files, &members, &listed, PACKAGE_READERS);
+        assert_eq!(
+            selection,
+            historical_expectation(*pr, &everything),
+            "PR {pr}"
+        );
     }
 }
