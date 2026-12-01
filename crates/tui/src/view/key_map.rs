@@ -43,52 +43,41 @@ fn dim_row(text: &str) -> Row {
 /// The tabs, greedily packed into rows with a two-column gap. Each tab's
 /// content columns are its click target; the gap has no target.
 fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
-    let mut rows = Vec::with_capacity(keymap::tab_rows(inner));
-    rows.push(Row {
-        spans: Vec::new(),
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    });
-    let mut used = 0u16;
-    let mut first = true;
-    for (at, name) in std::iter::once("All").chain(keymap::areas()).enumerate() {
-        let wide = u16::try_from(width(name)).unwrap_or(u16::MAX);
-        if !first && used.saturating_add(2).saturating_add(wide) > inner {
-            rows.push(Row {
+    let names = std::iter::once("All")
+        .chain(keymap::areas())
+        .collect::<Vec<_>>();
+    keymap::tab_layout(inner)
+        .into_iter()
+        .map(|cells| {
+            let mut row = Row {
                 spans: Vec::new(),
                 right: Vec::new(),
                 targets: Vec::new(),
                 barred: false,
-            });
-            used = 0;
-            first = true;
-        }
-        if !first {
-            if let Some(row) = rows.last_mut() {
-                row.spans.push(Span::raw("  ".to_owned()));
+            };
+            let mut used = 0u16;
+            for cell in cells {
+                if cell.start > used {
+                    row.spans
+                        .push(Span::raw(" ".repeat(usize::from(cell.start - used))));
+                }
+                let style = if cell.tab == tab {
+                    Style::new()
+                        .fg(crate::look::BAR_TEXT)
+                        .bg(crate::look::TAB_BAR)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().add_modifier(Modifier::DIM)
+                };
+                row.spans
+                    .push(Span::styled(names[cell.tab].to_owned(), style));
+                row.targets
+                    .push((cell.start, cell.end, TargetId::KeymapTab(cell.tab)));
+                used = cell.end;
             }
-            used = used.saturating_add(2);
-        }
-        let start = used;
-        let end = start.saturating_add(wide);
-        let style = if at == tab {
-            Style::new()
-                .fg(crate::look::BAR_TEXT)
-                .bg(crate::look::TAB_BAR)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::new().add_modifier(Modifier::DIM)
-        };
-        if let Some(row) = rows.last_mut() {
-            row.spans.push(Span::styled(name.to_owned(), style));
-            row.targets.push((start, end, TargetId::KeymapTab(at)));
-        }
-        used = end;
-        first = false;
-    }
-    debug_assert_eq!(rows.len(), keymap::tab_rows(inner));
-    rows
+            row
+        })
+        .collect()
 }
 
 /// The search line: what it matches, the prompt, the typed query and its

@@ -27,24 +27,43 @@ pub(crate) fn areas() -> Vec<&'static str> {
     areas
 }
 
-/// The number of tab rows at `inner` columns wide. Tabs pack greedily,
-/// breaking only between tabs; an individually wider tab takes its own row.
-pub(crate) fn tab_rows(inner: u16) -> usize {
-    let mut rows = 0usize;
+/// One tab's content columns and selection index in the key map row layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TabCell {
+    pub(crate) start: u16,
+    pub(crate) end: u16,
+    pub(crate) tab: usize,
+}
+
+/// The greedy tab rows at `inner` columns wide. Tabs break only between
+/// labels; an individually wider tab takes its own row.
+pub(crate) fn tab_layout(inner: u16) -> Vec<Vec<TabCell>> {
+    let mut rows = vec![Vec::new()];
     let mut used = 0u16;
-    for name in std::iter::once("All").chain(areas()) {
+    for (tab, name) in std::iter::once("All").chain(areas()).enumerate() {
         let wide = u16::try_from(width(name)).unwrap_or(u16::MAX);
-        if rows == 0 {
-            rows = 1;
-            used = wide;
-        } else if used.saturating_add(2).saturating_add(wide) > inner {
-            rows = rows.saturating_add(1);
-            used = wide;
-        } else {
-            used = used.saturating_add(2).saturating_add(wide);
+        if !rows.last().is_some_and(Vec::is_empty)
+            && used.saturating_add(2).saturating_add(wide) > inner
+        {
+            rows.push(Vec::new());
+            used = 0;
         }
+        if !rows.last().is_some_and(Vec::is_empty) {
+            used = used.saturating_add(2);
+        }
+        let start = used;
+        let end = start.saturating_add(wide);
+        rows.last_mut()
+            .expect("tab row")
+            .push(TabCell { start, end, tab });
+        used = end;
     }
     rows
+}
+
+/// The number of tab rows at `inner` columns wide.
+pub(crate) fn tab_rows(inner: u16) -> usize {
+    tab_layout(inner).len()
 }
 
 impl KeyMap {
