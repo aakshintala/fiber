@@ -295,6 +295,9 @@ before step 4. Without a terminal it goes ahead.
 If the running version is already the newest, only the extensions are
 updated, and the docs are installed if `docs/` is missing from Fiber home. `fiber update` never installs an older version.
 
+`fiber update` also installs `fiber-keeper` beside `fiber` whenever the
+release archive carries it.
+
 The binary it replaces is the one that is running. If Fiber cannot write to
 that binary's directory, such as `/usr/local/bin` owned by root, it stops with
 an error naming the directory. It never asks for elevated privileges.
