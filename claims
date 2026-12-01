@@ -579,3 +579,7 @@ crates/worktree/src/project.rs	fiber-5187	plan	2026-12-01T10:41:57Z	roundhouse-7
 crates/worktree/src/project_tests.rs	fiber-5187	plan	2026-12-01T10:41:57Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tools/src/shell/gh_owner.rs	fiber-5187	plan	2026-12-01T10:41:57Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/main/tests/screens/terminal.rs	fiber-5228	grant	2026-12-01T10:45:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5228-resume-deleted-workspace	
+crates/loop/prompt/reviewer.md	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/src/prompt_tests.rs	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+crates/loop/src/reviewer_tests.rs	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
+docs/permissions.md	fiber-5109	plan	2026-12-01T10:47:21Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
