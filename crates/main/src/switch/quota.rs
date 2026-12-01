@@ -737,9 +737,7 @@ fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
         unreachable,
         reason,
     };
-    let Some(value) = value else {
-        return None;
-    };
+    let value = value?;
     match value {
         Quota::Windows(windows) => {
             if windows.is_empty() {

@@ -2115,6 +2115,7 @@ fn quota_row(provider: &str, credential: &str, entry: QuotaEntry, pending: bool)
 fn window(name: &str, used: f64, resets_at: Option<u64>) -> Window {
     Window {
         name: name.to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used,
             resets_at: resets_at.map(|secs| UNIX_EPOCH + Duration::from_secs(secs)),
@@ -2145,6 +2146,7 @@ fn a_windows_row_prints_percent_used_and_a_reset_window_prints_reset() {
                 window("alpha", 42.4, None),
                 Window {
                     name: "beta".to_owned(),
+                    window_ms: None,
                     used: WindowUse::Reset,
                 },
             ])),
