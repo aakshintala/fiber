@@ -618,3 +618,4 @@ docs/errors.md:104-104	fiber-5278	plan	2026-12-02T11:26:51Z	Amoghs-MacBook-Pro:/
 .github/workflows/release.yml:1420-1422	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
 docs/ci.md:834-834	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
 docs/ci.md:837-838	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+xtask/tests/models_dev.rs	fiber-5211	grant	2026-12-02T11:50:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5211-models-dev-2	
