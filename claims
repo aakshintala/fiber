@@ -55,17 +55,8 @@ crates/main/tests/hub_daemon/stop_cross_version.rs	fiber-4481	plan	2026-12-02T12
 crates/main/tests/support/mod.rs:393-393	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/ci.md:682-682	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/testing/running.md:54-55	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
-crates/jobs/src/timing_tests.rs	fiber-5281	grant	2026-12-02T13:12:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
-crates/jobs/src/delegate.rs	fiber-5281	plan	2026-12-02T13:23:34Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 research/process-tree-5129.md	fiber-5129	grant	2026-12-02T13:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
-crates/contract/src/keeper.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
-crates/main/src/keeper_child.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
-crates/main/src/keeper.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
-crates/main/src/keeper_child_tests.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
-crates/fakes-contract/src/command_host.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
-crates/jobs/tests/delegate_early_failure.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 crates/main/src	fiber-5340	grant	2026-12-02T14:26:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
-crates/main/src/keeper_tests.rs	fiber-5281	grant	2026-12-02T14:54:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 .cargo/config.toml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 .github/workflows/release.yml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 crates/hub/src/resume.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
