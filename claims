@@ -951,3 +951,5 @@ docs/configuration.md:769-773	fiber-5116	plan	2026-12-02T02:42:12Z	roundhouse-70
 crates/doors/tests	fiber-5243	plan	2026-12-02T02:56:16Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 .github/workflows/release.yml	fiber-5173	plan	2026-12-02T02:58:57Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 docs/releasing.md	fiber-5173	plan	2026-12-02T02:58:57Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+docs/adr	fiber-4970	plan	2026-12-02T03:02:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/contract/src	fiber-4970	plan	2026-12-02T03:02:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
