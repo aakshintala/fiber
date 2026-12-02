@@ -3390,6 +3390,49 @@ fn reviewer_denies_skip_legacy_handoff_usage_and_count_it() {
 }
 
 #[test]
+fn reviewer_denies_skips_unknown_kind_without_legacy_count() {
+    let fixture = Fixture::new("s_rd_unknown", "/home/u/work/fiber");
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    fixture.append(
+        &reviewer_denied(Some("blocked")),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    // A kind this build does not know is silently skipped by the tolerant
+    // reader, never counted as a legacy `usage_recorded` skip.
+    let before = log_lines(&fixture.dir);
+    let template = before
+        .iter()
+        .find(|line| line["kind"] == "tool_call_started")
+        .unwrap()
+        .clone();
+    append_line(&fixture.dir, &template, max_seq(&before) + 1, |line| {
+        line["kind"] = json!("future_kind_unknown_to_this_build");
+        line["payload"] = json!({});
+    });
+    let report = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &deny_opts(),
+        Vec::new(),
+    )
+    .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.lines.len(), 1);
+    let entry = parse_line(&report.lines[0]).unwrap();
+    assert_eq!(entry.id, "a_deny");
+    // The unknown kind is skipped, not counted (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.legacy_skipped, 0);
+    assert!(report.dropped.is_empty());
+}
+
+#[test]
 fn reviewer_denies_reject_corrupt_started_payload() {
     let fixture = Fixture::new("s_rd_corrupt", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);

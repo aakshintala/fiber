@@ -1417,9 +1417,13 @@ fn fold_and_emit(
             )
         })?;
         let Some(event) = event else {
-            // The skipped line is a legacy `usage_recorded` record: the
-            // emitting fold counts it.
-            *legacy_skipped += 1;
+            // Only the legacy `usage_recorded` skip is counted: an
+            // unknown kind (`Event::from_envelope` returns `Ok(None)`
+            // for `EventKind::Unknown`) is silently skipped, never
+            // counted (`docs/testing/fakes.md`, "Jigs").
+            if envelope.kind() == EventKind::UsageRecorded {
+                *legacy_skipped += 1;
+            }
             continue;
         };
         if r#loop::summary_skips(&mut summary, &event) {
