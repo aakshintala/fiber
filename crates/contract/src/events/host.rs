@@ -654,7 +654,7 @@ pub struct ImportedNames {
     /// MCP servers written under `mcp.servers`, by name.
     #[serde(default)]
     pub mcp_servers: Vec<String>,
-    /// Skills written under `skills/`, by directory name.
+    /// Skills written under the person's `~/.agents/skills/` directory, by name.
     #[serde(default)]
     pub skills: Vec<String>,
     /// Flat commands and prompts wrapped as prompt templates, by skill

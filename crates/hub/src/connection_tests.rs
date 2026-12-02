@@ -2181,7 +2181,7 @@ fn start_rejects_a_misshaped_supervised() {
     // that does not fit is rejected `invalid_arguments` before any session
     // starts (same page: a `content` that does not fit `prompt`'s `args` is
     // "rejected `invalid_arguments` before any session starts"; the arg
-    // validation in `start_args` runs before `start::run` either way).
+    // validation in `start_args` runs before `start::run_with_pre_session_exit` either way).
     assert!(starter.started_supervised().is_empty());
 }
 
