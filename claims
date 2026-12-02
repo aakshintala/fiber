@@ -473,3 +473,6 @@ crates/jobs/src/delegate/group.rs:60-61	fiber-4708	plan	2026-12-02T22:28:42Z	Amo
 crates/jobs/src/delegate/run.rs:297-298	fiber-4708	plan	2026-12-02T22:28:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:500-501	fiber-4708	plan	2026-12-02T22:28:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:3151-3152	fiber-4708	plan	2026-12-02T22:28:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
+crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
+crates/main/tests/providers/model_picker_keys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
+crates/main/src/model_list.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
