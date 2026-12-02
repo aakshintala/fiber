@@ -989,7 +989,9 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
         1
     );
     assert_kinds_multiset(&stream, &expected, &[], None, COUNT_DOC);
-    // `docs/events.md:1058-1059`: "`preamble_built` follows `session_started` or
+    // (`docs/events.md`, "`model_changed`"), lines 1058-1059:
+    // "`preamble_built` follows `session_started` or `fiber_started`,
+    // `reloaded`, or `model_changed`, before the next model request."
     // `fiber_started`, `reloaded`, or `model_changed`, before the next model request."
     let changed_at = stream
         .iter()
