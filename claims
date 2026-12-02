@@ -532,11 +532,6 @@ xtask/tests/cli.rs:550-550	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-P
 xtask/tests/cli.rs:570-570	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 xtask/tests/cli.rs:580-580	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 xtask/tests/cli.rs:603-603	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
-crates/hub/src/sessions.rs:173-173	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
-crates/log/src/lib.rs:64-65	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
-crates/log/src/resolve.rs:59-62	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
-crates/log/src/resolve.rs:119-120	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
-crates/main/src/open.rs:267-269	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
 crates/tui/src/app/rewind/fold.rs:70-71	fiber-5190	plan	2026-12-02T21:16:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 crates/tui/src/app/rewind/fold.rs:92-93	fiber-5190	plan	2026-12-02T21:16:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 crates/tui/src/app/rewind/fold.rs:327-328	fiber-5190	plan	2026-12-02T21:16:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
