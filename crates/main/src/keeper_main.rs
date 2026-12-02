@@ -54,7 +54,12 @@ fn validate_args(id: Option<&str>, has_extra: bool) -> Result<String, ExitCode> 
 
 #[cfg(test)]
 mod tests {
-    use super::{ExitCode, validate_args};
+    use super::{ExitCode, invalid_args, validate_args};
+
+    #[test]
+    fn invalid_args_returns_exit_code_2() {
+        assert_eq!(invalid_args(), ExitCode::from(2));
+    }
 
     #[test]
     fn keeper_argv_validation_rejects_invalid_arguments_without_running_child() {
