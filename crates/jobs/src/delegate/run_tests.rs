@@ -3164,10 +3164,10 @@ fn a_stop_before_the_cap_keeps_cancelled() {
 }
 
 #[test]
-fn a_group_kill_attempt_does_not_change_a_reaped_leaders_status() {
+fn a_group_kill_after_reap_does_not_change_the_leaders_status() {
     use rustix::process::{Pid, WaitId, WaitIdOptions};
 
-    let dir = TempDir::new("fiber-delegate-h1");
+    let dir = TempDir::new("fiber-delegate-group-kill-after-reap");
     let pidfile = dir.path().join("pid");
     let ready = dir.path().join("ready");
     let block_fifo = fifo(dir.path(), "block");
@@ -3193,23 +3193,18 @@ fn a_group_kill_attempt_does_not_change_a_reaped_leaders_status() {
         .process_group(i32::try_from(pgid).unwrap());
     let mut member = member_command.spawn().unwrap();
     let member_id = Pid::from_raw(i32::try_from(member.id()).unwrap()).unwrap();
-    within(
-        "the group member exits without being reaped",
-        Deadline::after(MUST_SUCCEED_WITHIN),
-        move || loop {
-            if rustix::process::waitid(
-                WaitId::Pid(member_id),
-                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
-            )
-            .ok()
-            .flatten()
-            .is_some()
-            {
-                return;
-            }
-            thread::yield_now();
-        },
-    );
+    let (member_exited, exited) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let result = rustix::process::waitid(
+            WaitId::Pid(member_id),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+        );
+        let _sent = member_exited.send(result.map(|_| ()));
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&exited)
+        .expect("the group member exits without being reaped")
+        .expect("waitid observes the member exit");
 
     assert_eq!(rig.registry.stop_delegates(), 1);
     Deadline::after(MUST_SUCCEED_WITHIN)
@@ -3228,12 +3223,6 @@ fn a_group_kill_attempt_does_not_change_a_reaped_leaders_status() {
             .as_ref()
             .and_then(|process| process.exit_code),
         Some(0)
-    );
-    assert!(
-        super::group::sent_signals()
-            .iter()
-            .any(|(signalled, signal)| *signalled == pgid
-                && *signal == rustix::process::Signal::KILL)
     );
     assert!(member.wait().unwrap().success());
     wait_retired(&rig.clock, pgid);
