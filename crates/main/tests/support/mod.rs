@@ -279,6 +279,10 @@ impl Drop for Setup {
             .hub_slots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // An idle exit writes `hub_stopped` through `Diag::resources_then_info`;
+        // `Diag::append` opens `logs/hub.log` and creates its parent on each
+        // write. Stop hubs before TempDir drops so this write cannot recreate
+        // the root after removal.
         // Hubs inherit the test root as their cwd; stop them before its TempDir drops.
         for slot in slots.iter() {
             let hub = slot
