@@ -570,14 +570,6 @@ docs/tui.md	fiber-5279	grant	2026-12-02T12:16:51Z	Amoghs-MacBook-Pro:/Users/aaks
 docs/testing/running.md	fiber-5279	grant	2026-12-02T12:16:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5279-call-view-wheel-flake	
 crates/main/src/open.rs	fiber-5308	plan	2026-12-02T12:23:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src	fiber-5197	grant	2026-12-02T12:37:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
-.github/actions/linux-arm64-bench/action.yml	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-.github/workflows/bench.yml	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-.github/workflows/release.yml:1368-1376	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-.github/workflows/release.yml:1381-1381	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-.github/workflows/release.yml:1386-1418	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-.github/workflows/release.yml:1420-1422	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-docs/ci.md:834-834	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-docs/ci.md:837-838	fiber-5326	plan	2026-12-02T12:40:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
 crates/main/tests/commands/resume.rs	fiber-5309	grant	2026-12-02T12:41:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5309-resume-test-helpers	
 crates/tui/src/app/items_tests.rs:1162-1162	fiber-5191	plan	2026-12-02T12:56:11Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
 crates/tui/src/app/snapshots/tui__app__items__tests__closed_job_protected_warning.snap:7-8	fiber-5191	plan	2026-12-02T12:56:11Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
