@@ -158,12 +158,11 @@ always fetches the newest.
 
 Each target is built on its own GitHub runner, never cross-compiled.
 
-The Linux binaries are statically linked against musl, so one file runs on any
-Linux distribution, including Alpine and ones with an older glibc. Their
-memory allocator is musl's, since Fiber uses the system allocator
-(`docs/dependencies.md`). CI's release-profile job builds the Linux x86_64
-musl target, so the budgets in `docs/performance.md` measure the binary that
-ships.
+The Linux binaries use musl's allocator, since Fiber uses the system allocator
+(`docs/dependencies.md`). Their static-linking guarantee is described in
+"What a release publishes" above. CI's release-profile job builds the Linux
+x86_64 musl target, so the budgets in `docs/performance.md` measure the binary
+that ships.
 
 ## Signing
 
