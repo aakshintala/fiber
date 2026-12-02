@@ -314,5 +314,6 @@ crates/support/src/git.rs	fiber-5341	grant	2026-12-02T16:02:14Z	Amoghs-MacBook-P
 crates/support/src/git_tests.rs	fiber-5341	grant	2026-12-02T16:17:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 crates/extensions/src/providers.rs	fiber-5325	grant	2026-12-02T16:45:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
 crates/extensions/tests/models.rs	fiber-5325	grant	2026-12-02T16:45:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
-crates/extensions/src/providers.rs	fiber-5324	grant	2026-12-02T18:38:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
-crates/extensions/src/providers/models_arg_tests.rs	fiber-5324	grant	2026-12-02T18:38:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
+crates/extensions/src/providers.rs:1222-1222	fiber-5324	plan	2026-12-02T18:45:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
+crates/extensions/src/providers.rs:1227-1228	fiber-5324	plan	2026-12-02T18:45:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
+crates/extensions/src/providers/models_arg_tests.rs:8-9	fiber-5324	plan	2026-12-02T18:45:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
