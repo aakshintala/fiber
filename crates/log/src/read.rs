@@ -220,25 +220,6 @@ pub fn find_logged_session(home: &Path, id: &SessionId) -> Option<(String, PathB
     walk(home, id, true, None)
 }
 
-/// Finds a logged session named by `id` whose first line passes `matches`,
-/// checking every project in key order. A log-less directory cannot mask a
-/// logged session, and the caller validates the recorded identity.
-pub fn find_logged_session_matching(
-    home: &Path,
-    id: &SessionId,
-    matches: &dyn Fn(&crate::SessionStarted) -> bool,
-) -> Option<(String, PathBuf)> {
-    walk(
-        home,
-        id,
-        true,
-        Some(&|_, project| {
-            let dir = project.join("sessions").join(&id.0);
-            crate::started_first(&dir).is_ok_and(|started| matches(&started))
-        }),
-    )
-}
-
 /// Finds a logged session named by `id` in the identity's derived legacy or
 /// hashed directories, accepting only a first line whose recorded workspace
 /// or worktree repository passes `in_project`. No other project is scanned.

@@ -148,11 +148,14 @@ fn a_scripted_session_answers_every_codex_label_without_a_model_switch() {
             break answer;
         }
     };
-    let windows = json!([{"name":"primary", "reset":true}, {"name":"secondary", "reset":true}]);
+    let windows = json!([
+        {"name":"primary", "reset":true, "window_ms":18000000},
+        {"name":"secondary", "reset":true, "window_ms":604800000}
+    ]);
     assert_eq!(
         answer,
         json!({"quota":[
-        {"provider":"codex", "credential":"broken", "unreachable":true},
+        {"provider":"codex", "credential":"broken", "unreachable":true, "reason":"provider or credential could not be read"},
         {"provider":"codex", "credential":"home", "windows":windows},
         {"provider":"codex", "credential":"work", "windows":windows}
     ], "notice_at":80.0})

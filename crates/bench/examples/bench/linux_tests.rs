@@ -3,11 +3,13 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::{
-    Counts, comm, hub_connected, idle_switches, rss_split_kib, switches, threads_in, unsettled,
-    vm_hwm_kib,
+    Counts, comm, hub_connected, idle_switches, private_dirty_kib, rss_split_kib, switches,
+    threads_in, unsettled, vm_hwm_kib,
 };
 
 const STATUS: &str = "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t   10840 kB\nVmRSS:\t   10812 kB\nRssAnon:\t    4100 kB\nRssFile:\t    4800 kB\nThreads:\t5\nvoluntary_ctxt_switches:\t12\nnonvoluntary_ctxt_switches:\t3\n";
+const SMAPS_ROLLUP: &str =
+    "1-2 rw-p 00000000 00:00 0 [rollup]\nRss: 9000 kB\nPss: 5000 kB\nPrivate_Dirty: 324 kB\n";
 
 #[test]
 fn vm_hwm_is_read_in_kib() {
@@ -17,6 +19,22 @@ fn vm_hwm_is_read_in_kib() {
 #[test]
 fn the_rss_split_is_anon_and_file_in_kib() {
     assert_eq!(rss_split_kib(STATUS), Ok((4100, 4800)));
+}
+
+#[test]
+fn private_dirty_is_read_from_smaps_rollup_in_kib() {
+    assert_eq!(private_dirty_kib(SMAPS_ROLLUP), Ok(324));
+}
+
+#[test]
+fn missing_or_malformed_private_dirty_is_an_error() {
+    assert!(
+        private_dirty_kib("Rss: 9000 kB\\n")
+            .unwrap_err()
+            .contains("Private_Dirty")
+    );
+    let malformed = SMAPS_ROLLUP.replace("324 kB", "bad kB");
+    assert!(private_dirty_kib(&malformed).is_err());
 }
 
 #[test]

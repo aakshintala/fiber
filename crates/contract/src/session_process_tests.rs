@@ -52,17 +52,7 @@ fn other_executables_and_subcommands_are_not_session_processes() {
 }
 
 #[test]
-fn only_the_keeper_command_is_a_keeper_process() {
-    assert!(is_keeper_process(&argv(&[
-        b"fiber".as_slice(),
-        b"keeper".as_slice()
-    ])));
-    assert!(is_keeper_process(&argv(&[
-        b"/usr/local/bin/fiber".as_slice(),
-        b"keeper".as_slice(),
-        b"--id".as_slice(),
-        b"s_1".as_slice(),
-    ])));
+fn only_the_standalone_binary_is_a_keeper_process() {
     assert!(is_keeper_process(&argv(&[b"fiber-keeper".as_slice()])));
     assert!(is_keeper_process(&argv(&[
         b"/usr/local/bin/fiber-keeper".as_slice(),
@@ -74,6 +64,14 @@ fn only_the_keeper_command_is_a_keeper_process() {
         [b"fiber".as_slice()].as_slice(),
         [b"fiber".as_slice(), b"session"].as_slice(),
         [b"fiber".as_slice(), b"ask"].as_slice(),
+        [b"fiber".as_slice(), b"keeper"].as_slice(),
+        [
+            b"/usr/local/bin/fiber".as_slice(),
+            b"keeper".as_slice(),
+            b"--id".as_slice(),
+            b"s_1".as_slice(),
+        ]
+        .as_slice(),
         [b"fiber".as_slice(), b"keeperx"].as_slice(),
         [b"other".as_slice(), b"keeper"].as_slice(),
         [b"fiber-keeper-x".as_slice()].as_slice(),
@@ -87,8 +85,14 @@ fn only_the_keeper_command_is_a_keeper_process() {
 #[test]
 fn a_keeper_is_also_a_session_process() {
     assert!(is_session_process(&argv(&[
-        b"fiber".as_slice(),
-        b"keeper".as_slice()
+        b"/usr/local/bin/fiber-keeper".as_slice(),
+        b"s_1".as_slice()
+    ])));
+    assert!(!is_session_process(&argv(&[
+        b"/usr/local/bin/fiber".as_slice(),
+        b"keeper".as_slice(),
+        b"--id".as_slice(),
+        b"s_1".as_slice(),
     ])));
 }
 

@@ -194,7 +194,12 @@ fn run(
     };
     let tag = match channel {
         Channel::Stable => extensions::latest_stable_tag_observed(&bases.web, &observe)?,
-        Channel::Nightly => extensions::fetch_nightly_tag_observed(&bases.api, &observe)?,
+        Channel::Nightly => Some(extensions::fetch_nightly_tag_observed(
+            &bases.api, &observe,
+        )?),
+    };
+    let Some(tag) = tag else {
+        return Err(CliError::Extensions(extensions::Error::StableNoRelease));
     };
     let (target, bare) = target_key(&tag)?;
     let running = extensions::version_key(fiber_version)?;

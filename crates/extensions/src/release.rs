@@ -126,11 +126,12 @@ pub fn install_docs_if_missing_observed(
 }
 
 /// The newest stable release tag: the tag `releases/latest` redirects
-/// to. A fetch failure is [`Error::Download`] naming the URL. The
-/// redirect target is read, never the body. The observed entry carries
+/// to. Returns `None` when that redirect ends at `/releases`, with no
+/// version component. A fetch failure is [`Error::Download`] naming the URL.
+/// The redirect target is read, never the body. The observed entry carries
 /// one line per actual request, including each redirect; [`latest_stable_tag`]
 /// stays silent.
-pub fn latest_stable_tag(web_base: &str) -> Result<String, Error> {
+pub fn latest_stable_tag(web_base: &str) -> Result<Option<String>, Error> {
     latest_stable_tag_observed(
         web_base,
         &Observe {
@@ -141,7 +142,10 @@ pub fn latest_stable_tag(web_base: &str) -> Result<String, Error> {
 }
 
 /// As [`latest_stable_tag`], writing one line per actual request on `observe`.
-pub fn latest_stable_tag_observed(web_base: &str, observe: &Observe<'_>) -> Result<String, Error> {
+pub fn latest_stable_tag_observed(
+    web_base: &str,
+    observe: &Observe<'_>,
+) -> Result<Option<String>, Error> {
     let url = format!("{}/releases/latest", web_base.trim_end_matches('/'));
     let agent = crate::prepare::agent(ureq::Proxy::try_from_env(), net::LIMITS);
     let observed = crate::prepare::get_observed("stable", &url, &agent, observe, true)?;
@@ -153,8 +157,11 @@ pub fn latest_stable_tag_observed(web_base: &str, observe: &Observe<'_>) -> Resu
         0,
         true,
     );
-    let tag = observed.url.path().rsplit('/').next().unwrap_or_default();
-    Ok(tag.to_owned())
+    let path = observed.url.path();
+    if path.trim_end_matches('/') == "/releases" {
+        return Ok(None);
+    }
+    Ok(Some(path.rsplit('/').next().unwrap_or_default().to_owned()))
 }
 
 /// The newest nightly release tag the release list names: the maximum

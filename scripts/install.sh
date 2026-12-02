@@ -5,10 +5,10 @@
 #
 # Reads FIBER_INSTALL_DIR (default ~/.local/bin; empty means unset),
 # FIBER_VERSION (default the newest release; one leading `v` is allowed)
-# and FIBER_CHANNEL (default stable; empty means unset). It installs the
-# binary, then runs it once with the internal release install step, which
-# puts that release's docs and first-party extensions in
-# Fiber home. Finally it runs `fiber setup`, which asks the rest.
+# and FIBER_CHANNEL (default stable; empty means unset). It installs `fiber`
+# and its `fiber-keeper` sibling, then runs `fiber` once with the internal
+# release install step, which puts that release's docs and first-party
+# extensions in Fiber home. Finally it runs `fiber setup`, which asks the rest.
 #
 # `--channel stable|nightly` picks the release channel, beating
 # FIBER_CHANNEL; an explicit FIBER_VERSION beats both. The stable channel
@@ -265,15 +265,19 @@ want=$(printf '%s' "$want" | tr 'A-F' 'a-f')
 got=$(digest "$tmp/$archive" | awk '{ print $1 }')
 [ "$got" = "$want" ] || fail "$archive does not match its .sha256 file."
 
-# Extract beside the destination and rename into place, so a failed install
-# never leaves half a binary.
+# Download, check and extract the pair before replacing either executable.
+# The main binary moves last, after its sibling keeper.
 mkdir -p "$dest"
 stage=$(mktemp -d "$dest/.fiber-install.XXXXXX")
 tar -xzf "$tmp/$archive" -C "$stage"
+if [ ! -f "$stage/fiber-keeper" ] || [ -h "$stage/fiber-keeper" ]; then
+  fail "$archive holds no fiber-keeper binary."
+fi
 if [ ! -f "$stage/fiber" ] || [ -h "$stage/fiber" ]; then
   fail "$archive holds no fiber binary."
 fi
-chmod 755 "$stage/fiber"
+chmod 755 "$stage/fiber-keeper" "$stage/fiber"
+mv -f "$stage/fiber-keeper" "$dest/fiber-keeper"
 mv -f "$stage/fiber" "$dest/fiber"
 rm -rf "$stage"
 stage=
