@@ -1615,6 +1615,7 @@ fn unused_sample_opts_default_is_quiet() {
         import_pi: Vec::new(),
         synthetic: Vec::new(),
         reviewer_denies: Vec::new(),
+        allow_workspace: Vec::new(),
         scan: None,
     };
     assert!(!opts.wants_sampled());
@@ -1880,6 +1881,7 @@ fn emission_stores_every_field_from_the_replayed_source() {
             import_pi: Vec::new(),
             synthetic: Vec::new(),
             reviewer_denies: Vec::new(),
+            allow_workspace: Vec::new(),
             scan: None,
         },
         Vec::new(),
@@ -2016,6 +2018,7 @@ fn emission_excludes_unreplayable_and_keeps_denial_effects() {
             import_pi: Vec::new(),
             synthetic: Vec::new(),
             reviewer_denies: Vec::new(),
+            allow_workspace: Vec::new(),
             scan: None,
         },
         Vec::new(),
@@ -2067,6 +2070,7 @@ fn emission_carries_added_folders_per_cut_and_scrubs() {
             import_pi: Vec::new(),
             synthetic: Vec::new(),
             reviewer_denies: Vec::new(),
+            allow_workspace: Vec::new(),
             scan: None,
         },
         Vec::new(),
@@ -2099,6 +2103,7 @@ fn emission_respects_the_sample_count() {
             import_pi: Vec::new(),
             synthetic: Vec::new(),
             reviewer_denies: Vec::new(),
+            allow_workspace: Vec::new(),
             scan: None,
         },
         Vec::new(),
@@ -2648,6 +2653,7 @@ fn importer_rejects_a_native_file_outside_the_allowlist() {
             import_pi: vec![native.to_string_lossy().into_owned()],
             synthetic: Vec::new(),
             reviewer_denies: Vec::new(),
+            allow_workspace: Vec::new(),
             scan: None,
         },
         Vec::new(),
@@ -2668,6 +2674,7 @@ fn scrub_context_values_alone_imply_emission() {
         import_pi: Vec::new(),
         synthetic: Vec::new(),
         reviewer_denies: Vec::new(),
+        allow_workspace: Vec::new(),
         scan: None,
     };
     assert!(opts.wants_sampled());
@@ -2866,6 +2873,7 @@ fn emission_excludes_calls_with_non_review_decisions() {
             import_pi: Vec::new(),
             synthetic: Vec::new(),
             reviewer_denies: Vec::new(),
+            allow_workspace: Vec::new(),
             scan: None,
         },
         Vec::new(),
@@ -2940,6 +2948,7 @@ fn emission_matches_replay_on_contradictory_attribution() {
             import_pi: Vec::new(),
             synthetic: Vec::new(),
             reviewer_denies: Vec::new(),
+            allow_workspace: Vec::new(),
             scan: None,
         },
         Vec::new(),
@@ -2963,6 +2972,7 @@ fn deny_opts() -> SampleOpts {
         import_pi: Vec::new(),
         synthetic: Vec::new(),
         reviewer_denies: Vec::new(),
+        allow_workspace: Vec::new(),
         scan: None,
     }
 }
@@ -3334,6 +3344,209 @@ fn reviewer_denies_reject_dirs_outside_the_allowlist() {
     )
     .unwrap_err();
     assert!(problem.contains("/home/u/mycroft"), "{problem}");
+}
+
+#[test]
+fn reviewer_denies_skip_legacy_handoff_usage_and_count_it() {
+    let fixture = Fixture::new("s_rd_legacy", "/home/u/work/fiber");
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    fixture.append(&stage_usage("a_deny"), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &reviewer_denied(Some("blocked")),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    // The legacy record: raw JSON, since the typed `ReviewerUse` cannot
+    // express the retired `handoff` purpose.
+    let before = log_lines(&fixture.dir);
+    let template = before
+        .iter()
+        .find(|line| line["kind"] == "usage_recorded")
+        .unwrap()
+        .clone();
+    append_line(&fixture.dir, &template, max_seq(&before) + 1, |line| {
+        line["payload"]["reviewer"]["purpose"] = json!("handoff");
+    });
+    let report = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &deny_opts(),
+        Vec::new(),
+    )
+    .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.lines.len(), 1);
+    let entry = parse_line(&report.lines[0]).unwrap();
+    assert_eq!(entry.id, "a_deny");
+    // The skipped legacy record is counted (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.legacy_skipped, 1);
+    assert!(report.dropped.is_empty());
+}
+
+#[test]
+fn reviewer_denies_skips_unknown_kind_without_legacy_count() {
+    let fixture = Fixture::new("s_rd_unknown", "/home/u/work/fiber");
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    fixture.append(
+        &reviewer_denied(Some("blocked")),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    // A kind this build does not know is silently skipped by the tolerant
+    // reader, never counted as a legacy `usage_recorded` skip.
+    let before = log_lines(&fixture.dir);
+    let template = before
+        .iter()
+        .find(|line| line["kind"] == "tool_call_started")
+        .unwrap()
+        .clone();
+    append_line(&fixture.dir, &template, max_seq(&before) + 1, |line| {
+        line["kind"] = json!("future_kind_unknown_to_this_build");
+        line["payload"] = json!({});
+    });
+    let report = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &deny_opts(),
+        Vec::new(),
+    )
+    .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.lines.len(), 1);
+    let entry = parse_line(&report.lines[0]).unwrap();
+    assert_eq!(entry.id, "a_deny");
+    // The unknown kind is skipped, not counted (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.legacy_skipped, 0);
+    assert!(report.dropped.is_empty());
+}
+
+#[test]
+fn reviewer_denies_reject_corrupt_started_payload() {
+    let fixture = Fixture::new("s_rd_corrupt", "/home/u/work/fiber");
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    fixture.append(
+        &reviewer_denied(Some("blocked")),
+        Some("t_1"),
+        Some("a_deny"),
+    );
+    let before = log_lines(&fixture.dir);
+    let template = before
+        .iter()
+        .find(|line| line["kind"] == "tool_call_started")
+        .unwrap()
+        .clone();
+    append_line(&fixture.dir, &template, max_seq(&before) + 1, |line| {
+        line["payload"] = json!({"bogus": true});
+    });
+    let problem = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &deny_opts(),
+        Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        problem.contains("a tool_call_started payload that does not parse"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn reviewer_denies_accept_flagged_workspace_outside_the_allowlist() {
+    let fixture = Fixture::new("s_rd_flag", "/home/u/mycroft");
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_flag"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_flag"),
+    );
+    fixture.append(&reviewer_denied(Some("kept")), Some("t_1"), Some("a_flag"));
+    // The flag admits the session without changing the committed allowlist.
+    let mut flagged = deny_opts();
+    flagged.allow_workspace = vec!["/home/u/mycroft".to_owned()];
+    let report = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &flagged,
+        Vec::new(),
+    )
+    .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.lines.len(), 1);
+    let entry = parse_line(&report.lines[0]).unwrap();
+    assert_eq!(entry.id, "a_flag");
+    // A flag naming another path still refuses a session outside both.
+    let mut other = deny_opts();
+    other.allow_workspace = vec!["/home/u/other".to_owned()];
+    let problem = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &other,
+        Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        problem.contains("outside the sampled projects"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn reviewer_denies_flag_matches_canonical_paths() {
+    let home = fakes::TempDir::new("eval-allow");
+    let workspace = home.path().to_string_lossy().into_owned();
+    fs::create_dir(home.path().join("sub")).unwrap();
+    let fixture = Fixture::new("s_rd_canon", &workspace);
+    fixture.append(&user_turn("go"), Some("t_1"), None);
+    fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_canon"));
+    fixture.append(
+        &started(vec![Effect::Executes], false),
+        Some("t_1"),
+        Some("a_canon"),
+    );
+    fixture.append(&reviewer_denied(Some("kept")), Some("t_1"), Some("a_canon"));
+    // A trailing slash resolves through canonicalization, where string
+    // equality alone would refuse.
+    let mut slashed = deny_opts();
+    slashed.allow_workspace = vec![format!("{workspace}/")];
+    let report = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &slashed,
+        Vec::new(),
+    )
+    .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.lines.len(), 1);
+    // A `..` segment resolves to the same directory.
+    let mut dotted = deny_opts();
+    dotted.allow_workspace = vec![format!("{workspace}/sub/..")];
+    let report = run_reviewer_denies(
+        &[fixture.dir.to_string_lossy().into_owned()],
+        &dotted,
+        Vec::new(),
+    )
+    .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
+    assert_eq!(report.lines.len(), 1);
 }
 
 #[test]

@@ -22,8 +22,8 @@ use fakes::Deadline;
 use fakes::Recorder;
 
 use super::super::run::{Fresh, Start};
-use super::super::test_rig::{DEADLINE, Rig, child_group, rig};
 use super::super::{DelegateFork, ForkPoint, Forking};
+use crate::delegate::tests::test_rig::{DEADLINE, Rig, child_group, rig};
 
 fn forking() -> Forking {
     Forking {

@@ -29,12 +29,12 @@ fn dim_row(text: String) -> Row {
 
 /// The query row: `› <query>` with the cursor after it, the query bold.
 fn query_row(query: &str) -> Row {
-    let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+    let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
     Row {
         spans: vec![
             Span::styled("› ".to_owned(), Style::new().fg(Role::Accent.color())),
             Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled("█".to_owned(), style),
+            Span::styled(symbol, style),
         ],
         right: Vec::new(),
         targets: Vec::new(),
