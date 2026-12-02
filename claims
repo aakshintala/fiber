@@ -952,11 +952,6 @@ crates/doors/tests/levels.rs	fiber-5243	plan	2026-12-02T03:09:07Z	Amoghs-MacBook
 crates/doors/tests/watch.rs	fiber-5243	plan	2026-12-02T03:09:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/doors/tests/attach.rs	fiber-5243	plan	2026-12-02T03:09:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/doors/tests/tools_rate.rs	fiber-5243	plan	2026-12-02T03:09:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
-crates/tui/src/app/testkit.rs	fiber-5158	grant	2026-12-02T03:22:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/commands_testkit.rs	fiber-5158	grant	2026-12-02T03:22:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/items/testkit.rs	fiber-5158	grant	2026-12-02T03:22:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/answer_tests.rs	fiber-5158	grant	2026-12-02T03:22:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/attention_tests.rs	fiber-5158	grant	2026-12-02T03:22:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 scripts/check:108-114	fiber-5268	plan	2026-12-02T03:24:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 scripts/check:116-117	fiber-5268	plan	2026-12-02T03:24:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 scripts/check:122-123	fiber-5268	plan	2026-12-02T03:24:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
