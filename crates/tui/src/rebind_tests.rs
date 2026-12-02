@@ -771,11 +771,19 @@ fn a_click_above_the_window_resets_the_scroll_for_the_next_page() {
     assert!(matches!(outcome, Outcome::Nothing), "{outcome:?}");
     assert_eq!(selected(&screen, &keys), first_line(&keys, 0));
     assert_eq!(top(&screen, &keys), first_line(&keys, 0));
+    // The shared frame fits eleven whole actions in its 21-row body at
+    // this width, so PageDown advances ten actions (one less than a page).
+    let shown = crate::swapped::rows_height(&screen.frame(&keys, WIDTH, HEIGHT), HEIGHT);
+    let fitting = fits_from(0, &heights(&keys, WIDTH), shown);
+    assert_eq!(fitting, 11);
     assert!(matches!(
         press(&mut screen, &keys, &["pagedown"]),
         Outcome::Nothing
     ));
-    assert_eq!(selected(&screen, &keys), first_line(&keys, 11));
+    assert_eq!(
+        selected(&screen, &keys),
+        first_line(&keys, fitting.saturating_sub(1))
+    );
 }
 
 /// A wheel step clamps a selection sitting outside the window to the
