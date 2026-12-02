@@ -2180,6 +2180,100 @@ fn stopping_mid_git_read_kills_and_reaps_the_child() {
     watchdog.stand_down(Deadline::after(WAIT));
 }
 
+#[test]
+fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
+    use std::fs::OpenOptions;
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
+    use std::sync::mpsc;
+
+    let root = fakes::TempDir::new("status-git-observer-drop");
+    let fifo = root.path().join("held");
+    let pid_file = root.path().join("pid");
+    fakes::fifo(&fifo);
+    let watchdog = fakes::Watchdog::matching(&pid_file.to_string_lossy());
+    let git_child = Arc::new(super::GitChild::default());
+    let reader_git_child = Arc::clone(&git_child);
+    let reader_fifo = fifo.clone();
+    let reader_pid_file = pid_file.clone();
+    let (read_done_tx, read_done_rx) = mpsc::channel();
+    let branch = Box::new(move || {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "exec 3< \"$1\"; printf '%s\\n' \"$$\" > \"$2\"; read -r _ <&3; printf 'trunk\\n'",
+                "git",
+            ])
+            .arg(&reader_fifo)
+            .arg(&reader_pid_file)
+            .process_group(0);
+        let result = reader_git_child.output(&mut command);
+        match read_done_tx.send(()) {
+            Ok(()) | Err(_) => {}
+        }
+        let output = result?;
+        output.status.success().then(|| Git {
+            branch: Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        })
+    });
+    let log = Arc::new(
+        log::Log::create(
+            root.path(),
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let mut fold = Fold::new(
+        "-w".to_owned(),
+        root.path().to_string_lossy().into_owned(),
+        "fake/m".to_owned(),
+        None,
+        Box::new(Vec::new),
+        branch,
+        Box::new(|| 0),
+    );
+    fold.git_child = Arc::clone(&git_child);
+    let status = super::start(&log, fold).expect("an observer");
+
+    let (writer_tx, writer_rx) = mpsc::channel();
+    let writer_fifo = fifo.clone();
+    let opener = std::thread::spawn(move || {
+        let writer = OpenOptions::new().write(true).open(writer_fifo).unwrap();
+        writer_tx.send(writer).unwrap();
+    });
+    let _writer = Deadline::after(WAIT).recv_or_fail(&writer_rx, "the held git read");
+    opener.join().unwrap();
+    let pid_file_for_wait = pid_file.clone();
+    fakes::wait_until(
+        "the git child to reach its held read",
+        Deadline::after(WAIT),
+        move || {
+            std::fs::read_to_string(&pid_file_for_wait)
+                .ok()
+                .and_then(|pid| pid.trim().parse::<u32>().ok())
+                .is_some()
+        },
+    );
+    let pid = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<u32>()
+        .unwrap();
+
+    // Ending the log ends the observer independently of Status::stop.
+    drop(log);
+    fakes::wait_until(
+        "the observer drop to empty the git child process group",
+        Deadline::after(WAIT),
+        move || !fakes::group_alive(pid),
+    );
+    status.stop();
+    Deadline::after(WAIT).recv_or_fail(&read_done_rx, "Status::stop to release the git reader");
+    watchdog.stand_down(Deadline::after(WAIT));
+}
+
 /// `Status::stop` returns only after the observer thread ended, having
 /// folded every line already written: the observer owns a sender, so
 /// `stop` returning means it was dropped.
