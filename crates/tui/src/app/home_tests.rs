@@ -22,24 +22,7 @@ use crate::configure_fake::Fake;
 
 /// The launch home opens: local /w with the model chip set.
 fn launch() -> Launch {
-    {
-        let mut test_value = crate::app::testkit::launch();
-        test_value.location = crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        };
-        test_value.hover = true;
-        test_value.version = "0.0.1".to_owned();
-        test_value.model = Some("test/model".to_owned());
-        test_value.thinking = None;
-        test_value.logo_glyph = "⌇".to_owned();
-        test_value.keys = crate::KeysSetup::default();
-        test_value.rail_share = 15.0;
-        test_value.panel_share = 21.0;
-        test_value.panel_cards = Vec::new();
-        test_value
-    }
+    crate::app::testkit::launch()
 }
 
 /// A `permission_requested` review, which opens the approval panel.

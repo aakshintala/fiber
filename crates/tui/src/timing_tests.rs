@@ -755,20 +755,8 @@ fn subscribing_lp(name: &str) -> (fakes::TempDir, super::Loop<TestBackend>, Stri
     lp.timing = crate::timing::Timing::new(debug_diag(home.path(), dyn_clock(&clock)));
     lp.app = crate::app::testkit::home_with(80, 24, {
         let mut launch = crate::app::testkit::launch();
-        launch.location = crate::LaunchLocation::Local {
-            workspace: std::path::PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        };
-        launch.hover = true;
-        launch.version = "0.0.1".to_owned();
         launch.model = None;
-        launch.thinking = None;
         launch.logo_glyph = "\u{237b}".to_owned();
-        launch.keys = crate::KeysSetup::default();
-        launch.rail_share = 15.0;
-        launch.panel_share = 21.0;
-        launch.panel_cards = Vec::new();
         launch.open_at =
             crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None);
         launch
