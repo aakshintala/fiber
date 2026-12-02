@@ -435,10 +435,6 @@ crates/tui/src/swapped_tests.rs:329-330	fiber-5190	plan	2026-12-02T22:18:47Z	rou
 crates/tui/src/swapped_tests.rs:632-633	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 docs/tui.md:1922-1925	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 docs/tui.md:1928-1929	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
-crates/jobs/src/delegate/group.rs:60-61	fiber-4708	plan	2026-12-02T22:28:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
-crates/jobs/src/delegate/run.rs:297-298	fiber-4708	plan	2026-12-02T22:28:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
-crates/jobs/src/delegate/run_tests.rs:500-501	fiber-4708	plan	2026-12-02T22:28:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
-crates/jobs/src/delegate/run_tests.rs:3151-3152	fiber-4708	plan	2026-12-02T22:28:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
 crates/main/tests/providers/model_picker_keys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
 crates/main/src/model_list.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
@@ -495,3 +491,7 @@ crates/loop/src/status_tests.rs:2917-2917	fiber-5340	plan	2026-12-02T22:39:09Z	r
 crates/loop/src/status_tests.rs:2987-2988	fiber-5340	plan	2026-12-02T22:39:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
 crates/loop/src/turn.rs:45-48	fiber-5340	plan	2026-12-02T22:39:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
 docs/architecture.md:271-271	fiber-5340	plan	2026-12-02T22:39:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
+crates/jobs/src/delegate/group.rs:60-61	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
+crates/jobs/src/delegate/run.rs:297-298	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
+crates/jobs/src/delegate/run_tests.rs:500-501	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
+crates/jobs/src/delegate/run_tests.rs:3151-3152	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
