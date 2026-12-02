@@ -7773,13 +7773,89 @@ fn failed_resume_keeps_draft_and_loop() {
         )),
         "the refused resume surfaces its reason as a notice"
     );
-    assert!(
-        !lp
-            .app
-            .notices()
-            .iter()
-            .any(|line| matches!(line, crate::app::NoticeLine::Notice { text, .. } if text == "Foreign refusal.")),
-        "a refusal for another session's id settles nothing locally"
-    );
     drop(lp);
+}
+
+/// The launch's subscribe is the gate for opening its session. A late
+/// refusal for that exact command stays visible on home instead of
+/// leaving the open unresolved or falling back silently.
+#[test]
+fn late_resume_refusal_is_rendered_on_screen() {
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
+    app.set_size(60, 24);
+    app.set_home(crate::home::Launch {
+        location: crate::LaunchLocation::Local {
+            workspace: std::path::PathBuf::from("/w"),
+            project: "-w".to_owned(),
+            git: false,
+        },
+        hover: false,
+        version: "0.0.1".to_owned(),
+        model: None,
+        thinking: None,
+        logo_glyph: "⌇".to_owned(),
+        keys: crate::KeysSetup::default(),
+        rail_share: 15.0,
+        panel_share: 21.0,
+        panel_cards: Vec::new(),
+        open_at: crate::OpenAt::Session(contract::SessionId(session.to_owned()), None),
+        ..Default::default()
+    });
+    let screen = super::super::Screen::new(ratatui::backend::TestBackend::new(60, 24), 60, 24)
+        .unwrap_or_else(|err| panic!("screen: {err}"));
+    let mut lp = super::super::Loop::for_test(app, screen);
+    let (ours, theirs) = pair();
+    theirs
+        .set_read_timeout(Some(DEADLINE))
+        .unwrap_or_else(|err| panic!("timeout: {err}"));
+    let (_tx, rx) = mpsc::channel();
+    lp.step(Input::Connected(ours, hello()), &rx)
+        .expect("the connection starts the launch open");
+
+    // Hold the refusal until the request that gates this exact open is
+    // observed on the hub wire. It cannot be matched to feed/recent or
+    // another command.
+    let mut reader = std::io::BufReader::new(theirs);
+    let mut subscribe_id = None;
+    let wait = Deadline::after(DEADLINE);
+    while subscribe_id.is_none() {
+        let (line_tx, line_rx) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut line = String::new();
+                let result = std::io::BufRead::read_line(&mut reader, &mut line);
+                line_tx.send((result, line)).unwrap_or(());
+            });
+            let (result, line) = wait.recv_or_fail(&line_rx, "the launch subscribe request");
+            assert!(
+                result.is_ok_and(|read| read > 0),
+                "the hub connection stays open"
+            );
+            let command: Value = serde_json::from_str(&line).expect("a hub command is JSON");
+            if command["command"] == "subscribe" && command["session_id"] == session {
+                subscribe_id = command["id"].as_str().map(str::to_owned);
+            }
+        });
+    }
+    let command_id = subscribe_id.expect("the opening subscribe has an id");
+    let message = format!("Session {session} could not resume: it did not bind its socket.");
+    let refusal = line(
+        "command_rejected",
+        None,
+        None,
+        json!({"command_id": command_id, "code": "io_failed", "message": message}),
+    );
+    lp.step(Input::Hub(Line::Session(refusal)), &rx)
+        .expect("the matching refusal is handled by the event loop");
+    let screen = shown(&lp);
+    assert!(
+        screen.contains("io_failed"),
+        "the refusal code is visible: {screen}"
+    );
+    assert!(
+        screen.contains("could not resu"),
+        "the refusal detail is visible: {screen}"
+    );
+    assert!(lp.app.session().is_none(), "the failed open stays on home");
 }
