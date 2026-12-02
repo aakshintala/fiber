@@ -1,5 +1,6 @@
 //! The fixture every workload runs in: a temporary root holding a copy of
-//! the binary under test, a Fiber home and a workspace. The home holds a
+//! the binary under test and its colocated keeper binary, a Fiber home and a
+//! workspace. The home holds a
 //! data-only `openai-responses` provider whose base URL is a fake server on
 //! `127.0.0.1`: the default load of a fresh install (`docs/performance.md`,
 //! "What a budget covers").
@@ -33,7 +34,8 @@ pub(crate) type DiagnosticLogs = Rc<RefCell<Vec<Result<String, String>>>>;
 
 /// The temporary root, removed on drop. The copy of `fiber` gives every
 /// process the harness starts, the hub and its sessions included, one
-/// unique path on its command line, which the matching watchdog kills.
+/// unique path on its command line, which the matching watchdog kills. If
+/// `fiber-keeper` is beside the source binary, it is copied beside this one.
 pub(crate) struct Home {
     root: TempDir,
     fiber: PathBuf,
@@ -96,6 +98,17 @@ impl Home {
         let copy = root.path().join("fiber");
         fs::copy(fiber, &copy)
             .map_err(|err| format!("copying {} into the root: {err}", fiber.display()))?;
+        let source_keeper = fiber.with_file_name("fiber-keeper");
+        match fs::copy(&source_keeper, root.path().join("fiber-keeper")) {
+            Ok(_) => {}
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(format!(
+                    "copying {} into the root: {err}",
+                    source_keeper.display()
+                ));
+            }
+        }
         let pattern = copy
             .to_str()
             .ok_or_else(|| format!("{} is not UTF-8", copy.display()))?;

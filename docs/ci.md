@@ -541,16 +541,16 @@ every push ("The backstop on `main`").
 
 One more Linux x86_64 job builds the release profile for the target that
 ships, `x86_64-unknown-linux-musl` (`docs/releasing.md`), at the pushed
-commit (`scripts/release-size`). It checks that the stripped binary is
-under 30 MiB and runs the benchmarks that judge each push, every row at 5
-runs including the 10-busy-turns workload (`docs/performance.md`). A breach
+commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 4 MiB (4,194,304 bytes), then
+runs the benchmarks that judge each push, every row at 5 runs including the
+10-busy-turns workload (`docs/performance.md`). A breach
 fails the backstop, which files an issue instead of stopping a merge. A
 commit that does not build fails the job the same way.
 
 The release profile sets `lto = "fat"` and `codegen-units = 1`, which
 shrinks the binary and lengthens the release build. Fiber's own crates, except
 `tui` and `picture`, build at `opt-level = "s"`: they are the largest share of
-the binary's code, and drawing and image resizing, which stay at the default
+the binaries' code, and drawing and image resizing, which stay at the default
 `opt-level = 3`, are the paths where the smaller code costs measurable time.
 Third-party crates stay at 3 (#2042).
 
@@ -649,10 +649,11 @@ the whole workspace. That is the parent
 commit unless a run was cancelled or failed. A conflict between two merged
 pull requests shows in a crate that depends on what the later one changed,
 and the selection includes that crate. The release job runs on every push
-and stores that commit's stripped binary in the build cache and its
+and stores that commit's stripped binary pair in the build cache and its
 benchmark results, the full suite at 5 runs, including the 10-busy-turns workload, as the `benchmarks-<sha>`
-artifact, both for a later pull request's base. A push runs every gating row, as does the release workflow: neither passes `--skip-rows`. The results file records the
-stripped binary's size in bytes, so a size history is one artifact per commit.
+artifact, both for a later pull request's base. A push runs every gating row, as does the release workflow: neither passes `--skip-rows`. The results file records the stripped `fiber` binary's size in bytes; the
+release-size log reports each executable's size. A size history is one
+artifact per commit.
 
 One backstop runs and one waits. All pushes to `main` share a concurrency group
 (`ci-main`) with non-rehearsal nightly releases, and the group never cancels
@@ -661,7 +662,7 @@ a pass during a stream of merges. GitHub keeps one pending run per group:
 a newer push replaces a waiting backstop, and a nightly joining the group
 evicts a waiting push. The newest backstop's selection covers every commit it
 replaced, including commits evicted by a nightly, because it diffs from the
-last passing commit. A replaced or evicted commit stores no release binary
+last passing commit. A replaced or evicted commit stores no release binary pair
 until that next backstop runs; a pull request based on one compares against
 the nearest ancestor that has one ("On every pull request that changes code").
 When `main` is quiet, that next backstop does not run until the next push,
@@ -681,7 +682,7 @@ The backstop is the only run that saves the build cache. Pull requests
 restore it and never write it, so branches do not fill the repository's
 10 GB cache. When the backstop saves a new generation of the build cache, a final job
 (`scripts/cache-prune`, the only one with `actions: write`) deletes the older
-ones, and it keeps a stored release binary only for a commit among the 10
+ones, and it keeps a stored release binary pair only for a commit among the 10
 nearest first-parent commits of `main`'s head or of an open pull request's
 base, the commits the 9-ancestor lookup can reach. A failed delete warns and
 never fails the backstop; the job is not in `ci`'s needs.
@@ -697,7 +698,8 @@ match and every build recompiles the dependencies.
 ## The journey suite
 
 After the backstop passes on `main`, and in the nightly before it publishes,
-the journey suite drives that commit's release binary through the paths a
+the journey suite drives that commit's `fiber` binary and its colocated
+`fiber-keeper` through the paths a
 person walks (`docs/testing.md`, "Journeys"). A failure opens an issue, or
 comments on the open one. The selector considers at most 20 prior runs, newest first. After two or more consecutive failures of the same
 journey, the comment appends `Streak: <n> consecutive failures since

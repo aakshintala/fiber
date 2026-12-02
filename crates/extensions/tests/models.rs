@@ -1734,24 +1734,21 @@ fn a_model_whose_web_search_its_protocol_does_not_read_is_left_out() {
         providers.resolve("acme/wrong").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    assert_eq!(notices.len(), 2);
-    for notice in &notices {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in [
+        "acme/bad",
+        "web_search_20260209",
+        "acme/wrong",
+        "web_search_20250305",
+    ] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
     }
-    let messages: Vec<&str> = notices.iter().map(|n| n.message.as_str()).collect();
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/bad") && m.contains("web_search_20260209")),
-        "{messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/wrong") && m.contains("web_search_20250305")),
-        "{messages:?}"
-    );
 }
 
 fn reserved_case(protocol: &str, reserved: &[&str]) {
@@ -1785,16 +1782,31 @@ fn reserved_case(protocol: &str, reserved: &[&str]) {
             "{id}"
         );
     }
-    assert_eq!(notices.len(), reserved.len(), "{notices:?}");
-    for (notice, field) in notices.iter().zip(reserved.iter()) {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
-        assert_eq!(
-            notice.message,
-            format!(
-                "The model `acme/bad-{field}` names `{field}` in its `extra_body`, \
-                 a field Fiber builds itself."
-            )
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Registry"
+    assert!(
+        notices
+            .iter()
+            .all(|notice| notice.code == ErrorCode::ModelInvalid),
+        "{notices:?}"
+    );
+    assert!(
+        notices
+            .iter()
+            .all(|notice| notice.extension.as_deref() == Some("acme")),
+        "{notices:?}"
+    );
+    for field in reserved {
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.message.contains(&format!("acme/bad-{field}"))),
+            "{notices:?}"
+        );
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.message.contains(&format!("`{field}`"))),
+            "{notices:?}"
         );
     }
 }
@@ -1836,7 +1848,7 @@ fn extra_body_matching_is_exact_and_top_level_only() {
 }
 
 #[test]
-fn a_model_with_two_reserved_fields_and_an_unread_search_gets_two_notices() {
+fn a_model_with_two_reserved_fields_and_an_unread_search_gets_one_counted_notice() {
     let setup = Setup::new();
     let data = json!({
         "name": "acme",
@@ -1854,25 +1866,16 @@ fn a_model_with_two_reserved_fields_and_an_unread_search_gets_two_notices() {
         providers.resolve("acme/bad").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    assert_eq!(notices.len(), 2, "{notices:?}");
-    for notice in &notices {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Registry"
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in ["acme/bad", "web_search_20260209", "`system`", "`tools`"] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
     }
-    let messages: Vec<&str> = notices.iter().map(|n| n.message.as_str()).collect();
-    assert!(
-        messages.contains(
-            &"The model `acme/bad` names `system`, `tools` in its `extra_body`, \
-               fields Fiber builds itself."
-        ),
-        "{messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/bad") && m.contains("web_search_20260209")),
-        "{messages:?}"
-    );
 }
 
 #[test]
@@ -1934,7 +1937,7 @@ fn a_cached_invalid_model_is_left_out_with_a_notice() {
         providers.resolve("acme/bad").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    // The load reports each `model_invalid` once per reason
+    // The load reports one counted `model_invalid` notice per discovery pass
     // (`docs/model-routing.md`, "Model discovery").
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
@@ -1999,8 +2002,8 @@ fn a_disabled_process_package_warm_cache_names_an_invalid_model_once() {
             let setup = Setup::new();
             // A disabled process package: its provider data still loads,
             // but no `add_lua` ever follows, so the load's notice is the
-            // only one. The load reports each `model_invalid` once per
-            // reason (`docs/model-routing.md`, "Model discovery").
+            // only one. The load reports one counted `model_invalid` notice
+            // per discovery pass (`docs/model-routing.md`, "Model discovery").
             let mut m = manifest("acme");
             m["process"] = json!({"program": "run", "exit_timeout_ms": 0});
             let mut generated = provider("acme", &["bad"]);
@@ -2049,8 +2052,7 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
     ));
     assert_eq!(load_notices.len(), 1, "{load_notices:?}");
     assert_eq!(load_notices[0].code, ErrorCode::ModelInvalid);
-    // `models()` repeats the load-reported invalid beside a new invalid
-    // with another reason: only the new one is reported.
+    // `models()` re-reports the load's invalid beside a second; one counted notice names both.
     let lua = lua_acme(
         &setup,
         "ext",
@@ -2081,10 +2083,18 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
         .filter(|notice| notice.code == ErrorCode::ModelInvalid)
         .collect();
     assert_eq!(lua_invalid.len(), 1, "{lua_notices:?}");
-    assert_eq!(
-        lua_invalid[0].message,
-        "The model `acme/bad2` names `tools` in its `extra_body`, a field Fiber builds itself."
+    assert!(
+        lua_invalid[0].message.contains("2 invalid models"),
+        "{}",
+        lua_invalid[0].message
     );
+    for expected in ["acme/bad", "context_window", "acme/bad2", "`tools`"] {
+        assert!(
+            lua_invalid[0].message.contains(expected),
+            "{}",
+            lua_invalid[0].message
+        );
+    }
     assert_ne!(lua_invalid[0].message, load_notices[0].message);
 }
 
@@ -2311,6 +2321,86 @@ fn refresh_without_cache_reports_an_omission_once() {
 }
 
 #[test]
+fn counted_model_invalid_reports_each_rejected_model_and_reason() {
+    let list = json!([
+        {"id": "extra", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "extra_body": {"tools": 1}},
+        {"id": "thinking", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "thinking_levels": ["low"], "thinking_default": "high"},
+        {"id": "multi", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0,
+         "extra_body": {"tools": 1}},
+        {"id": "ok", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000}
+    ]);
+    let mut models: Vec<ModelData> = serde_json::from_value(list).unwrap();
+    let notices = leave_out_invalid("acme", "acme", &mut models);
+
+    assert_eq!(
+        models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["ok"]
+    );
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Registry"
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    let message = &notices[0].message;
+    assert!(message.contains("3 invalid models"), "{message}");
+    for expected in [
+        "acme/extra",
+        "`tools`",
+        "acme/thinking",
+        "thinking_default",
+        "acme/multi",
+        "context_window",
+        "has no `context_window`",
+    ] {
+        assert!(
+            message.contains(expected),
+            "missing {expected:?}: {message}"
+        );
+    }
+}
+
+#[test]
+fn repeated_set_models_suppresses_the_counted_invalid_notice() {
+    let mut providers = Providers::default();
+    let invalid: Vec<ModelData> = serde_json::from_value(json!([
+        {"id": "bad-a", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0},
+        {"id": "bad-b", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0}
+    ]))
+    .unwrap();
+
+    let first = providers.set_models("acme", invalid.clone());
+    let second = providers.set_models("acme", invalid);
+
+    assert_eq!(first.len(), 1, "{first:?}"); // `docs/errors.md`, "Registry"
+    assert_eq!(first[0].code, ErrorCode::ModelInvalid);
+    assert!(
+        first[0].message.contains("2 invalid models"),
+        "{}",
+        first[0].message
+    );
+    assert!(
+        first[0].message.contains("acme/bad-a"),
+        "{}",
+        first[0].message
+    );
+    assert!(
+        first[0].message.contains("acme/bad-b"),
+        "{}",
+        first[0].message
+    );
+    assert!(second.is_empty(), "{second:?}");
+}
+
+#[test]
 fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     let list = json!([
         {"id": "bad", "protocol": "anthropic-messages",
@@ -2327,9 +2417,11 @@ fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
-    assert_eq!(
-        notices[0].message,
-        "The model `acme/bad` names `tools` in its `extra_body`, a field Fiber builds itself."
+    let message = &notices[0].message;
+    assert!(message.contains("1 invalid model"), "{message}");
+    assert!(
+        message.contains("acme/bad") && message.contains("`tools`"),
+        "{message}"
     );
 }
 
@@ -2644,10 +2736,9 @@ fn add_lua_leaves_out_an_invalid_model_with_a_notice() {
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme-ext"));
-    assert_eq!(
-        notices[0].message,
-        "The model `acme/bad` names `tools` in its `extra_body`, a field Fiber builds itself."
-    );
+    assert!(notices[0].message.contains("1 invalid model"));
+    assert!(notices[0].message.contains("acme/bad"));
+    assert!(notices[0].message.contains("`tools`"));
 }
 
 #[test]
@@ -3600,11 +3691,13 @@ fn leave_out_invalid_drops_a_model_whose_default_is_not_among_its_levels() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
-    assert!(
-        notices[0].message.contains("acme/bad") && notices[0].message.contains("thinking_default"),
-        "{}",
-        notices[0].message
-    );
+    for expected in ["acme/bad", "thinking_default"] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
+    }
 }
 
 #[test]
@@ -3623,15 +3716,14 @@ fn leave_out_invalid_drops_a_model_that_declares_no_context_window() {
         models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
         ["ok"]
     );
-    assert_eq!(notices.len(), 2);
-    for (notice, id) in notices.iter().zip(["bare", "zero"]) {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in ["acme/bare", "acme/zero", "context_window"] {
         assert!(
-            notice.message.contains(&format!("acme/{id}"))
-                && notice.message.contains("context_window"),
+            notices[0].message.contains(expected),
             "{}",
-            notice.message
+            notices[0].message
         );
     }
 }

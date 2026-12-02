@@ -20,13 +20,13 @@ pub(crate) struct Counts {
     pub(crate) state: char,
 }
 
-/// The number at the start of `name`'s value in a status text. A missing
+/// The number at the start of `name`'s value in kernel text. A missing
 /// field is an error, never 0: a zero would pass an exact budget.
-fn field(status: &str, name: &str) -> Result<u64, String> {
-    let line = status
+fn field(text: &str, name: &str) -> Result<u64, String> {
+    let line = text
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
-        .ok_or_else(|| format!("the status has no {name} field"))?;
+        .ok_or_else(|| format!("the text has no {name} field"))?;
     let number = line.split_whitespace().next().unwrap_or_default();
     number
         .parse()
@@ -43,6 +43,11 @@ pub(crate) fn vm_hwm_kib(status: &str) -> Result<u64, String> {
 /// zero would invent a diagnostic.
 pub(crate) fn rss_split_kib(status: &str) -> Result<(u64, u64), String> {
     Ok((field(status, "RssAnon")?, field(status, "RssFile")?))
+}
+
+/// `Private_Dirty`, the private dirty pages in `/proc/<pid>/smaps_rollup`, in KiB.
+pub(crate) fn private_dirty_kib(smaps_rollup: &str) -> Result<u64, String> {
+    field(smaps_rollup, "Private_Dirty")
 }
 
 /// The first character of the `State:` value, `S` in `S (sleeping)`. A
@@ -169,6 +174,15 @@ pub(crate) fn hub_connected(net_unix: &str, socket: &Path) -> bool {
 
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|err| format!("reading {}: {err}", path.display()))
+}
+
+/// `pid`'s private dirty pages in KiB.
+pub(crate) fn process_private_dirty_kib(pid: u32) -> Result<u64, String> {
+    private_dirty_kib(&read(
+        &Path::new("/proc")
+            .join(pid.to_string())
+            .join("smaps_rollup"),
+    )?)
 }
 
 /// `pid`'s peak RSS in KiB.

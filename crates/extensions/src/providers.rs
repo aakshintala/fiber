@@ -37,6 +37,8 @@ pub struct ProviderDiscoveryNotice {
     pub notice: Notice,
     /// The model ID rejected by validation, independent of the message text.
     pub rejected_model_id: Option<String>,
+    /// The concise validation reason used by counted notices.
+    pub rejected_model_reason: Option<String>,
 }
 
 impl ProviderDiscoveryNotice {
@@ -44,6 +46,7 @@ impl ProviderDiscoveryNotice {
         Self {
             notice,
             rejected_model_id: None,
+            rejected_model_reason: None,
         }
     }
 }
@@ -181,18 +184,73 @@ pub fn leave_out_omitted(
 
 /// Removes every model that declares no `context_window`, whose `web_search`
 /// its protocol does not read or whose `extra_body` names a field Fiber
-/// builds, returning one
-/// `model_invalid` notice per reason, in model order. A model it keeps is
-/// unchanged.
+/// builds, returning one counted `model_invalid` notice listing each rejected
+/// model and reason. A model it keeps is unchanged.
 pub fn leave_out_invalid(
     provider: &str,
     extension: &str,
     models: &mut Vec<ModelData>,
 ) -> Vec<Notice> {
-    leave_out_invalid_detailed(provider, extension, models)
-        .into_iter()
-        .map(|discovery| discovery.notice)
-        .collect()
+    combine_model_invalid(
+        provider,
+        leave_out_invalid_detailed(provider, extension, models),
+    )
+}
+
+fn combine_model_invalid(provider: &str, notices: Vec<ProviderDiscoveryNotice>) -> Vec<Notice> {
+    let mut combined = Vec::new();
+    let mut invalid = Vec::new();
+    let mut ids = BTreeSet::new();
+    let mut invalid_extension = None;
+    let mut first_invalid = None;
+
+    for discovery in notices {
+        if discovery.notice.code != ErrorCode::ModelInvalid {
+            combined.push(discovery.notice);
+            continue;
+        }
+        first_invalid.get_or_insert(combined.len());
+        if let Some(id) = discovery.rejected_model_id.as_ref()
+            && ids.insert(id.clone())
+        {
+            invalid.push((id.clone(), Vec::new()));
+        }
+        let id = discovery.rejected_model_id.as_deref().unwrap_or("");
+        if let Some((_, reasons)) = invalid.iter_mut().find(|(known, _)| known == id) {
+            reasons.push(
+                discovery
+                    .rejected_model_reason
+                    .unwrap_or(discovery.notice.message),
+            );
+        }
+        if invalid_extension.is_none() {
+            invalid_extension = discovery.notice.extension;
+        }
+    }
+
+    if !invalid.is_empty() {
+        let items = invalid
+            .iter()
+            .flat_map(|(id, reasons)| {
+                reasons
+                    .iter()
+                    .map(move |reason| format!("`{provider}/{id}` {reason}"))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let noun = if invalid.len() == 1 {
+            "model"
+        } else {
+            "models"
+        };
+        let notice = Notice {
+            code: ErrorCode::ModelInvalid,
+            message: format!("{} invalid {noun}: {items}", invalid.len()),
+            extension: invalid_extension,
+        };
+        combined.insert(first_invalid.unwrap_or(combined.len()), notice);
+    }
+    combined
 }
 
 fn leave_out_invalid_detailed(
@@ -204,23 +262,30 @@ fn leave_out_invalid_detailed(
     let mut kept = Vec::new();
     for model in models.drain(..) {
         let model_id = model.id.clone();
-        let rejection = |message| ProviderDiscoveryNotice {
+        // debt: single-string-per-rule unification, any wording change to a reason.
+        let rejection = |message, reason| ProviderDiscoveryNotice {
             notice: Notice {
                 code: ErrorCode::ModelInvalid,
                 message,
                 extension: Some(extension.to_owned()),
             },
             rejected_model_id: Some(model_id.clone()),
+            rejected_model_reason: Some(reason),
         };
         let mut invalid = false;
         if let Some(kind) = model.web_search.as_deref()
             && !model.protocol.reads_web_search(kind)
         {
-            notices.push(rejection(format!(
-                "The model `{provider}/{}` names `{kind}` as its `web_search` type, \
+            notices.push(rejection(
+                format!(
+                    "The model `{provider}/{}` names `{kind}` as its `web_search` type, \
                  which its protocol does not read.",
-                model.id
-            )));
+                    model.id
+                ),
+                format!(
+                    "names `{kind}` as its `web_search` type, which its protocol does not read."
+                ),
+            ));
             invalid = true;
         }
         let reserved: Vec<&str> = model
@@ -246,7 +311,10 @@ fn leave_out_invalid_detailed(
                  {noun} Fiber builds itself.",
                 model.id
             );
-            notices.push(rejection(message));
+            notices.push(rejection(
+                message,
+                format!("names {fields} in its `extra_body`, {noun} Fiber builds itself."),
+            ));
             invalid = true;
         }
         if let Some(default) = model.thinking_default
@@ -256,14 +324,17 @@ fn leave_out_invalid_detailed(
                 "The model `{provider}/{}` names `{default}` as its `thinking_default`, \
                  which is not among its `thinking_levels`.",
                 model.id
-            )));
+            ), format!("names `{default}` as its `thinking_default`, which is not among its `thinking_levels`.")));
             invalid = true;
         }
         if model.context_window.is_none_or(|window| window == 0) {
-            notices.push(rejection(format!(
-                "The model `{provider}/{}` declares no `context_window`.",
-                model.id
-            )));
+            notices.push(rejection(
+                format!(
+                    "The model `{provider}/{}` declares no `context_window`.",
+                    model.id
+                ),
+                "has no `context_window`.".to_owned(),
+            ));
             invalid = true;
         }
         if !invalid {
@@ -747,7 +818,7 @@ impl Providers {
                         .or(metadata.as_ref()),
                     prepared.as_ref().map(|prepared| &prepared.rows),
                 );
-                let admitted = providers.admit(&data.name, &manifest.name, &mut data.models);
+                let admitted = providers.admit(&data.name, &manifest.name, &mut data.models, None);
                 providers.record_notices(&data.name, &admitted);
                 notices.extend(admitted);
                 // One extension's addenda are read into a local buffer
@@ -839,11 +910,17 @@ impl Providers {
     /// A missing entry admits no model. Every extension-supplied model
     /// list passes through here before entering the registry; only the
     /// built-in scripted provider's model does not.
-    fn admit(&self, provider: &str, extension: &str, models: &mut Vec<ModelData>) -> Vec<Notice> {
-        self.admit_detailed(provider, extension, models, None)
-            .into_iter()
-            .map(|discovery| discovery.notice)
-            .collect()
+    fn admit(
+        &self,
+        provider: &str,
+        extension: &str,
+        models: &mut Vec<ModelData>,
+        catalog: Option<(&Path, PathBuf, bool)>,
+    ) -> Vec<Notice> {
+        combine_model_invalid(
+            provider,
+            self.admit_detailed(provider, extension, models, catalog),
+        )
     }
 
     fn admit_detailed(
@@ -1023,10 +1100,10 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<Notice> {
-        self.add_lua_detailed(extension, provider, config, run, env)
-            .into_iter()
-            .map(|discovery| discovery.notice)
-            .collect()
+        combine_model_invalid(
+            provider.name(),
+            self.add_lua_detailed(extension, provider, config, run, env),
+        )
     }
 
     /// Adds provider models as [`Providers::add_lua`], returning each notice
@@ -1137,7 +1214,23 @@ impl Providers {
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
         let admitted = self.admit_detailed(&name, extension, &mut models, catalog);
-        let notices = self.filter_recorded_detailed(&name, admitted);
+        let combined = combine_model_invalid(&name, admitted.clone());
+        let has_invalid = combined
+            .iter()
+            .any(|notice| notice.code == ErrorCode::ModelInvalid);
+        let combined_notices = self.filter_recorded(&name, combined);
+        // debt: single-suppression-result unification, any change to either suppression path.
+        let suppress_invalid = has_invalid
+            && !combined_notices
+                .iter()
+                .any(|notice| notice.code == ErrorCode::ModelInvalid);
+        let notices = self
+            .filter_recorded_detailed(&name, admitted)
+            .into_iter()
+            .filter(|discovery| {
+                !suppress_invalid || discovery.notice.code != ErrorCode::ModelInvalid
+            })
+            .collect::<Vec<_>>();
         // The addenda resolve against the Lua extension's package
         // directory, replacing the data file's with the final models.
         let addenda = match read_addenda(provider.dir(), &models) {
@@ -1150,11 +1243,7 @@ impl Providers {
                 })];
             }
         };
-        let recorded: Vec<Notice> = notices
-            .iter()
-            .map(|discovery| discovery.notice.clone())
-            .collect();
-        self.record_notices(&name, &recorded);
+        self.record_notices(&name, &combined_notices);
         match self.by_name.get_mut(&name) {
             Some(data) => {
                 data.models = models;
@@ -1450,7 +1539,7 @@ impl Providers {
             .find(|(_, entries)| entries.contains_key(name))
             .map(|(extension, _)| extension.clone())?;
         let mut models = models;
-        let admitted = self.admit(name, &owner, &mut models);
+        let admitted = self.admit(name, &owner, &mut models, None);
         let notices = self.suppress_recorded(name, admitted);
         let mut data = self.data(name);
         data.models = models;
@@ -1569,7 +1658,7 @@ impl Providers {
             notices.extend(declared::leave_out_unlisted(name, name, &[], &mut models));
             return self.suppress_recorded(name, notices);
         };
-        let admitted = self.admit(name, &owner, &mut models);
+        let admitted = self.admit(name, &owner, &mut models, None);
         let notices = self.suppress_recorded(name, admitted);
         match self.by_name.get_mut(name) {
             Some(data) => data.models = models,
