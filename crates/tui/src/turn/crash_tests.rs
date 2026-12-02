@@ -736,10 +736,10 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  ◆ kept work                                                   Esc returns",
+            "  Job  /jobs                                                         Esc returns",
             " main › ▸ kept work",
-            " ◆ kept work",
-            " job j_keep · completed",
+            " job j_keep",
+            " completed",
             "",
             " Output since this terminal attached · /tmp/out",
             "",
@@ -773,10 +773,10 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  ◆ slow work                                                   Esc returns",
+            "  Job  /jobs                                                         Esc returns",
             " main › ▸ slow work",
-            " ◆ slow work",
-            " job j_slow · failed",
+            " job j_slow",
+            " failed",
             "",
             " Output since this terminal attached · /tmp/out",
             "",
