@@ -996,8 +996,6 @@ docs/model-routing.md:931-932	fiber-5256	plan	2026-12-02T08:56:51Z	roundhouse-70
 crates/worktree/src/project_tests.rs:297-297	fiber-5307	plan	2026-12-02T09:03:27Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5307-submodule-macos-symlink	
 providers/muse/providers/muse.lua	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
 crates/extensions/tests/models.rs	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
-crates/jobs/src/delegate/run.rs	fiber-5145	grant	2026-12-02T09:06:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
-crates/loop/src/resume.rs	fiber-5145	grant	2026-12-02T09:06:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
 crates/cli/src/import.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 crates/doors/src/client.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 crates/doors/src/client_tests.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
@@ -1059,3 +1057,15 @@ crates/extensions/tests/models.rs:765-766	fiber-5170	plan	2026-12-02T09:09:11Z	r
 crates/extensions/tests/models.rs:767-767	fiber-5170	plan	2026-12-02T09:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5170-models-dev-offpath-2	
 crates/extensions/tests/models.rs:770-771	fiber-5170	plan	2026-12-02T09:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5170-models-dev-offpath-2	
 crates/extensions/tests/models.rs:4624-4625	fiber-5170	plan	2026-12-02T09:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5170-models-dev-offpath-2	
+crates/jobs/src/delegate/run.rs:560-561	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/jobs/src/delegate/run.rs:629-648	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/jobs/src/delegate/run.rs:911-931	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:605-606	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:616-616	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:619-622	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:650-650	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:653-656	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:736-736	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:740-744	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:766-766	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs:769-772	fiber-5145	plan	2026-12-02T09:18:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
