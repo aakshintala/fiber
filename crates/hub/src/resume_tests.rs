@@ -966,8 +966,8 @@ fn bind_timeout_refusal_reaches_requester() {
 
     let refusal = client.next("the bind-timeout refusal for the subscribe");
     assert_bind_refusal(&refusal, command_id);
-    // Exactly one response is required (`docs/invocation.md:380`); the
-    // count assertion cites its contract (`docs/testing.md:117-119`).
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
     client.assert_no_more("the bind-timeout subscribe");
 }
 
@@ -1011,11 +1011,11 @@ fn queued_resume_gets_its_own_bind_timeout_refusal() {
 
     let second_refusal = second.next("the queued request's bind-timeout refusal");
     assert_bind_refusal(&second_refusal, second_id);
-    // Exactly one response is required (`docs/invocation.md:380`); the
-    // count assertion cites its contract (`docs/testing.md:117-119`).
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
     first.assert_no_more("the first bind-timeout subscribe");
-    // Exactly one response is required (`docs/invocation.md:380`); the
-    // count assertion cites its contract (`docs/testing.md:117-119`).
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
     second.assert_no_more("the queued bind-timeout subscribe");
 }
 
