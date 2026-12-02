@@ -88,6 +88,10 @@ def driver_steps(kind, count, workspace):
         calls = [scripted_tool('shell', {
             'command': 'sleep 90', 'run_in_background': True,
         }) for _ in range(count)]
+        if count > 10:
+            # Keep each scripted response within the harness's ten-call batch limit.
+            return [{'tool_calls': calls[:10]}, {'tool_calls': calls[10:]},
+                    {'text': ['measuring', 'done'], 'every_ms': FINAL_WAIT_MS}]
     return [
         {'tool_calls': calls},
         {'text': ['measuring', 'done'], 'every_ms': FINAL_WAIT_MS},
@@ -276,6 +280,8 @@ def self_test():
     assert len(driver_steps('delegates', 10, Path('/tmp'))[0]['tool_calls']) == 10
     assert len(driver_steps('delegates', 20, Path('/tmp'))[0]['tool_calls']) == 10
     assert len(driver_steps('background', 5, Path('/tmp'))[0]['tool_calls']) == 5
+    background_batches = driver_steps('background', 20, Path('/tmp'))
+    assert [len(step['tool_calls']) for step in background_batches[:2]] == [10, 10]
     assert len(driver_steps('nested', 3, Path('/tmp'))[0]['tool_calls']) == 3
     assert procfs_snapshot('/definitely/not/a/fiber/home') == []
     print('self-test: fixture generation and procfs discovery passed')
