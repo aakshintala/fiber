@@ -227,7 +227,7 @@ impl Fixture {
         DelegateSpawn {
             resolve: resolve(),
             wiring: crate::DelegateWiring {
-                host: crate::delegate::test_rig::test_host(
+                host: crate::delegate::tests::test_rig::test_host(
                     Arc::new(std::sync::Mutex::new(Vec::new())),
                     Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 ),

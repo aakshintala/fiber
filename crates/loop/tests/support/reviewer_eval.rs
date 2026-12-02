@@ -877,6 +877,9 @@ pub(crate) struct SampleOpts {
     /// `--reviewer-denies DIR`, repeatable: session dirs whose reviewer
     /// denies emit unlabelled lines.
     pub reviewer_denies: Vec<String>,
+    /// `--allow-workspace PATH`, repeatable: one extra workspace per run
+    /// a `--reviewer-denies` session may live under, local evals only.
+    pub allow_workspace: Vec<String>,
     /// `--scan FILE`: the final-set scan over the committed file.
     pub scan: Option<String>,
 }
@@ -948,6 +951,9 @@ pub(crate) fn parse_sample_flags(args: &[String]) -> Result<(SampleOpts, Vec<Str
         } else if arg == "--reviewer-denies" {
             opts.reviewer_denies
                 .push(flag_value(args, &mut at, "--reviewer-denies")?);
+        } else if arg == "--allow-workspace" {
+            opts.allow_workspace
+                .push(flag_value(args, &mut at, "--allow-workspace")?);
         } else if arg == "--scan" {
             opts.scan = Some(flag_value(args, &mut at, "--scan")?);
         } else {

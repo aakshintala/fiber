@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use fakes::{ProviderServer, Response, fingerprint};
 use serde_json::{Value, json};
@@ -2175,6 +2176,78 @@ fn resume_with_a_credential_after_the_recorded_key_was_deleted() {
     assert_eq!(changed[0]["payload"]["after"]["credential"], "work");
     assert_config_unchanged(&setup, &before_resume);
     quit_live(run);
+}
+
+fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> String {
+    provider(setup, server);
+    let asked = ask(setup, &["ask", "say hi"]);
+    assert_eq!(asked.status.code(), Some(0));
+    let id = only_session(setup);
+    let events = events_bytes(setup, &id);
+    assert!(
+        kinds_of_bytes(&events).contains(&"fiber_exited".to_owned()),
+        "the seeded session exited before the socket refusal"
+    );
+    assert_eq!(
+        ask(setup, &["stop"]).status.code(),
+        Some(0),
+        "stop the seeding hub before placing the socket-path directory"
+    );
+    let socket = setup.home().join("run").join(&id);
+    fs::create_dir_all(&socket).unwrap();
+    assert!(socket.is_dir(), "the session socket path is a directory");
+    id
+}
+
+// RULING-5175-8: helper extraction reached 27 grid reads, over the ratchet
+// maximum of 24, so keep this predicate duplicated rather than add the helper.
+#[test]
+fn resume_refusal_is_shown_on_screen() {
+    // No product change is needed for this Bind::Exited refusal shape: it
+    // already renders. The red-before-fix bind-timeout route is #5235; the
+    // deleted-workspace selector failure is #5228.
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume", &id], &[]);
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
+    });
+    quit_clean(run);
+}
+
+#[test]
+fn home_row_resume_refusal_is_shown_on_screen() {
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
+    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    run.wait_screen("the seeded session row", |grid| {
+        grid.contents.contains("say hi")
+    });
+    run.write(b"\r");
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
+    });
+    quit_clean(run);
 }
 
 #[test]
