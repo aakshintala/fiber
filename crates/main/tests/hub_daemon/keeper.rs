@@ -862,8 +862,115 @@ fn a_crash_leaves_the_job_to_the_keeper_and_the_resume_delivers_it() {
 }
 
 #[test]
+fn a_resume_with_an_empty_handover_starts_without_restoring() {
+    let mut setup = configured();
+    setup.deadline = Deadline::after(Duration::from_secs(20));
+    let hold = setup.workspace().join("hold-session.fifo");
+    fakes::fifo(&hold);
+
+    let seed = run(&setup, &["ask", "seed"]);
+    assert!(
+        seed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+    let seeded = complete_lines(&String::from_utf8(seed.stdout).unwrap());
+    let id = seeded[0]["session_id"].as_str().unwrap().to_owned();
+    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_watchdog = Watchdog::matching(&keeper_pattern);
+
+    // Both calls stay in the foreground and write nothing: a write would
+    // send the call to the reviewer, and there is no reviewer here. The
+    // first call starts the keeper; the second blocks on the fifo and
+    // keeps the session alive for the crash. Neither starts a job.
+    let first = "echo foreground-started";
+    let held = format!("cat {}", hold.display());
+    script(
+        &setup,
+        "empty-handover.json",
+        json!([
+            {"tool_calls":[{"name":"shell","arguments":{"command":first}}]},
+            {"tool_calls":[{"name":"shell","arguments":{"command":held}}]}
+        ]),
+    );
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n{}\n",
+            json!({"decision":"allow","tool":"shell","prefix":first}),
+            json!({"decision":"allow","tool":"shell","prefix":held})
+        ),
+    )
+    .unwrap();
+
+    let mut ask = setup.fiber(&[
+        "ask",
+        "--resume",
+        &id,
+        "--model",
+        "scripted/empty-handover.json",
+        "start the foreground commands",
+    ]);
+    ask.current_dir(setup.workspace());
+    let (mut child, session_watchdog) = spawn_watched(&mut ask);
+    let group = child.id();
+    let guard = KillGroup(group);
+    let lines = stdout(&mut child);
+    event(&lines, "fiber_started", setup.deadline);
+    event(&lines, "tool_call_started", setup.deadline);
+    // The held call has started: its `tool_call_started` fires before it
+    // blocks on the fifo, so the crash lands while it is still running.
+    event(&lines, "tool_call_started", setup.deadline);
+    let before_crash = log_lines(&setup, &id);
+    assert!(
+        !before_crash
+            .iter()
+            .any(|line| line["kind"] == "job_started"),
+        "the fixture starts only foreground calls before the crash: {before_crash:?}"
+    );
+
+    fakes::kill_group(group, "KILL").unwrap();
+    assert!(!reap(child, setup.deadline).success());
+    assert!(fakes::group_empties(group, setup.deadline.start_wait()));
+    std::mem::forget(guard);
+    session_watchdog.stand_down(setup.deadline.cleanup_phase());
+    // With no jobs the keeper stops the held call and exits without
+    // binding: nothing hands over, so the resume opens the log directly.
+    assert!(
+        fakes::matching_exits(&keeper_pattern, setup.deadline.start_wait()),
+        "the keeper exits with nothing to hold"
+    );
+
+    let serving = serve_resume(&setup, &id, &["--model", "scripted/s.json"]);
+    serving.send(
+        r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"resume without a job"}]}}"#,
+    );
+    let prompt = serving.until("the resumed prompt to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(
+        prompt.iter().any(|line| line["kind"] == "turn_completed"),
+        "the resumed prompt completes"
+    );
+    let after_resume = log_lines(&setup, &id);
+    assert!(
+        !after_resume
+            .iter()
+            .any(|line| line["kind"] == "job_started"),
+        "the empty handover restores no job: {after_resume:?}"
+    );
+    serving.close();
+    assert!(fakes::matching_exits(
+        &keeper_pattern,
+        setup.deadline.start_wait()
+    ));
+    keeper_watchdog.stand_down(setup.deadline.cleanup_phase());
+}
+
+#[test]
 fn a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending() {
-    let fixture = bound_fixture();
+    let mut fixture = bound_fixture();
+    fixture.setup.deadline = Deadline::after(Duration::from_secs(20));
     let crashed = crash(&fixture, None);
     let setup = &fixture.setup;
     let id = fixture.id.as_str();
