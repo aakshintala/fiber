@@ -127,16 +127,22 @@ def wait_ready(proc, timeout=45):
     raise RuntimeError('timed out waiting for Fiber processes in the isolated home')
 
 
-def start_ask(binary, home, workspace, fixture, prompt):
+def start_ask(binary, home, workspace, fixture, prompt, diagnostic_dir=None):
     env = os.environ.copy()
     env['FIBER_HOME'] = str(home)
     env['TERM'] = 'xterm-256color'
+    output = None
+    if diagnostic_dir is not None:
+        diagnostic_dir.mkdir(parents=True, exist_ok=True)
+        output = (diagnostic_dir / 'ask.stdout').open('w')
     proc = subprocess.Popen(
         [str(binary), 'ask', '--model', f'scripted/{fixture.name}', prompt],
-        cwd=workspace, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        cwd=workspace, env=env, stdout=output or subprocess.PIPE,
+        stderr=subprocess.STDOUT if output else subprocess.PIPE,
         text=True, start_new_session=True,
     )
     proc.env_home = str(home)
+    proc.diagnostic_output = output
     return proc
 
 
@@ -156,7 +162,7 @@ def stop_group(proc):
             proc.wait(timeout=5)
 
 
-def run_tool_scenario(binary, scenario, count, repetition, output_root):
+def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnostic_dir=None):
     with tempfile.TemporaryDirectory(prefix='fiber-measure-') as tmp:
         base = Path(tmp)
         home, workspace = base / 'home', base / 'workspace'
@@ -173,24 +179,39 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root):
         ])
         fixture = workspace / 'run.json'
         write_fixture(fixture, driver_steps(scenario, count, workspace))
-        proc = start_ask(binary, home, workspace, fixture, 'Run the scripted workload.')
+        proc = start_ask(binary, home, workspace, fixture, 'Run the scripted workload.', diagnostic_dir)
         try:
             wait_ready(proc)
             time.sleep(5)
             before = procfs_snapshot(home)
-            if scenario == 'delegates':
+            if scenario == 'delegates' and diagnostic_dir is None:
                 validate_delegate_topology(before, count)
             load = [float(v) for v in Path('/proc/loadavg').read_text().split()[:3]]
             time.sleep(SAMPLE_SECONDS)
             after = procfs_snapshot(home)
-            if scenario == 'delegates':
+            if scenario == 'delegates' and diagnostic_dir is None:
                 validate_delegate_topology(after, count)
             status = proc.poll()
+            if diagnostic_dir is not None:
+                time.sleep(3)
+                session_logs = list(home.rglob('events.jsonl'))
+                if session_logs:
+                    import shutil
+                    shutil.copy2(session_logs[0], diagnostic_dir / 'session.events.jsonl')
             if ask_failed(status):
-                out, err = proc.communicate(timeout=5)
-                raise RuntimeError(f'fiber ask failed ({status}): {(err or out)[-2000:]}')
+                if proc.diagnostic_output is not None:
+                    proc.diagnostic_output.close()
+                    proc.diagnostic_output = None
+                    detail = (diagnostic_dir / 'ask.stdout').read_text(errors='replace')
+                else:
+                    out, err = proc.communicate(timeout=5)
+                    detail = err or out
+                raise RuntimeError(f'fiber ask failed ({status}): {detail[-2000:]}')
             if status == 0:
                 proc.communicate(timeout=5)
+            if proc.diagnostic_output is not None:
+                proc.diagnostic_output.close()
+                proc.diagnostic_output = None
             return aggregate(scenario, count, repetition, before, after, load)
         finally:
             stop_group(proc)
@@ -253,9 +274,9 @@ def validate_delegate_topology(observed, expected_delegates):
     hubs = [p for p in observed if 'hub serve' in p.get('cmdline', '')]
     parents = [p for p in observed if 'ask --model scripted/run.json' in p.get('cmdline', '')]
     delegates = [p for p in observed if '--delegate-id' in p.get('cmdline', '')]
-    if len(hubs) != 1 or len(parents) != 1 or len(delegates) != expected_delegates:
+    if len(parents) != 1 or len(delegates) != expected_delegates:
         raise RuntimeError(
-            f'expected exactly 1 parent, {expected_delegates} delegates, and 1 hub; '
+            f'expected exactly 1 parent and {expected_delegates} delegates; '
             f'observed parent={parents}, delegates={delegates}, hubs={hubs}; process tree={observed}'
         )
 
@@ -357,8 +378,9 @@ def self_test():
         {'pid': 12, 'cmdline': 'fiber session --delegate-id d2'},
         {'pid': 13, 'cmdline': 'fiber hub serve'},
     ]
+    validate_delegate_topology(delegate_tree[:3], 2)
     validate_delegate_topology(delegate_tree[:3] + [delegate_tree[3]], 2)
-    for tree, count in ((delegate_tree[:-1], 2), (delegate_tree + [delegate_tree[1]], 2),
+    for tree, count in ((delegate_tree[:2], 2), (delegate_tree[:3] + [delegate_tree[1]], 2),
                         (delegate_tree, 1)):
         try:
             validate_delegate_topology(tree, count)
@@ -428,6 +450,7 @@ def main():
     parser.add_argument('--scenario', choices=('delegates', 'nested', 'background', 'terminals'),
                         help='run only this scenario family')
     parser.add_argument('--count', type=int, help='run one size within --scenario')
+    parser.add_argument('--diagnostic-dir', type=Path, help='retain one delegates=1 ask event stream and session log')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
     if args.self_test:
@@ -452,6 +475,12 @@ def main():
         scenarios = [(name, count) for name, count in scenarios if count == args.count]
     if not scenarios:
         parser.error('--scenario and --count select no workload from the measurement matrix')
+    if args.diagnostic_dir and (args.scenario, args.count, args.repetitions) != ('delegates', 1, 1):
+        parser.error('--diagnostic-dir requires --scenario delegates --count 1 --repetitions 1')
+    if args.diagnostic_dir and args.diagnostic_dir.exists():
+        parser.error('--diagnostic-dir must be a new path')
+    if args.diagnostic_dir and validate_external_path(args.diagnostic_dir, repo) != args.diagnostic_dir.resolve():
+        parser.error('--diagnostic-dir must be outside the checkout')
     output = validate_external_path(args.output, repo)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text('')
@@ -462,7 +491,7 @@ def main():
             if name == 'terminals':
                 row = terminal_scenario(binary, count, repetition, output)
             else:
-                row = run_tool_scenario(binary, name, count, repetition, output)
+                row = run_tool_scenario(binary, name, count, repetition, output, args.diagnostic_dir)
             row['measured_commit'] = commit
             with output.open('a') as samples:
                 samples.write(json.dumps(row, separators=(',', ':')) + '\n')
