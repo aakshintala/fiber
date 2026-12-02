@@ -334,6 +334,21 @@ fn a_session_that_exits_first_rejects_with_its_fiber_exited() {
     assert!(log.contains("cause=child_no_model."), "{log}");
 }
 
+#[test]
+fn a_start_that_exits_without_a_report_logs_ack_cause() {
+    const DETAIL: &str = "private starter detail";
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let outcome = started(hub, temp.workspace(), None, false, None);
+    let Outcome::Rejected(refused) = outcome else {
+        panic!("the start without an exit report is rejected");
+    };
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(DETAIL), "no starter detail in the log: {log}");
+}
+
 /// A start that times out kills its starter: the stop arriving just
 /// after the timeout must find the child already dead, so it can never
 /// bind after the stop's scans and escape shutdown.

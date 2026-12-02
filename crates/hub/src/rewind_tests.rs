@@ -602,6 +602,24 @@ fn a_start_that_exits_io_failed_is_refused_with_the_fixed_sentence() {
 }
 
 #[test]
+fn a_rewind_that_exits_without_a_report_logs_ack_cause() {
+    const DETAIL: &str = "private starter detail";
+    let temp = Temp::new();
+    let workspace = temp.workspace();
+    let from = id(1);
+    let next = id(2);
+    write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
+    let _held = hold_old_lock(&temp, &from);
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let refused = reach(&hub, &SessionId(from), &SessionId(next)).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    assert_eq!(refused.message, "The new session could not start.");
+    let log = temp.hub_log();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(DETAIL), "no starter detail in the log: {log}");
+}
+
+#[test]
 fn a_start_that_never_binds_is_refused_io_failed() {
     let temp = Temp::new();
     let workspace = temp.workspace();
