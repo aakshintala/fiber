@@ -646,3 +646,6 @@ crates/main/src/keeper.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-p
 crates/main/src/keeper_child_tests.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 crates/fakes-contract/src/command_host.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 crates/jobs/tests/delegate_early_failure.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+crates/hub/src/connection_tests.rs	fiber-5168	grant	2026-12-02T13:44:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
+crates/hub/src/rewind.rs	fiber-5168	grant	2026-12-02T13:44:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
+crates/hub/src/rewind_tests.rs	fiber-5168	grant	2026-12-02T13:44:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
