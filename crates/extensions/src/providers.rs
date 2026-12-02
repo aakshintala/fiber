@@ -1036,7 +1036,22 @@ impl Providers {
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
         let admitted = self.admit_detailed(&name, extension, &mut models, catalog);
-        let notices = self.filter_recorded_detailed(&name, admitted);
+        let combined = combine_model_invalid(&name, admitted.clone());
+        let has_invalid = combined
+            .iter()
+            .any(|notice| notice.code == ErrorCode::ModelInvalid);
+        let combined_notices = self.filter_recorded(&name, combined);
+        let suppress_invalid = has_invalid
+            && !combined_notices
+                .iter()
+                .any(|notice| notice.code == ErrorCode::ModelInvalid);
+        let notices = self
+            .filter_recorded_detailed(&name, admitted)
+            .into_iter()
+            .filter(|discovery| {
+                !suppress_invalid || discovery.notice.code != ErrorCode::ModelInvalid
+            })
+            .collect::<Vec<_>>();
         // The addenda resolve against the Lua extension's package
         // directory, replacing the data file's with the final models.
         let addenda = match read_addenda(provider.dir(), &models) {
@@ -1049,11 +1064,7 @@ impl Providers {
                 })];
             }
         };
-        let recorded: Vec<Notice> = notices
-            .iter()
-            .map(|discovery| discovery.notice.clone())
-            .collect();
-        self.record_notices(&name, &recorded);
+        self.record_notices(&name, &combined_notices);
         match self.by_name.get_mut(&name) {
             Some(data) => {
                 data.models = models;
