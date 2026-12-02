@@ -1923,7 +1923,9 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   the turn a rewind's summary ran in. A turn started by finished-job news reads
   `before: N jobs finished`; a shell command, compaction or other promptless
   input reads `before: shell command`, `before: compaction` or
-  `before: other input`. Repeated identical prompts stay separate and gain
+  `before: other input`. A driver message with no text (for example, an
+  image-only message) reads `before: message`; a rewind input reads
+  `before: rewind`. Repeated identical prompts stay separate and gain
   stable oldest-first numbers, such as `(1)` and `(2)`. The chosen turn opens
   into every step boundary: after the person's message and after each step,
   with the step's summary. The default is the start of the latest turn that is

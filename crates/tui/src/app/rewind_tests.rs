@@ -1555,6 +1555,58 @@ fn clicking_a_boundary_sends_from_the_clicked_point() {
 }
 
 #[test]
+fn repeated_empty_prompt_turns_remain_unlabeled() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let empty_message = json!({"input": [{"type": "message", "source": "driver",
+        "content": [{"type": "text", "text": ""}]}]});
+    let held = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            empty_message.clone(),
+        ),
+        history_line(
+            SESSION,
+            "turn_completed",
+            2,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(SESSION, "turn_started", 3, Some("t_2"), None, empty_message),
+        history_line(
+            SESSION,
+            "turn_completed",
+            4,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    accept(&mut app, &lines[0]["id"], held);
+    let labels = rows(&app);
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|row| row.contains("before: message"))
+            .count(),
+        2
+    );
+    assert!(
+        labels
+            .iter()
+            .all(|row| !row.contains("(1)") && !row.contains("(2)")),
+        "{labels:?}"
+    );
+}
+
+#[test]
 fn promptless_job_turn_and_repeated_prompts_have_distinct_labels() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
