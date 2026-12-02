@@ -177,8 +177,9 @@ impl Picker {
             answer
                 .credentials
                 .iter()
-                .map(|label| {
-                    let mut cells = vec![(label.clone(), None, Ink::Plain)];
+                .enumerate()
+                .map(|(at, label)| {
+                    let mut cells = vec![(label.clone(), Some(Spot::Row(at)), Ink::Plain)];
                     if Some(label) == answer.credential.as_ref() {
                         cells.push(("  ● current".to_owned(), None, Ink::Role(Role::Accent)));
                     }
