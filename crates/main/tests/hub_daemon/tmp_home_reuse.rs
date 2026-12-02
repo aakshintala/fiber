@@ -17,8 +17,9 @@ use crate::support::{
 
 #[test]
 fn a_hub_does_not_recreate_its_removed_home() {
-    // diag::append opens the log per write; after a failed append it recreates
-    // the logs directory, so a hub exiting after home removal can resurrect it.
+    // The hub's shutdown diagnostic runs when the last client disconnects.
+    // diag::append opens the log per write; after a failed open it recreates
+    // the logs directory, so an idle-exit write can resurrect this home.
     let outside = fakes::TempDir::new("fiber-hub-outside");
     let setup = Setup::new();
     let root = setup.root.path().to_path_buf();
