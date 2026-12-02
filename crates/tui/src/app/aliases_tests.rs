@@ -122,6 +122,9 @@ fn rename_names_the_session_as_name_does() {
 fn config_opens_the_configuration_keys_as_settings_does() {
     for command in ["/settings", "/config"] {
         let mut app = attached();
+        app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+            Vec::new(),
+        )));
         assert_eq!(run(&mut app, command), Effect::None, "{command}");
         let frame = app.config_view_screen().expect("the view is open");
         assert_eq!(frame.title, "Settings", "{command}");
