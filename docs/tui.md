@@ -1871,6 +1871,7 @@ and an expiry wakes the loop even with no input.
 | `connection_failed` | condition | The connection cause clears when the hub reconnects; the search-incomplete cause clears when the find bar closes or a rescan completes. A reconnect alone never clears the search text. |
 | `credential_failed` | event | Fades 10 s after it shows. |
 | `credential_missing` | event | Fades 10 s after it shows. |
+| `extension_abandoned` | event | Fades 10 s after it shows. |
 | `extension_failed` | event | Fades 10 s after it shows. |
 | `extension_incompatible` | event | Fades 10 s after it shows. |
 | `extension_shadowed` | event | Fades 10 s after it shows. |

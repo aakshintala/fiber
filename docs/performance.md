@@ -67,6 +67,7 @@ a 20-thousand-token one fit the same ceiling.
 | Terminal, idle | 20,088 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Session, busy or resumed | 46,720 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Keeper, one running job | 13,760 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
+| Keeper, one running job, private dirty | 2,568 KiB `Private_Dirty` | Linux x86_64 | measured | — | — | — | — | — |
 | `web_fetch` converting a 10 MiB HTML page, the download cap | within the busy session's 46,720 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Idle CPU, session and terminal | zero context switches in the idle window, on every thread | Linux x86_64 | exact | — | — | — | — | — |
 | Threads, idle headless session | 5, plus 2 per client, plus 1 per Lua extension in use | Linux x86_64 | exact | — | — | — | — | — |
@@ -102,10 +103,20 @@ query, so they can answer for a previously queued model switch. Label
 enumeration is on demand; no picker or additional reader thread runs in a
 headless session.
 
-The keeper ceiling is 13,760 KiB of peak RSS with one running job. The
-benchmark has never run on main, so the figure is the median of its five
-runs on the pull request that added it, 6,880 KiB, doubled per Basis below
+The keeper's 13,760 KiB peak-RSS ceiling was set to twice the five-run
+median of 6,880 KiB on the pull request that added the benchmark
 (run 42137584416, which failed elsewhere with its benchmark job green).
+
+The release-size change measured stripped x86_64 musl binaries from the
+base commit and this change with five runs each. Median keeper peak RSS fell
+from 7,200 KiB to 1,296 KiB; its anon/file diagnostics changed from
+1,000/12 KiB to 136/12 KiB. Median `Private_Dirty` was 1,312 KiB before and
+1,284 KiB after. The new 2,568 KiB private-dirty ceiling is twice the
+post-change median; it gates the same one-job keeper workload. The stripped
+binaries measured 27,659,272 bytes for `fiber` and 1,811,360 bytes for
+`fiber-keeper`. `fiber` keeps its separate 30 MiB cap; `fiber-keeper` is
+capped at 3,622,720 bytes, twice its measured size. `scripts/release-size`
+checks each executable against its own cap, not the combined pair.
 
 Basis says where a number came from:
 
@@ -137,8 +148,10 @@ Basis says where a number came from:
   benchmark replaces a "from components" or "picked" number with its measured
   one only where the measurement exceeds that number. Every other ceiling stays
   as it is, and a ceiling the measurement does not exceed keeps its basis. A
-  ceiling given as a formula stays picked. Attaching's first-frame ceiling
-  stays at the approved flat 50 ms for both own-log fixtures.
+  ceiling given as a formula stays picked. The keeper's private-dirty ceiling
+  is twice the post-change five-run median on the x86_64 musl release build.
+  Attaching's first-frame ceiling stays at the approved flat 50 ms for both
+  own-log fixtures.
 
 The class columns hold the timing gates per runner speed class, keyed by CPU
 model strings matched case-insensitively. A model's class is the slowest

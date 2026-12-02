@@ -89,6 +89,8 @@ codes! {
     DepthExceeded = "depth_exceeded",
     /// A command repeats the id of one the session already accepted.
     DuplicateCommand = "duplicate_command",
+    /// A session extension's Lua VM could not be stopped at its timeout.
+    ExtensionAbandoned = "extension_abandoned",
     /// An extension failed to start or missed its deadline.
     ExtensionFailed = "extension_failed",
     /// An extension needs a newer `fiber` or a different extension API version.

@@ -432,7 +432,7 @@ fn a_command_that_parks_after_its_caller_answered_ends_at_its_own_deadline() {
     // The clock is already at the deadline, so the parked entry fails at
     // its own deadline.
     match next("ext", &hub, &mut parked) {
-        Some(Work::Collect) => {}
+        Some(Work::Collect(_)) => {}
         _ => panic!("the parked command ends at its own deadline"),
     }
     assert!(

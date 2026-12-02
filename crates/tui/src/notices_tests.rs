@@ -579,7 +579,7 @@ fn overlay_entries_covers_the_cap_edges_and_the_emptied_list() {
 }
 
 /// Every event code the kind table names.
-const EVENTS: [ErrorCode; 29] = [
+const EVENTS: [ErrorCode; 30] = [
     ErrorCode::CacheRebuild,
     ErrorCode::Closing,
     ErrorCode::CommandConflict,
@@ -587,6 +587,7 @@ const EVENTS: [ErrorCode; 29] = [
     ErrorCode::ConfigKeyIgnored,
     ErrorCode::CredentialFailed,
     ErrorCode::CredentialMissing,
+    ErrorCode::ExtensionAbandoned,
     ErrorCode::ExtensionFailed,
     ErrorCode::ExtensionIncompatible,
     ErrorCode::ExtensionShadowed,

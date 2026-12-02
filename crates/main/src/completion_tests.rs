@@ -171,7 +171,6 @@ fn the_copy_has_the_parsers_visible_grammar_in_both_directions() {
             "grep",
             "find",
             "image",
-            "keeper",
             "session",
             "refresh-model-lists",
             "serve",
