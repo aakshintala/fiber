@@ -145,6 +145,8 @@ fn progress_a_malformed_subject_is_skipped() {
 
 /// The longest a wait in these tests lasts before it fails.
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+/// The bound for each held branch-reader wait.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A fold over a fake job registry and a fake branch.
 struct World {
@@ -2522,9 +2524,6 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
     use contract::shapes::{ContentPart, Origin, Sender};
     use contract::{CommandId, TurnId};
     use std::sync::mpsc;
-    use std::time::Duration;
-
-    const WAIT: Duration = Duration::from_secs(10);
 
     let root = fakes::TempDir::new("status-slow-git");
     let log = Arc::new(
@@ -2610,11 +2609,11 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
         let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
         append_start();
         append_completed();
-        let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses, WAIT);
+        let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses);
         match release_tx.send(()) {
             Ok(()) | Err(_) => {}
         }
-        let branch = wait_for_status(&mut seen, &mut statuses, WAIT, |status| {
+        let branch = wait_for_status(&mut seen, &mut statuses, |status| {
             status["git"]["branch"] == "at-start"
         });
         (held, streaming, idle, branch)
@@ -2622,11 +2621,11 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
         append_start();
         let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
         append_completed();
-        let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses, WAIT);
+        let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses);
         match release_tx.send(()) {
             Ok(()) | Err(_) => {}
         }
-        let branch = wait_for_status(&mut seen, &mut statuses, WAIT, |status| {
+        let branch = wait_for_status(&mut seen, &mut statuses, |status| {
             status["git"]["branch"] == "after-turn"
         });
         (held, streaming, idle, branch)
@@ -2641,10 +2640,9 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
 fn wait_for_status(
     seen: &mut log::Watcher,
     statuses: &mut Vec<Value>,
-    wait: std::time::Duration,
     matches: impl Fn(&Value) -> bool,
 ) -> bool {
-    let deadline = Deadline::after(wait);
+    let deadline = Deadline::after(WAIT);
     loop {
         match seen.recv_timeout(deadline.left()) {
             Some(Ok(Some(line))) if line.kind() == contract::events::EventKind::SessionStatus => {
@@ -2662,14 +2660,10 @@ fn wait_for_status(
 }
 
 /// Waits for both status states under one wall-clock deadline.
-fn wait_for_streaming_and_idle(
-    seen: &mut log::Watcher,
-    statuses: &mut Vec<Value>,
-    wait: std::time::Duration,
-) -> (bool, bool) {
+fn wait_for_streaming_and_idle(seen: &mut log::Watcher, statuses: &mut Vec<Value>) -> (bool, bool) {
     let mut streaming = false;
     let mut idle = false;
-    let deadline = Deadline::after(wait);
+    let deadline = Deadline::after(WAIT);
     while !(streaming && idle) {
         match seen.recv_timeout(deadline.left()) {
             Some(Ok(Some(line))) if line.kind() == contract::events::EventKind::SessionStatus => {
