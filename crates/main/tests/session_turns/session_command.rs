@@ -16,6 +16,7 @@ use crate::support;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
@@ -4570,4 +4571,58 @@ fn hooks_answers_registered_rows_and_reload_reports_the_new_snapshot() {
     drop(client);
     let (status, _out, stderr) = running.wait();
     assert!(status.success(), "stderr: {stderr}");
+}
+
+#[test]
+fn session_spawn_refuses_fiber_session_ancestor_before_prompt() {
+    const CHILD: &str = "FIBER_5272_ANCESTOR_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let setup = Setup::without_provider();
+        let _ = setup.fiber(&["session", "--prompt", "must-not-be-sent"]);
+        panic!("session spawner did not refuse its Fiber session ancestor");
+    }
+
+    let root = fakes::TempDir::new("ancestor");
+    let shell = root.path().join("fiber");
+    std::os::unix::fs::symlink("/bin/bash", &shell).unwrap();
+    let pid_path = root.path().join("ancestor.pid");
+    fs::write(
+        root.path().join("session"),
+        format!(
+            "echo $BASHPID > '{}'\n'{}' --exact session_command::session_spawn_refuses_fiber_session_ancestor_before_prompt --nocapture\n",
+            pid_path.display(),
+            std::env::current_exe().unwrap().display(),
+        ),
+    )
+    .unwrap();
+
+    let mut command = std::process::Command::new(shell);
+    command
+        .arg("session")
+        .current_dir(root.path())
+        .env(CHILD, "1")
+        .envs(fakes::child_env())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let output = fakes::wait_output(command.spawn().unwrap(), "nested ancestor test");
+    let text = String::from_utf8_lossy(&output.stdout).to_string()
+        + &String::from_utf8_lossy(&output.stderr);
+    let ancestor_pid = fs::read_to_string(pid_path).unwrap();
+    assert!(
+        !output.status.success(),
+        "child test unexpectedly passed: {text}"
+    );
+    assert!(
+        text.contains("Run the suite from a shell outside any Fiber session."),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("Ancestor pid: {}", ancestor_pid.trim())),
+        "{text}"
+    );
+    assert!(
+        !text.contains("must-not-be-sent"),
+        "prompt reached a child: {text}"
+    );
 }
