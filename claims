@@ -190,8 +190,6 @@ crates/loop/src/status_tests.rs	fiber-5340	grant	2026-12-02T15:59:11Z	roundhouse
 docs/architecture.md	fiber-5340	grant	2026-12-02T15:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
 crates/support/src/git.rs	fiber-5341	grant	2026-12-02T16:02:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 crates/support/src/git_tests.rs	fiber-5341	grant	2026-12-02T16:17:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
-crates/extensions/src/providers.rs	fiber-5325	grant	2026-12-02T16:45:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
-crates/extensions/tests/models.rs	fiber-5325	grant	2026-12-02T16:45:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
 crates/extensions/src/providers.rs:1222-1222	fiber-5324	plan	2026-12-02T18:45:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
 crates/extensions/src/providers.rs:1227-1228	fiber-5324	plan	2026-12-02T18:45:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
 crates/extensions/src/providers/models_arg_tests.rs:8-9	fiber-5324	plan	2026-12-02T18:45:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5324-provider-suppression-once	
@@ -340,3 +338,18 @@ xtask/tests/class_data/class-data-equivalence/listing.json	fiber-5127	plan	2026-
 xtask/tests/class_data/class-data-equivalence/performance-main.md	fiber-5127	plan	2026-12-02T19:26:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5127	
 xtask/tests/class_data/class-data-equivalence/slow-session-list.expected.json	fiber-5127	plan	2026-12-02T19:26:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5127	
 xtask/tests/class_data/class-data-equivalence/slow-sessions-list.expected.json	fiber-5127	plan	2026-12-02T19:26:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5127	
+crates/extensions/src/providers.rs:266-266	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:273-273	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:278-279	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:280-287	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:309-313	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:315-316	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:323-327	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:330-331	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/src/providers.rs:332-336	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/tests/models.rs:2325-2326	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/tests/models.rs:2352-2352	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/tests/models.rs:2353-2354	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/tests/models.rs:2355-2355	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/tests/models.rs:2357-2357	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/tests/models.rs:2359-2360	fiber-5325	plan	2026-12-02T19:29:52Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
