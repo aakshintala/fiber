@@ -910,8 +910,3 @@ xtask/src/select/test_filter.rs:67-67	fiber-5268	plan	2026-12-02T04:39:31Z	Amogh
 xtask/src/select/test_filter.rs:98-99	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 xtask/src/select/test_filter.rs:103-103	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 xtask/src/select_tests.rs:1494-1495	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
-crates/tui/src/approvals_tests.rs	fiber-5158	grant	2026-12-02T04:48:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/changed_files_view_tests.rs	fiber-5158	grant	2026-12-02T04:48:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/context_view_tests.rs	fiber-5158	grant	2026-12-02T04:48:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/copy_tests.rs	fiber-5158	grant	2026-12-02T04:48:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/event_loop/attach_tests.rs	fiber-5158	grant	2026-12-02T04:48:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
