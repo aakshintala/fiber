@@ -14,15 +14,10 @@ const MAX_GITFILE_BYTES: usize = 512;
 pub fn read_gitdir_pointer(dir: &Path) -> Option<PathBuf> {
     let git = dir.join(".git");
     let meta = std::fs::symlink_metadata(&git).ok()?;
-    if meta.file_type().is_symlink() {
-        return None;
-    }
     if meta.is_dir() {
         return git.canonicalize().ok().filter(|path| path.is_dir());
     }
-    if !meta.is_file() {
-        return None;
-    }
+    // removed: read_bounded opens with NOFOLLOW and returns None for non-regular files.
     let target = parse_pointer(&read_pointer(&git)?, "gitdir: ")?;
     let gitdir = dir.join(target).canonicalize().ok()?;
     if !gitdir.is_dir() || !under_dot_git(&gitdir) {

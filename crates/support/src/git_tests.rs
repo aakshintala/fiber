@@ -447,3 +447,24 @@ fn common_dir_walk_declines_stat_error_without_looping() {
     // Kills the NotFound-guard-to-true mutant: a permission error must not yield a common directory.
     assert_eq!(result, None);
 }
+
+/// A nested bare repository stops the upward walk instead of spinning.
+#[test]
+fn common_dir_walk_declines_nested_bare_repository() {
+    let temp = fakes::TempDir::new("support-common-dir-nested-bare");
+    let outer = temp.path().join("outer");
+    let bare = outer.join("bare.git");
+    fs::create_dir_all(bare.join("objects")).unwrap();
+    fs::create_dir_all(bare.join("refs")).unwrap();
+    fs::write(bare.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        sender
+            .send(common_dir_above(&bare))
+            .expect("receiver remains alive until the walk finishes or times out");
+    });
+    // Kills the `||`-to-`&&` loop mutant: a nested bare repository must terminate with None.
+    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    assert_eq!(result.unwrap(), None);
+}
