@@ -974,3 +974,6 @@ xtask/tests/release_size.rs:158-158	fiber-4969	plan	2026-12-02T09:23:28Z	roundho
 xtask/tests/release_size.rs:199-200	fiber-4969	plan	2026-12-02T09:23:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-fiber-keeper-binary	
 xtask/tests/release_size.rs:222-222	fiber-4969	plan	2026-12-02T09:23:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-fiber-keeper-binary	
 xtask/tests/release_size_fixture/bin/cargo:20-20	fiber-4969	plan	2026-12-02T09:23:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-fiber-keeper-binary	
+docs/performance.md	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
+docs/ci.md	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
+.github/workflows/release.yml	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
