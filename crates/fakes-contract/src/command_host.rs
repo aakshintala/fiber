@@ -31,6 +31,7 @@ pub struct CommandHost {
     actions: Option<Arc<Mutex<Vec<&'static str>>>>,
     fail_adopt: Option<Arc<AtomicBool>>,
     piped_stdin: bool,
+    wait_before_return: bool,
 }
 
 impl CommandHost {
@@ -42,6 +43,7 @@ impl CommandHost {
             actions: None,
             fail_adopt: None,
             piped_stdin: false,
+            wait_before_return: false,
         }
     }
 
@@ -60,6 +62,12 @@ impl CommandHost {
     /// Keeps child stdin piped so stop can close it, matching the jobs rig.
     pub fn with_piped_stdin(mut self) -> Self {
         self.piped_stdin = true;
+        self
+    }
+
+    /// Waits for the child to exit and be reaped before returning from `start`.
+    pub fn with_wait_before_return(mut self) -> Self {
+        self.wait_before_return = true;
         self
     }
 
@@ -102,6 +110,10 @@ impl contract::keeper::CommandHost for CommandHost {
                 io: error.to_string(),
             })?;
         let pgid = child.id();
+        let start_time = support::group::start_time(pgid);
+        if start_time.is_none() {
+            return Err(stop_child(id, child));
+        }
         lock(&self.pgids).insert(id.clone(), pgid);
         if let Some(stdin) = child.stdin.take() {
             lock(&self.stdin).insert(id.clone(), stdin);
@@ -135,25 +147,54 @@ impl contract::keeper::CommandHost for CommandHost {
                 }
             }
         });
-        let actions = self.actions.clone();
-        std::thread::spawn(move || {
-            if let Ok(status) = child.wait() {
-                if reader.join().is_err() {
-                    return;
-                }
-                if let Some(actions) = actions {
-                    lock(&actions).push("exit");
-                }
-                let _sent =
-                    events.send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
-                        code: status.code(),
-                        signal: status.signal(),
-                        timed_out: false,
-                        output_cap: false,
-                        output_write_failure: None,
-                    }));
+        if self.wait_before_return {
+            let status = child.wait().map_err(|error| contract::keeper::HostError {
+                id: id.clone(),
+                io: error.to_string(),
+            })?;
+            if reader.join().is_err() {
+                return Err(contract::keeper::HostError {
+                    id,
+                    io: "stdout reader panicked".into(),
+                });
             }
-        });
+            if let Some(actions) = self.actions.clone() {
+                lock(&actions).push("exit");
+            }
+            events
+                .send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
+                    code: status.code(),
+                    signal: status.signal(),
+                    timed_out: false,
+                    output_cap: false,
+                    output_write_failure: None,
+                }))
+                .map_err(|_| contract::keeper::HostError {
+                    id: id.clone(),
+                    io: "exit receiver closed".into(),
+                })?;
+        } else {
+            let actions = self.actions.clone();
+            std::thread::spawn(move || {
+                if let Ok(status) = child.wait() {
+                    if reader.join().is_err() {
+                        return;
+                    }
+                    if let Some(actions) = actions {
+                        lock(&actions).push("exit");
+                    }
+                    let _sent =
+                        events.send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
+                            code: status.code(),
+                            signal: status.signal(),
+                            timed_out: false,
+                            output_cap: false,
+                            output_write_failure: None,
+                        }));
+                }
+            });
+        }
+        let _ = start_time;
         Ok(contract::keeper::Started { pgid })
     }
 
