@@ -145,7 +145,7 @@ fn progress_a_malformed_subject_is_skipped() {
 
 /// The longest a wait in these tests lasts before it fails.
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
-/// The bound for each held branch-reader wait.
+/// The bound for every wait in these tests that uses it.
 const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A fold over a fake job registry and a fake branch.
@@ -2519,7 +2519,7 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
 }
 
 /// Runs an observer with the selected branch read held until the test releases it.
-fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
+fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
     use contract::events::{Event, InputItem, TurnCompleted, TurnOutcome, TurnStarted};
     use contract::shapes::{ContentPart, Origin, Sender};
     use contract::{CommandId, TurnId};
@@ -2605,35 +2605,32 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
         .unwrap();
     };
     let mut statuses = Vec::new();
-    let (held, streaming, idle, branch) = if held_read == 1 {
-        let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
+    let request_precedes_hold = held_read == 2;
+    if request_precedes_hold {
         append_start();
-        append_completed();
-        let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses);
-        match release_tx.send(()) {
-            Ok(()) | Err(_) => {}
-        }
-        let branch = wait_for_status(&mut seen, &mut statuses, |status| {
-            status["git"]["branch"] == "at-start"
-        });
-        (held, streaming, idle, branch)
+    }
+    let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
+    if !request_precedes_hold {
+        append_start();
+    }
+    append_completed();
+    let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses);
+    let initial_git_absent = statuses.iter().all(|status| status.get("git").is_none());
+    match release_tx.send(()) {
+        Ok(()) | Err(_) => {}
+    }
+    let expected_branch = if held_read == 1 {
+        "at-start"
     } else {
-        append_start();
-        let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
-        append_completed();
-        let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses);
-        match release_tx.send(()) {
-            Ok(()) | Err(_) => {}
-        }
-        let branch = wait_for_status(&mut seen, &mut statuses, |status| {
-            status["git"]["branch"] == "after-turn"
-        });
-        (held, streaming, idle, branch)
+        "after-turn"
     };
+    let branch = wait_for_status(&mut seen, &mut statuses, |status| {
+        status["git"]["branch"] == expected_branch
+    });
 
     // The reader is released before the observer is joined or a wait result is asserted.
     status.stop();
-    (held, streaming && idle, branch)
+    (held, streaming && idle, branch, initial_git_absent)
 }
 
 /// Receives session statuses through the watcher's one remaining deadline.
@@ -2680,23 +2677,26 @@ fn wait_for_streaming_and_idle(seen: &mut log::Watcher, statuses: &mut Vec<Value
 }
 
 #[test]
-fn a_slow_git_read_at_start_does_not_block_status_lines() {
-    let (held, flowing, branch) = slow_git_read_statuses(1);
-    assert!(held, "the initial branch read reached its pause point");
-    assert!(
-        flowing,
-        "streaming and idle status lines arrived while git was held"
-    );
-    assert!(branch, "the initial branch result appeared after release");
-}
-
-#[test]
-fn a_slow_git_read_after_turn_start_does_not_block_status_lines() {
-    let (held, flowing, branch) = slow_git_read_statuses(2);
-    assert!(held, "the per-turn branch read reached its pause point");
-    assert!(
-        flowing,
-        "streaming and idle status lines arrived while git was held"
-    );
-    assert!(branch, "the per-turn branch result appeared after release");
+fn a_slow_git_read_does_not_block_status_lines() {
+    // `docs/events.md`, "`session_status`" promises that a slow or stalled
+    // branch read never delays a status line. It also says the initial `git`
+    // field is absent until the first branch read completes.
+    for (held_read, position) in [(1, "initial"), (2, "per-turn")] {
+        let (held, flowing, branch, initial_git_absent) = slow_git_read_statuses(held_read);
+        assert!(held, "the {position} branch read reached its pause point");
+        assert!(
+            flowing,
+            "streaming and idle status lines arrived while the {position} read was held"
+        );
+        if held_read == 1 {
+            assert!(
+                initial_git_absent,
+                "status lines omit git while the initial branch read is held"
+            );
+        }
+        assert!(
+            branch,
+            "the {position} branch result appeared after release"
+        );
+    }
 }

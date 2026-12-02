@@ -564,6 +564,11 @@ subscribes, at either level, is sent the latest.
 | `jobs` | integer | yes | jobs running, delegates excluded |
 | `clients` | integer | yes | the `full` connections attached, as the latest `clients` line counts them; `summary` connections are not counted |
 
+The initial `git` field is absent until the first branch read completes. The
+branch read runs off the status thread, so a slow or stalled read never delays
+a status line. When a read returns a different branch, the updated `git`
+appears on the first status line after it returns.
+
 #### `context_added`
 
 Durable.
