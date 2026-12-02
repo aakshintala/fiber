@@ -907,8 +907,3 @@ crates/tui/src/event_loop.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-701
 docs/ci.md:754-755	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 docs/releasing.md:116-117	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 docs/releasing.md:156-161	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
-crates/tui/src/app/home/prompt/hooks_offer_tests.rs	fiber-5158	grant	2026-12-02T04:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/home/prompt/stop_tests.rs	fiber-5158	grant	2026-12-02T04:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/interrupt_tests.rs	fiber-5158	grant	2026-12-02T04:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/items_tests.rs	fiber-5158	grant	2026-12-02T04:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/keyboard_screen_tests.rs	fiber-5158	grant	2026-12-02T04:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
