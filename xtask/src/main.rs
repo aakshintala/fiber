@@ -254,7 +254,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             for (package, filter) in
                 select::rules_test_filter(&rust_changes, &diff, &members, &sources, &index)?
             {
-                println!("{package}\t{filter}");
+                println!("{}\t{filter}", select::spec(&package, &members));
             }
             Ok(true)
         }

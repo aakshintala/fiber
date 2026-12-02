@@ -433,7 +433,6 @@ struct OpenFile {
 /// The test functions the diff adds or changes, in diff order and
 /// de-duplicated. The compiler index already excludes tests the runner did
 /// not build.
-#[cfg(test)]
 pub(crate) fn changed_tests(
     diff: &str,
     members: &Members,

@@ -1518,8 +1518,7 @@ fn rules_test_filter_selects_only_the_changed_module_tests() {
         &["crates/main/src/cache.rs".to_owned()],
         &members,
         &index,
-    )
-    .expect("module test selection");
+    );
     assert_eq!(
         selected,
         vec![
@@ -1633,4 +1632,53 @@ fn rules_test_filter_unions_module_tests_with_changed_test_files() {
     assert!(filter.contains("test(=changed_integration)"));
     assert!(!filter.contains("config::tests::reads"));
     assert!(!filter.contains("untouched_integration"));
+}
+
+#[test]
+fn rules_test_filter_limits_a_crate_root_change_to_root_tests() {
+    use crate::test_index::{TestBinary, TestIndex};
+
+    let make_test = |name: &str| TestRef {
+        package: "main".to_owned(),
+        binary: None,
+        name: name.to_owned(),
+        unit: true,
+    };
+    let index = TestIndex::from_fixtures(vec![
+        (
+            "crates/main/src/lib.rs".to_owned(),
+            TestBinary {
+                tests: vec![
+                    make_test("direct_test"),
+                    make_test("tests::root_module_test"),
+                    make_test("cache::tests::module_test"),
+                ],
+            },
+        ),
+        (
+            "crates/main/src/bin/fiber.rs".to_owned(),
+            TestBinary {
+                tests: vec![
+                    make_test("tests::binary_root_test"),
+                    make_test("commands::tests::binary_module_test"),
+                ],
+            },
+        ),
+    ]);
+    let selected = super::test_filter::module_tests(
+        &[
+            "crates/main/src/lib.rs".to_owned(),
+            "crates/main/src/bin/fiber.rs".to_owned(),
+        ],
+        &members(),
+        &index,
+    );
+    assert_eq!(
+        selected,
+        vec![
+            make_test("direct_test"),
+            make_test("tests::root_module_test"),
+            make_test("tests::binary_root_test"),
+        ]
+    );
 }
