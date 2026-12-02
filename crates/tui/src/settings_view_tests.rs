@@ -3211,7 +3211,7 @@ fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
 |  [x] two/list
 |› [ ] quota
 |Saved to global config.
-|Enter/Space tick · ⌥↑⌥↓ move
+|Enter/Space tick · ⌥↑⌥↓ move · Esc back
 "#,
     );
 }
