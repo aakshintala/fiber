@@ -38,6 +38,7 @@ jobs:
         with:
           shared-key: release
           save-if: false
+      # debt: Keep at most two musl setup owners (manual dispatch and shared release action); extract shared setup when a third benchmark workflow needs it.
       - name: Install the musl target and C compiler
         timeout-minutes: 5
         run: |

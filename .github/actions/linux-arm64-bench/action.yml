@@ -30,7 +30,7 @@ runs:
         out=$RUNNER_TEMP/bench
         mkdir -p "$out"
         cargo build -p bench --example bench
-        # The jig ships in the release profile for the target that ships (docs/performance.md, "Measuring").
+        # The jig ships in the release profile for the target that ships (`docs/performance.md`, "Measuring").
         cargo build --locked --release --target aarch64-unknown-linux-musl -p tui --example paging
         status=0
         target/debug/examples/bench --fiber "${{ inputs.fiber-path }}" --out "$out/head.json" \
@@ -60,7 +60,7 @@ runs:
             echo "The harness wrote no results file."
           fi
           echo ""
-          echo "Reported, never gated (docs/ci.md, \"Releases\")."
+          echo 'Reported, never gated (`docs/ci.md`, "Releases").'
         } >> "$GITHUB_STEP_SUMMARY"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
