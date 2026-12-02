@@ -421,7 +421,7 @@ impl From<HubLine> for HubAnswer {
 /// `None` for any other line. A rejection without a usable code is
 /// `io_failed`; one without a message names the command.
 pub(crate) fn answer_of(line: &HubLine, id: &str, command: &str) -> Option<Result<Value, Failure>> {
-    // debt: a later #923 part deletes this wrapper once hub_status returns `CliError`.
+    // debt: delete this wrapper once `hub_status` returns `CliError`.
     matched(HubAnswer::from(line.clone()), id, || command.to_owned())
         .map(|r| r.map_err(Failure::from))
 }
