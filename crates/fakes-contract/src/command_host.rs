@@ -268,6 +268,36 @@ mod tests {
     }
 
     #[test]
+    fn configured_wait_reaps_child_before_start_returns() {
+        let actions = Arc::new(Mutex::new(Vec::new()));
+        let host = CommandHost::new()
+            .with_actions(Arc::clone(&actions))
+            .with_wait_before_return();
+        let (events_tx, events_rx) = std::sync::mpsc::sync_channel(1);
+        host.start(
+            contract::keeper::Spawn {
+                id: "c_wait_before_return".into(),
+                program: "/bin/true".into(),
+                args: Vec::new(),
+                cwd: std::env::current_dir().unwrap(),
+                env: Vec::new(),
+                stdin: contract::keeper::HostStdin::Null,
+                timeout_ms: None,
+                output_cap: 0,
+                sandbox: None,
+            },
+            events_tx,
+        )
+        .unwrap();
+
+        assert_eq!(*actions.lock().unwrap(), ["start", "exit"]);
+        assert!(matches!(
+            events_rx.try_recv().unwrap(),
+            contract::keeper::HostEvent::Exit(_)
+        ));
+    }
+
+    #[test]
     fn child_output_and_lifecycle_actions_keep_the_host_order() {
         let actions = Arc::new(Mutex::new(Vec::new()));
         let host = CommandHost::new()
