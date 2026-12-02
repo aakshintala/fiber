@@ -7773,6 +7773,14 @@ fn failed_resume_keeps_draft_and_loop() {
         )),
         "the refused resume surfaces its reason as a notice"
     );
+    assert!(
+        !lp
+            .app
+            .notices()
+            .iter()
+            .any(|line| matches!(line, crate::app::NoticeLine::Notice { text, .. } if text == "Foreign refusal.")),
+        "a refusal for another session's id settles nothing locally"
+    );
     drop(lp);
 }
 
