@@ -807,7 +807,7 @@ fn a_failed_fetch_is_unreachable_with_the_last_value_and_its_age() {
         read(&provider),
         QuotaEntry::UnreachableWithReason {
             last: None,
-            reason: "denied 500".into(),
+            reason: "providers/p.lua:3: denied 500".into(),
         }
     );
     // After a success, a failure keeps the last value and its fetch time, so
@@ -829,7 +829,7 @@ fn a_failed_fetch_is_unreachable_with_the_last_value_and_its_age() {
         read(&provider),
         QuotaEntry::UnreachableWithReason {
             last: Some((value, Duration::from_secs(5 * 60 + 1))),
-            reason: "denied 500".into(),
+            reason: "providers/p.lua:3: denied 500".into(),
         }
     );
     // A bad return is a failed fetch too.
@@ -1034,7 +1034,7 @@ fn an_unreachable_last_value_maps_a_passed_reset_time() {
     assert_eq!(
         read(&provider),
         QuotaEntry::UnreachableWithReason {
-            reason: "denied 500".into(),
+            reason: "providers/p.lua:3: denied 500".into(),
             last: Some((
                 Quota::Windows(vec![Window {
                     name: "primary".to_owned(),
@@ -1380,7 +1380,7 @@ fn a_failed_fetch_never_reaches_the_caller() {
     assert_eq!(
         read(&lua),
         QuotaEntry::UnreachableWithReason {
-            reason: "denied 500".into(),
+            reason: "providers/p.lua:3: denied 500".into(),
             last: None
         }
     );
