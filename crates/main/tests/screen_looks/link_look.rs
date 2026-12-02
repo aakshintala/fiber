@@ -351,21 +351,25 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
     // proves a frame drew after that key, so no key is written on a
     // stale grid (`docs/testing/screens.md`, "Screens").
     // settled: reply wait frame; turn_finished wrote nothing.
-    let mut settled = reply.contents.clone();
+    let mut inverse = reversed_cells(&reply);
     let mut from = run.output().len();
     run.write(b"\x1b[Z");
     run.wait_bytes(from, FRAME_END, "the conversation frame");
-    let mut screen = run.wait_screen("the walk moves a stop", |next| next.contents != settled);
+    let mut screen = run.wait_screen("the walk moves a stop", |next| {
+        reversed_cells(next) != inverse
+    });
     for _ in 0..48 {
         if (0..48).any(|y| row_text(&screen, y).contains("Enter opens · y copies")) {
             break;
         }
         // settled: walk wait frame; no input since.
-        settled = screen.contents.clone();
+        inverse = reversed_cells(&screen);
         from = run.output().len();
         run.write(b"\x1b[B");
         run.wait_bytes(from, FRAME_END, "the walk frame");
-        screen = run.wait_screen("the walk moves a stop", |next| next.contents != settled);
+        screen = run.wait_screen("the walk moves a stop", |next| {
+            reversed_cells(next) != inverse
+        });
     }
     let screen = run.wait_screen("the focused link", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
