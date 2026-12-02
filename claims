@@ -949,3 +949,4 @@ crates/loop/tests/reviewer.rs	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBoo
 docs/permissions.md	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 docs/extensions.md	fiber-4672	plan	2026-12-02T01:37:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
 crates/extensions/src/lua/schedule.rs	fiber-4672	plan	2026-12-02T01:37:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
+crates/tui/src/theme.rs	fiber-5186	plan	2026-12-02T01:45:12Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
