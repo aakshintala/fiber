@@ -2195,6 +2195,40 @@ fn counted_model_invalid_reports_each_rejected_model_and_reason() {
 }
 
 #[test]
+fn repeated_set_models_suppresses_the_counted_invalid_notice() {
+    let mut providers = Providers::default();
+    let invalid: Vec<ModelData> = serde_json::from_value(json!([
+        {"id": "bad-a", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0},
+        {"id": "bad-b", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0}
+    ]))
+    .unwrap();
+
+    let first = providers.set_models("acme", invalid.clone());
+    let second = providers.set_models("acme", invalid);
+
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0].code, ErrorCode::ModelInvalid);
+    assert!(
+        first[0].message.contains("2 models"),
+        "{}",
+        first[0].message
+    );
+    assert!(
+        first[0].message.contains("acme/bad-a"),
+        "{}",
+        first[0].message
+    );
+    assert!(
+        first[0].message.contains("acme/bad-b"),
+        "{}",
+        first[0].message
+    );
+    assert!(second.is_empty(), "{second:?}");
+}
+
+#[test]
 fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     let list = json!([
         {"id": "bad", "protocol": "anthropic-messages",
