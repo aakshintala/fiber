@@ -77,8 +77,8 @@ def prepare_home(home):
 def prepare_scripted_reviewer(home, workspace):
     (home / 'config.json').write_text(json.dumps({
         'reviewer': {'model': 'scripted/reviewer.json'},
-        'roles': {'measurement_child': 'scripted/child.json',
-                  'measurement_nested': 'scripted/nested.json'},
+        'roles': {'measurement_child': 'fiber:scripted/child.json',
+                  'measurement_nested': 'fiber:scripted/nested.json'},
     }, separators=(',', ':')) + '\n')
     write_fixture(workspace / 'reviewer.json', [{'text': 'allow'}])
 
@@ -184,7 +184,7 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
         write_fixture(workspace / 'nested.json', [
             {'tool_calls': [scripted_tool('delegate_spawn', {
                 'description': f'nested child {i}', 'prompt': 'Reply done.',
-                'model': 'measurement_child', 'isolation': 'none',
+                'model': 'fiber:scripted/child.json', 'isolation': 'none',
             }) for i in range(3)]},
             {'text': 'done'},
         ])
@@ -472,14 +472,14 @@ def self_test():
         write_fixture(rule_workspace / 'nested.json', [
             {'tool_calls': [scripted_tool('delegate_spawn', {
                 'description': f'nested child {i}', 'prompt': 'Reply done.',
-                'model': 'measurement_child', 'isolation': 'none',
+                'model': 'fiber:scripted/child.json', 'isolation': 'none',
             }) for i in range(3)]},
         ])
         prepare_scripted_reviewer(rule_home, rule_workspace)
         assert json.loads((rule_home / 'config.json').read_text()) == {
             'reviewer': {'model': 'scripted/reviewer.json'},
-            'roles': {'measurement_child': 'scripted/child.json',
-                      'measurement_nested': 'scripted/nested.json'},
+            'roles': {'measurement_child': 'fiber:scripted/child.json',
+                      'measurement_nested': 'fiber:scripted/nested.json'},
         }
         assert json.loads((rule_workspace / 'reviewer.json').read_text()) == {'steps': [{'text': 'allow'}]}
         assert all(call['arguments']['model'] == 'measurement_child'
@@ -489,7 +489,7 @@ def self_test():
         nested_fixture_calls = [call for step in json.loads(
             (rule_workspace / 'nested.json').read_text())['steps']
             for call in step.get('tool_calls', [])]
-        assert all(call['arguments']['model'] == 'measurement_child'
+        assert all(call['arguments']['model'] == 'fiber:scripted/child.json'
                    for call in nested_fixture_calls)
     finally:
         import shutil
