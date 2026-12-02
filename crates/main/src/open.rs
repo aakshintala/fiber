@@ -264,9 +264,7 @@ pub(crate) fn notice_lines(notices: &[contract::events::Notice]) -> Vec<String> 
 /// opening timestamp, paired with the id.
 fn session_ts(sessions: &Path, id: SessionId) -> Option<(u64, SessionId)> {
     let dir = log::SessionDir::new(sessions, &id);
-    log::last_ts(dir.path())
-        .or_else(|| log::opening_ts(dir.path()))
-        .map(|ts| (ts, id))
+    log::activity_ts(dir.path()).map(|ts| (ts, id))
 }
 
 /// The session `continue` opens in `sessions`: the most recent one, or a
