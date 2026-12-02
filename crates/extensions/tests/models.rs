@@ -1621,7 +1621,7 @@ fn reserved_case(protocol: &str, reserved: &[&str]) {
             "{id}"
         );
     }
-    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Notices"
     assert!(
         notices
             .iter()
@@ -1705,7 +1705,7 @@ fn a_model_with_two_reserved_fields_and_an_unread_search_gets_one_counted_notice
         providers.resolve("acme/bad").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Notices"
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
     for expected in ["acme/bad", "web_search_20260209", "`system`", "`tools`"] {
@@ -1891,8 +1891,7 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
     ));
     assert_eq!(load_notices.len(), 1, "{load_notices:?}");
     assert_eq!(load_notices[0].code, ErrorCode::ModelInvalid);
-    // `models()` discovers the same invalid plus a second one. The changed
-    // counted message is new, so one notice names both rejected models.
+    // `models()` re-reports the load's invalid beside a second; one counted notice names both.
     let lua = lua_acme(
         &setup,
         "ext",
@@ -2185,7 +2184,7 @@ fn counted_model_invalid_reports_each_rejected_model_and_reason() {
             .collect::<Vec<_>>(),
         ["ok"]
     );
-    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices.len(), 1, "{notices:?}"); // `docs/errors.md`, "Notices"
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
     let message = &notices[0].message;
@@ -2197,6 +2196,7 @@ fn counted_model_invalid_reports_each_rejected_model_and_reason() {
         "thinking_default",
         "acme/multi",
         "context_window",
+        "has no `context_window`",
     ] {
         assert!(
             message.contains(expected),
@@ -2219,7 +2219,7 @@ fn repeated_set_models_suppresses_the_counted_invalid_notice() {
     let first = providers.set_models("acme", invalid.clone());
     let second = providers.set_models("acme", invalid);
 
-    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first.len(), 1, "{first:?}"); // `docs/errors.md`, "Notices"
     assert_eq!(first[0].code, ErrorCode::ModelInvalid);
     assert!(
         first[0].message.contains("2 invalid models"),

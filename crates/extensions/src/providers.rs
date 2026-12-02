@@ -37,6 +37,8 @@ pub struct ProviderDiscoveryNotice {
     pub notice: Notice,
     /// The model ID rejected by validation, independent of the message text.
     pub rejected_model_id: Option<String>,
+    /// The concise validation reason used by counted notices.
+    pub rejected_model_reason: Option<String>,
 }
 
 impl ProviderDiscoveryNotice {
@@ -44,6 +46,7 @@ impl ProviderDiscoveryNotice {
         Self {
             notice,
             rejected_model_id: None,
+            rejected_model_reason: None,
         }
     }
 }
@@ -212,7 +215,11 @@ fn combine_model_invalid(provider: &str, notices: Vec<ProviderDiscoveryNotice>) 
         }
         let id = discovery.rejected_model_id.as_deref().unwrap_or("");
         if let Some((_, reasons)) = invalid.iter_mut().find(|(known, _)| known == id) {
-            reasons.push(discovery.notice.message);
+            reasons.push(
+                discovery
+                    .rejected_model_reason
+                    .unwrap_or(discovery.notice.message),
+            );
         }
         if invalid_extension.is_none() {
             invalid_extension = discovery.notice.extension;
@@ -223,16 +230,9 @@ fn combine_model_invalid(provider: &str, notices: Vec<ProviderDiscoveryNotice>) 
         let items = invalid
             .iter()
             .flat_map(|(id, reasons)| {
-                reasons.iter().map(move |reason| {
-                    let prefix = format!("The model `{provider}/{id}` ");
-                    let detail = reason.strip_prefix(&prefix).unwrap_or(reason);
-                    let detail = if detail == "declares no `context_window`." {
-                        "has no `context_window`."
-                    } else {
-                        detail
-                    };
-                    format!("`{provider}/{id}` {detail}")
-                })
+                reasons
+                    .iter()
+                    .map(move |reason| format!("`{provider}/{id}` {reason}"))
             })
             .collect::<Vec<_>>()
             .join("; ");
@@ -260,23 +260,29 @@ fn leave_out_invalid_detailed(
     let mut kept = Vec::new();
     for model in models.drain(..) {
         let model_id = model.id.clone();
-        let rejection = |message| ProviderDiscoveryNotice {
+        let rejection = |message, reason| ProviderDiscoveryNotice {
             notice: Notice {
                 code: ErrorCode::ModelInvalid,
                 message,
                 extension: Some(extension.to_owned()),
             },
             rejected_model_id: Some(model_id.clone()),
+            rejected_model_reason: Some(reason),
         };
         let mut invalid = false;
         if let Some(kind) = model.web_search.as_deref()
             && !model.protocol.reads_web_search(kind)
         {
-            notices.push(rejection(format!(
-                "The model `{provider}/{}` names `{kind}` as its `web_search` type, \
+            notices.push(rejection(
+                format!(
+                    "The model `{provider}/{}` names `{kind}` as its `web_search` type, \
                  which its protocol does not read.",
-                model.id
-            )));
+                    model.id
+                ),
+                format!(
+                    "names `{kind}` as its `web_search` type, which its protocol does not read."
+                ),
+            ));
             invalid = true;
         }
         let reserved: Vec<&str> = model
@@ -302,7 +308,10 @@ fn leave_out_invalid_detailed(
                  {noun} Fiber builds itself.",
                 model.id
             );
-            notices.push(rejection(message));
+            notices.push(rejection(
+                message,
+                format!("names {fields} in its `extra_body`, {noun} Fiber builds itself."),
+            ));
             invalid = true;
         }
         if let Some(default) = model.thinking_default
@@ -312,14 +321,17 @@ fn leave_out_invalid_detailed(
                 "The model `{provider}/{}` names `{default}` as its `thinking_default`, \
                  which is not among its `thinking_levels`.",
                 model.id
-            )));
+            ), format!("names `{default}` as its `thinking_default`, which is not among its `thinking_levels`.")));
             invalid = true;
         }
         if model.context_window.is_none_or(|window| window == 0) {
-            notices.push(rejection(format!(
-                "The model `{provider}/{}` declares no `context_window`.",
-                model.id
-            )));
+            notices.push(rejection(
+                format!(
+                    "The model `{provider}/{}` declares no `context_window`.",
+                    model.id
+                ),
+                "has no `context_window`.".to_owned(),
+            ));
             invalid = true;
         }
         if !invalid {
