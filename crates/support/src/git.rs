@@ -124,7 +124,7 @@ pub fn command(program: &str) -> Command {
 /// is built this way (`post-checkout`, which Git LFS needs).
 pub fn hooked_command(program: &str) -> Command {
     let mut command = Command::new(program);
-    // Keep orphaned macOS Git helpers (such as xcodebuild's license check) out of fiber's group.
+    // The macOS Git shim can orphan xcodebuild in Fiber's foreground group; isolate it so it cannot block teardown.
     command.process_group(0);
     command
         .args(["-c", "core.fsmonitor=false"])
