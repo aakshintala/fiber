@@ -960,6 +960,14 @@ fn running_tty_job_shows_its_cleared_and_redrawn_screen() {
     let (rows, _) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("$ edit file.txt")));
     assert!(!rows.iter().any(|row| row.contains("stale")));
+    assert!(
+        rows[5].trim().is_empty(),
+        "blank row before the live screen"
+    );
+    assert!(
+        rows[6].contains("$ edit file.txt"),
+        "live screen follows the gap"
+    );
     insta::assert_snapshot!("running_tty_job_screen", rows.join("\n"));
 }
 
@@ -1159,11 +1167,19 @@ fn completed_job_keeps_its_output_and_loses_its_stop() {
     }));
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("completed")));
+    let id = rows
+        .iter()
+        .find(|row| row.contains("job j_2"))
+        .expect("job id row");
+    assert!(id.contains("job j_2"), "{id}");
     let status = rows
         .iter()
-        .find(|row| row.contains("job j_2 ·"))
-        .expect("job metadata row");
-    assert!(status.contains("job j_2 · completed"), "{status}");
+        .find(|row| row.contains("completed"))
+        .expect("job status row");
+    assert!(
+        !status.contains("j_2"),
+        "the status row omits the id: {status}"
+    );
     assert!(
         !status.contains("5s"),
         "finished status has no running duration: {status}"

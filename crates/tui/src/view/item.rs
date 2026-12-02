@@ -57,11 +57,16 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
     // one close target, with no ✕ drawn.
     let delegate = view.kind_glyph == "◆";
     let name = if delegate { "Delegate" } else { "Job" };
+    let command = if delegate {
+        format!("◆ {}", view.description)
+    } else {
+        "/jobs".to_owned()
+    };
     swapped::draw_top_row(
         buf,
         Rect::new(area.x, area.y, area.width, 1),
         name,
-        &format!("◆ {}", view.description),
+        &command,
         TargetId::Item(Spot::Close),
         targets,
     );
@@ -202,9 +207,9 @@ fn draw_delegate_card(
     });
 }
 
-/// The job's `surface` card: the command, dim job metadata and running
+/// The job's `surface` card: the job id, then dim status and the running
 /// stop target or finished outcome. A `tty` job adds its live-screen line
-/// below them.
+/// below them and a blank row before the screen slab.
 fn draw_job_rows(
     view: &ItemView,
     area: Rect,
@@ -214,8 +219,8 @@ fn draw_job_rows(
 ) {
     let y = area.y.saturating_add(2);
     let wide = usize::from(area.width);
-    let command = format!("◆ {}", view.description);
-    let mut status = format!("job {} · {}", view.job_id.0, view.word);
+    let job = format!("job {}", view.job_id.0);
+    let mut status = view.word.clone();
     if view.running {
         status.push_str(&format!(" {}", format::duration(elapsed)));
     }
@@ -229,7 +234,7 @@ fn draw_job_rows(
         area.x,
         y,
         wide,
-        &[(&command, style(Role::Text).bg(Role::Surface.color()))],
+        &[(&job, style(Role::Text).bg(Role::Surface.color()))],
     );
     let metadata_y = y.saturating_add(1);
     if view.running {
@@ -299,19 +304,26 @@ pub(crate) fn draw_body(app: &App, area: Rect, buf: &mut Buffer) {
         return;
     }
     if view.tty {
+        // Keep one blank row between the status card and the live screen.
+        let body = Rect::new(
+            area.x,
+            area.y.saturating_add(1),
+            area.width,
+            area.height.saturating_sub(1),
+        );
         // The screen keeps its own 80 columns: the slab clips at the
         // area's edge below 80, with no reflow of its rows.
-        let wide = area.width.min(80);
+        let wide = body.width.min(80);
         buf.set_style(
-            Rect::new(area.x, area.y, wide, area.height),
+            Rect::new(body.x, body.y, wide, body.height),
             Style::new().bg(Role::Turn.color()),
         );
-        let rows = app.item_output_rows(wide, area.height);
+        let rows = app.item_output_rows(wide, body.height);
         let tint = style(Role::Text).bg(Role::Turn.color());
         for (index, row) in rows.iter().enumerate() {
-            let y = area.y.saturating_add(to_u16(index));
+            let y = body.y.saturating_add(to_u16(index));
             buf.set_stringn(
-                area.x,
+                body.x,
                 y,
                 format::cut(row, usize::from(wide)),
                 usize::from(wide),

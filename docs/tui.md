@@ -702,16 +702,17 @@ a click on it returns too. The mouse wheel over a view moves its visible rows 3 
   socket yet answers `session_not_found`; while its parent lists it running,
   the terminal asks again every 500 ms.
 
-  For a job, the breadcrumb is the parent session's name and the job
-  description, bold. Its `surface` slab has the command on the first row;
-  the second row is dim: "job <id> · running <time>" or "job <id> ·
-  <outcome>". While it runs, " · " is dim and "■ stop" is in `error`, with
-  the id appearing only in the metadata. A finished job has no stop target.
-  After the card is a blank row, then the dim heading "Output since this
-  terminal attached · <path>" and the job's output tail. The job command appears once in the card. A delegate or job
-  that has finished opens the same view read-only: its status shows the
-  outcome (`completed`, `failed` or `cancelled`) and the transcript is the
-  replay of its log; Enter keeps the finished notice instead of steering.
+  For a job, the top row is bold "Job" with "/jobs" dim. The breadcrumb
+  names the parent session and the full job description, bold. Its `surface`
+  slab has "job <id>" on the first row. The second row is dim: "running
+  <time>" or the outcome. While the job runs, " · " is dim and "■ stop" is
+  in `error`; the id appears only on the first row. A finished job has no
+  stop target. After the card is a blank row, then the dim heading "Output
+  since this terminal attached · <path>" and the job's output tail. The
+  command appears once, in the breadcrumb. A delegate or job that has
+  finished opens the same view read-only: its status shows the outcome
+  (`completed`, `failed` or `cancelled`) and the transcript is the replay of
+  its log; Enter keeps the finished notice instead of steering.
   A delegate on another harness, with no fiber log to replay, shows one dim
   line under the path line instead: "No transcript for <harness> delegates".
   A finished delegate whose log is missing or unreadable shows "No
@@ -736,10 +737,10 @@ instead.
   80 columns by 24 rows, drawn from the job's output since the terminal
   attached. Carriage return, line feed, backspace, tab, cursor movement and
   erasing in a line or the display are applied; other escape sequences are
-  dropped. Its status row is "job <id> · <command> · running <time>", then
-  " · " dim and "■ stop <job id>" in `error`; under it, "live screen · 80
-  columns × 24 rows from attach" dim. The screen sits on a `turn` slab 80
-  columns wide, and the input box's hint reads "type into the job", dim.
+  dropped. Its card uses the job rows above. The dim line "live screen · 80
+  columns × 24 rows from attach" follows the status row. A blank row
+  separates that line from the screen on a `turn` slab 80 columns wide. The
+  input box's hint reads "type into the job", dim.
 - **The running delegates or jobs,** from "N delegates running" or "N jobs
   running" in the narrow layout: two rows for each delegate, or one row for
   each job, in the order they started. `/jobs` (`/tasks` and `/ps` run the

@@ -1185,7 +1185,7 @@ fn another_harness_body_shows_the_output_path() {
 #[test]
 fn job_views_have_flat_text_layouts_at_eighty_and_one_twenty_columns() {
     // Row order and the single command copy are promised by `docs/tui.md`,
-    // "A delegate's or job's view".
+    // "Swapped views".
 
     for width in [80, 120] {
         for (finished, outcome) in [(false, "running"), (true, "completed")] {
@@ -1210,15 +1210,26 @@ fn job_views_have_flat_text_layouts_at_eighty_and_one_twenty_columns() {
             }
             let (rows, targets) = rendered(&app, width, 24);
             let screen = rows.join("\n");
+            assert!(rows[0].contains("Job  /jobs"), "{screen}");
+            assert!(
+                !rows[0].contains("build the workspace"),
+                "the top row leaves the command for the breadcrumb:\n{screen}"
+            );
             assert!(rows[1].contains("› ▸ build the workspace"), "{screen}");
             assert_eq!(
-                rows[2].matches("build the workspace").count(),
+                rows[1].matches("build the workspace").count(),
                 1,
                 "{screen}"
             );
+            assert!(rows[2].contains("job j_5191"), "{screen}");
             assert!(
-                rows[3].contains(&format!("job j_5191 · {outcome}")),
-                "{screen}"
+                !rows[2].contains("build the workspace"),
+                "the card does not repeat the command:\n{screen}"
+            );
+            assert!(rows[3].contains(outcome), "{screen}");
+            assert!(
+                !rows[3].contains("j_5191"),
+                "the status row does not repeat the id:\n{screen}"
             );
             assert!(
                 rows[4].trim().is_empty(),
@@ -1234,6 +1245,21 @@ fn job_views_have_flat_text_layouts_at_eighty_and_one_twenty_columns() {
                 rows.iter().any(|row| row.contains("result line")),
                 "{screen}"
             );
+            let buf = rendered_buf(&app, width, 24);
+            let status_y = row_with(&buf, outcome);
+            let stop_x = (0..width)
+                .find(|x| buf[(*x, status_y)].symbol() == "■")
+                .unwrap_or(width);
+            for x in 0..stop_x {
+                let cell = &buf[(x, status_y)];
+                if cell.symbol() != " " {
+                    assert_eq!(
+                        cell.fg,
+                        crate::theme::Role::Muted.color(),
+                        "dim status {x},{status_y}: {screen}"
+                    );
+                }
+            }
             let has_stop = targets
                 .iter()
                 .any(|target| target.id == TargetId::Item(Spot::Stop));
@@ -1244,7 +1270,6 @@ fn job_views_have_flat_text_layouts_at_eighty_and_one_twenty_columns() {
             } else {
                 assert!(rows[3].contains("running 11s"), "{screen}");
                 assert!(rows[3].contains("■ stop"), "{screen}");
-                let buf = rendered_buf(&app, width, 24);
                 let status_y = row_with(&buf, "■ stop");
                 let stop_x = (0..width)
                     .find(|x| buf[(*x, status_y)].symbol() == "■")
@@ -1285,12 +1310,13 @@ fn job_header_draws_the_status_and_live_screen_line() {
     ));
     open_job(&mut app, "j_2");
     let (rows, targets) = rendered(&app, 80, 24);
-    assert!(rows[0].contains("Job  ◆ build the workspace"));
+    assert!(rows[0].contains("Job  /jobs"));
     assert!(rows[0].contains("Esc returns"));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ▸ build the workspace"));
-    assert!(rows[2].contains("◆ build the workspace"));
-    assert!(rows[3].contains("job j_2 · running 11s"));
+    assert!(rows[2].contains("job j_2"));
+    assert!(rows[3].contains("running 11s"));
+    assert!(!rows[3].contains("j_2"));
     assert!(rows[3].contains("■ stop"));
     assert!(rows[4].contains("live screen · 80 columns × 24 rows from attach"));
     assert!(
@@ -1300,7 +1326,8 @@ fn job_header_draws_the_status_and_live_screen_line() {
     );
     let buf = rendered_buf(&app, 80, 24);
     // The top row and the job rows sit on the `surface` tint; the
-    // breadcrumb is bold on the default ground.
+    // breadcrumb is bold on the default ground. The job title is bold and
+    // its `/jobs` command is dim.
     for y in [0u16, 2, 3, 4] {
         let first = (0..80)
             .find(|x| buf[(*x, y)].symbol() != " ")
@@ -1312,6 +1339,18 @@ fn job_header_draws_the_status_and_live_screen_line() {
         for x in first..=last {
             assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "job tint {x},{y}");
         }
+    }
+    let text = crate::view::text(&buf);
+    let top = text.lines().next().unwrap_or_default();
+    let job_title = top.find("Job").unwrap_or_else(|| panic!("job title"));
+    for x in job_title..job_title + "Job".len() {
+        let x = u16::try_from(x).expect("title position fits in the terminal row");
+        assert!(buf[(x, 0)].modifier.contains(Modifier::BOLD));
+    }
+    let jobs_command = top.find("/jobs").unwrap_or_else(|| panic!("jobs command"));
+    for x in jobs_command..jobs_command + "/jobs".len() {
+        let x = u16::try_from(x).expect("command position fits in the terminal row");
+        assert!(buf[(x, 0)].modifier.contains(Modifier::DIM));
     }
     let crumb = row_with(&buf, "› ▸ build the workspace");
     for x in 0..80 {
@@ -1362,9 +1401,10 @@ fn plain_job_header_has_no_live_screen_line() {
     ));
     open_job(&mut app, "j_2");
     let (rows, _) = rendered(&app, 80, 24);
-    assert!(rows[0].contains("Job  ◆ build the workspace"));
-    assert!(rows[2].contains("◆ build the workspace"));
-    assert!(rows[3].contains("job j_2 · running 11s"));
+    assert!(rows[0].contains("Job  /jobs"));
+    assert!(rows[2].contains("job j_2"));
+    assert!(rows[3].contains("running 11s"));
+    assert!(!rows[3].contains("j_2"));
     assert!(rows[3].contains("■ stop"));
     // The live-screen line is pty-only (`docs/tui.md`, "Swapped
     // views"): a plain job must not claim to have one.
@@ -1388,7 +1428,7 @@ fn a_job_short_metadata_and_stop_fit_at_forty_columns() {
             "output_path": "/tmp/out"}),
     ));
     open_job(&mut app, "j_2");
-    // The complete short status fits beside the stop at 40 columns.
+    // The short status and stop label fit at 40 columns.
     let area = Rect::new(0, 0, 40, 5);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
@@ -1396,8 +1436,8 @@ fn a_job_short_metadata_and_stop_fit_at_forty_columns() {
     let text = crate::view::text(&buf);
     let status_row = text.lines().nth(3).unwrap_or_default();
     assert!(
-        status_row.contains("job j_2 · running 11s · ■ stop"),
-        "the 27-cell cut:\n{status_row}"
+        status_row.contains("running 11s · ■ stop"),
+        "the status and stop fit:\n{status_row}"
     );
     assert!(
         !status_row.contains("workspace · r"),
@@ -1407,7 +1447,7 @@ fn a_job_short_metadata_and_stop_fit_at_forty_columns() {
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Stop))
         .unwrap_or_else(|| panic!("stop target"));
-    assert_eq!(stop.rect.x, 24);
+    assert_eq!(stop.rect.x, 14);
     assert_eq!(stop.rect.width, 6);
     assert_eq!(
         buf.cell((stop.rect.x, stop.rect.y))
@@ -1430,7 +1470,7 @@ fn a_job_stop_target_starts_on_the_drawn_stop_label() {
             "output_path": "/tmp/out"}),
     ));
     open_job(&mut app, "j_2");
-    // The stop follows the short metadata and separator.
+    // The stop follows the short status and separator.
     let area = Rect::new(0, 0, 80, 5);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
@@ -1439,7 +1479,7 @@ fn a_job_stop_target_starts_on_the_drawn_stop_label() {
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Stop))
         .unwrap_or_else(|| panic!("stop target"));
-    assert_eq!(stop.rect.x, 24);
+    assert_eq!(stop.rect.x, 14);
     assert_eq!(stop.rect.width, 6);
     assert_eq!(stop.rect.y, 3);
     assert_eq!(
@@ -1506,19 +1546,25 @@ fn tty_body_sits_on_a_turn_slab_eighty_columns_wide() {
         !text.lines().any(|row| row.contains("Output since")),
         "a tty job draws no output-since line"
     );
+    // The screen slab starts one row below the body: row zero separates it
+    // from the status and live-screen lines.
+    assert!(text.lines().next().unwrap_or_default().trim().is_empty());
     let screen = text
         .lines()
         .find(|row| row.contains("$ edit file.txt"))
         .unwrap_or_else(|| panic!("the screen row"));
     assert!(screen.contains("$ edit file.txt"));
     // The slab keeps its own 80 columns: tinted within, default past.
-    for y in 0..10 {
+    for y in 1..10 {
         for x in 0..80 {
             assert_eq!(buf[(x, y)].bg, Role::Turn.color(), "screen tint {x},{y}");
         }
         for x in 80..100 {
             assert_ne!(buf[(x, y)].bg, Role::Turn.color(), "past the slab {x},{y}");
         }
+    }
+    for x in 0..100 {
+        assert_ne!(buf[(x, 0)].bg, Role::Turn.color(), "blank gap {x}");
     }
 }
 
@@ -1546,10 +1592,13 @@ fn tty_body_clips_below_eighty_columns_without_reflow() {
         text.lines().any(|row| row.contains("$ edit file.txt")),
         "the clipped screen keeps its rows"
     );
-    for y in 0..10 {
+    for y in 1..10 {
         for x in 0..70 {
             assert_eq!(buf[(x, y)].bg, Role::Turn.color(), "screen tint {x},{y}");
         }
+    }
+    for x in 0..70 {
+        assert_ne!(buf[(x, 0)].bg, Role::Turn.color(), "blank gap {x}");
     }
 }
 
