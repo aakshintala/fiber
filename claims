@@ -652,3 +652,4 @@ crates/hub/src/start.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-pl
 crates/hub/src/resume.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
 crates/hub/src/start_tests.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
 crates/hub/src/resume_tests.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
+crates/jobs/src/delegate.rs	fiber-5281	plan	2026-12-02T13:23:34Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
