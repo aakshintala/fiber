@@ -91,10 +91,10 @@ pub(crate) struct List {
     /// Whether the selected row is marked by a "› " gutter instead of the
     /// selection bar.
     gutter: bool,
-    /// Whether the gutter mark draws in the accent role: the Changed
-    /// files list's focused row (`docs/tui.md`, "Swapped views"). Every
-    /// other gutter list keeps the plain mark.
+    /// Whether the selected row's gutter mark draws in the accent role.
     accent: bool,
+    /// Whether the gutter is paired with a surface tint on the selected row.
+    surface: bool,
 }
 
 /// Advances a cursor through `rows`, wrapping at either end.
@@ -168,6 +168,20 @@ impl List {
             accent: true,
             ..Self::default()
         }
+    }
+
+    /// A gutter list with a surface-tinted selected row and accent mark.
+    /// Other list styles keep their existing selection treatment.
+    pub(crate) fn gutter_surface(mut self) -> Self {
+        self.gutter = true;
+        self.accent = true;
+        self.surface = true;
+        self
+    }
+
+    /// Whether the selected row gets a surface tint instead of reverse video.
+    pub(crate) fn has_surface_selection(&self) -> bool {
+        self.surface
     }
 
     /// Whether the list marks its selection with an accent gutter.
@@ -514,10 +528,23 @@ fn top_rows(frame: &Frame) -> usize {
     frame.chrome.as_ref().map_or(0, |chrome| chrome.top.len())
 }
 
+/// Whether this frame reserves one blank line before its action controls.
+fn has_control_gap(frame: &Frame) -> bool {
+    frame.list.has_surface_selection()
+        && frame.rows.iter().any(|row| {
+            row.iter()
+                .any(|(_, spot, _)| matches!(spot, Some(Spot::Cell(..))))
+        })
+}
+
 /// The rows a view of `height` shows for `frame`: the height less the
-/// header, the fixed rows, the lines below, the field and the footer.
+/// header, the fixed rows, the control gap, the lines below, the field and the footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let fixed = 2 + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
+    let fixed = 2
+        + top_rows(frame)
+        + frame.below.len()
+        + usize::from(frame.field.is_some())
+        + usize::from(has_control_gap(frame));
     height.saturating_sub(fixed)
 }
 
@@ -776,6 +803,14 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         return;
     }
     let width = usize::from(area.width);
+    let body_inset = if frame.list.has_surface_selection() {
+        2
+    } else {
+        0
+    };
+    let body_x = area.x.saturating_add(body_inset).min(area.right());
+    let body_right = area.right().saturating_sub(body_inset).max(body_x);
+    let body_width = body_right.saturating_sub(body_x);
     draw_top_row(
         buf,
         area,
@@ -807,6 +842,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         }
     }
     let body_top = y;
+    let mut control_gap_drawn = false;
     for (at, cells) in frame
         .rows
         .iter()
@@ -814,7 +850,16 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         .skip(frame.list.top())
         .take(shown)
     {
-        let line = Rect::new(area.x, y, area.width, 1);
+        if !control_gap_drawn
+            && frame.list.has_surface_selection()
+            && cells
+                .iter()
+                .any(|(_, spot, _)| matches!(spot, Some(Spot::Cell(..))))
+        {
+            y = y.saturating_add(1);
+            control_gap_drawn = true;
+        }
+        let line = Rect::new(body_x, y, body_width, 1);
         targets.push(Target {
             id: TargetId::View(Spot::Row(at)),
             rect: line,
@@ -826,21 +871,21 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         // shape: a plain list bars its selected row, a gutter list
         // notes no bar.
         let span = gutter && !frame.joins.is_empty();
-        let mut x = area.x;
+        let mut x = body_x;
         if gutter {
             if at == frame.list.selected() {
                 buf.set_stringn(x, y, "› ", GUTTER, frame.gutter_mark);
             }
             x = x
                 .saturating_add(crate::text::to_u16(GUTTER))
-                .min(area.right());
+                .min(body_right);
         }
         for (text, spot, ink) in cells {
             let (end, _) = buf.set_stringn(
                 x,
                 y,
                 text,
-                usize::from(area.right().saturating_sub(x)),
+                usize::from(body_right.saturating_sub(x)),
                 ink.style(),
             );
             if let Some(spot) = spot {
@@ -851,13 +896,20 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             }
             x = end;
         }
-        let barred = if span {
+        let barred = if frame.list.has_surface_selection() {
+            at == frame.list.selected()
+        } else if span {
             focused_span(frame, at)
         } else {
             !gutter && at == frame.list.selected()
         };
         if barred {
-            buf.set_style(line, SELECTED);
+            let style = if frame.list.has_surface_selection() {
+                Style::new().bg(Role::Surface.color())
+            } else {
+                SELECTED
+            };
+            buf.set_style(line, style);
         }
         y = y.saturating_add(1);
     }
@@ -890,7 +942,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         if y >= footer {
             break;
         }
-        buf.set_stringn(area.x, y, line, width, Ink::Muted.style());
+        buf.set_stringn(body_x, y, line, usize::from(body_width), Ink::Muted.style());
         y = y.saturating_add(1);
     }
     if let Some((text, caret)) = &frame.field

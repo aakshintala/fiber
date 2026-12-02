@@ -1647,8 +1647,83 @@ fn the_opened_view_snapshot() {
     let mut app = attached();
     run_jobs(&mut app);
     let lines = open(&mut app, &clock);
-    accept(&mut app, &lines[0]["id"], calls_segment());
+    let mut held = calls_segment();
+    held.extend([
+        history_line(
+            SESSION,
+            "job_completed",
+            12,
+            None,
+            None,
+            json!({"job_id": "j_done", "status": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            13,
+            Some("t_2"),
+            None,
+            json!({"input": [{"type": "jobs", "job_ids": ["j_done"]}]}),
+        ),
+        history_line(SESSION, "step_started", 14, Some("t_2"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            15,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ]);
+    accept(&mut app, &lines[0]["id"], held);
+    goto(&mut app, &clock, 0);
     app.on_key(crate::keys::Key::Enter, clock.now());
+    let frame = app.session_view_screen(80).expect("the view is open");
+    assert!(frame.list.has_surface_selection());
+    assert_eq!(frame.list.selected(), 0);
+    let checkbox = frame
+        .rows
+        .iter()
+        .flat_map(|row| row.iter())
+        .find(|(text, _, _)| text == "[ ]")
+        .expect("summary checkbox control");
+    assert_eq!(checkbox.1, Some(crate::swapped::Spot::Cell(6, 0)));
+    assert_eq!(
+        checkbox.2,
+        crate::swapped::Ink::Bold(crate::theme::Role::Accent)
+    );
+    let action = frame
+        .rows
+        .iter()
+        .flat_map(|row| row.iter())
+        .find(|(text, _, _)| text == "Rewind")
+        .expect("Rewind button control");
+    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(7, 0)));
+    assert_eq!(
+        action.2,
+        crate::swapped::Ink::Bold(crate::theme::Role::Accent)
+    );
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · Enter open/send · Space follows Enter · Esc close"
+    );
+    assert!(rows(&app).iter().any(|row| row.contains("before: first")));
+    assert!(rows(&app).iter().any(|row| row.contains("after input")));
+    assert!(
+        rows(&app)
+            .iter()
+            .any(|row| row.contains("after step 1 · did things"))
+    );
+    assert!(rows(&app).iter().any(|row| row.contains("1 job finished")));
+    assert_eq!(
+        below(&app),
+        [
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
+            "None of it is undone.",
+            "Jobs that stop: task one, delegate work",
+        ]
+    );
     insta::assert_snapshot!("rewind_opened_80x24", shot(&app));
 }
 
