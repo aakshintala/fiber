@@ -209,15 +209,17 @@ fn waiting_row(since_ms: u64) -> crate::home::Row {
             "cost": 0.0, "subscription_cost": 0.0},
         "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
     });
-    crate::home::from_status(&contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId("s_x".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::home::from_status(&{
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::SessionStatus;
+        __fiber_test_value.session_id = contract::SessionId("s_x".to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 

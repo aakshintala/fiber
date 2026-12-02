@@ -34,13 +34,15 @@ fn screen(lp: &super::Loop<TestBackend>) -> String {
 fn loop_on_row(seam: &Arc<Fake>) -> (super::Loop<TestBackend>, Receiver<Input>) {
     let (mut lp, _) = new_loop(TestBackend::new(100, 30), None);
     lp.app.set_configure(Arc::clone(seam) as Arc<dyn Configure>);
-    lp.app.set_home(crate::Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        __fiber_test_value
     });
     lp.app.set_size(100, 30);
     let (tx, rx) = mpsc::channel();

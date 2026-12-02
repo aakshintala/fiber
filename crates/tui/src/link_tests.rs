@@ -246,18 +246,20 @@ fn an_unknown_kind_is_not_a_command_answer() {
 
 #[test]
 fn answers_matches_only_its_command() {
-    let line = |kind: &str, id: &str| contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId("s_x".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": id})
+    let line = |kind: &str, id: &str| {
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId("s_x".to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = serde_json::json!({"command_id": id})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        __fiber_test_value
     };
     assert!(answers(&line("command_accepted", "c_1"), "c_1"));
     assert!(answers(&line("command_rejected", "c_1"), "c_1"));
@@ -268,15 +270,17 @@ fn answers_matches_only_its_command() {
 #[test]
 fn history_answer_reads_lines_and_rejections() {
     use super::history_answer;
-    let line = |kind: &str, payload: serde_json::Value| contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId("s_x".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let line = |kind: &str, payload: serde_json::Value| {
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId("s_x".to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     };
     // Accepted with lines reads them.
     let lines = vec![
@@ -593,15 +597,17 @@ fn takes_past_the_cap_wait_for_a_receive() {
 
 /// One parsed hub line: released when received.
 fn hub_line(seq: u64) -> Input {
-    Input::Hub(Line::Session(contract::Envelope {
-        kind: EventKind::Unknown(format!("line-{seq}")),
-        session_id: contract::SessionId("s_x".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::Map::new(),
+    Input::Hub(Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::Unknown(format!("line-{seq}"));
+        __fiber_test_value.session_id = contract::SessionId("s_x".to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = serde_json::Map::new();
+        __fiber_test_value
     }))
 }
 

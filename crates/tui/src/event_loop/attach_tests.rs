@@ -2862,23 +2862,26 @@ fn the_raise_is_written_after_the_frame_draws() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 12);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "\u{2318}".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = true;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = None;
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "\u{2318}".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None);
+        __fiber_test_value
     });
     app.set_size(60, 12);
     let (events_tx, events) = mpsc::channel();
@@ -2974,17 +2977,20 @@ fn the_raise_is_written_after_the_frame_draws() {
     // Acking the summary makes the raise due; the worker parks in the
     // next frame's flush, before `draw` returns.
     block.store(true, Ordering::SeqCst);
-    let ack = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), serde_json::Value::String(summary))]
-            .into_iter()
-            .collect(),
+    let ack = Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+        __fiber_test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload =
+            [("command_id".to_owned(), serde_json::Value::String(summary))]
+                .into_iter()
+                .collect();
+        __fiber_test_value
     });
     let (tx, rx) = mpsc::channel();
     let worker = std::thread::Builder::new()
@@ -3164,23 +3170,26 @@ fn tail_open_prepared(
 ) -> TailOpen {
     use std::sync::Mutex;
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = false;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = None;
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None);
+        __fiber_test_value
     });
     app.set_size(60, 12);
     prepare(&mut app);
@@ -4731,23 +4740,25 @@ fn a_failed_read_installs_nothing_and_keeps_the_notice() {
 /// fold straight in, with no open in flight.
 fn live_app() -> crate::app::App {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Home,
-        ..Default::default()
+        };
+        __fiber_test_value.hover = false;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = None;
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value.open_at = crate::OpenAt::Home;
+        __fiber_test_value
     });
     app.set_size(60, 12);
     app.on_line(Line::Hub(hello()));
@@ -4757,36 +4768,40 @@ fn live_app() -> crate::app::App {
 
 /// A session `command_accepted` carrying the command's id.
 fn session_accepted(session: &str, command: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), json!(command))]
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = [("command_id".to_owned(), json!(command))]
             .into_iter()
-            .collect(),
+            .collect();
+        __fiber_test_value
     })
 }
 
 /// The raise's acceptance with the pass ending at `last`.
 fn raise_accepted(session: &str, command: &str, last: u64) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = [
             ("command_id".to_owned(), json!(command)),
             ("result".to_owned(), json!({"last_seq": last})),
         ]
         .into_iter()
-        .collect(),
+        .collect();
+        __fiber_test_value
     })
 }
 
@@ -5222,15 +5237,17 @@ fn started(session: &str, parent: Option<(&str, u64)>) -> contract::Envelope {
     if let Some((parent_session, point)) = parent {
         payload = json!({"forked_from": {"session_id": parent_session, "seq": point}});
     }
-    contract::Envelope {
-        kind: contract::events::EventKind::SessionStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(0)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::SessionStarted;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = Some(contract::Seq(0));
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     }
 }
 
@@ -5412,23 +5429,26 @@ fn a_short_child_waits_for_the_chain_root_to_fill_the_screen() {
         "the crossed run fills the display"
     );
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = false;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = None;
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None);
+        __fiber_test_value
     });
     app.set_size(60, 14);
     let (events_tx, events) = mpsc::channel();
@@ -5477,17 +5497,20 @@ fn a_short_child_waits_for_the_chain_root_to_fill_the_screen() {
         .to_owned();
     while events.try_recv().is_ok() {}
     block.store(true, Ordering::SeqCst);
-    let ack = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(CHILD.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), serde_json::Value::String(summary))]
-            .into_iter()
-            .collect(),
+    let ack = Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+        __fiber_test_value.session_id = contract::SessionId(CHILD.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload =
+            [("command_id".to_owned(), serde_json::Value::String(summary))]
+                .into_iter()
+                .collect();
+        __fiber_test_value
     });
     let worker = std::thread::Builder::new()
         .name("short-child-root".to_owned())
@@ -5646,23 +5669,26 @@ fn the_first_frame_draws_before_the_ancestor_count_and_the_raise() {
     child.extend(segment_turns(CHILD, "child reply", 200, 30, &mut child_seq));
     assert!(child.len() <= 256, "the own run fits one window");
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = false;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = None;
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId(CHILD.to_owned()), None);
+        __fiber_test_value
     });
     app.set_size(60, 12);
     let (events_tx, events) = mpsc::channel();
@@ -5725,17 +5751,20 @@ fn the_first_frame_draws_before_the_ancestor_count_and_the_raise() {
     // Acking the summary starts the tail read on a worker; the first
     // frame parks in its flush once the preview installs.
     block.store(true, Ordering::SeqCst);
-    let ack = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(CHILD.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), serde_json::Value::String(summary))]
-            .into_iter()
-            .collect(),
+    let ack = Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+        __fiber_test_value.session_id = contract::SessionId(CHILD.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload =
+            [("command_id".to_owned(), serde_json::Value::String(summary))]
+                .into_iter()
+                .collect();
+        __fiber_test_value
     });
     let worker = std::thread::Builder::new()
         .name("first-frame".to_owned())
@@ -6490,16 +6519,19 @@ fn attach_spans_are_discarded_when_the_due_tail_has_no_stream() {
     let session = "s_aaaaaaaaaaaaaaaa";
     let mut app = super::super::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 12);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        open_at: crate::OpenAt::Session(contract::SessionId(session.to_owned()), None),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = true;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId(session.to_owned()), None);
+        __fiber_test_value
     });
     let hello = contract::HubLine {
         kind: contract::HubEventKind::HubHello,
@@ -6517,18 +6549,20 @@ fn attach_spans_are_discarded_when_the_due_tail_has_no_stream() {
                 .flatten()
         })
         .unwrap_or_else(|| panic!("a summary subscribe among {sent:?}"));
-    let accepted = contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": summary})
+    let accepted = {
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = json!({"command_id": summary})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        __fiber_test_value
     };
     app.on_line_inner(Line::Session(accepted));
 
@@ -6576,16 +6610,19 @@ fn attach_spans_are_emitted_at_a_reopened_install_draw() {
     let session = "s_aaaaaaaaaaaaaaaa";
     let mut app = super::super::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 12);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        open_at: crate::OpenAt::Session(contract::SessionId(session.to_owned()), None),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = true;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId(session.to_owned()), None);
+        __fiber_test_value
     });
     let sent = app.on_line_inner(crate::app::testkit::hello());
     let summary = sent
@@ -6597,18 +6634,20 @@ fn attach_spans_are_emitted_at_a_reopened_install_draw() {
                 .flatten()
         })
         .unwrap_or_else(|| panic!("a summary subscribe among {sent:?}"));
-    let accepted = contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": summary})
+    let accepted = {
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = json!({"command_id": summary})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        __fiber_test_value
     };
     app.on_line_inner(Line::Session(accepted));
 
@@ -6829,23 +6868,26 @@ mod attach_span_tests {
     /// home test already builds.
     fn launch_app() -> crate::app::App {
         let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-        app.set_home(crate::home::Launch {
-            location: crate::LaunchLocation::Local {
+        app.set_home({
+            let mut __fiber_test_value = crate::app::testkit::launch();
+            __fiber_test_value = Default::default();
+            __fiber_test_value.location = crate::LaunchLocation::Local {
                 workspace: std::path::PathBuf::from("/w"),
                 project: "-w".to_owned(),
                 git: false,
-            },
-            hover: true,
-            version: "0.0.1".to_owned(),
-            model: None,
-            thinking: None,
-            logo_glyph: "⌇".to_owned(),
-            keys: crate::KeysSetup::default(),
-            rail_share: 15.0,
-            panel_share: 21.0,
-            panel_cards: Vec::new(),
-            open_at: crate::OpenAt::Session(SessionId(SESSION.to_owned()), None),
-            ..Default::default()
+            };
+            __fiber_test_value.hover = true;
+            __fiber_test_value.version = "0.0.1".to_owned();
+            __fiber_test_value.model = None;
+            __fiber_test_value.thinking = None;
+            __fiber_test_value.logo_glyph = "⌇".to_owned();
+            __fiber_test_value.keys = crate::KeysSetup::default();
+            __fiber_test_value.rail_share = 15.0;
+            __fiber_test_value.panel_share = 21.0;
+            __fiber_test_value.panel_cards = Vec::new();
+            __fiber_test_value.open_at =
+                crate::OpenAt::Session(SessionId(SESSION.to_owned()), None);
+            __fiber_test_value
         });
         app.set_size(60, 12);
         app
@@ -6866,18 +6908,21 @@ mod attach_span_tests {
                 parsed["id"].as_str().map(str::to_owned)
             })
             .unwrap_or_else(|| panic!("a summary subscribe among {lines:?}"));
-        let accepted = contract::Envelope {
-            kind: contract::events::EventKind::CommandAccepted,
-            session_id: SessionId(SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: None,
-            payload: serde_json::json!({"command_id": summary})
+        let accepted = {
+            let mut __fiber_test_value =
+                crate::app::testkit::envelope("", "", serde_json::json!({}));
+            __fiber_test_value.kind = contract::events::EventKind::CommandAccepted;
+            __fiber_test_value.session_id = SessionId(SESSION.to_owned());
+            __fiber_test_value.ts = 0;
+            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+            __fiber_test_value.turn_id = None;
+            __fiber_test_value.action_id = None;
+            __fiber_test_value.seq = None;
+            __fiber_test_value.payload = serde_json::json!({"command_id": summary})
                 .as_object()
                 .cloned()
-                .unwrap_or_default(),
+                .unwrap_or_default();
+            __fiber_test_value
         };
         let sent = app.on_line_inner(Line::Session(accepted));
         assert_eq!(sent.len(), 1, "the acceptance queues one line: {sent:?}");
@@ -7034,18 +7079,22 @@ mod attach_span_tests {
             let id = history["id"]
                 .as_str()
                 .unwrap_or_else(|| panic!("an id: {history}"));
-            tx.send(Input::Hub(Line::Session(contract::Envelope {
-                kind: contract::events::EventKind::CommandRejected,
-                session_id: SessionId(SESSION.to_owned()),
-                ts: 0,
-                schema_version: contract::SCHEMA_VERSION,
-                turn_id: None,
-                action_id: None,
-                seq: None,
-                payload: serde_json::json!({"command_id": id, "message": "gone"})
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default(),
+            tx.send(Input::Hub(Line::Session({
+                let mut __fiber_test_value =
+                    crate::app::testkit::envelope("", "", serde_json::json!({}));
+                __fiber_test_value.kind = contract::events::EventKind::CommandRejected;
+                __fiber_test_value.session_id = SessionId(SESSION.to_owned());
+                __fiber_test_value.ts = 0;
+                __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+                __fiber_test_value.turn_id = None;
+                __fiber_test_value.action_id = None;
+                __fiber_test_value.seq = None;
+                __fiber_test_value.payload =
+                    serde_json::json!({"command_id": id, "message": "gone"})
+                        .as_object()
+                        .cloned()
+                        .unwrap_or_default();
+                __fiber_test_value
             })))
             .unwrap_or_else(|err| panic!("answer the waited command: {err}"));
             // The frame's later count read sees the closed channel and
@@ -7350,23 +7399,26 @@ fn opened_exited(
     String,
 ) {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(super::SESSION.to_owned()), None),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = false;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = None;
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value.open_at =
+            crate::OpenAt::Session(contract::SessionId(super::SESSION.to_owned()), None);
+        __fiber_test_value
     });
     app.set_size(60, 24);
     let hello = contract::HubLine {

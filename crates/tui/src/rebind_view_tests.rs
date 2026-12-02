@@ -31,13 +31,15 @@ fn stroke(name: &str) -> Stroke {
 /// An app on home at `width` by `height`.
 fn home(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        __fiber_test_value
     });
     app.set_size(width, height);
     app
@@ -55,15 +57,17 @@ fn attached(width: u16, height: u16) -> App {
 /// the chrome layout tests.
 fn attached_sized(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(width, height);

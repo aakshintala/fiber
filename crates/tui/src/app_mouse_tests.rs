@@ -141,15 +141,17 @@ fn click_at(
 #[test]
 fn extension_layout_uses_its_conversation_rect_for_mouse_hit_testing() {
     let mut app = attached(160, 40);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".into(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value
     });
     let renderer = Rc::new(SlotRenderer::filling(
         &["layout"],

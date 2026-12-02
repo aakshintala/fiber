@@ -34,16 +34,18 @@ fn wide(seam: Arc<Fake>) -> super::Loop<TestBackend> {
     lp.screen
         .resize(200, 40)
         .unwrap_or_else(|err| panic!("resize: {err}"));
-    lp.app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        __fiber_test_value
     });
     lp.app.attach(contract::SessionId(A.to_owned()));
     lp.app.set_configure(seam as Arc<dyn Configure>);
@@ -52,15 +54,16 @@ fn wide(seam: Arc<Fake>) -> super::Loop<TestBackend> {
 
 /// A live idle `session_status` for `session`.
 fn live(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::SessionStatus;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = serde_json::json!({
             "name": "work", "workspace": "/w", "project": "-w",
             "state": "idle", "started": 0, "calls": 0, "since": 0,
             "spend": {"tokens": {"input": 1, "cache_read": 0,
@@ -70,7 +73,8 @@ fn live(session: &str) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -99,16 +103,18 @@ fn pty(markers: Vec<&'static [u8]>) -> (Pair, mpsc::Receiver<Vec<u8>>, super::Lo
     lp.screen
         .resize(200, 40)
         .unwrap_or_else(|err| panic!("resize: {err}"));
-    lp.app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    lp.app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        __fiber_test_value
     });
     lp.app.attach(contract::SessionId(A.to_owned()));
     lp.app.on_line(live(A));

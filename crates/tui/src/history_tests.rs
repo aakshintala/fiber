@@ -14,13 +14,15 @@ const KEY: &str = "-Users-me-work-fiber-.git";
 #[test]
 fn sync_project_with_an_unchanged_project_keeps_the_history_tag_and_paging_still_waits() {
     let mut app = connected();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: KEY.to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        __fiber_test_value
     });
     with_own(&mut app, &[]);
     let request = asks(&mut app, Key::Up);
@@ -39,13 +41,15 @@ fn sync_project_with_a_changed_project_forgets_the_history_tag() {
     let request = asks(&mut app, Key::Up);
     let id = request["id"].as_str().unwrap();
     assert_eq!(app.outbox.waiting(id), Some(crate::app::Waiting::History));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/other"),
             project: "-other".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        __fiber_test_value
     });
     assert_eq!(app.outbox.waiting(id), None);
     with_own(&mut app, &[]);
@@ -183,18 +187,20 @@ fn turn(session: &str, text: &str, source: &str) -> Line {
         "session" => message["from_session_id"] = json!(S_B),
         _ => {}
     }
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::TurnStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({ "input": [message] })
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::TurnStarted;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = json!({ "input": [message] })
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -208,23 +214,32 @@ fn with_own(app: &mut App, prompts: &[&str]) {
 
 fn remote_history() -> App {
     let mut app = connected();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        __fiber_test_value
     });
     app
 }
 
 fn remote_history_row(app: &mut App, id: &str, project: &str, workspace: &str, since: u64) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus, session_id: contract::SessionId(id.to_owned()), ts:0,
-        schema_version: contract::SCHEMA_VERSION, turn_id:None, action_id:None, seq:None,
-        payload: json!({"name":"row", "project":project,"workspace":workspace,"since":since,"state":"idle",
+    app.on_line(Line::Session({
+    let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+    __fiber_test_value.kind = contract::events::EventKind::SessionStatus;
+    __fiber_test_value.session_id = contract::SessionId(id.to_owned());
+    __fiber_test_value.ts = 0;
+    __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+    __fiber_test_value.turn_id = None;
+    __fiber_test_value.action_id = None;
+    __fiber_test_value.seq = None;
+    __fiber_test_value.payload = json!({"name":"row", "project":project,"workspace":workspace,"since":since,"state":"idle",
             "started":0,"calls":0,"delegates":0,"jobs":0,"clients":0,"model":"test/model",
-            "spend":{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":{}},"cost":0.0,"subscription_cost":0.0}}).as_object().unwrap().clone()
-    }));
+            "spend":{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":{}},"cost":0.0,"subscription_cost":0.0}}).as_object().unwrap().clone();
+    __fiber_test_value
+}));
 }
 
 #[test]
@@ -867,15 +882,17 @@ fn a_page_after_any_edit_ctrl_g_send_or_clear_leaves_the_draft() {
 
 /// A line of `kind` from `S_A` with `payload`.
 fn from_a(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId(S_A.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 

@@ -204,18 +204,21 @@ fn attached() -> App {
 
 /// A `notice` line for `session`.
 fn notice(session: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::Notice,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"code": "extension_failed", "message": message})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::Notice;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload =
+            serde_json::json!({"code": "extension_failed", "message": message})
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -254,21 +257,23 @@ fn hub_refused(id: &str, code: Option<&str>, message: &str) -> Line {
 
 /// A session `command_rejected` for `id` on `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::CommandRejected;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = [
             ("command_id".to_owned(), serde_json::json!(id)),
             ("code".to_owned(), serde_json::json!(code)),
             ("message".to_owned(), serde_json::json!(message)),
         ]
         .into_iter()
-        .collect(),
+        .collect();
+        __fiber_test_value
     })
 }
 

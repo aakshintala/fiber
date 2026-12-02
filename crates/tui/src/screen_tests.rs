@@ -243,15 +243,17 @@ fn frame_backend_flush_drains_buffered_bytes() {
 
 /// One session line of `kind`, numbered `seq`.
 fn envelope(kind: &str, action: Option<&str>, payload: serde_json::Value, seq: u64) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: Some(contract::Seq(seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        __fiber_test_value.seq = Some(contract::Seq(seq));
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -1279,15 +1281,18 @@ impl Stream {
     fn line(&mut self, kind: &str, action: Option<&str>, payload: serde_json::Value) {
         self.ts += 700;
         self.seq += 1;
-        self.lines.push(contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-            ts: self.ts,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|id| contract::ActionId(id.to_owned())),
-            seq: Some(contract::Seq(self.seq - 1)),
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        self.lines.push({
+            let mut __fiber_test_value =
+                crate::app::testkit::envelope("", "", serde_json::json!({}));
+            __fiber_test_value.kind = EventKind::from_name(kind);
+            __fiber_test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+            __fiber_test_value.ts = self.ts;
+            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+            __fiber_test_value.turn_id = None;
+            __fiber_test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+            __fiber_test_value.seq = Some(contract::Seq(self.seq - 1));
+            __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+            __fiber_test_value
         });
     }
 
