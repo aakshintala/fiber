@@ -726,10 +726,13 @@ A provider may have five pieces of Lua:
   last returned for the label, refreshed as a request's are (absent for a
   key provider), and reports its quota
   (`docs/model-routing.md`, "Quota"): `{ windows = { { name, used_percent,
-  resets_at } } }` with `resets_at` in Unix seconds where the vendor reports
-  one, `{ credit = { remaining, limit } }` with `limit` where there is one,
-  or nothing when the label reports no quota. Anything else is a failed
-  fetch, reported as `unreachable`.
+  resets_at, window_ms } } }` with `resets_at` in Unix seconds where the vendor
+  reports one and optional integer `window_ms` in milliseconds where the
+  duration is known, `{ credit = { remaining, limit } }` with `limit` where
+  there is one, or nothing when the label reports no quota. Anything else is
+  a failed fetch, reported as `unreachable`. A raised error becomes its reason:
+  Fiber keeps only the first line, at most 200 characters, and never exposes a
+  credential key's value.
 - `credential()`, which receives `{ label, credential }` and returns
   `{ token = <string>, expires_at = <Unix seconds> }`,
   and optionally `headers` sent with the token and the login's `email`, for a
