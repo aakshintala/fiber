@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/login_view_tests.rs
-assertion_line: 1195
 expression: "text_of(&buf, 80, 24).join(\"\\n\")"
 ---
 

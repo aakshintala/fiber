@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/view/working_line_tests.rs
-assertion_line: 447
 expression: shown
 ---
 

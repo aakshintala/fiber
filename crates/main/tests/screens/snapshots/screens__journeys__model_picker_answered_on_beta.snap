@@ -1,6 +1,5 @@
 ---
 source: crates/main/tests/screens/journeys.rs
-assertion_line: 368
 expression: "fold_fixture_tmp(&grid_text(&answered.rows, answered.cursor,\nanswered.hide_cursor, &ids))"
 ---
 

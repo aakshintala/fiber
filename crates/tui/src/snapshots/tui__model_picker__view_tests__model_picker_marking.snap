@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/model_picker_view_tests.rs
-assertion_line: 337
 expression: text
 ---
  Models  /model                                                      Esc returns

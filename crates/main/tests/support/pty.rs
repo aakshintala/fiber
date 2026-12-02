@@ -538,11 +538,9 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
     // notice row, not for another reversed cell to satisfy the predicate.
     run.write(b"\x1b[Z");
     let mut grid = run.wait_screen("a focused row", |next| {
-        [code, "▣ completed"].iter().any(|needle| {
-            next.text_at(needle).is_some_and(|(_, y)| {
-                let (cols, _) = next.size();
-                (0..cols).any(|x| next.cell(x, y).inverse)
-            })
+        next.text_at(code).is_some_and(|(_, y)| {
+            let (cols, _) = next.size();
+            (0..cols).any(|x| next.cell(x, y).inverse)
         })
     });
     let (_, rows) = grid.size();

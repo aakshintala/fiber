@@ -224,6 +224,7 @@ fn links_and_the_image_line_take_the_link_look() {
     let mut from = run.output().len();
     run.write(b"\x1b[Z");
     run.wait_bytes(from, FRAME_END, "the conversation frame");
+    // settled: the `FRAME_END` marker proves the conversation frame finished.
     let mut screen = run.screen();
     for _ in 0..48 {
         if (0..48).any(|y| row_text(&screen, y).contains("Enter opens · y copies")) {
@@ -233,6 +234,7 @@ fn links_and_the_image_line_take_the_link_look() {
         from = run.output().len();
         run.write(b"\x1b[B");
         run.wait_bytes(from, FRAME_END, "the walk frame");
+        // settled: the `FRAME_END` marker proves the walk frame finished.
         screen = run.screen();
     }
     let screen = run.wait_screen("the focused link", |screen| {
@@ -348,6 +350,7 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
     let mut from = run.output().len();
     run.write(b"\x1b[Z");
     run.wait_bytes(from, FRAME_END, "the conversation frame");
+    // settled: the `FRAME_END` marker proves the conversation frame finished.
     let mut screen = run.screen();
     for _ in 0..48 {
         if (0..48).any(|y| row_text(&screen, y).contains("Enter opens · y copies")) {
@@ -357,6 +360,7 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
         from = run.output().len();
         run.write(b"\x1b[B");
         run.wait_bytes(from, FRAME_END, "the walk frame");
+        // settled: the `FRAME_END` marker proves the walk frame finished.
         screen = run.screen();
     }
     let screen = run.wait_screen("the focused link", |screen| {
