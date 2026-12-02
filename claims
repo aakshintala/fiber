@@ -636,3 +636,4 @@ crates/hub/src/resume_tests.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-
 crates/jobs/src/delegate.rs	fiber-5281	plan	2026-12-02T13:23:34Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/config_views_tests.rs	fiber-5262	plan	2026-12-02T13:26:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5262-folder-browser-flake	
 research/process-tree-5129.md	fiber-5129	grant	2026-12-02T13:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
+crates/hub/src/connection.rs	fiber-5168	grant	2026-12-02T13:29:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
