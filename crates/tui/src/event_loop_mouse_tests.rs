@@ -1189,9 +1189,12 @@ fn the_open_notice_overlay_hides_the_conversation_targets() {
 
 #[test]
 fn a_click_on_a_failed_logins_line_opens_the_login_view() {
+    use crate::Configure;
     use crate::app::Target;
+    use crate::configure_fake::Fake;
     use crate::mouse::TargetId;
     use serde_json::json;
+    use std::sync::Arc;
     let started = json!({"input": [{"type": "message", "source": "driver",
         "content": [{"type": "text", "text": "go"}]}]});
     let failed = json!({"outcome": "failed", "error": {"code": "authentication_failed",
@@ -1200,10 +1203,12 @@ fn a_click_on_a_failed_logins_line_opens_the_login_view() {
         session("turn_started", started, None),
         session("turn_completed", failed, None),
     ]);
+    lp.app
+        .set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     let line = row_of(&lp, "✗ The key was refused.");
     assert_eq!(hit_at(&lp, 2, line), Some(TargetId::Line(Target::Login)));
-    // The seam is always installed, so the click opens the real Login
-    // view: its footer names what Enter does.
+    // The seam is injected above, so the click opens the real Login view,
+    // whose footer names what Enter does.
     feed(&mut lp, vec![click(2, line)]);
     let shown = shown(&lp);
     assert!(shown.contains("Log in"), "{shown}");
