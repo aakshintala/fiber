@@ -977,3 +977,12 @@ xtask/tests/release_size_fixture/bin/cargo:20-20	fiber-4969	plan	2026-12-02T09:2
 docs/performance.md	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
 docs/ci.md	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
 .github/workflows/release.yml	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
+crates/cli/src/doctor.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+crates/cli/src/doctor	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+crates/main/src/main.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+crates/tui/src/app/doctor_view.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+crates/tui/src/app/config_views.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+crates/tui/src/app/doctor_view_tests.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+crates/tui/src/app/config_views_tests.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+docs/tui.md	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+docs/invocation.md	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
