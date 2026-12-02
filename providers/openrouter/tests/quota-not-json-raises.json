@@ -23,6 +23,6 @@
   },
   "error": {
     "code": "extension_failed",
-    "message": "`github.com/aakshintala/fiber/providers/openrouter`: runtime error: json.decode: expected value at line 1 column 1"
+    "message": "`github.com/aakshintala/fiber/providers/openrouter`: openrouter quota: the key reply is not a JSON object"
   }
 }

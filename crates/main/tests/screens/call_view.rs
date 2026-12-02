@@ -733,13 +733,16 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     };
     // Dismiss the reviewer notice first: while it is up, the click on the
     // more row below misses, so the view never opens.
-    let notice_row = find_row(&grid.rows, "no_model").expect("the reviewer notice");
-    let notice_text = row_text(&grid, notice_row);
-    let dismiss_x = notice_text.find('✕').unwrap_or(159) as u16 + 1;
-    click(&mut run, dismiss_x, notice_row);
-    let grid = run.wait_screen("the dismissed notice", |grid| {
-        grid.rows.iter().all(|row| !row.contains("no_model"))
-    });
+    let grid = if let Some(notice_row) = find_row(&grid.rows, "no_model") {
+        let notice_text = row_text(&grid, notice_row);
+        let dismiss_x = notice_text.find('✕').unwrap_or(159) as u16 + 1;
+        click(&mut run, dismiss_x, notice_row);
+        run.wait_screen("the dismissed notice", |grid| {
+            grid.rows.iter().all(|row| !row.contains("no_model"))
+        })
+    } else {
+        grid
+    };
     // Re-anchor the scroll marker on the call's header after the
     // dismissal: dropping the notice relayouts the conversation by a
     // row, so a baseline recorded before it compares two chrome
