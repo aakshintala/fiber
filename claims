@@ -645,3 +645,6 @@ scripts/test-bug-red:115-116	fiber-5367	plan	2026-12-02T21:59:36Z	roundhouse-701
 scripts/test-bug-red:117-117	fiber-5367	plan	2026-12-02T21:59:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
 scripts/test-bug-red:120-120	fiber-5367	plan	2026-12-02T21:59:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
 scripts/test-bug-red:652-653	fiber-5367	plan	2026-12-02T21:59:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
+crates/main/src/delegates.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates_tests.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/tests/providers/scripted.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
