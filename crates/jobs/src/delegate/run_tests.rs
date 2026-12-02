@@ -3236,6 +3236,7 @@ fn a_group_kill_attempt_does_not_change_a_reaped_leaders_status() {
                 && *signal == rustix::process::Signal::KILL)
     );
     assert!(member.wait().unwrap().success());
+    wait_retired(&rig.clock, pgid);
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&done)
         .expect("runner returns");

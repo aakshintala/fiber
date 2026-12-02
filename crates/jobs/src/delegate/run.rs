@@ -301,10 +301,7 @@ static AFTER_TAKE_RESULT: Mutex<Option<TestHook>> = Mutex::new(None);
 static AFTER_CHILD_REAP: Mutex<Option<TestHook>> = Mutex::new(None);
 
 #[cfg(test)]
-fn take_after_child_reap(child: &mut Child) -> Option<TestHook> {
-    if lock(&AFTER_CHILD_REAP).is_none() || child.try_wait().ok().flatten().is_none() {
-        return None;
-    }
+pub(crate) fn take_after_child_reap() -> Option<TestHook> {
     take_test_hook(&AFTER_CHILD_REAP)
 }
 
@@ -857,10 +854,6 @@ impl Runner {
                     Err(mpsc::TryRecvError::Disconnected) => drained = Some(None),
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
-            }
-            #[cfg(test)]
-            if let Some(hook) = take_after_child_reap(&mut child) {
-                hook();
             }
             if let Some(status) = group::reap_locked(&mut child, &mut listing) {
                 // The socket misses a delegate that exits before the
