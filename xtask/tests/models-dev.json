@@ -13738,6 +13738,28 @@
   },
   "opencode-go": {
     "models": {
+      "beam-contributor": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Beam Contributor",
+        "provider": {},
+        "tool_call": true
+      },
       "beam-free": {
         "cost": {
           "cache_read": 0,
@@ -14201,6 +14223,29 @@
           ]
         },
         "name": "Hy4",
+        "provider": {},
+        "tool_call": true
+      },
+      "hy4-flash": {
+        "cost": {
+          "cache_read": 0.003,
+          "input": 0.07,
+          "output": 0.281
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Hy4 flash",
         "provider": {},
         "tool_call": true
       },
@@ -14851,6 +14896,30 @@
         "name": "Space Bunny",
         "provider": {},
         "status": "deprecated",
+        "tool_call": true
+      },
+      "step-5": {
+        "cost": {
+          "cache_read": 0.1,
+          "input": 1,
+          "output": 2.7
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Step 5",
+        "provider": {},
         "tool_call": true
       },
       "step-5-preview": {
