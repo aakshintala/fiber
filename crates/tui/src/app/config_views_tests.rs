@@ -23,7 +23,6 @@ use crate::configure::{
 };
 use crate::configure_fake::{Fake, controlled, file, placed};
 use crate::editor::OpenFile;
-use crate::home::Launch;
 use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::TargetId;
@@ -91,13 +90,20 @@ fn fake_with_text(key: &str) -> Arc<Fake> {
 /// An app on home at 80x24 in `/w`, with `seam`.
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
@@ -137,32 +143,49 @@ fn screen(app: &App) -> Vec<String> {
 
 /// A session line of `kind` on [`SESSION`].
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
-fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
-    let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+fn settings_app_with_home(
+    seam: Arc<Fake>,
+    workspace: &std::path::Path,
+    home: Option<PathBuf>,
+) -> App {
     let mut app = App::new_with_home(workspace.to_path_buf(), home);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: workspace.to_path_buf(),
             project: "-settings-test".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
     app
+}
+
+fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
+    let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+    settings_app_with_home(seam, workspace, home)
 }
 
 fn browser_fake(sandbox: &str, repository: &str) -> Arc<Fake> {
@@ -196,8 +219,7 @@ fn frame_text(app: &App) -> Vec<String> {
 
 #[test]
 fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
-    let home_root = PathBuf::from(std::env::var_os("HOME").expect("test HOME"));
-    let tree = fakes::TempDir::under(&home_root, "settings-folder-browser");
+    let tree = fakes::TempDir::new("settings-folder-browser");
     let home = tree.path().join("home");
     let workspace = tree.path().join("repo");
     for path in [
@@ -211,20 +233,14 @@ fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     std::fs::write(home.join("note.txt"), "not a folder")
         .unwrap_or_else(|error| panic!("write file: {error}"));
     let seam = browser_fake("[]", "[]");
-    let mut app = settings_app(Arc::clone(&seam), &workspace);
+    let mut app = settings_app_with_home(
+        Arc::clone(&seam),
+        &workspace,
+        Some(tree.path().to_path_buf()),
+    );
     app.open_config_view_on(ConfigView::Settings, Some("sandbox.allow_write"));
     app.on_key(Key::Enter, now());
     app.on_key(Key::Enter, now());
-    let rows = frame_text(&app);
-    let tree_name = tree.path().file_name().unwrap().to_string_lossy();
-    let tree_row = rows
-        .iter()
-        .position(|row| row.contains(tree_name.as_ref()))
-        .expect("temporary tree listed under HOME");
-    for _ in 0..tree_row {
-        app.on_key(Key::Down, now());
-    }
-    app.on_edit(Edit::Right);
     let rows = frame_text(&app);
     let home_row = rows
         .iter()
@@ -358,11 +374,18 @@ fn remote_settings_context_with_attached_session_has_no_browser_roots() {
     let workspace = fakes::TempDir::new("remote-settings-workspace");
     let workspace_path = workspace.path().to_str().expect("temporary path is UTF-8");
     let mut app = App::new_with_home(None::<PathBuf>, Some(PathBuf::from("/client-home")));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "hub".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.on_line(session_line(
@@ -465,13 +488,20 @@ fn settings_has_no_screen_reader_row() {
 fn an_explicitly_injected_fake_opens_settings() {
     // Product defaults have no configure seam; this path needs the test fake.
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     app.set_size(80, 24);
@@ -1217,18 +1247,20 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
     app.attach(contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()));
     let lines = sent(slash_tools(&mut app));
     let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": id, "result": tools_answer()})
+    app.on_line(Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"command_id": id, "result": tools_answer()})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        test_value
     }));
     assert_eq!(
         app.config_view_screen().expect("the view is open").footer,
@@ -1406,11 +1438,18 @@ fn no_workspace_remote_case(
             let seam = Arc::new(Fake::new(vec![]));
             let remote = Arc::new(crate::remote::Remote::new(seam, "/client".into(), router));
             let mut app = App::new(None);
-            app.set_home(Launch {
-                location: crate::LaunchLocation::Remote {
+            app.set_home({
+                let mut test_value = crate::app::testkit::launch();
+                test_value.hover = false;
+                test_value.version = String::new();
+                test_value.model = None;
+                test_value.logo_glyph = String::new();
+                test_value.rail_share = 0.0;
+                test_value.panel_share = 0.0;
+                test_value.location = crate::LaunchLocation::Remote {
                     hub: "box".to_owned(),
-                },
-                ..Default::default()
+                };
+                test_value
             });
             app.set_size(80, 24);
             app.set_configure(Arc::clone(&remote) as Arc<dyn Configure>);
@@ -3115,14 +3154,21 @@ fn enter_on_each_screen_row_opens_its_screen_and_writes_no_key() {
 
 fn home_with_model(seam: Arc<Fake>) -> App {
     let mut app = home(seam);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.on_line(crate::link::Line::Hub(contract::HubLine {
         kind: HubEventKind::HubHello,

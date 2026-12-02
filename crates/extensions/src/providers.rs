@@ -263,28 +263,25 @@ fn leave_out_invalid_detailed(
     for model in models.drain(..) {
         let model_id = model.id.clone();
         // debt: single-string-per-rule unification, any wording change to a reason.
-        let rejection = |message, reason| ProviderDiscoveryNotice {
+        let rejection = |message: String, reason: String| ProviderDiscoveryNotice {
             notice: Notice {
                 code: ErrorCode::ModelInvalid,
                 message,
                 extension: Some(extension.to_owned()),
             },
             rejected_model_id: Some(model_id.clone()),
-            rejected_model_reason: Some(reason),
+            rejected_model_reason: Some(reason.clone()),
         };
         let mut invalid = false;
         if let Some(kind) = model.web_search.as_deref()
             && !model.protocol.reads_web_search(kind)
         {
+            let reason = format!(
+                "names `{kind}` as its `web_search` type, which its protocol does not read."
+            );
             notices.push(rejection(
-                format!(
-                    "The model `{provider}/{}` names `{kind}` as its `web_search` type, \
-                 which its protocol does not read.",
-                    model.id
-                ),
-                format!(
-                    "names `{kind}` as its `web_search` type, which its protocol does not read."
-                ),
+                format!("The model `{provider}/{}` {reason}", model.id),
+                reason,
             ));
             invalid = true;
         }
@@ -306,34 +303,30 @@ fn leave_out_invalid_detailed(
             } else {
                 "fields"
             };
-            let message = format!(
-                "The model `{provider}/{}` names {fields} in its `extra_body`, \
-                 {noun} Fiber builds itself.",
-                model.id
-            );
+            let reason = format!("names {fields} in its `extra_body`, {noun} Fiber builds itself.");
             notices.push(rejection(
-                message,
-                format!("names {fields} in its `extra_body`, {noun} Fiber builds itself."),
+                format!("The model `{provider}/{}` {reason}", model.id),
+                reason,
             ));
             invalid = true;
         }
         if let Some(default) = model.thinking_default
             && !model.thinking_levels.contains(&default)
         {
-            notices.push(rejection(format!(
-                "The model `{provider}/{}` names `{default}` as its `thinking_default`, \
-                 which is not among its `thinking_levels`.",
-                model.id
-            ), format!("names `{default}` as its `thinking_default`, which is not among its `thinking_levels`.")));
+            let reason = format!(
+                "names `{default}` as its `thinking_default`, which is not among its `thinking_levels`."
+            );
+            notices.push(rejection(
+                format!("The model `{provider}/{}` {reason}", model.id),
+                reason,
+            ));
             invalid = true;
         }
         if model.context_window.is_none_or(|window| window == 0) {
+            let reason = "declares no `context_window`.".to_owned();
             notices.push(rejection(
-                format!(
-                    "The model `{provider}/{}` declares no `context_window`.",
-                    model.id
-                ),
-                "has no `context_window`.".to_owned(),
+                format!("The model `{provider}/{}` {reason}", model.id),
+                reason,
             ));
             invalid = true;
         }
@@ -1219,16 +1212,30 @@ impl Providers {
             .iter()
             .any(|notice| notice.code == ErrorCode::ModelInvalid);
         let combined_notices = self.filter_recorded(&name, combined);
-        // debt: single-suppression-result unification, any change to either suppression path.
         let suppress_invalid = has_invalid
             && !combined_notices
                 .iter()
                 .any(|notice| notice.code == ErrorCode::ModelInvalid);
-        let notices = self
-            .filter_recorded_detailed(&name, admitted)
+        let mut pending = combined_notices
+            .iter()
+            .filter(|notice| notice.code != ErrorCode::ModelInvalid)
+            .cloned()
+            .collect::<Vec<_>>();
+        let notices = admitted
             .into_iter()
             .filter(|discovery| {
-                !suppress_invalid || discovery.notice.code != ErrorCode::ModelInvalid
+                if discovery.notice.code == ErrorCode::ModelInvalid {
+                    return !suppress_invalid;
+                }
+                if let Some(position) = pending
+                    .iter()
+                    .position(|notice| notice == &discovery.notice)
+                {
+                    pending.swap_remove(position);
+                    true
+                } else {
+                    false
+                }
             })
             .collect::<Vec<_>>();
         // The addenda resolve against the Lua extension's package

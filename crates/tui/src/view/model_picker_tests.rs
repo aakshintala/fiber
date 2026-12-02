@@ -41,22 +41,24 @@ fn attached(width: u16, height: u16) -> App {
 
 /// Sets the attached session's current model.
 fn current_model(app: &mut App, reference: &str) {
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::PreambleBuilt,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
+    app.on_line(crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::PreambleBuilt;
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "reason": "start", "model": reference, "context_window": 200000,
             "trigger_at": 150000, "thinking": null, "tool_choice": "auto",
             "cache_lifetime": "5m", "system_prompt": "", "tools": [],
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }));
 }
 
@@ -267,22 +269,24 @@ fn priced_session(usage: Option<u64>) -> App {
 
 fn priced_session_with(usage: Option<u64>, catalogue: Catalogue) -> App {
     let mut app = attached(160, 48);
-    let mut event = contract::Envelope {
-        kind: EventKind::PreambleBuilt,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
+    let mut event = {
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::PreambleBuilt;
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "reason": "start", "model": "acme/p1", "context_window": 200000,
             "trigger_at": 150000, "thinking": null, "tool_choice": "auto",
             "cache_lifetime": "5m", "system_prompt": "", "tools": [],
         })
         .as_object()
         .unwrap()
-        .clone(),
+        .clone();
+        test_value
     };
     app.on_line(crate::link::Line::Session(event.clone()));
     if let Some(input) = usage {
@@ -454,15 +458,16 @@ fn narrow_list() {
 #[test]
 fn levels_current_and_saved() {
     let mut app = attached(160, 48);
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::PreambleBuilt,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
+    app.on_line(crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::PreambleBuilt;
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "reason": "start", "model": "acme/m1", "context_window": 200000,
             "trigger_at": 150000, "thinking": "high",
             "tool_choice": "auto", "cache_lifetime": "5m",
@@ -470,17 +475,19 @@ fn levels_current_and_saved() {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }));
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::UsageRecorded,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
+    app.on_line(crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::UsageRecorded;
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "generation_id": "g_1", "model": "acme/m1",
             "tokens": {"input": 1000, "cache_read": 200000,
                 "cache_write": {"1h": 34}, "output": 5},
@@ -488,7 +495,8 @@ fn levels_current_and_saved() {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }));
     app.on_models(Ok(catalogue()));
     open(&mut app);
@@ -508,14 +516,21 @@ fn narrow_levels() {
 #[test]
 fn scoped() {
     let mut app = attached(160, 48);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        scoped_models: vec!["acme/m1".to_owned(), "zeta/z2".to_owned()],
-        ..Default::default()
+        };
+        test_value.scoped_models = vec!["acme/m1".to_owned(), "zeta/z2".to_owned()];
+        test_value
     });
     app.on_models(Ok(catalogue()));
     open(&mut app);
@@ -525,14 +540,21 @@ fn scoped() {
 #[test]
 fn narrow_scoped() {
     let mut app = attached(100, 40);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        scoped_models: vec!["acme/m1".to_owned(), "zeta/z2".to_owned()],
-        ..Default::default()
+        };
+        test_value.scoped_models = vec!["acme/m1".to_owned(), "zeta/z2".to_owned()];
+        test_value
     });
     app.on_models(Ok(catalogue()));
     open(&mut app);
@@ -542,14 +564,21 @@ fn narrow_scoped() {
 #[test]
 fn scoped_all() {
     let mut app = attached(160, 48);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        scoped_models: vec!["acme/m1".to_owned(), "zeta/z2".to_owned()],
-        ..Default::default()
+        };
+        test_value.scoped_models = vec!["acme/m1".to_owned(), "zeta/z2".to_owned()];
+        test_value
     });
     app.on_models(Ok(catalogue()));
     open(&mut app);
@@ -588,17 +617,19 @@ fn choose_session_only(app: &mut App) {
     assert_eq!(lines.len(), 1);
     let line: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
     let id = line["id"].as_str().expect("a command id").to_owned();
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), serde_json::json!(id))]
+    app.on_line(crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = [("command_id".to_owned(), serde_json::json!(id))]
             .into_iter()
-            .collect(),
+            .collect();
+        test_value
     }));
     open(app);
 }
@@ -1322,14 +1353,21 @@ fn a_long_checklist_draws_no_refresh_button() {
 #[test]
 fn scope_filtered() {
     let mut app = attached(160, 48);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        scoped_models: vec!["acme/m1".to_owned(), "zeta/z2".to_owned()],
-        ..Default::default()
+        };
+        test_value.scoped_models = vec!["acme/m1".to_owned(), "zeta/z2".to_owned()];
+        test_value
     });
     app.on_models(Ok(catalogue()));
     assert_eq!(app.scoped_models_command(), Effect::None);
