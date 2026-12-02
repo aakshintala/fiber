@@ -3427,12 +3427,22 @@ fn lived_home_import_leaves_already_read_skills() {
                 server.requests().is_empty(),
                 "import makes no provider calls"
             );
-            // Nothing is written to `skills/` in Fiber home but the two
-            // copied skills.
-            assert!(!setup.home().join("skills/review").exists());
-            assert!(!setup.home().join("skills/mine").exists());
-            assert!(setup.home().join("skills/lint/SKILL.md").is_file());
-            assert!(setup.home().join("skills/solo/SKILL.md").is_file());
+            // Nothing is written to Fiber home's `skills/` directory.
+            assert!(!setup.home().join("skills").exists());
+            assert!(
+                setup
+                    .root
+                    .path()
+                    .join(".agents/skills/lint/SKILL.md")
+                    .is_file()
+            );
+            assert!(
+                setup
+                    .root
+                    .path()
+                    .join(".agents/skills/solo/SKILL.md")
+                    .is_file()
+            );
             // A follow-up start raises no `skill_shadowed`: the copied
             // skills stand alone, with no Fiber-home copy to shadow the
             // agents-side skills. The import wrote the receipt, so no

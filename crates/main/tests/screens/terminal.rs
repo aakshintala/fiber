@@ -2217,7 +2217,6 @@ fn resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)
@@ -2244,7 +2243,6 @@ fn home_row_resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)

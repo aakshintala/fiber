@@ -2009,7 +2009,7 @@ fn route_and_the_sweep_open_only_one_relay() {
     // the sweep runs.
     let (hub, clock) = temp.hub(FakeStarter::hang(&temp.dir));
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     wire(&hub);
     start(&hub.feed, &clock);
     let sid = id(20);

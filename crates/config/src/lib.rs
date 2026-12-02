@@ -69,8 +69,8 @@ pub use home::{
     fiber_home_path_from_env, has_project_state,
 };
 pub use import::{
-    ImportReport, ImportSource, Imported, LeftBehind, import_pending, import_source,
-    no_personal_sources, source_home,
+    ImportReport, ImportSource, Imported, LeftBehind, agents_skills_dir, import_pending,
+    import_source, no_personal_sources, source_home,
 };
 pub use layout::{
     crashes_dir, docs_dir, extension_data_dir, extensions_dir, global_config_file,

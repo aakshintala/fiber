@@ -20,7 +20,6 @@ use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, DeclaredEffects};
 use contract::tool::{Bound, Cancel, Effects, Output, Tool};
 use contract::{ActionId, RequestId, SessionId, TurnId};
-use log::Log;
 use serde_json::{Map, Value, json};
 
 use super::before_tool::Prepared;
@@ -160,12 +159,12 @@ pub(crate) fn register(
 /// One `JobRecord` as its event, the delegate's finish bounded as it is
 /// written: the one mapping `finish`, `write_end` and `write_job_end`
 /// share.
-pub(crate) fn job_event(log: &Log, record: contract::jobs::JobRecord) -> Event {
+pub(crate) fn job_event(record: contract::jobs::JobRecord) -> Event {
     match record {
         contract::jobs::JobRecord::Started(started) => Event::JobStarted(started),
         contract::jobs::JobRecord::DelegateStarted(started) => Event::DelegateStarted(started),
         contract::jobs::JobRecord::DelegateFinished(finished) => {
-            Event::DelegateFinished(crate::delegated::bounded(log, finished))
+            Event::DelegateFinished(crate::delegated::bounded(finished))
         }
         contract::jobs::JobRecord::Completed(completed) => Event::JobCompleted(completed),
     }
@@ -341,7 +340,7 @@ impl Loop {
         turn: Option<&TurnId>,
         action: Option<&ActionId>,
     ) -> Result<(), Error> {
-        let event = job_event(&self.log, taken.record);
+        let event = job_event(taken.record);
         match taken.action {
             Some(action) => {
                 // Cloned before the write: the map is the loop thread's,
@@ -1476,7 +1475,7 @@ impl Loop {
             self.write_call_settle((settle.0)(), turn, Some(id))?;
         }
         for record in jobs {
-            let event = job_event(&self.log, record);
+            let event = job_event(record);
             self.write(&event, turn, Some(id))?;
         }
         let (mut text, mut images): (Vec<ContentPart>, Vec<ContentPart>) = content
