@@ -2150,6 +2150,51 @@ fn refresh_without_cache_reports_an_omission_once() {
 }
 
 #[test]
+fn counted_model_invalid_reports_each_rejected_model_and_reason() {
+    let list = json!([
+        {"id": "extra", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "extra_body": {"tools": 1}},
+        {"id": "thinking", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "thinking_levels": ["low"], "thinking_default": "high"},
+        {"id": "multi", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 0,
+         "extra_body": {"tools": 1}},
+        {"id": "ok", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000}
+    ]);
+    let mut models: Vec<ModelData> = serde_json::from_value(list).unwrap();
+    let notices = leave_out_invalid("acme", "acme", &mut models);
+
+    assert_eq!(
+        models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["ok"]
+    );
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    let message = &notices[0].message;
+    assert!(message.contains("3"), "{message}");
+    for expected in [
+        "acme/extra",
+        "`tools`",
+        "acme/thinking",
+        "thinking_default",
+        "acme/multi",
+        "context_window",
+    ] {
+        assert!(
+            message.contains(expected),
+            "missing {expected:?}: {message}"
+        );
+    }
+}
+
+#[test]
 fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     let list = json!([
         {"id": "bad", "protocol": "anthropic-messages",
@@ -2166,9 +2211,11 @@ fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
-    assert_eq!(
-        notices[0].message,
-        "The model `acme/bad` names `tools` in its `extra_body`, a field Fiber builds itself."
+    let message = &notices[0].message;
+    assert!(message.contains("1 model"), "{message}");
+    assert!(
+        message.contains("acme/bad") && message.contains("`tools`"),
+        "{message}"
     );
 }
 
@@ -3439,11 +3486,13 @@ fn leave_out_invalid_drops_a_model_whose_default_is_not_among_its_levels() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
-    assert!(
-        notices[0].message.contains("acme/bad") && notices[0].message.contains("thinking_default"),
-        "{}",
-        notices[0].message
-    );
+    for expected in ["acme/bad", "thinking_default"] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
+    }
 }
 
 #[test]
@@ -3462,15 +3511,14 @@ fn leave_out_invalid_drops_a_model_that_declares_no_context_window() {
         models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
         ["ok"]
     );
-    assert_eq!(notices.len(), 2);
-    for (notice, id) in notices.iter().zip(["bare", "zero"]) {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in ["acme/bare", "acme/zero", "context_window"] {
         assert!(
-            notice.message.contains(&format!("acme/{id}"))
-                && notice.message.contains("context_window"),
+            notices[0].message.contains(expected),
             "{}",
-            notice.message
+            notices[0].message
         );
     }
 }

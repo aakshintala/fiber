@@ -179,18 +179,64 @@ pub fn leave_out_omitted(
 
 /// Removes every model that declares no `context_window`, whose `web_search`
 /// its protocol does not read or whose `extra_body` names a field Fiber
-/// builds, returning one
-/// `model_invalid` notice per reason, in model order. A model it keeps is
-/// unchanged.
+/// builds, returning one counted `model_invalid` notice listing each rejected
+/// model and reason. A model it keeps is unchanged.
 pub fn leave_out_invalid(
     provider: &str,
     extension: &str,
     models: &mut Vec<ModelData>,
 ) -> Vec<Notice> {
-    leave_out_invalid_detailed(provider, extension, models)
-        .into_iter()
-        .map(|discovery| discovery.notice)
-        .collect()
+    combine_model_invalid(leave_out_invalid_detailed(provider, extension, models))
+}
+
+fn combine_model_invalid(notices: Vec<ProviderDiscoveryNotice>) -> Vec<Notice> {
+    let mut combined = Vec::new();
+    let mut invalid = Vec::new();
+    let mut ids = BTreeSet::new();
+    let mut invalid_extension = None;
+    let mut first_invalid = None;
+
+    for discovery in notices {
+        if discovery.notice.code != ErrorCode::ModelInvalid {
+            combined.push(discovery.notice);
+            continue;
+        }
+        first_invalid.get_or_insert(combined.len());
+        if let Some(id) = discovery.rejected_model_id.as_ref()
+            && ids.insert(id.clone())
+        {
+            invalid.push((id.clone(), Vec::new()));
+        }
+        let id = discovery.rejected_model_id.as_deref().unwrap_or("");
+        if let Some((_, reasons)) = invalid.iter_mut().find(|(known, _)| known == id) {
+            reasons.push(discovery.notice.message);
+        }
+        if invalid_extension.is_none() {
+            invalid_extension = discovery.notice.extension;
+        }
+    }
+
+    if !invalid.is_empty() {
+        let items = invalid
+            .iter()
+            .flat_map(|(_, reasons)| reasons.iter().cloned())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let provider = invalid
+            .first()
+            .and_then(|(id, _)| id.split_once('/').map(|(provider, _)| provider))
+            .unwrap_or("provider");
+        let notice = Notice {
+            code: ErrorCode::ModelInvalid,
+            message: format!(
+                "{} models of `{provider}` failed validation and were left out of the model list: {items}",
+                invalid.len()
+            ),
+            extension: invalid_extension,
+        };
+        combined.insert(first_invalid.unwrap_or(combined.len()), notice);
+    }
+    combined
 }
 
 fn leave_out_invalid_detailed(
@@ -681,10 +727,7 @@ impl Providers {
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
     ) -> Vec<Notice> {
-        self.admit_detailed(provider, extension, models, catalog)
-            .into_iter()
-            .map(|discovery| discovery.notice)
-            .collect()
+        combine_model_invalid(self.admit_detailed(provider, extension, models, catalog))
     }
 
     fn admit_detailed(
@@ -864,10 +907,7 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<Notice> {
-        self.add_lua_detailed(extension, provider, config, run, env)
-            .into_iter()
-            .map(|discovery| discovery.notice)
-            .collect()
+        combine_model_invalid(self.add_lua_detailed(extension, provider, config, run, env))
     }
 
     /// Adds provider models as [`Providers::add_lua`], returning each notice
