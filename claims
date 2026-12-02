@@ -452,3 +452,5 @@ crates/loop/src/status_tests.rs	fiber-5340	grant	2026-12-02T15:59:11Z	roundhouse
 docs/architecture.md	fiber-5340	grant	2026-12-02T15:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
 crates/support/src/git.rs	fiber-5341	grant	2026-12-02T16:02:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 crates/support/src/git_tests.rs	fiber-5341	grant	2026-12-02T16:17:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/extensions/src/providers.rs	fiber-5325	grant	2026-12-02T16:45:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
+crates/extensions/tests/models.rs	fiber-5325	grant	2026-12-02T16:45:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5325-provider-rejection-strings	
