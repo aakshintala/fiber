@@ -1207,8 +1207,8 @@ fn a_click_on_a_failed_logins_line_opens_the_login_view() {
         .set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     let line = row_of(&lp, "✗ The key was refused.");
     assert_eq!(hit_at(&lp, 2, line), Some(TargetId::Line(Target::Login)));
-    // The seam is always installed, so the click opens the real Login
-    // view: its footer names what Enter does.
+    // The seam is injected above, so the click opens the real Login view,
+    // whose footer names what Enter does.
     feed(&mut lp, vec![click(2, line)]);
     let shown = shown(&lp);
     assert!(shown.contains("Log in"), "{shown}");
