@@ -578,6 +578,9 @@ pub(crate) struct Shared {
     /// The inner-call runner of each admitted command or running tool call, by call id, so a
     /// `host.tool` yield admits only while its outer call runs.
     pub(super) runners: HashMap<u64, Arc<dyn InnerCalls>>,
+    /// The callback that caused the VM thread to collect, and when the
+    /// collection began. Set and cleared under the hub lock around `collect`.
+    pub(super) collecting: Option<(Instant, String)>,
     /// Raised into running Lua by the deadline hook while a cancelled call
     /// runs; set and cleared only under this lock.
     pub(super) interrupt: Arc<std::sync::atomic::AtomicBool>,
@@ -781,6 +784,22 @@ impl Shared {
             None => asked.checked_add(LOAD_TIMEOUT),
         };
         if expired(until, now) {
+            let collecting = self.collecting.as_ref().and_then(|(since, target)| {
+                expired((*since).checked_add(GRACE), now)
+                    .then(|| format!("`__gc` after `{target}`"))
+            });
+            if let Some(callback) = collecting {
+                self.pending_loads.retain(|queued| queued != provider);
+                self.loads.remove(provider);
+                let reason = StopReason::Abandoned {
+                    extension: name.to_owned(),
+                    callback: callback.clone(),
+                };
+                let error = reason.error(name);
+                self.emit_abandoned_notice(name, &callback);
+                let unsent = self.abandon(reason);
+                return (Next::Return(Err(error)), unsent);
+            }
             self.pending_loads.retain(|queued| queued != provider);
             self.loads.remove(provider);
             return (
@@ -1037,7 +1056,22 @@ impl Shared {
         }
         self.forget(id);
         if !running {
-            // Queued or parked, not on the thread: failing it leaves the VM up.
+            // Queued or parked, not on the thread: failing it leaves the VM up
+            // unless the thread has remained stuck in collection through grace.
+            let collecting = self.collecting.as_ref().and_then(|(since, target)| {
+                expired((*since).checked_add(GRACE), now)
+                    .then(|| format!("`__gc` after `{target}`"))
+            });
+            if let Some(callback) = collecting {
+                let reason = StopReason::Abandoned {
+                    extension: name.to_owned(),
+                    callback: callback.clone(),
+                };
+                let error = reason.error(name);
+                self.emit_abandoned_notice(name, &callback);
+                let unsent = self.abandon(reason);
+                return (Next::Return(Err(error)), unsent);
+            }
             return (
                 Next::Return(Err(timed_out(name, target, timeout, login))),
                 unsent,

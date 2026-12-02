@@ -492,6 +492,175 @@ fn an_abandoned_provider_load_emits_one_notice() {
     assert_abandoned_notice(&shared, "ext", "providers/p.lua");
 }
 
+#[test]
+fn a_queued_call_abandons_only_after_the_vm_has_collected_for_grace() {
+    let at = now();
+    let callback = "`__gc` after `boom`";
+    for (elapsed, abandoned) in [(999, false), (1000, true), (1001, true)] {
+        let mut shared = ready(&[("ok", 50)]);
+        let asked = ago(at, 100);
+        shared.collecting = Some((ago(at, elapsed), "boom".to_owned()));
+        let id = shared.push(command("ok"), Value::Null, asked);
+        let error = returned(shared.judge("ext", id, &command("ok"), asked, at)).unwrap_err();
+        if abandoned {
+            assert!(
+                matches!(&error, Error::Abandoned { callback: got, .. } if got == callback),
+                "{error:?}"
+            );
+            assert!(matches!(
+                shared.phase,
+                Phase::Stopped(hub::StopReason::Abandoned { .. })
+            ));
+            assert_abandoned_notice(&shared, "ext", callback);
+        } else {
+            assert!(
+                matches!(&error, Error::Timeout { callback: got, timeout_ms: 50, .. } if got == "ok"),
+                "{error:?}"
+            );
+            assert!(matches!(shared.phase, Phase::Ready(_)));
+            assert!(abandoned_notices(&shared).is_empty());
+        }
+    }
+
+    let mut shared = ready(&[("ok", 50)]);
+    let asked = ago(at, 100);
+    let id = shared.push(command("ok"), Value::Null, asked);
+    let error = returned(shared.judge("ext", id, &command("ok"), asked, at)).unwrap_err();
+    assert!(
+        matches!(&error, Error::Timeout { callback, timeout_ms: 50, .. } if callback == "ok"),
+        "{error:?}"
+    );
+    assert!(matches!(shared.phase, Phase::Ready(_)));
+    assert!(abandoned_notices(&shared).is_empty());
+}
+
+#[test]
+fn a_queued_provider_load_abandons_only_after_the_vm_has_collected_for_grace() {
+    let at = now();
+    let callback = "`__gc` after `boom`";
+    let asked = ago(at, 3000);
+    for (elapsed, abandoned) in [(999, false), (1000, true), (1001, true)] {
+        let mut shared = ready(&[]);
+        shared.collecting = Some((ago(at, elapsed), "boom".to_owned()));
+        shared
+            .loads
+            .insert("p".to_owned(), hub::ProviderLoad::Queued { asked });
+        let error = returned(shared.judge_load("ext", "p", asked, at)).unwrap_err();
+        if abandoned {
+            assert!(
+                matches!(&error, Error::Abandoned { callback: got, .. } if got == callback),
+                "{error:?}"
+            );
+            assert!(matches!(
+                shared.phase,
+                Phase::Stopped(hub::StopReason::Abandoned { .. })
+            ));
+            assert_abandoned_notice(&shared, "ext", callback);
+        } else {
+            assert!(
+                matches!(
+                    &error,
+                    Error::Timeout { callback: got, .. } if got == "providers/p.lua"
+                ),
+                "{error:?}"
+            );
+            assert!(matches!(shared.phase, Phase::Ready(_)));
+            assert!(abandoned_notices(&shared).is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_call_queued_behind_a_stuck_collect_abandons_and_emits_one_notice() {
+    let dir = extension(
+        "stuck-collect",
+        r#"
+        fiber.command("boom", { timeout = 1000, run = function()
+            setmetatable({}, { __gc = function()
+                require("go_gc")
+                while true do end
+            end })
+            error("boom")
+        end })
+        fiber.command("ok", { timeout = 50, run = function() return "ok" end })
+        "#,
+    );
+    let collecting = go_module(dir.path(), "gc");
+    let clock = FakeClock::new();
+    let ext = Arc::new(LuaExtension::new(
+        "ext",
+        dir.path(),
+        dir.path(),
+        clock.clone(),
+    ));
+    let emitter = Arc::new(fakes::Recorder::default());
+    ext.set_emit(Arc::clone(&emitter) as Arc<dyn contract::emit::Emit>);
+
+    let error = ext.command("boom", "").unwrap_err();
+    assert!(error.to_string().contains("boom"), "{error:?}");
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&collecting)
+            .expect("the finalizer never entered collection"),
+        "lua ext"
+    );
+
+    // Age the stuck collection before this call starts. The fake-clock
+    // advance helper must not move past the waiter's named park.
+    clock.sleep(GRACE);
+    let asked = clock.now();
+    let (result_tx, result_rx) = mpsc::channel();
+    let caller = Arc::clone(&ext);
+    let caller_thread = thread::spawn(move || result_tx.send(caller.command("ok", "")));
+    let timeout = asked.checked_add(Duration::from_millis(50)).unwrap();
+    assert!(
+        clock.await_parked(timeout, Deadline::after(Duration::from_secs(15))),
+        "the queued call did not park at its timeout"
+    );
+    clock.advance_when_parked(
+        Some(timeout),
+        Some(caller_thread.thread().id()),
+        Duration::from_millis(50),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+
+    let error = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result_rx)
+        .expect("the queued call did not return after collection grace")
+        .unwrap_err();
+    let callback = "`__gc` after `boom`";
+    assert!(
+        matches!(&error, Error::Abandoned { callback: got, .. } if got == callback),
+        "{error:?}"
+    );
+    let events = emitter.events();
+    let notices: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            contract::events::Event::Notice(notice)
+                if notice.code == contract::ErrorCode::ExtensionAbandoned =>
+            {
+                Some(notice)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        format!(
+            "Extension `ext` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+        )
+    );
+
+    let stored = ext.command("ok", "").unwrap_err();
+    assert!(
+        matches!(&stored, Error::Abandoned { callback: got, .. } if got == callback),
+        "{stored:?}"
+    );
+}
+
 /// A queued call fails on its own timeout from when it was asked, leaves
 /// the queue, and leaves the VM up.
 #[test]
