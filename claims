@@ -924,3 +924,4 @@ crates/main/tests/extension_host/import_offer.rs:66-66	fiber-5116	plan	2026-12-0
 crates/main/tests/main_journeys.rs:3430-3435	fiber-5116	plan	2026-12-02T00:06:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/configuration.md:749-750	fiber-5116	plan	2026-12-02T00:06:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/configuration.md:769-773	fiber-5116	plan	2026-12-02T00:06:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
+crates/main/tests/screen_looks/link_look.rs	fiber-5186	plan	2026-12-02T00:22:56Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
