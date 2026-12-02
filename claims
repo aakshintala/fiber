@@ -601,3 +601,4 @@ providers/openrouter/providers/openrouter.lua:201-201	fiber-5194	plan	2026-12-02
 providers/openrouter/tests/quota-401-raises.json:26-26	fiber-5194	plan	2026-12-02T14:13:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 providers/openrouter/tests/quota-malformed-response-raises.json	fiber-5194	plan	2026-12-02T14:13:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 providers/openrouter/tests/quota-not-json-raises.json:26-26	fiber-5194	plan	2026-12-02T14:13:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
+crates/main/src	fiber-5340	grant	2026-12-02T14:26:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
