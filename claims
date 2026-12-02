@@ -98,7 +98,6 @@ docs/ci.md:682-682	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/
 docs/testing/running.md:54-55	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 crates/jobs/src/timing_tests.rs	fiber-5281	grant	2026-12-02T13:12:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 crates/jobs/src/delegate.rs	fiber-5281	plan	2026-12-02T13:23:34Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app/config_views_tests.rs	fiber-5262	plan	2026-12-02T13:26:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5262-folder-browser-flake	
 research/process-tree-5129.md	fiber-5129	grant	2026-12-02T13:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
 crates/log/src/resolve.rs	fiber-5334	plan	2026-12-02T13:31:15Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/src/open.rs	fiber-5334	plan	2026-12-02T13:31:15Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
