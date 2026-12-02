@@ -48,7 +48,6 @@ mod tests {
     use super::*;
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
-    use ratatui::style::Color;
 
     #[test]
     fn covered_is_exactly_the_reversal_with_no_explicit_pair() {
@@ -59,16 +58,14 @@ mod tests {
 
     #[test]
     fn past_end_is_a_reversed_space_after_theme_paint_in_both_themes() {
-        for (setting, text, surface) in [
+        for (setting, (text, surface)) in [
             (
                 super::super::super::look::ThemeSetting::Dark,
-                Color::Reset,
-                Color::Rgb(0x1a, 0x1a, 0x22),
+                crate::theme::Theme::DARK.past_end_cursor_colors(),
             ),
             (
                 super::super::super::look::ThemeSetting::Light,
-                Color::Rgb(0x1f, 0x23, 0x28),
-                Color::Rgb(0xea, 0xee, 0xf2),
+                crate::theme::Theme::LIGHT.past_end_cursor_colors(),
             ),
         ] {
             let (look, notice) = super::super::super::look::Look::new(setting, &|name| {
