@@ -745,6 +745,8 @@ fn skills_and_templates_land_in_the_agents_skills_dir() {
 
 #[test]
 fn an_existing_name_is_left_behind_and_never_overwritten() {
+    // `docs/configuration.md`, "Importing": an occupied name stays
+    // untouched and is reported in left-behind.
     const SKILL: &[u8] = b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n";
     for (kind, existing, directory) in [
         ("different directory", b"other skill\n".as_slice(), true),
@@ -781,6 +783,8 @@ fn an_existing_name_is_left_behind_and_never_overwritten() {
 #[cfg(unix)]
 #[test]
 fn a_dangling_skill_name_is_left_behind() {
+    // `docs/configuration.md`, "Importing": an occupied name stays
+    // untouched and is reported in left-behind.
     use std::os::unix::fs::symlink;
 
     const SKILL: &[u8] = b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n";
@@ -811,6 +815,8 @@ fn a_dangling_skill_name_is_left_behind() {
 
 #[test]
 fn a_template_named_like_a_skill_from_the_same_run_is_left_behind() {
+    // `docs/configuration.md`, "Importing": a template cannot overwrite a
+    // skill that already owns the shared destination name.
     const SKILL: &[u8] = b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n";
     let fixture = Fixture::new();
     fixture.write_source("skills/review/SKILL.md", SKILL);

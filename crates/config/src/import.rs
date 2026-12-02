@@ -1369,11 +1369,8 @@ fn parse_toml_string(text: &str) -> Option<String> {
     None
 }
 
-/// Gives colliding skill, command and server names a `-2`, `-3` suffix,
-/// and reports the instruction targets a suffix cannot save: an occupied
-/// instruction file joins left-behind, since a suffixed fixed name is
-/// never read. Entries identical to what Fiber home already holds are
-/// kept under their names and skipped at write time.
+/// Gives colliding server names a `-2`, `-3` suffix. Identical server
+/// entries keep their existing names and are skipped at write time.
 fn allocate_names(home: &Path, servers: &mut [PlannedServer]) -> Result<(), ConfigError> {
     let existing: BTreeMap<String, Value> = match get_global(home, "mcp.servers")? {
         Some(Value::Object(map)) => map.into_iter().collect(),
@@ -1424,34 +1421,41 @@ fn suffixed(taken: &BTreeSet<String>, name: &str) -> String {
 /// path, then returns. Existing skill names join left-behind; any failure
 /// aborts with an error and no receipt, so a retry completes what is missing.
 fn write_all(skills_dir: &Path, home: &Path, planned: &mut Planned) -> Result<(), ConfigError> {
-    // debt: two write-or-leave-behind blocks only; consolidate when a test
-    // kills the mutants in both branches independently.
-    let mut written_skills = Vec::with_capacity(planned.skills.len());
-    for skill in std::mem::take(&mut planned.skills) {
-        let destination = skills_dir.join(&skill.name);
-        if write_skill(skills_dir, &skill)? {
-            written_skills.push(skill);
-        } else {
-            planned.left_behind.push(LeftBehind {
-                item: skill.source_item,
-                reason: format!("{} already exists", destination.display()),
-            });
+    let skill_count = planned.skills.len();
+    let skills = std::mem::take(&mut planned.skills);
+    let commands = std::mem::take(&mut planned.commands);
+    let mut written_skills = Vec::with_capacity(skill_count);
+    let mut written_commands = Vec::with_capacity(commands.len());
+    for (index, file) in skills.into_iter().chain(commands).enumerate() {
+        let destination = skills_dir.join(&file.name);
+        fs::create_dir_all(skills_dir).map_err(|source| ConfigError::Io {
+            file: skills_dir.to_path_buf(),
+            source,
+        })?;
+        match fs::create_dir(&destination) {
+            Ok(()) => {
+                write_atomic(&destination.join("SKILL.md"), &file.bytes, 0o666)?;
+                if index < skill_count {
+                    written_skills.push(file);
+                } else {
+                    written_commands.push(file);
+                }
+            }
+            Err(source) if source.kind() == ErrorKind::AlreadyExists => {
+                planned.left_behind.push(LeftBehind {
+                    item: file.source_item,
+                    reason: format!("{} already exists", destination.display()),
+                });
+            }
+            Err(source) => {
+                return Err(ConfigError::Io {
+                    file: destination,
+                    source,
+                });
+            }
         }
     }
     planned.skills = written_skills;
-
-    let mut written_commands = Vec::with_capacity(planned.commands.len());
-    for command in std::mem::take(&mut planned.commands) {
-        let destination = skills_dir.join(&command.name);
-        if write_skill(skills_dir, &command)? {
-            written_commands.push(command);
-        } else {
-            planned.left_behind.push(LeftBehind {
-                item: command.source_item,
-                reason: format!("{} already exists", destination.display()),
-            });
-        }
-    }
     planned.commands = written_commands;
 
     for instruction in &planned.instructions {
@@ -1459,35 +1463,6 @@ fn write_all(skills_dir: &Path, home: &Path, planned: &mut Planned) -> Result<()
     }
     write_servers(home, &mut planned.servers)?;
     Ok(())
-}
-
-/// Writes one skill or wrapped template unless any entry already occupies
-/// its name. The caller reports an occupied name without changing it.
-fn write_skill(skills_dir: &Path, skill: &PlannedFile) -> Result<bool, ConfigError> {
-    write_skill_with_metadata(skills_dir, skill, |destination| {
-        fs::symlink_metadata(destination).map(|_| ())
-    })
-}
-
-/// Writes after checking whether `destination` is occupied. The probe keeps
-/// metadata failures testable without relying on platform permissions.
-fn write_skill_with_metadata(
-    skills_dir: &Path,
-    skill: &PlannedFile,
-    probe: impl FnOnce(&Path) -> std::io::Result<()>,
-) -> Result<bool, ConfigError> {
-    let destination = skills_dir.join(&skill.name);
-    match probe(&destination) {
-        Ok(()) => Ok(false),
-        Err(source) if source.kind() == ErrorKind::NotFound => {
-            write_atomic(&destination.join("SKILL.md"), &skill.bytes, 0o666)?;
-            Ok(true)
-        }
-        Err(source) => Err(ConfigError::Io {
-            file: destination,
-            source,
-        }),
-    }
 }
 
 /// Writes one instruction file: an identical target is skipped, a target
@@ -2503,24 +2478,48 @@ mod tests {
     }
 
     #[test]
-    fn an_occupied_skill_name_is_skipped_at_write_time() {
+    fn an_occupied_skill_name_is_left_behind_at_write_time() {
         let fixture = Fixture::new();
         let occupied = fixture.skills_dir().join("review");
         fs::create_dir_all(&occupied).unwrap();
         fs::write(occupied.join("SKILL.md"), "other\n").unwrap();
-        let skill = PlannedFile {
-            name: "review".to_owned(),
-            source_item: "skills/review/SKILL.md".to_owned(),
-            bytes: b"new\n".to_vec(),
+        let mut planned = Planned {
+            skills: vec![
+                PlannedFile {
+                    name: "review".to_owned(),
+                    source_item: "skills/review/SKILL.md".to_owned(),
+                    bytes: b"new\n".to_vec(),
+                },
+                PlannedFile {
+                    name: "fresh".to_owned(),
+                    source_item: "skills/fresh/SKILL.md".to_owned(),
+                    bytes: b"new\n".to_vec(),
+                },
+            ],
+            commands: Vec::new(),
+            instructions: Vec::new(),
+            servers: Vec::new(),
+            left_behind: Vec::new(),
         };
-        assert!(!write_skill(&fixture.skills_dir(), &skill).unwrap());
+
+        write_all(&fixture.skills_dir(), &fixture.home(), &mut planned).unwrap();
+
+        assert_eq!(
+            planned
+                .skills
+                .iter()
+                .map(|file| file.name.as_str())
+                .collect::<Vec<_>>(),
+            ["fresh"]
+        );
+        assert_eq!(
+            planned.left_behind,
+            [LeftBehind {
+                item: "skills/review/SKILL.md".into(),
+                reason: format!("{} already exists", occupied.display()),
+            }]
+        );
         assert_eq!(fs::read(occupied.join("SKILL.md")).unwrap(), b"other\n");
-        let fresh = PlannedFile {
-            name: "fresh".to_owned(),
-            source_item: "skills/fresh/SKILL.md".to_owned(),
-            bytes: b"new\n".to_vec(),
-        };
-        assert!(write_skill(&fixture.skills_dir(), &fresh).unwrap());
         assert_eq!(
             fs::read(fixture.skills_dir().join("fresh/SKILL.md")).unwrap(),
             b"new\n"
@@ -2631,25 +2630,28 @@ mod tests {
     }
 
     #[test]
-    fn write_skill_propagates_non_not_found_metadata_errors() {
+    fn write_all_propagates_skill_directory_creation_errors() {
         let tmp = TempDir::new("fiber-import-write-skill-error");
         let skills_dir = tmp.path().join("skills");
-        let skill = PlannedFile {
-            name: "review".to_owned(),
-            source_item: "skills/review/SKILL.md".to_owned(),
-            bytes: b"skill\n".to_vec(),
+        let destination = skills_dir.join("review\0");
+        let mut planned = Planned {
+            skills: vec![PlannedFile {
+                name: "review\0".to_owned(),
+                source_item: "skills/review/SKILL.md".to_owned(),
+                bytes: b"skill\n".to_vec(),
+            }],
+            commands: Vec::new(),
+            instructions: Vec::new(),
+            servers: Vec::new(),
+            left_behind: Vec::new(),
         };
-        let destination = skills_dir.join("review");
 
-        let error = write_skill_with_metadata(&skills_dir, &skill, |_| {
-            Err(std::io::Error::from(ErrorKind::PermissionDenied))
-        })
-        .unwrap_err();
+        let error = write_all(&skills_dir, tmp.path(), &mut planned).unwrap_err();
         let ConfigError::Io { file, source } = error else {
             panic!("expected an I/O error");
         };
         assert_eq!(file, destination);
-        assert_eq!(source.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(source.kind(), ErrorKind::InvalidInput);
         assert!(!destination.join("SKILL.md").exists());
     }
 
