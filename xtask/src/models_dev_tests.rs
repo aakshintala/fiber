@@ -418,16 +418,10 @@ fn output_for<'a>(outputs: &'a [Output], file: &str) -> &'a Output {
 
 #[test]
 fn opencode_go_beam_contributor_uses_its_catalog_thinking_levels() {
-    let package = PACKAGES
-        .iter()
-        .find(|package| package.path.ends_with("opencode-go.json"))
-        .unwrap();
-    let input = catalog(
-        "opencode-go",
-        &[("beam-contributor", tool_model(json!({})))],
-    );
-    let (output, _) = generate(&input, std::slice::from_ref(package)).unwrap();
-    let model = generated_model(&output[0], "beam-contributor").unwrap();
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let output = output_for(&outputs, "opencode-go.json");
+    let model = generated_model(output, "beam-contributor").unwrap();
     assert_eq!(
         model["thinking_levels"],
         json!(["low", "medium", "high", "xhigh", "max"])
@@ -436,13 +430,10 @@ fn opencode_go_beam_contributor_uses_its_catalog_thinking_levels() {
 
 #[test]
 fn opencode_go_hy4_flash_uses_its_catalog_thinking_levels() {
-    let package = PACKAGES
-        .iter()
-        .find(|package| package.path.ends_with("opencode-go.json"))
-        .unwrap();
-    let input = catalog("opencode-go", &[("hy4-flash", tool_model(json!({})))]);
-    let (output, _) = generate(&input, std::slice::from_ref(package)).unwrap();
-    let model = generated_model(&output[0], "hy4-flash").unwrap();
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let output = output_for(&outputs, "opencode-go.json");
+    let model = generated_model(output, "hy4-flash").unwrap();
     assert_eq!(model["thinking_levels"], json!(["off", "high"]));
 }
 

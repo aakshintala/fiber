@@ -406,7 +406,11 @@ Measured on October 1, 2026 with one OpenCode key (`research/opencode-probe`).
   `openai-completions` requests, as the OpenAI provider does on every
   request; its `anthropic-messages` requests carry no `store` key.
 
-Which thinking level each Go and Zen model takes is probed in [research/opencode-thinking](../research/opencode-thinking/README.md).
+Most OpenCode Go and Zen thinking rows are backed by probes in
+[research/opencode-thinking](../research/opencode-thinking/README.md). The Go
+rows for `beam-contributor`, `hy4-flash` and `step-5` instead follow the
+models.dev catalog: the first two use its advertised reasoning options, while
+`step-5` has none in its own OpenCode Go entry.
 
 ### Bedrock Invoke wire facts
 
