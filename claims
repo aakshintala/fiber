@@ -941,3 +941,9 @@ crates/tui/src/notices_tests.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-
 crates/jobs/src/delegate/message/mod.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 docs/errors.md	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 docs/tui.md	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/loop/src/reviewer.rs	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/loop/src/calls.rs	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/loop/src/retry.rs	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/loop/src/reviewer_tests.rs	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/loop/tests/reviewer.rs	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+docs/permissions.md	fiber-5112	plan	2026-12-02T01:36:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
