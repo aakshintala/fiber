@@ -953,3 +953,4 @@ crates/doors/tests	fiber-5243	plan	2026-12-02T02:56:16Z	Amoghs-MacBook-Pro:/User
 docs/releasing.md	fiber-5173	plan	2026-12-02T02:58:57Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 docs/adr	fiber-4970	plan	2026-12-02T03:02:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 crates/contract/src	fiber-4970	plan	2026-12-02T03:02:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+.cargo/config.toml	fiber-5173	plan	2026-12-02T03:04:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
