@@ -64,7 +64,7 @@ pub(crate) fn test_filter(
     sources: &[RustFile],
     index: &TestIndex,
 ) -> Result<(String, Vec<String>), String> {
-    let mut tests = Vec::new();
+    let mut tests = BTreeSet::new();
     let mut packages = BTreeSet::new();
     for path in test_files(files, members, sources)? {
         if index.binaries_for(&path).is_empty() {
@@ -95,12 +95,13 @@ pub(crate) fn test_filter(
         }
         for test in selected {
             packages.insert(test.package.clone());
-            if !tests.contains(&test) {
-                tests.push(test);
-            }
+            tests.insert(test);
         }
     }
-    Ok((super::filter(&tests), packages.into_iter().collect()))
+    Ok((
+        super::filter(&tests.into_iter().collect::<Vec<_>>()),
+        packages.into_iter().collect(),
+    ))
 }
 
 /// The compiler-indexed tests in each changed production module, with no

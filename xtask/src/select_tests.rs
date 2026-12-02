@@ -1493,6 +1493,9 @@ fn historical_diffs_select_as_before() {
     }
 }
 
+// Owner additive-edit rule: the selector repair may add focused coverage
+// `xtask/src/select_tests.rs` and the `TestRef` ordering derive in
+// `xtask/src/select/changed_tests.rs`.
 #[test]
 fn binary_entry_sources_map_only_main_and_mod_to_the_binary_root() {
     use crate::test_index::{TestBinary, TestIndex};

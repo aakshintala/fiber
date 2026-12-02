@@ -106,7 +106,8 @@ if [ "$rules" = 1 ]; then
   echo "== docs check"
   scripts/check-docs
   prototype=research/tui-prototype
-  if { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } | grep -q "^$prototype/"; then
+  changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
+  if grep -q "^$prototype/" <<<"$changed"; then
     echo "== tui-prototype: cargo fmt --check, cargo clippy, cargo test"
     cargo fmt --check --manifest-path "$prototype/Cargo.toml"
     build_step cargo clippy --all-targets --manifest-path "$prototype/Cargo.toml" -- -D warnings

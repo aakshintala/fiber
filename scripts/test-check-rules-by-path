@@ -152,6 +152,7 @@ has_call nextest run -p main@0.0.0 -E 'test(=cache::tests::selected)'
 has_call build -p fakes --example process_extension
 has_call build -p main --examples
 has_call build -p log@0.0.0 --examples
+# `docs/testing/fakes.md`, "Jigs": exactly one filtered command per selected package.
 [ "$(grep -Fc "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE")" -eq 2 ] || fail "expected one filtered test command per package"
 
 # The Jigs prerequisite and non-main package example build precede tests.
@@ -195,10 +196,15 @@ if grep -Fq "$(printf 'CALL\tbuild\t-q\t-p\tfakes\t')" "$CARGO_TRACE"; then fail
 # A changed non-workspace prototype still gets its separately documented checks.
 mkdir -p "$work/fixture/research/tui-prototype/src"
 printf 'fn main() {}\n' >"$work/fixture/research/tui-prototype/src/main.rs"
+# Keep a prototype path first while making the changed-file list exceed the
+# pipe buffer: grep -q must not close git diff's pipe under pipefail.
+for i in $(seq 1 6000); do
+  : >"$work/fixture/research/tui-prototype/src/changed-module-$i.rs"
+done
 : >"$CARGO_TRACE"
 (cd "$work/fixture" && RULES_MODE=docs bash scripts/check --rules-by-path --base HEAD) >"$work/prototype.out" 2>&1 || {
   cat "$work/prototype.out" >&2
-  fail "prototype rules-by-path run failed"
+  fail "prototype rules-by-path run failed with a large changed-file list"
 }
 grep -Fq 'scripts/check: PASS' "$work/prototype.out" || fail "prototype run did not pass"
 has_call fmt --check --manifest-path research/tui-prototype/Cargo.toml
