@@ -2279,8 +2279,10 @@ jobs:
   arm64_static_pie:
     name: Linux arm64 static PIE launch
     needs: select
-    if: github.event_name == 'pull_request' && needs.select.outputs.mode != 'docs'
+    if: fromJSON(needs.select.outputs.jobs).arm64_static_pie
     runs-on: ubuntu-24.04-arm
+    # No history yet: a generous bound, retuned to twice the median after
+    # twenty runs (docs/ci.md, "Job time limits").
     timeout-minutes: 60
     env:
       CC_aarch64_unknown_linux_musl: musl-gcc
@@ -2294,10 +2296,7 @@ jobs:
         timeout-minutes: 5
         run: |
           rustup target add aarch64-unknown-linux-musl
-          # shellcheck disable=SC2086 # APT_OPTS is a list of options
-          sudo apt-get $APT_OPTS update
-          # shellcheck disable=SC2086 # APT_OPTS is a list of options
-          sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools binutils time strace
+          scripts/install-shells "$RUNNER_TEMP/musl-debs" musl-tools binutils time strace
       - name: Build the arm64 release binary
         env:
           FIBER_RELEASE_BUILD: "1"
