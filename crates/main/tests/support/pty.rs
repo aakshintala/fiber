@@ -26,6 +26,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
+const FRAME_END: &[u8] = b"\x1b[?2026l";
+
 use fakes::Watchdog;
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
@@ -529,7 +531,9 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
         !code.is_empty(),
         "focus_notice needs a non-empty notice code"
     );
+    let from = run.output().len();
     let mut grid = run.wait_screen("the notice row", |grid| grid.contents.contains(code));
+    run.wait_bytes(from, FRAME_END, "the notice frame");
     let before = reversed_cells(&grid);
     // The input cursor is reversed too; wait for Tab to move the focus,
     // not for that existing cursor to satisfy the focus predicate.
