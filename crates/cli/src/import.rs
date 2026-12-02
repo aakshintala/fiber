@@ -123,9 +123,34 @@ mod tests {
         assert_ne!(output.status.code(), Some(0), "{output:?}");
     }
 
-    /// The child's success marker: set, the test runs the entry and
-    /// exits with its code, so the parent proves the success path returns
-    /// zero.
+    /// A relative `HOME` is refused before any import path is derived.
+    #[test]
+    fn import_with_relative_home_exits_nonzero() {
+        const CHILD_RELATIVE: &str = "FIBER_CLI_IMPORT_CHILD_RELATIVE";
+        if std::env::var_os(CHILD_RELATIVE).is_some() {
+            let clock = FakeClock::new();
+            std::process::exit(import(
+                ImportSource::Codex,
+                &config::no_personal_sources,
+                clock.as_ref(),
+            ));
+        }
+        let fixture = TempDir::new("fiber-import-cli-relative-home");
+        let output = fakes::rerun_prepared(
+            &format!("{}::import_with_relative_home_exits_nonzero", child_name()),
+            &[(CHILD_RELATIVE, "1")],
+            Deadline::after(CHILD_WITHIN),
+            |command| {
+                command
+                    .env("FIBER_HOME", fixture.path().join("home"))
+                    .env("HOME", "relative-home");
+            },
+        );
+        assert_ne!(output.status.code(), Some(0), "{output:?}");
+    }
+
+    /// The child's success marker: set, the test runs the entry and exits
+    /// with its code, so the parent proves the success path returns zero.
     const CHILD_SUCCESS: &str = "FIBER_CLI_IMPORT_CHILD_SUCCESS";
 
     /// The success exit code, and nothing else: with a person's home
