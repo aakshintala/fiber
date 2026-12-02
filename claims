@@ -851,12 +851,6 @@ crates/tui/src/app/home/prompt/hooks_offer.rs	fiber-5146	plan	2026-12-02T04:27:0
 crates/tui/src/app/keyboard.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/model_picker.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/event_loop.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-.cargo/config.toml:2-3	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
-.github/workflows/release.yml:218-219	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
-.github/workflows/release.yml:342-343	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
-docs/ci.md:754-755	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
-docs/releasing.md:116-117	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
-docs/releasing.md:156-161	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 crates/main/tests/hub_daemon/keeper.rs:543-543	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
