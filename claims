@@ -490,6 +490,6 @@ crates/jobs/src/delegate/group.rs:60-61	fiber-4708	plan	2026-12-02T22:43:31Z	Amo
 crates/jobs/src/delegate/run.rs:297-298	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:500-501	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:3151-3152	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
-scripts/measure-process-tree.sh	fiber-5129	plan	2026-12-02T23:07:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
-scripts/test-measure-process-tree	fiber-5129	plan	2026-12-02T23:07:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
-scripts/test-script-selftests:16-16	fiber-5129	plan	2026-12-02T23:07:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
+scripts/measure-process-tree.sh	fiber-5129	plan	2026-12-02T23:34:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
+scripts/test-measure-process-tree	fiber-5129	plan	2026-12-02T23:34:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
+scripts/test-script-selftests:16-16	fiber-5129	plan	2026-12-02T23:34:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
