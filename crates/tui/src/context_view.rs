@@ -372,14 +372,14 @@ pub(crate) fn frame(
         if let Compaction::At(point) = sized.trigger {
             tail.push_str(&format!(" · automatic compaction at {}", compact(point)));
         }
-        rows.push(indented(vec![
+        rows.push(vec![
             (
                 format!("{} tokens", compact(sized.total)),
                 None,
                 Ink::Heading,
             ),
             (tail, None, Ink::Muted),
-        ]));
+        ]);
         let breakdown = categories(fold, rate, sized.total);
         let fill = breakdown.unwrap_or([
             (Category::SystemPrompt, 0),
@@ -395,22 +395,21 @@ pub(crate) fn frame(
             Compaction::Off | Compaction::Unknown => None,
         };
         let span = trigger.unwrap_or(sized.window);
-        // The bar leaves the indent's two columns.
-        let cells = crate::swapped::body_width(usize::from(width)).saturating_sub(2);
+        // The shared frame owns the only body inset.
+        let cells = crate::swapped::body_width(usize::from(width));
         let runs = if sized.window == 0 {
             Vec::new()
         } else {
             bar(&fill, span, trigger, cells)
         };
-        let mut bar_row = vec![("  ".to_owned(), None, Ink::Plain)];
+        let mut bar_row = Vec::new();
         bar_row.extend(
             runs.iter()
                 .map(|(text, role)| (text.clone(), None, Ink::Role(*role))),
         );
         rows.push(bar_row);
         if let Compaction::At(point) = sized.trigger {
-            // The label ends under the marker, in attention; the pad
-            // counts the indent's two columns.
+            // The label ends under the marker, in attention.
             let mut end = 0usize;
             for (text, role) in &runs {
                 end += text.chars().count();
@@ -423,10 +422,7 @@ pub(crate) fn frame(
             } else {
                 let label = format!("compaction {}", compact(point));
                 (
-                    " ".repeat(
-                        end.saturating_add(2)
-                            .saturating_sub(crate::format::width(&label)),
-                    ),
+                    " ".repeat(end.saturating_sub(crate::format::width(&label))),
                     label,
                 )
             };
@@ -442,11 +438,11 @@ pub(crate) fn frame(
                 } else {
                     u128::from(tokens) * 100 / u128::from(sized.total)
                 };
-                rows.push(indented(vec![
+                rows.push(vec![
                     ("■ ".to_owned(), None, Ink::Role(role_of(category))),
                     (format!("{:<20}", label(category)), None, Ink::Plain),
                     (format!("~{} {}%", compact(tokens), share), None, Ink::Muted),
-                ]));
+                ]);
             }
             below.push(
                 "Sizes are approximate: bytes at the session's own tokens-per-byte rate."
@@ -456,42 +452,39 @@ pub(crate) fn frame(
             below.push("Breakdown after a request without images.".to_owned());
         }
         if fold.forked {
-            rows.push(indented(row(
+            rows.push(row(
                 "history before the fork counts under messages",
                 Ink::Muted,
-            )));
+            ));
         }
         // Only a known-off compaction draws the off row: an unknown one —
         // a continuation with no `preamble_built` of its own — draws
         // neither a marker nor a row.
         if sized.trigger == Compaction::Off {
-            rows.push(indented(row("automatic compaction off", Ink::Muted)));
+            rows.push(row("automatic compaction off", Ink::Muted));
         }
-        rows.push(indented(row("Largest tool results", Ink::Heading)));
+        rows.push(row("Largest tool results", Ink::Heading));
         if fold.largest.is_empty() {
-            rows.push(indented(row(
-                "  none since the last compaction",
-                Ink::Muted,
-            )));
+            rows.push(row("  none since the last compaction", Ink::Muted));
         } else {
             for result in &fold.largest {
                 let size = rate.tokens(result.bytes).map_or_else(
                     || format!("{} bytes", about(result.bytes)),
                     |tokens| format!("~{} tokens", about(tokens)),
                 );
-                rows.push(indented(vec![
+                rows.push(vec![
                     ("  ".to_owned(), None, Ink::Plain),
                     (result.tool.clone(), None, Ink::Muted),
                     ("  ".to_owned(), None, Ink::Plain),
                     (size, None, Ink::Plain),
-                ]));
+                ]);
             }
         }
     } else {
-        rows.push(indented(row(
+        rows.push(row(
             "The context shows after the session's first request.".to_owned(),
             Ink::Muted,
-        )));
+        ));
     }
     Frame {
         joins: Vec::new(),
@@ -500,7 +493,6 @@ pub(crate) fn frame(
         command: "/context".to_owned(),
         rows,
         list,
-        gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
         footer: String::new(),
@@ -518,13 +510,6 @@ fn label(category: Category) -> &'static str {
 
 fn row(text: impl Into<String>, ink: Ink) -> Vec<(String, Option<Spot>, Ink)> {
     vec![(text.into(), None, ink)]
-}
-
-/// A body row indented two columns, as the breakdown draws
-/// (`docs/tui.md`, "Swapped views").
-fn indented(mut row: Vec<(String, Option<Spot>, Ink)>) -> Vec<(String, Option<Spot>, Ink)> {
-    row.insert(0, ("  ".to_owned(), None, Ink::Plain));
-    row
 }
 
 fn byte_count(bytes: usize) -> u64 {

@@ -58,8 +58,8 @@ pub(crate) struct Mcp {
     servers: Vec<McpServerRow>,
     /// The driver commands in flight, by server.
     waiting: HashMap<String, Wait>,
-    /// The answering view's width: the login URL is cut to fit it, as
-    /// the frame has no width to cut by.
+    /// The login URL's row-text width, after the body inset and action
+    /// gutter: the frame has no width to cut it by.
     columns: usize,
     list: List,
     /// What the last action said, shown below the rows.
@@ -179,7 +179,10 @@ impl Mcp {
             .enumerate()
             .filter(|(_, row)| {
                 !row.approved
-                    || matches!(row.state, McpServerState::Failed | McpServerState::NeedsLogin)
+                    || matches!(
+                        row.state,
+                        McpServerState::Failed | McpServerState::NeedsLogin
+                    )
             })
             .map(|(at, _)| at)
             .collect()
@@ -202,7 +205,9 @@ impl Mcp {
         // hub no longer waits on is over, one way or the other.
         self.waiting
             .retain(|server, _| servers.iter().any(|row| row.name == *server));
-        self.columns = crate::swapped::body_width(ctx.width);
+        // The URL sits in an actionable row, whose two-column gutter
+        // leaves the row text less than the body's full width.
+        self.columns = crate::swapped::body_width(ctx.width).saturating_sub(crate::swapped::GUTTER);
         self.awaiting = None;
         let shown = rows_height(&self.frame(None), ctx.height);
         let takes = self.takes();
@@ -283,7 +288,6 @@ impl Mcp {
             } else {
                 self.list
             },
-            gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
             footer: "↑↓ move · Enter reconnect or log in · Esc close".to_owned(),

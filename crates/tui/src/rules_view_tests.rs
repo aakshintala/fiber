@@ -669,9 +669,10 @@ fn x_column(rules: &Rules, width: u16) -> u16 {
 
 #[test]
 fn the_x_stays_clickable_with_a_long_prefix() {
-    // At width 80 the text has 80 - 6 = 74 columns: `allow shell:`
-    // takes 12, so a prefix of 62 fills them.
-    for (len, x, cut) in [(61, 78, false), (62, 79, false), (63, 79, true)] {
+    // The body has 76 columns; the action gutter leaves 74, of which
+    // the revoke target and separator take four. `allow shell:` takes
+    // 12, so a prefix of 58 fills the remaining text room.
+    for (len, x, cut) in [(57, 76, false), (58, 77, false), (59, 77, true)] {
         let rules = with_prefix(len);
         assert_eq!(x_column(&rules, 80), x, "{len}");
         let text = &rules.frame(80, None).rows[1][0].0;
@@ -679,15 +680,16 @@ fn the_x_stays_clickable_with_a_long_prefix() {
     }
     // The cut ends in `…` and keeps the room.
     let cells = &with_prefix(63).frame(80, None).rows[1];
-    assert_eq!(cells[0].0, format!("allow shell:{}… · ", "x".repeat(61)));
+    assert_eq!(cells[0].0, format!("allow shell:{}… · ", "x".repeat(57)));
 }
 
 #[test]
 fn the_x_is_in_reach_at_the_floor_and_clips_below_it() {
-    // At 22 columns the text keeps 16, the ` · ` and the ✕ follow.
+    // At 22 columns the body has 18 cells; the gutter leaves 16 for
+    // the rule text, separator and ✕.
     let rules = with_prefix(40);
-    assert_eq!(x_column(&rules, 22), 21);
-    assert_eq!(x_column(&rules, 23), 22);
+    assert_eq!(x_column(&rules, 22), 19);
+    assert_eq!(x_column(&rules, 23), 20);
     // Narrower than the floor nothing panics; the row clips.
     for width in [0, 1, 6, 10, 21] {
         let area = Rect::new(0, 0, width, 4);
@@ -717,8 +719,8 @@ fn a_wide_prefix_is_cut_by_columns() {
 
 #[test]
 fn moving_down_past_the_first_row_keeps_three_rows_in_view() {
-    // Six rows in a three-row window: moving to the second rule keeps
-    // the window at the top.
+    // The inset title leaves two body rows: selecting the second rule
+    // scrolls the first rule to the top of the window.
     let fake = fake(vec![full(), hand()], Ok(vec![full()]));
     let ctx = Ctx {
         seam: &fake,
@@ -733,14 +735,13 @@ fn moving_down_past_the_first_row_keeps_three_rows_in_view() {
     let mut rules = Rules::open(&ctx);
     rules.key(&Key::Down, &ctx);
     assert_eq!(rules.list.selected(), 2);
-    assert_eq!(rules.list.top(), 0);
+    assert_eq!(rules.list.top(), 1);
     let rows: Vec<String> = drawn(&rules, 80, 5).lines().map(str::to_owned).collect();
-    assert_eq!(rows[1], "  Global");
     assert_eq!(
         rows[2],
-        "  allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · \u{2715}"
+        "    allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · \u{2715}"
     );
-    assert_eq!(rows[3], "› deny shell:(any) · \u{2715}");
+    assert_eq!(rows[3], "  › deny shell:(any) · \u{2715}");
 }
 
 #[test]

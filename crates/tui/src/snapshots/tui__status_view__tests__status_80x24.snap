@@ -1,0 +1,22 @@
+---
+source: crates/tui/src/status_view_tests.rs
+expression: screen
+---
+ Status  /status                                                     Esc returns
+
+  Session
+  id          s_bd5d2a11f2af8161
+  name        Fix the parser
+  workspace   ~/work/fiber · main
+  activity    8 turns · 6 calls
+
+  Model
+  model       codex/gpt-6-luna · thinking medium
+  credential  work
+  context     ▆▆▆▆▆▆▆▆▆▆  10k of 272k tokens · 4%
+  spend       <$0.01 on subscription · nothing billed
+
+  Fiber
+  permissions auto
+  hub         this machine · 1 terminal attached
+  version     0.0.1-nightly.20261130

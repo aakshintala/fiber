@@ -63,13 +63,13 @@ fn every_row_names_what_the_terminal_holds() {
             "Session",
             "id          s_aaaaaaaaaaaaaaaa",
             "name        fix the parser",
-            "workspace   /w/fiber · branch main",
+            "workspace   /w/fiber · main",
             "activity    3 turns · 12 calls",
             "Model",
             "model       anthropic/opus · thinking high",
             "credential  work",
-            "context     ▆▆▆▆▆▆▆▆▆▆  268k of 1M tokens · 26%",
-            "spend       $1.35 billed · $0.50 subscription",
+            "context     ▆▆▆▆▆▆▆▆▆▆  268k of 1M tokens · 27%",
+            "spend       $0.50 on subscription · $1.35 billed",
             "Fiber",
             "permissions auto",
             "hub         this machine · 2 terminals attached",
@@ -130,7 +130,7 @@ fn the_rows_follow_what_the_status_says() {
     assert_eq!(rows[7], "credential  none");
     assert_eq!(
         rows[9],
-        "spend       not known yet billed · $0.50 subscription"
+        "spend       $0.50 on subscription · not known yet billed"
     );
     assert_eq!(rows[4], "activity    1 call");
     // Outside a git repository, and one turn.
@@ -142,6 +142,10 @@ fn the_rows_follow_what_the_status_says() {
     let rows = lines(&facts);
     assert_eq!(rows[3], "workspace   /w/fiber");
     assert_eq!(rows[4], "activity    1 turn · 2 calls");
+    assert_eq!(
+        rows[9],
+        "spend       $0.50 on subscription · nothing billed"
+    );
 }
 
 #[test]
@@ -182,17 +186,25 @@ fn status_groups_the_session_model_and_fiber_facts_with_inset_spacing() {
 
 #[test]
 fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
-    let session = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-    let status = status(json!({"branch": "main"}), Some(3), 12, Some(1.35));
+    let session = SessionId("s_bd5d2a11f2af8161".to_owned());
+    let mut status = status(json!({"branch": "main"}), Some(8), 6, Some(0.0));
+    status.name = "Fix the parser".to_owned();
+    status.workspace = "~/work/fiber".to_owned();
+    status.model = "codex/gpt-6-luna".to_owned();
+    status.thinking = Some("medium".to_owned());
+    status.context.as_mut().expect("context").tokens = 10_000;
+    status.context.as_mut().expect("context").window = 272_000;
+    status.spend.subscription_cost = 0.001;
+    status.clients = 1;
     let facts = Facts {
         session: Some(&session),
         status: Some(&status),
         credential: Some(Some("work")),
         hub: None,
-        version: Some("0.4.0"),
+        version: Some("0.0.1-nightly.20261130"),
     };
     let built = frame(&facts, List::default());
-    let area = Rect::new(0, 0, 80, 16);
+    let area = Rect::new(0, 0, 80, 24);
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&built, area, &mut buffer, &mut targets);
@@ -206,5 +218,5 @@ fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    insta::assert_snapshot!("status_80x16", screen);
+    insta::assert_snapshot!("status_80x24", screen);
 }

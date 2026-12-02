@@ -2455,9 +2455,6 @@ impl Settings {
             command: "/settings".to_owned(),
             rows,
             list,
-            gutter_mark: Style::new()
-                .fg(Role::Accent.color())
-                .add_modifier(Modifier::BOLD),
             below,
             field: None,
             footer,
@@ -3014,10 +3011,6 @@ impl Settings {
                     })
                     .collect(),
                 list: *list,
-                // The focused row's mark draws in `accent`, bold.
-                gutter_mark: Style::new()
-                    .fg(Role::Accent.color())
-                    .add_modifier(Modifier::BOLD),
                 below: self.said.clone(),
                 field: None,
                 footer: "↑↓ move · Enter choose · Esc back".to_owned(),
@@ -3085,10 +3078,6 @@ impl Settings {
             command: "/settings".to_owned(),
             rows,
             list,
-            // The focused row's mark draws in `accent`, bold.
-            gutter_mark: Style::new()
-                .fg(Role::Accent.color())
-                .add_modifier(Modifier::BOLD),
             below: layout.below,
             field: None,
             footer: plain,
@@ -3342,10 +3331,6 @@ impl Settings {
             command: "/settings".to_owned(),
             rows,
             list,
-            // The focused row's mark draws in `accent`, bold.
-            gutter_mark: Style::new()
-                .fg(Role::Accent.color())
-                .add_modifier(Modifier::BOLD),
             below,
             field: None,
             footer: plain,
@@ -3401,10 +3386,6 @@ impl Settings {
             command: "/settings".to_owned(),
             rows,
             list,
-            // The focused row's mark draws in `accent`, bold.
-            gutter_mark: Style::new()
-                .fg(Role::Accent.color())
-                .add_modifier(Modifier::BOLD),
             below,
             field: None,
             footer: plain,

@@ -52,16 +52,20 @@ fn row(frame: &crate::swapped::Frame, at: usize) -> String {
     };
     // Row actions reserve their two-column gutter before these cells;
     // this helper reports the row text after that shared gutter.
-    let gutter = if cells.iter().any(|(_, spot, _)| {
-        matches!(spot, Some(crate::swapped::Spot::Row(_)))
-    }) {
+    let gutter = if cells
+        .iter()
+        .any(|(_, spot, _)| matches!(spot, Some(crate::swapped::Spot::Row(_))))
+    {
         "  "
     } else {
         ""
     };
     format!(
         "{gutter}{}",
-        cells.iter().map(|(text, _, _)| text.as_str()).collect::<String>()
+        cells
+            .iter()
+            .map(|(text, _, _)| text.as_str())
+            .collect::<String>()
     )
 }
 
@@ -311,9 +315,13 @@ fn a_file_row_shows_its_letter_name_and_right_aligned_figures() {
     assert_eq!(
         frame.rows[1],
         [
-            ("  ".to_owned(), Some(crate::swapped::Spot::Row(1)), Ink::Plain),
+            (
+                "  ".to_owned(),
+                Some(crate::swapped::Spot::Row(1)),
+                Ink::Plain
+            ),
             ("M  ".to_owned(), None, Ink::Role(Role::Attention)),
-            ("a.rs".to_owned(), None, Ink::Plain),
+            ("a.rs".to_owned(), None, Ink::Bold(Role::Info),),
             ("  ".to_owned(), None, Ink::Plain),
             ("+4".to_owned(), None, Ink::Role(Role::Added)),
             (" ".to_owned(), None, Ink::Plain),
@@ -419,30 +427,30 @@ fn a_missing_file_without_a_local_root_stays_changed() {
 }
 
 #[test]
-fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
+fn the_focused_name_draws_bold_accent_with_the_shared_gutter_mark() {
     use crate::swapped::Ink;
     use crate::theme::Role;
     let card = changes(&[("src/a.rs", 4, 2), ("src/b.rs", 1, 0)]);
     let mut list = List::gutter_accent();
     list.select(2, 4, 24);
     let accented = frame(&card, None, None, list, &BTreeSet::new(), None, None, 0);
-    // The unfocused file row keeps a plain name.
-    assert_eq!(accented.rows[1][2].2, Ink::Plain);
+    // An unfocused file name keeps the path role.
+    assert_eq!(accented.rows[1][2].2, Ink::Bold(Role::Info));
     assert_eq!(accented.rows[2][2].2, Ink::Bold(Role::Accent));
     let area = Rect::new(0, 0, 40, 10);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&accented, area, &mut buf, &mut Vec::new());
     assert_eq!(buf[(2, 4)].symbol(), "›");
     assert_eq!(buf[(2, 4)].fg, Role::Accent.color());
-    // A plain gutter list keeps the uncoloured mark on the same row.
+    // The shared marker stays accented with either list style.
     let mut plain = List::gutter();
     plain.select(2, 4, 24);
     let unaccented = frame(&card, None, None, plain, &BTreeSet::new(), None, None, 0);
-    assert_eq!(unaccented.rows[2][2].2, Ink::Plain);
+    assert_eq!(unaccented.rows[2][2].2, Ink::Bold(Role::Info));
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&unaccented, area, &mut buf, &mut Vec::new());
     assert_eq!(buf[(2, 4)].symbol(), "›");
-    assert_eq!(buf[(2, 4)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(2, 4)].fg, Role::Accent.color());
 }
 
 #[test]
@@ -459,7 +467,7 @@ fn a_blurred_accent_list_draws_no_accent_name_or_mark() {
         None,
         0,
     );
-    assert_eq!(frame.rows[1][2].2, Ink::Plain);
+    assert_eq!(frame.rows[1][2].2, Ink::Bold(crate::theme::Role::Info));
     let area = Rect::new(0, 0, 40, 8);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&frame, area, &mut buf, &mut Vec::new());
@@ -521,11 +529,6 @@ fn file_rows_pad_names_to_share_the_figures_column() {
     // "a.rs" (4) pads to "longer.rs" (9), so both figures start together.
     assert_eq!(row(&frame, 1), "    M  a.rs       +4 −2");
     assert_eq!(row(&frame, 2), "    M  longer.rs  +1 −0");
-    let figures_at = |at: usize| {
-        row(&frame, at)
-            .find('+')
-            .unwrap_or_else(|| panic!("figures in row {at}"))
-    };
     let narrow = super::frame(
         &card,
         None,
@@ -1201,9 +1204,8 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
 #[test]
 fn open_in_editor_target_right_aligns_to_the_view_width() {
     // `docs/tui.md`, "Swapped views" Changed files Hunks promises the
-    // editor target right-aligned. With a view width the gap pads the
-    // path row to that width; a fixed two-space gap leaves it short.
-    // Flipping back to the fixed gap fails here.
+    // editor target right-aligned within the inset body, after its
+    // action gutter. A fixed two-space gap leaves it short.
     let changes = changes(&[("src/a.rs", 4, 2)]);
     let diff = Diff::Lines {
         lines: vec!["+new".to_owned()],
@@ -1220,7 +1222,7 @@ fn open_in_editor_target_right_aligns_to_the_view_width() {
         40,
     );
     let top = row(&wide, 0);
-    assert_eq!(crate::text::width(&top), 40);
+    assert_eq!(crate::text::width(&top), 34);
     assert!(top.starts_with("src/a.rs"));
     assert!(top.ends_with("Open in editor ›"));
     // A metrics width (0) keeps the old two-space gap.
@@ -1282,7 +1284,11 @@ fn the_diff_frame_shows_the_path_with_an_open_in_editor_target() {
     assert_eq!(
         frame.rows[0],
         [
-            ("src/a.rs".to_owned(), None, Ink::Heading),
+            (
+                "src/a.rs".to_owned(),
+                None,
+                Ink::Bold(crate::theme::Role::Info),
+            ),
             ("  ".to_owned(), None, Ink::Plain),
             (
                 "Open in editor ›".to_owned(),
@@ -1401,7 +1407,7 @@ fn answered_rows_show_git_figures_and_the_untracked_row_form() {
                 Ink::Plain,
             ),
             ("A  ".to_owned(), None, Ink::Role(Role::Added)),
-            ("new.txt".to_owned(), None, Ink::Heading),
+            ("new.txt".to_owned(), None, Ink::Bold(Role::Info),),
             ("  ".to_owned(), None, Ink::Plain),
             ("+3".to_owned(), None, Ink::Role(Role::Added)),
             (" ".to_owned(), None, Ink::Plain),

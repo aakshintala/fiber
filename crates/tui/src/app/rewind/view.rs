@@ -391,7 +391,6 @@ pub(super) fn render(
         command: "/rewind".to_owned(),
         rows,
         list,
-        gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
         footer: "↑↓ move · Enter open/send · Esc close".to_owned(),

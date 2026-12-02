@@ -309,7 +309,6 @@ fn frame(rows: usize) -> Frame {
             .map(|at| vec![(format!("row {at}"), Some(Spot::Row(at)), Ink::Plain)])
             .collect(),
         list: List::default(),
-        gutter_mark: Style::default(),
         below: vec!["below".to_owned()],
         field: None,
         footer: "keys".to_owned(),
@@ -338,10 +337,13 @@ fn group_headings_keep_one_blank_row_even_when_the_frame_has_a_spacer() {
     assert_eq!(text(&buf, 4), "");
     assert_eq!(text(&buf, 5), "  Second");
     assert_eq!(text(&buf, 6), "  two");
-    assert_eq!(targets, [crate::mouse::Target {
-        id: TargetId::View(Spot::Close),
-        rect: Rect::new(0, 0, 30, 1),
-    }]);
+    assert_eq!(
+        targets,
+        [crate::mouse::Target {
+            id: TargetId::View(Spot::Close),
+            rect: Rect::new(0, 0, 30, 1),
+        }]
+    );
 }
 
 /// The text of row `y` of `buf`, trailing spaces trimmed.
@@ -351,6 +353,98 @@ fn text(buf: &Buffer, y: u16) -> String {
         .collect::<String>()
         .trim_end()
         .to_owned()
+}
+
+#[test]
+fn heading_ink_in_a_multi_cell_action_row_does_not_make_a_group() {
+    let area = Rect::new(0, 0, 30, 8);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![
+        vec![("Group".to_owned(), None, Ink::Heading)],
+        vec![
+            (
+                "toggle".to_owned(),
+                Some(Spot::Switch { row: 1, at: 0 }),
+                Ink::Plain,
+            ),
+            (
+                "[on]".to_owned(),
+                Some(Spot::Switch { row: 1, at: 1 }),
+                Ink::Heading,
+            ),
+        ],
+        vec![("Next".to_owned(), None, Ink::Heading)],
+    ];
+    shown
+        .list
+        .select(1, shown.rows.len(), rows_height(&shown, 8));
+    let mut buf = Buffer::empty(area);
+    render(&shown, area, &mut buf, &mut Vec::new());
+
+    assert_eq!(text(&buf, 2), "  Group");
+    assert!(text(&buf, 3).contains("toggle"));
+    assert_eq!(text(&buf, 4), "");
+    assert_eq!(text(&buf, 5), "  Next");
+}
+
+#[test]
+fn focus_stays_visible_after_group_spacing_adds_display_rows() {
+    let area = Rect::new(0, 0, 30, 8);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![
+        vec![("First".to_owned(), None, Ink::Heading)],
+        vec![("row 1".to_owned(), Some(Spot::Row(1)), Ink::Plain)],
+        vec![("row 2".to_owned(), Some(Spot::Row(2)), Ink::Plain)],
+        vec![("Second".to_owned(), None, Ink::Heading)],
+        vec![("row 4".to_owned(), Some(Spot::Row(4)), Ink::Plain)],
+        vec![("row 5".to_owned(), Some(Spot::Row(5)), Ink::Plain)],
+        vec![("Third".to_owned(), None, Ink::Heading)],
+        vec![("row 7".to_owned(), Some(Spot::Row(7)), Ink::Plain)],
+    ];
+    shown
+        .list
+        .select(7, shown.rows.len(), rows_height(&shown, 8));
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 6), "  › row 7");
+    assert_eq!(buf[(2, 6)].fg, Role::Accent.color());
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Row(7)))
+    );
+}
+
+#[test]
+fn paths_keep_their_last_component_but_names_cut_at_the_end() {
+    let area = Rect::new(0, 0, 30, 6);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![
+        vec![(
+            "src/a/very-long-folder/filename.rs".to_owned(),
+            None,
+            Ink::Role(Role::Info),
+        )],
+        vec![(
+            "a-long-session-name-that-does-not-fit".to_owned(),
+            None,
+            Ink::Plain,
+        )],
+    ];
+    let mut buf = Buffer::empty(area);
+    render(&shown, area, &mut buf, &mut Vec::new());
+
+    assert_eq!(text(&buf, 2), "  …/filename.rs");
+    assert!(text(&buf, 3).starts_with("  a-long-session-name"));
+    assert!(text(&buf, 3).ends_with('…'));
 }
 
 #[test]
@@ -396,7 +490,6 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
         command: command.to_owned(),
         rows: Vec::new(),
         list: List::default(),
-        gutter_mark: Style::default(),
         below: Vec::new(),
         field: None,
         footer: String::new(),
@@ -515,7 +608,6 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
             ],
         ],
         list: List::default(),
-        gutter_mark: Style::default(),
         below: Vec::new(),
         field: None,
         footer: "keys".to_owned(),
@@ -557,7 +649,6 @@ fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
             vec![("tail".to_owned(), None, Ink::Muted)],
         ],
         list: List::default(),
-        gutter_mark: Style::default(),
         below: Vec::new(),
         field: None,
         footer: String::new(),
@@ -876,7 +967,6 @@ fn made_frame(rows: &[&str], below: &[&str], field: Option<(&str, usize)>) -> Fr
             .map(|row| vec![((*row).to_owned(), None, Ink::Plain)])
             .collect(),
         list: List::gutter(),
-        gutter_mark: Style::default(),
         below: below.iter().map(|line| (*line).to_owned()).collect(),
         field: field.map(|(text, caret)| (text.to_owned(), caret)),
         footer: "move".to_owned(),
@@ -1321,11 +1411,12 @@ fn an_inline_field_in_a_row_scrolled_away_or_past_the_shown_rows_is_not_drawn() 
         let any = (0..6).any(|y| text(&buf, y).contains("zz"));
         assert_eq!(any, drawn, "row {row}");
     }
-    // Scrolled so the list starts at row 3, a field in row 2 is above it
-    // and one in row 3 is the first shown.
+    // The top row and blank line leave two body rows. Scrolled so the
+    // list starts at row 3, a field in row 2 is above it and one in row
+    // 3 is the first shown.
     for (row, drawn) in [(2, false), (3, true)] {
         let mut scrolled = drafting(8, row, 6, "zz", 0);
-        scrolled.list.select(5, 8, 3);
+        scrolled.list.select(4, 8, 2);
         assert_eq!(scrolled.list.top(), 3);
         let mut buf = Buffer::empty(area);
         render(&scrolled, area, &mut buf, &mut Vec::new());

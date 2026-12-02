@@ -8,7 +8,6 @@ use contract::events::CommandResult;
 use crate::diff::{DiffLine, diff_lines, gutter_prefix, gutter_width, ink_spans, safe_line};
 use crate::format;
 use crate::swapped::{Chrome, Frame, Ink, List, Span, Spot};
-use crate::theme::Role;
 use ratatui::style::{Modifier, Style};
 
 /// Every changed path, most lines changed first, ties by path ascending.
@@ -630,7 +629,9 @@ pub(crate) fn frame(
     } else {
         crate::swapped::body_width(usize::from(width))
             .saturating_sub(crate::swapped::GUTTER)
-            .saturating_sub(7usize.saturating_add(figures_room.max(crate::text::width("no changes"))))
+            .saturating_sub(
+                7usize.saturating_add(figures_room.max(crate::text::width("no changes"))),
+            )
     };
     name_w = name_w.min(name_room);
     // The content's width so far: the rule spans it, since the frame
@@ -652,9 +653,8 @@ pub(crate) fn frame(
                 )]);
             }
             ListRow::File(path) => {
-                // The focused name draws bold in accent only for the
-                // accent list: any other list keeps its plain names, so
-                // the focus stays scoped to the Changed files list.
+                // File names are paths; selection changes their meaning
+                // color to the shared accent only in the accent list.
                 let mut row = file_row(
                     path,
                     figures,
@@ -683,14 +683,7 @@ pub(crate) fn frame(
         format!("+{added}"),
         format!("−{removed}"),
     );
-    // The Changed-files frame opts into the accent mark only for its
-    // accent list; a plain gutter list keeps the uncoloured mark
-    // (`docs/tui.md`, "Swapped views").
-    let gutter_mark = if list.is_accent() {
-        Style::new().fg(Role::Accent.color())
-    } else {
-        Style::default()
-    };
+    // The shared renderer supplies the mark for every focused action.
     Frame {
         joins: Vec::new(),
         chrome: Some(Chrome {
@@ -702,7 +695,6 @@ pub(crate) fn frame(
         command: "diff against HEAD".to_owned(),
         rows,
         list,
-        gutter_mark,
         below: vec![below],
         field: None,
         footer: "↑↓ file · Ctrl+G open in editor".to_owned(),
@@ -758,7 +750,7 @@ fn file_row(
     let name_ink = if focused {
         Ink::Bold(crate::theme::Role::Accent)
     } else {
-        Ink::Plain
+        Ink::Bold(crate::theme::Role::Info)
     };
     let (added, removed) = display_figures(figures, changes, path);
     vec![
@@ -840,13 +832,14 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     // so a zero width (a metrics call, not a draw) keeps the old gap.
     let target = "Open in editor ›";
     let gap = {
-        let gap_w = usize::from(width)
+        let gap_w = crate::swapped::body_width(usize::from(width))
+            .saturating_sub(crate::swapped::GUTTER)
             .saturating_sub(crate::text::width(&safe_line(path)) + crate::text::width(target))
             .max(2);
         " ".repeat(gap_w)
     };
     let mut framed = vec![vec![
-        (safe_line(path), None, Ink::Heading),
+        (safe_line(path), None, Ink::Bold(crate::theme::Role::Info)),
         (gap, None, Ink::Plain),
         (
             target.to_owned(),
@@ -862,7 +855,6 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         command: "diff against HEAD".to_owned(),
         rows: framed,
         list,
-        gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
         footer: "↑↓ scroll · Ctrl+G edits · ← files · Esc close".to_owned(),

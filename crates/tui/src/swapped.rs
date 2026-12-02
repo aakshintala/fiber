@@ -49,10 +49,10 @@ pub(crate) enum Spot {
     Item(u64),
 }
 
-/// How a cell draws: plain text, a provider heading, dimmed text such
+/// How a cell draws: plain text, an accent heading, dimmed text such
 /// as a row's roles, one role's colour, or one role's colour in bold.
-/// The selected row still reverses over it, so it shows on every theme
-/// and with no colour.
+/// The shared renderer adds the focused action's surface tint without
+/// changing the cell's ink.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ink {
     /// Plain text.
@@ -97,9 +97,8 @@ pub(crate) struct List {
     /// Whether the selected row is marked by a "› " gutter instead of the
     /// selection bar.
     gutter: bool,
-    /// Whether the gutter mark draws in the accent role: the Changed
-    /// files list's focused row (`docs/tui.md`, "Swapped views"). Every
-    /// other gutter list keeps the plain mark.
+    /// Whether the focused Changed files name draws in accent; the
+    /// shared renderer colors every focus mark the same way.
     accent: bool,
 }
 
@@ -164,10 +163,8 @@ impl List {
         }
     }
 
-    /// A gutter list whose mark draws in the accent role: the Changed
-    /// files list's focused row (`docs/tui.md`, "Swapped views"). The
-    /// focused name still draws from its own row, so other views keep
-    /// their plain marks and names.
+    /// A gutter list whose focused Changed files name also draws in
+    /// accent. Every focus mark comes from the shared renderer.
     pub(crate) fn gutter_accent() -> Self {
         Self {
             gutter: true,
@@ -468,10 +465,6 @@ pub(crate) struct Frame {
     pub(crate) joins: Vec<Join>,
     /// The selection and the first row shown.
     pub(crate) list: List,
-    /// How the gutter mark on the focused row draws. Views that mark
-    /// their focused row with "› " set this; the default draws it
-    /// plain, as before.
-    pub(crate) gutter_mark: Style,
     /// Lines below the rows: what a write said, when a key applies.
     pub(crate) below: Vec<String>,
     /// The edit field while it is open: its text and the caret's place in
@@ -671,10 +664,7 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         .saturating_add(crate::text::to_u16(top_rows(frame)));
     let body_top = y;
     let display = display_rows(frame);
-    let start = display
-        .iter()
-        .position(|row| *row == Some(frame.list.top()))
-        .unwrap_or(0);
+    let start = display_start(frame, &display, shown);
     for row in display.iter().skip(start).take(shown) {
         let Some(at) = *row else {
             y = y.saturating_add(1);
@@ -689,16 +679,12 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         } else {
             0
         });
-        let mut text = String::new();
-        for (cell, _, _) in cells {
-            text.push_str(cell);
-        }
         let room = usize::from(area.right().saturating_sub(2).saturating_sub(x));
         noted.push(crate::app::SpanRow {
             y,
             x,
             end: area.right().saturating_sub(2),
-            text: cut_cell(&text, room),
+            text: visible_cells(cells, room),
             join: frame.joins.get(at).copied().unwrap_or(Join::Break),
         });
         y = y.saturating_add(1);
@@ -811,10 +797,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
     y = y.saturating_add(1);
     let body_top = y;
     let display = display_rows(frame);
-    let start = display
-        .iter()
-        .position(|row| *row == Some(frame.list.top()))
-        .unwrap_or(0);
+    let start = display_start(frame, &display, shown);
     for row in display.iter().skip(start).take(shown) {
         let Some(at) = *row else {
             y = y.saturating_add(1);
@@ -851,7 +834,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         });
         for (text, spot, ink) in cells {
             let room = usize::from(line.right().saturating_sub(x));
-            let visible = cut_cell(text, room);
+            let visible = cut_cell(text, room, *ink);
             let (end, _) = buf.set_stringn(x, y, &visible, room, ink.style());
             if let Some(spot) = spot
                 && !matches!(spot, Spot::Row(row) if *row == at)
@@ -943,6 +926,26 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
     }
 }
 
+fn display_start(frame: &Frame, display: &[Option<usize>], shown: usize) -> usize {
+    let start = display
+        .iter()
+        .position(|row| *row == Some(frame.list.top()))
+        .unwrap_or(0);
+    let Some(selected) = display
+        .iter()
+        .position(|row| *row == Some(frame.list.selected()))
+    else {
+        return start;
+    };
+    if selected < start {
+        selected
+    } else if selected >= start.saturating_add(shown) {
+        selected.saturating_add(1).saturating_sub(shown)
+    } else {
+        start
+    }
+}
+
 fn display_row_offset(
     display: &[Option<usize>],
     start: usize,
@@ -981,7 +984,7 @@ fn display_rows(frame: &Frame) -> Vec<Option<usize>> {
     let mut rows = Vec::new();
     let mut has_group = false;
     for (at, cells) in frame.rows.iter().enumerate() {
-        let heading = cells.iter().any(|(_, _, ink)| *ink == Ink::Heading);
+        let heading = cells.len() == 1 && cells[0].1.is_none() && cells[0].2 == Ink::Heading;
         if heading
             && has_group
             && !at
@@ -1001,16 +1004,33 @@ fn display_rows(frame: &Frame) -> Vec<Option<usize>> {
     rows
 }
 
-/// Cut a value at a grapheme boundary, preserving a path's final component.
-fn cut_cell(text: &str, width: usize) -> String {
+/// Cut a value at a grapheme boundary, keeping a path's last component.
+fn cut_cell(text: &str, width: usize, ink: Ink) -> String {
     if crate::text::width(text) <= width {
         return text.to_owned();
     }
-    if text.starts_with('/') || text.starts_with("~/") {
+    let path_ink = matches!(
+        ink,
+        Ink::Heading | Ink::Role(Role::Info) | Ink::Bold(Role::Info)
+    );
+    if path_ink && text.contains('/') {
         crate::text::cut_path(text, width)
     } else {
         crate::text::cut(text, width, "…")
     }
+}
+
+/// Joins the visible part of each cell, as the renderer does.
+fn visible_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String {
+    let mut out = String::new();
+    for (text, _, ink) in cells {
+        let room = width.saturating_sub(crate::text::width(&out));
+        if room == 0 {
+            break;
+        }
+        out.push_str(&cut_cell(text, room, *ink));
+    }
+    out
 }
 
 /// The column an inline field starts at: the row's text start (after the

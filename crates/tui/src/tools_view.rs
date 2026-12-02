@@ -403,7 +403,6 @@ impl Tools {
             command: "/tools".to_owned(),
             rows,
             list,
-            gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
             footer,
@@ -436,7 +435,8 @@ impl Tools {
             String::new()
         };
         let rest = format!(" · {}{size}", row.state);
-        let room = width.saturating_sub(crate::swapped::GUTTER + text::width(&rest) + text::width(&widest));
+        let room = width
+            .saturating_sub(crate::swapped::GUTTER + text::width(&rest) + text::width(&widest));
         let head = format!("{}{rest}", text::cut(&row.name, room, "…"));
         let Some(group) = &row.group else {
             return vec![(head, None, Ink::Plain)];

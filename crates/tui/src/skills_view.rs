@@ -487,7 +487,6 @@ impl Skills {
                     .map(|line| vec![(line.clone(), None, Ink::Plain)])
                     .collect(),
                 list: text.list,
-                gutter_mark: ratatui::style::Style::default(),
                 below: self.said.clone(),
                 field: None,
                 footer: "↑↓ scroll · Ctrl+G open the file · Esc back".to_owned(),
@@ -497,17 +496,18 @@ impl Skills {
             .infos
             .iter()
             .enumerate()
-            .map(|(index, info)| {
-                self.skill_cells(index, info, crate::swapped::body_width(width))
-            })
+            .map(|(index, info)| self.skill_cells(index, info, crate::swapped::body_width(width)))
             .collect();
-        let room = height.saturating_sub(3);
+        // Reserve one body row for the actionable list before budgeting
+        // detail and status rows below it.
+        let room = height.saturating_sub(4);
         let message = usize::from(!self.said.is_empty()).min(room);
         let budget = DETAILS.min(room.saturating_sub(message));
         let mut below: Vec<String> = self
             .details(crate::swapped::body_width(width))
             .into_iter()
-            .take(budget).collect();
+            .take(budget)
+            .collect();
         below.extend(self.said.iter().take(message).cloned());
         if self.awaiting.is_some() {
             below.insert(0, "Reading the skills…".to_owned());
@@ -523,7 +523,6 @@ impl Skills {
             } else {
                 self.list.blur()
             },
-            gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
             footer:

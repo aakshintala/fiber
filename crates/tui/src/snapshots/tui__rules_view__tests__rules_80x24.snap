@@ -3,13 +3,13 @@ source: crates/tui/src/rules_view_tests.rs
 expression: "drawn(&rules, 80, 24)"
 ---
  Rules  /rules                                                       Esc returns
-  Global
-› allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · ✕
-  deny shell:(any) · ✕
 
-  This project
-  /home/projects/-w/rules:2: bad  Ctrl+G opens it to fix it.
+    Global
+  › allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · ✕
+    deny shell:(any) · ✕
 
+    This project
+    /home/projects/-w/rules:2: bad  Ctrl+G opens it to fix it.
 
 
 

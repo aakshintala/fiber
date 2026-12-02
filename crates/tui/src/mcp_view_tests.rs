@@ -316,12 +316,15 @@ fn the_wait_shows_with_the_url_cut_to_fit() {
     let row = &rows[0];
     assert!(
         row.starts_with(&format!(
-            "  {} · global · needs-login · waiting for login · https://login.",
+            "  {} · global · needs-login · waiting for login · https://",
             fit_name("remote")
         )),
         "the wait shows with the login URL: {row}"
     );
-    assert_eq!(row.chars().count(), 80);
+    assert_eq!(
+        row.chars().count(),
+        crate::swapped::body_width(80).saturating_sub(crate::swapped::GUTTER)
+    );
     assert_eq!(inks(&mcp)[0], Ink::Role(Role::Attention));
     let _ = &fake;
 }
@@ -349,8 +352,8 @@ fn a_login_sent_without_a_url_yet_still_shows_the_wait() {
 #[test]
 fn another_clients_login_url_shows_as_a_wait_cut_to_fit() {
     // No command sent here: the snapshot carries another client's
-    // login URL, and the row waits on it, cut to the 80 columns the
-    // answer arrived for.
+    // login URL, and the row waits on it, cut to the actionable row's
+    // inset width.
     let url = format!("https://login.example/{}", "a".repeat(200));
     let (_fake, mcp) = opened(&[row(
         "remote",
@@ -366,12 +369,15 @@ fn another_clients_login_url_shows_as_a_wait_cut_to_fit() {
     let row = &rows[0];
     assert!(
         row.starts_with(&format!(
-            "  {} · global · needs-login · waiting for login · https://login.",
+            "  {} · global · needs-login · waiting for login · https://",
             fit_name("remote")
         )),
         "the wait shows with the login URL: {row}"
     );
-    assert_eq!(row.chars().count(), 80);
+    assert_eq!(
+        row.chars().count(),
+        crate::swapped::body_width(80).saturating_sub(crate::swapped::GUTTER)
+    );
     assert_eq!(inks(&mcp)[0], Ink::Role(Role::Attention));
 }
 

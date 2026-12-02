@@ -65,7 +65,6 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
         command: "/status".to_owned(),
         rows,
         list,
-        gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
         field: None,
         footer: String::new(),
@@ -105,7 +104,7 @@ fn workspace_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, I
     ];
     if let Some(git) = &status.git {
         if let Some(branch) = &git.branch {
-            row.push((" · branch ".to_owned(), None, Ink::Muted));
+            row.push((" · ".to_owned(), None, Ink::Muted));
             row.push((
                 branch.clone(),
                 None,
@@ -148,8 +147,11 @@ fn context_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink
     let percent = if context.window == 0 {
         0
     } else {
-        (u128::from(context.tokens).saturating_mul(100) / u128::from(context.window)).min(100)
-            as usize
+        (u128::from(context.tokens)
+            .saturating_mul(100)
+            .saturating_add(u128::from(context.window) / 2)
+            / u128::from(context.window))
+        .min(100) as usize
     };
     let filled = if context.window == 0 {
         0
@@ -192,18 +194,22 @@ fn spend_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink)>
             ("not known yet".to_owned(), None, Ink::Muted),
         ];
     };
-    let subscription = money(spend.subscription_cost);
+    let mut row = vec![(label, None, Ink::Muted)];
+    if spend.subscription_cost > 0.0 {
+        row.push((
+            format!("{} on subscription", money(spend.subscription_cost)),
+            None,
+            Ink::Plain,
+        ));
+        row.push((" · ".to_owned(), None, Ink::Muted));
+    }
     let (billed_text, billed_ink) = match spend.cost {
         None => ("not known yet billed".to_owned(), Ink::Muted),
         Some(0.0) => ("nothing billed".to_owned(), Ink::Muted),
         Some(cost) => (format!("{} billed", money(cost)), Ink::Plain),
     };
-    vec![
-        (label, None, Ink::Muted),
-        (billed_text, None, billed_ink),
-        (" · ".to_owned(), None, Ink::Muted),
-        (format!("{subscription} subscription"), None, Ink::Muted),
-    ]
+    row.push((billed_text, None, billed_ink));
+    row
 }
 
 fn hub_row(hub: Option<&str>, status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink)> {

@@ -1,13 +1,15 @@
 ---
 source: crates/tui/src/usage_view_tests.rs
-assertion_line: 367
 expression: screen
 ---
  Usage  /usage                                                       Esc returns
-By turn
-turn 1 · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 billed · $0.00
-By model
-anthropic/claude-x · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 bi
-By delegate
-this session · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 billed ·
-budget left $4.88 of $5.00
+
+  By turn
+  turn 1 · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 billed · …
+
+  By model
+  anthropic/claude-x · 1k in · 1k out · 6k cache read · 100 cache write · $0.…
+
+  By delegate
+  this session · 1k in · 1k out · 6k cache read · 100 cache write · $0.12 bil…
+  budget left $4.88 of $5.00

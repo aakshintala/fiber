@@ -80,11 +80,7 @@ fn the_policy_column_stays_whole_at_forty_columns() {
     );
     // A short row at 40 columns keeps its source and point whole while
     // the policy stays whole.
-    let short = super::frame(
-        &[hook("ext", "before", "blocking")],
-        List::default(),
-        40,
-    );
+    let short = super::frame(&[hook("ext", "before", "blocking")], List::default(), 40);
     let line = &short.rows[0][0].0;
     assert!(line.ends_with("blocking"), "{line}");
     assert!(line.contains("ext"), "{line}");

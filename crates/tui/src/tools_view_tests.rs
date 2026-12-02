@@ -210,7 +210,7 @@ fn an_mcp_row_shows_the_servers_own_name() {
         &[mcp("mcp__s__abc_1f2e", "s", "abc_long_name")],
         None,
     );
-    assert_eq!(tool_names(&tools), vec!["abc_long_name"]);
+    assert_eq!(tool_names(&tools), vec!["abc_long_n…"]);
 }
 
 #[test]
@@ -541,16 +541,16 @@ fn keys_scroll_the_window_to_keep_the_selection_in_view() {
     for _ in 0..30 {
         tools.key(&Key::Down, &ctx(&fake, None));
     }
-    assert_eq!((selected(&tools), tools.list.top()), (31, 12));
+    assert_eq!((selected(&tools), tools.list.top()), (31, 13));
 }
 
 #[test]
 fn a_click_scrolls_the_window_to_keep_the_row_in_view() {
     let (fake, mut tools) = tall();
     tools.click(Spot::Row(38), &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (38, 19));
+    assert_eq!((selected(&tools), tools.list.top()), (38, 20));
     tools.click(Spot::Switch { row: 40, at: 0 }, &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (40, 21));
+    assert_eq!((selected(&tools), tools.list.top()), (40, 22));
 }
 
 #[test]
@@ -715,25 +715,29 @@ fn width_of(text: &str) -> usize {
 
 #[test]
 fn a_name_past_its_room_is_cut_so_the_switches_stay_in_view() {
-    // ` · deferred · 460 bytes` and both switches at their widest take 63
-    // columns; the gutter takes 2; 15 are left for the name at width 80.
-    for (len, cut) in [(14, false), (15, false), (16, true)] {
+    // The two-column body has 76 columns. ` · deferred · 460 bytes`
+    // and both switches at their widest take 63; the gutter takes 2,
+    // leaving 11 for the name.
+    for (len, cut) in [(10, false), (11, false), (12, true)] {
         let name = "e".repeat(len);
         let tools = widest_row(&name);
         let cells = &tools.frame(80, None).rows[1];
         assert_eq!(cut, cells[0].0.contains('…'), "{len}");
         // The row never passes the width, and a name that fits is whole.
-        assert!(row_width(&tools, 80) <= 80, "{len}");
+        assert!(
+            row_width(&tools, 80) <= crate::swapped::body_width(80),
+            "{len}"
+        );
         if !cut {
             assert!(cells[0].0.starts_with(&name), "{len}");
         } else {
-            assert!(cells[0].0.starts_with(&format!("{}…", "e".repeat(14))));
+            assert!(cells[0].0.starts_with(&format!("{}…", "e".repeat(10))));
         }
     }
-    // At the room the row fills the width exactly.
-    assert_eq!(row_width(&widest_row(&"e".repeat(15)), 80), 80);
-    assert_eq!(row_width(&widest_row(&"e".repeat(14)), 80), 79);
-    assert_eq!(row_width(&widest_row(&"e".repeat(16)), 80), 80);
+    // At the room the row fills the inset body exactly.
+    assert_eq!(row_width(&widest_row(&"e".repeat(11)), 80), 76);
+    assert_eq!(row_width(&widest_row(&"e".repeat(10)), 80), 75);
+    assert_eq!(row_width(&widest_row(&"e".repeat(12)), 80), 76);
 }
 
 #[test]
@@ -744,7 +748,7 @@ fn a_wide_name_is_cut_by_columns_and_keeps_both_switches_in_view() {
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&tools.frame(80, None), area, &mut buf, &mut targets);
-    assert!(row_width(&tools, 80) <= 80);
+    assert!(row_width(&tools, 80) <= crate::swapped::body_width(80));
     for at in 0..2 {
         let target = targets
             .iter()
