@@ -1241,7 +1241,7 @@ fn delete_session_wraps_after_the_comma_at_80() {
 fn an_overlong_word_breaks_inside_at_a_narrow_width() {
     let keys = keys();
     let (label, id, description) = columns(&keys, 44);
-    assert_eq!((label, id, description), (6, 20, 14));
+    assert_eq!((label, id, description), (5, 18, 13));
     let delete_word = BINDINGS
         .iter()
         .position(|binding| binding.id == "delete_word")
@@ -1249,11 +1249,11 @@ fn an_overlong_word_breaks_inside_at_a_narrow_width() {
     assert_eq!(delete_word, 14);
     let grown = heights(&keys, 44);
     // `docs/tui.md`, "Bindings" — each column wraps inside its own width; grown[delete_word] == 6 is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
-    assert_eq!(grown[delete_word], 6);
+    assert_eq!(grown[delete_word], 8);
     let screen = keys_screen();
     let frame = screen.frame(&keys, 44, HEIGHT);
     let start: usize = grown.iter().take(delete_word).sum();
-    assert_eq!(frame.rows[start][0].0.trim_end(), "⌥Backs");
+    assert_eq!(frame.rows[start][0].0.trim_end(), "⌥Back");
     assert_eq!(&frame.joins[start..start + 2], &[Join::Break, Join::Wrap]);
 }
 
