@@ -3130,8 +3130,7 @@ fn a_pending_choice_level_follows_the_thinking_chip() {
 #[test]
 fn the_thinking_chip_names_the_configured_level_with_no_launch_model() {
     let app = home_with(80, 24, {
-        let mut test_value = crate::app::testkit::launch();
-        test_value = launch();
+        let mut test_value = launch();
         test_value.model = None;
         test_value.thinking = Some("high".to_owned());
         test_value
@@ -8232,8 +8231,7 @@ fn set_home_replaces_the_seeded_home() {
     // A launch that saved the rail hidden hides it; one that did not, does not.
     assert!(app.chrome().layout().expect("a layout").rail.is_some());
     app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value = launch();
+        let mut test_value = launch();
         test_value.rail_hidden = true;
         test_value
     });

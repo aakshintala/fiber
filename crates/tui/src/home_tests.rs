@@ -309,8 +309,7 @@ fn a_status_adds_a_row_and_a_second_updates_it_in_place() {
     let mut renamed = payload(json!({"state": "streaming"}));
     renamed["name"] = json!("tidy docs");
     sessions.status(from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
         test_value.payload = renamed.as_object().cloned().unwrap_or_default();
         test_value
     }));
@@ -420,8 +419,7 @@ fn a_later_status_with_a_new_name_renames_the_row() {
     let mut renamed = payload(json!({"state": "idle"}));
     renamed["name"] = json!("tidy docs");
     sessions.status(from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
         test_value.payload = renamed.as_object().cloned().unwrap_or_default();
         test_value
     }));
@@ -570,8 +568,7 @@ fn spend_adds_cost_and_subscription_cost() {
     spending["spend"] = json!({"tokens": {"input": 1, "cache_read": 0,
         "cache_write": {}, "output": 2}, "cost": 0.41, "subscription_cost": 0.19});
     let row = from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
         test_value.payload = spending.as_object().cloned().unwrap_or_default();
         test_value
     });
@@ -703,8 +700,7 @@ fn an_unreadable_status_is_a_cannot_attach_row() {
     newer.schema_version = contract::SCHEMA_VERSION + 1;
     assert_eq!(from_status(&newer).state, State::Unreadable);
     let broken = {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "streaming"}));
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "streaming"}));
         test_value.payload = [("state".to_owned(), json!("streaming"))]
             .into_iter()
             .collect();
@@ -747,8 +743,7 @@ fn each_state_has_its_glyph() {
     live.left = Some(Left::Crashed);
     assert!(line(&live, Some(PROJECT)).starts_with("✗"));
     let unreadable = from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
         test_value.payload = [("state".to_owned(), json!("idle"))].into_iter().collect();
         test_value
     });
@@ -763,8 +758,7 @@ fn the_line_shows_waiting_text_for_an_approval_and_a_question() {
     spending["spend"] = json!({"tokens": {"input": 1, "cache_read": 0,
         "cache_write": {}, "output": 2}, "cost": 0.41, "subscription_cost": 0.0});
     let approval = from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "waiting"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "waiting"}));
         test_value.payload = spending.as_object().cloned().unwrap_or_default();
         test_value
     });
@@ -805,8 +799,7 @@ fn spend_is_left_out_at_zero_and_shown_below_a_cent() {
     drip["spend"] = json!({"tokens": {"input": 1, "cache_read": 0,
         "cache_write": {}, "output": 2}, "cost": 0.001, "subscription_cost": 0.0});
     sessions.status(from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
         test_value.payload = drip.as_object().cloned().unwrap_or_default();
         test_value
     }));
@@ -826,14 +819,12 @@ fn the_segment_shows_only_outside_the_launch_project() {
     away["project"] = json!(OTHER);
     let mut sessions = Sessions::default();
     sessions.status(from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
         test_value.payload = here.as_object().cloned().unwrap_or_default();
         test_value
     }));
     sessions.status(from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
         test_value.payload = away.as_object().cloned().unwrap_or_default();
         test_value
     }));
@@ -848,8 +839,7 @@ fn an_empty_name_shows_the_id() {
     let mut payload = payload(json!({"state": "idle"}));
     payload["name"] = json!("");
     let row = from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
         test_value.payload = payload.as_object().cloned().unwrap_or_default();
         test_value
     });
@@ -1036,8 +1026,7 @@ fn a_feed_row_is_in_git_when_its_status_carries_git() {
     // Both sides of the `is_some`: a status with git reads true, one
     // without reads false.
     let row = from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "idle"}));
         test_value.payload = git_payload(json!({"state": "idle"}))
             .as_object()
             .cloned()
@@ -1081,8 +1070,7 @@ fn an_unreadable_row_is_never_in_git() {
 fn in_git_names_a_workspace_with_a_git_row() {
     let mut sessions = Sessions::default();
     sessions.status(from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
+        let mut test_value = envelope("s_aaaaaaaaaaaaaaaa", json!({"state": "streaming"}));
         test_value.payload = git_payload(json!({"state": "streaming"}))
             .as_object()
             .cloned()
@@ -1092,8 +1080,7 @@ fn in_git_names_a_workspace_with_a_git_row() {
     let mut away = payload(json!({"state": "idle"}));
     away["workspace"] = json!("/Users/a/work/lens");
     sessions.status(from_status(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
+        let mut test_value = envelope("s_bbbbbbbbbbbbbbbb", json!({"state": "idle"}));
         test_value.payload = away.as_object().cloned().unwrap_or_default();
         test_value
     }));
