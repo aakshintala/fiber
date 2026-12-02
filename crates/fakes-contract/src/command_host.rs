@@ -110,10 +110,9 @@ impl contract::keeper::CommandHost for CommandHost {
                 io: error.to_string(),
             })?;
         let pgid = child.id();
-        let start_time = support::group::start_time(pgid);
-        if start_time.is_none() {
+        let Some(start_time) = support::group::start_time(pgid) else {
             return Err(stop_child(id, child));
-        }
+        };
         lock(&self.pgids).insert(id.clone(), pgid);
         if let Some(stdin) = child.stdin.take() {
             lock(&self.stdin).insert(id.clone(), stdin);
@@ -194,8 +193,7 @@ impl contract::keeper::CommandHost for CommandHost {
                 }
             });
         }
-        let _ = start_time;
-        Ok(contract::keeper::Started { pgid })
+        Ok(contract::keeper::Started { pgid, start_time })
     }
 
     fn stop(&self, id: &str) -> bool {
