@@ -1434,7 +1434,11 @@ fn write_all(skills_dir: &Path, home: &Path, planned: &mut Planned) -> Result<()
         })?;
         match fs::create_dir(&destination) {
             Ok(()) => {
-                write_atomic(&destination.join("SKILL.md"), &file.bytes, 0o666)?;
+                if let Err(error) = write_atomic(&destination.join("SKILL.md"), &file.bytes, 0o666)
+                {
+                    drop(fs::remove_dir(&destination));
+                    return Err(error);
+                }
                 if index < skill_count {
                     written_skills.push(file);
                 } else {
@@ -2093,6 +2097,24 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_skill_write_removes_its_directory_so_retry_completes() {
+        let fixture = Fixture::new();
+        claude_source(&fixture.source());
+        fail_nth(1, Stage::BeforeRename);
+        let failed = fixture.run(ImportSource::ClaudeCode);
+        fail_at(None);
+
+        assert!(failed.is_err());
+        assert!(!fixture.skills_dir().join("review").exists());
+        assert!(!fixture.home().join("import-claude-code.json").exists());
+
+        let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+        assert_eq!(report.imported.skills, ["review"]);
+        assert!(fixture.skills_dir().join("review/SKILL.md").exists());
+        assert!(fixture.home().join("import-claude-code.json").exists());
+    }
+
+    #[test]
     fn a_failed_run_writes_no_receipt_and_its_retry_completes() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
@@ -2504,6 +2526,8 @@ mod tests {
 
         write_all(&fixture.skills_dir(), &fixture.home(), &mut planned).unwrap();
 
+        // `docs/configuration.md`, "Importing": occupied skill names go to left-behind,
+        // and kept entries are imported in name order.
         assert_eq!(
             planned
                 .skills
@@ -2516,7 +2540,7 @@ mod tests {
             planned.left_behind,
             [LeftBehind {
                 item: "skills/review/SKILL.md".into(),
-                reason: format!("{} already exists", occupied.display()),
+                reason: occupied_skill_reason(&occupied),
             }]
         );
         assert_eq!(fs::read(occupied.join("SKILL.md")).unwrap(), b"other\n");
