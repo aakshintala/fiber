@@ -879,8 +879,21 @@ impl Loop {
             cut: _,
         } = staged;
         // A cancel that ended a retry wait decides the call cancelled: no
-        // later send went out for any stage to judge.
+        // later send went out for any stage to judge. Every send still
+        // records its usage first, in send order (`docs/events.md`,
+        // "Usage and notices").
         if cancelled {
+            for send in &sent {
+                self.record_review_usage(send, endpoint, reviewer_use.clone(), turn)?;
+            }
+            if let Some(second) = second.as_ref() {
+                let reviewer = ReviewerUse::Stage2 {
+                    action_id: under.id.clone(),
+                };
+                for send in &second.sent {
+                    self.record_review_usage(send, endpoint, reviewer.clone(), turn)?;
+                }
+            }
             return self.review_cancelled(under.id, under.turn);
         }
         let reply = self.recorded_reply(sent, reviewer_use, endpoint, turn)?;
@@ -949,8 +962,15 @@ impl Loop {
         };
         let StagedSecond { sent, cancelled } = second;
         // A cancel that ended a retry wait decides the call cancelled, as
-        // the first stage does.
+        // the first stage does: every send still records its usage first,
+        // in send order.
         if cancelled {
+            let reviewer = ReviewerUse::Stage2 {
+                action_id: under.id.clone(),
+            };
+            for send in &sent {
+                self.record_review_usage(send, endpoint, reviewer.clone(), turn)?;
+            }
             return self.review_cancelled(under.id, under.turn);
         }
         let reviewer = ReviewerUse::Stage2 {

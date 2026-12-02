@@ -1039,7 +1039,9 @@ impl Loop {
     /// fanned-out first stages asked for, in request order, before any
     /// call applies. Requests build from the fixed `reviewed` vec exactly
     /// as the serial path builds them, so the bytes match; nothing
-    /// records here. A grant installed while an earlier call applies
+    /// records here except a cancel's usages, recorded in request order
+    /// before write-back decides every call cancelled. A grant installed
+    /// while an earlier call applies
     /// moots an already sent reply instead of preventing its send.
     fn prefetch_seconds(
         &mut self,
@@ -1049,7 +1051,7 @@ impl Loop {
         prompt: &Sections,
         turn: &TurnId,
     ) -> Result<(), Error> {
-        for (entry, slot) in pending.iter().zip(staged.iter_mut()) {
+        'prefetch: for (entry, slot) in pending.iter().zip(staged.iter_mut()) {
             if !matches!(entry.outcome, PendingOutcome::NeedsReview) {
                 continue;
             }
@@ -1073,6 +1075,11 @@ impl Loop {
             // cancelled.
             let mut retried = false;
             let mut reasked = false;
+            // The stage's current note: empty on the first send, then the
+            // re-ask note once an unreadable reply sets it. A retry after
+            // the re-ask resends the stage with the same note, as the
+            // serial path does.
+            let mut note: Option<String> = None;
             let check = loop {
                 let failed = match staged.sent.last() {
                     Some(Err(contract::provider::CallError::Failed {
@@ -1091,17 +1098,22 @@ impl Loop {
                             // its retry.
                             if self.turn_cancelled() {
                                 staged.cancelled = true;
-                                return Ok(());
+                                break 'prefetch;
                             }
                             let clock = self.log.clock().clone();
                             let now = clock.now();
                             let until = now.checked_add(delay).unwrap_or(now);
                             if self.wait_retry(until) {
                                 staged.cancelled = true;
-                                return Ok(());
+                                break 'prefetch;
                             }
-                            let resent =
-                                self.resend_stage1(&under, endpoint, prompt, None, staged.cut);
+                            let resent = self.resend_stage1(
+                                &under,
+                                endpoint,
+                                prompt,
+                                note.as_deref(),
+                                staged.cut,
+                            );
                             staged.sent.push(resent);
                             continue;
                         }
@@ -1117,14 +1129,14 @@ impl Loop {
                                 break false;
                             }
                             reasked = true;
-                            let note = format!(
+                            note = Some(format!(
                                 "Your reply could not be read: {unread}. Reply in the form the instructions give."
-                            );
+                            ));
                             let resent = self.resend_stage1(
                                 &under,
                                 endpoint,
                                 prompt,
-                                Some(&note),
+                                note.as_deref(),
                                 staged.cut,
                             );
                             staged.sent.push(resent);
@@ -1154,6 +1166,9 @@ impl Loop {
             };
             let mut retried = false;
             let mut reasked = false;
+            // The stage's current note, as the first stage's: a retry
+            // after the re-ask resends with the same note.
+            let mut note: Option<String> = None;
             loop {
                 let failed = match second.sent.last() {
                     Some(Err(contract::provider::CallError::Failed {
@@ -1178,8 +1193,13 @@ impl Loop {
                                 second.cancelled = true;
                                 break;
                             }
-                            let resent =
-                                self.send_stage2(endpoint, prompt, &item, staged.cut, None);
+                            let resent = self.send_stage2(
+                                endpoint,
+                                prompt,
+                                &item,
+                                staged.cut,
+                                note.as_deref(),
+                            );
                             second.sent.push(resent);
                             continue;
                         }
@@ -1194,11 +1214,16 @@ impl Loop {
                                 break;
                             }
                             reasked = true;
-                            let note = format!(
+                            note = Some(format!(
                                 "Your reply could not be read: {unread}. Reply in the form the instructions give."
+                            ));
+                            let resent = self.send_stage2(
+                                endpoint,
+                                prompt,
+                                &item,
+                                staged.cut,
+                                note.as_deref(),
                             );
-                            let resent =
-                                self.send_stage2(endpoint, prompt, &item, staged.cut, Some(&note));
                             second.sent.push(resent);
                         }
                     },
@@ -1206,10 +1231,38 @@ impl Loop {
                 }
             }
             if second.cancelled {
+                staged.second = Some(second);
                 staged.cancelled = true;
-                return Ok(());
+                break 'prefetch;
             }
             staged.second = Some(second);
+        }
+        // A cancel that ended a retry wait records every send's usage in
+        // request order before write-back decides every call cancelled:
+        // each send went out, so each writes its `usage_recorded`
+        // (`docs/events.md`, "Usage and notices"). Later slots never
+        // pre-send after the break, so their fanned-out sends are final,
+        // and write-back records nothing more for a cancelled turn.
+        if staged
+            .iter()
+            .any(|slot| slot.as_ref().is_some_and(|staged| staged.cancelled))
+        {
+            for (entry, slot) in pending.iter().zip(staged.iter()) {
+                let Some(staged) = slot.as_ref() else {
+                    continue;
+                };
+                for send in &staged.sent {
+                    self.record_review_usage(send, endpoint, staged.reviewer_use.clone(), turn)?;
+                }
+                if let Some(second) = staged.second.as_ref() {
+                    let reviewer = ReviewerUse::Stage2 {
+                        action_id: entry.id.clone(),
+                    };
+                    for send in &second.sent {
+                        self.record_review_usage(send, endpoint, reviewer.clone(), turn)?;
+                    }
+                }
+            }
         }
         Ok(())
     }

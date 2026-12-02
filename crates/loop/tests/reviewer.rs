@@ -3465,6 +3465,144 @@ fn a_transient_batch_stage_2_failure_retries_before_write_back() {
     }
 }
 
+/// A batch stage-1 re-ask followed by a transient failure retries with the
+/// re-ask note, as the serial path does: both sends after the fan-out
+/// carry the "could not be read" note.
+#[test]
+fn an_unreadable_batch_stage_1_then_a_transient_failure_retries_with_the_note() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::text("maybe ZQX-BATCH-S1-RETRY-UNREAD"),
+        Scripted::text("allow"),
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("allow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 4);
+    assert_eq!(tool.ran().len(), 2);
+    let requests = reviewer.requests();
+    for (n, request) in requests.iter().enumerate().skip(2) {
+        assert!(
+            user_text(request.conversation.last().unwrap())
+                .starts_with("Your reply could not be read: "),
+            "request {n} re-sends the stage with the note"
+        );
+    }
+    let resolved: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 2);
+    for resolved in &resolved {
+        assert_eq!(resolved.payload["decision"], "allow");
+    }
+    let expected = [3, 1];
+    for (n, resolved) in resolved.iter().enumerate() {
+        let id = resolved.action_id.as_ref().unwrap().0.clone();
+        let at = lines.iter().position(|l| l == *resolved).unwrap();
+        let before: Vec<_> = lines[..at]
+            .iter()
+            .filter(|l| {
+                l.kind() == EventKind::UsageRecorded
+                    && l.payload["model"] == REVIEWER_MODEL
+                    && l.payload["reviewer"] == json!({"purpose": "stage_1", "action_id": id})
+            })
+            .collect();
+        assert_eq!(before.len(), expected[n], "call {n}");
+    }
+}
+
+/// A batch stage-2 re-ask followed by a transient failure retries with the
+/// re-ask note, as the first stage does.
+#[test]
+fn an_unreadable_batch_stage_2_then_a_transient_failure_retries_with_the_note() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    })
+    .answerable(false);
+    let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
+        Scripted::text("check"),
+        Scripted::text("maybe ZQX-BATCH-S2-RETRY-UNREAD"),
+        Scripted::failed(Failure {
+            code: ErrorCode::StreamIncomplete,
+            message: "the stream ended early".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("first reason\nallow"),
+        Scripted::text("second reason\nallow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 6);
+    assert_eq!(tool.ran().len(), 2);
+    let requests = reviewer.requests();
+    for (n, request) in requests.iter().enumerate().skip(3).take(2) {
+        assert!(
+            user_text(request.conversation.last().unwrap())
+                .starts_with("Your reply could not be read: "),
+            "request {n} re-sends the stage with the note"
+        );
+    }
+    let resolved: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 2);
+    let expected = [
+        vec!["stage_1", "stage_2", "stage_2", "stage_2"],
+        vec!["stage_1", "stage_2"],
+    ];
+    for (n, resolved) in resolved.iter().enumerate() {
+        let id = resolved.action_id.as_ref().unwrap().0.clone();
+        let at = lines.iter().position(|l| l == *resolved).unwrap();
+        let purposes: Vec<_> = lines[..at]
+            .iter()
+            .filter(|l| {
+                l.kind() == EventKind::UsageRecorded
+                    && l.payload["model"] == REVIEWER_MODEL
+                    && l.payload["reviewer"]["action_id"] == json!(id)
+            })
+            .map(|l| {
+                l.payload["reviewer"]["purpose"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(purposes, expected[n], "call {n}");
+    }
+}
+
 /// A transient stage-1 failure parks the retry on the log's clock: still
 /// parked 1 ms before the first backoff ends, with one request sent.
 #[test]
@@ -3631,7 +3769,8 @@ fn a_cancel_during_a_retry_wait_decides_cancel() {
 }
 
 /// A cancel during a batch stage-1 retry wait sends no stage 2, and every
-/// remaining call is decided cancelled.
+/// remaining call is decided cancelled: each fanned-out failure still
+/// records its `stage_1` usage, in request order.
 #[test]
 fn a_cancel_during_a_batch_retry_wait_sends_no_stage_2() {
     let tool = shell(None, None);
@@ -3676,8 +3815,9 @@ fn a_cancel_during_a_batch_retry_wait_sends_no_stage_2() {
     assert_eq!(reviewer.requests().len(), 2);
     assert!(tool.ran().is_empty());
     // Write-back decides every remaining call cancelled through its
-    // existing cancel handling, which writes no decision line: the
-    // fanned-out failures record nothing and no stage 2 went out.
+    // existing cancel handling, which writes no decision line and sends
+    // no stage 2. The pre-send records each fanned-out failure's usage
+    // in request order before write-back runs.
     assert!(
         lines
             .iter()
@@ -3692,7 +3832,103 @@ fn a_cancel_during_a_batch_retry_wait_sends_no_stage_2() {
         .into_iter()
         .filter(|l| l.payload["model"] == REVIEWER_MODEL)
         .collect();
-    assert!(review.is_empty());
+    let requested: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::ToolCallRequested)
+        .collect();
+    assert_eq!(requested.len(), 2);
+    assert_eq!(review.len(), 2, "one stage_1 line per failed send");
+    for (n, (usage, requested)) in review.iter().zip(requested.iter()).enumerate() {
+        let id = requested.action_id.as_ref().unwrap().0.clone();
+        assert_eq!(
+            usage.payload["reviewer"],
+            json!({"purpose": "stage_1", "action_id": id}),
+            "send {n}"
+        );
+    }
+    assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
+}
+
+/// A cancel during a batch stage-2 retry wait records every send's usage —
+/// each call's fanned-out stage 1 and the failed stage-2 send — and every
+/// call is decided cancelled with no decision line.
+#[test]
+fn a_cancel_during_a_batch_stage_2_retry_wait_records_every_send() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
+        Scripted::text("check"),
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+    ]);
+    session.inbox.send(delivery("go")).unwrap();
+    let clock = Arc::clone(&session.clock);
+    let cancel = Arc::clone(&session.cancel);
+    let until = clock.origin() + Duration::from_millis(2_000);
+    let finished = spawn_run(&mut session);
+    assert!(
+        clock.await_parked(until, Deadline::after(support::DEADLINE)),
+        "the retry parks 2s out"
+    );
+    assert!(cancel.cancel());
+    let lines = session.lines();
+    session.inbox.send(Delivery::Close(ignore())).unwrap();
+    let ran = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("run ended in time");
+    assert!(ran.is_ok(), "{ran:?}");
+    assert_eq!(reviewer.requests().len(), 3);
+    assert!(tool.ran().is_empty());
+    assert!(
+        lines
+            .iter()
+            .all(|l| l.kind() != EventKind::PermissionResolved),
+        "a cancelled batch resolves nothing"
+    );
+    assert!(
+        lines.iter().all(|l| l.kind() != EventKind::ToolCallStarted),
+        "a cancelled batch starts nothing"
+    );
+    let requested: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::ToolCallRequested)
+        .collect();
+    assert_eq!(requested.len(), 2);
+    let expected = [vec!["stage_1", "stage_2"], vec!["stage_1"]];
+    for (n, requested) in requested.iter().enumerate() {
+        let id = requested.action_id.as_ref().unwrap().0.clone();
+        let purposes: Vec<_> = usages(&lines)
+            .into_iter()
+            .filter(|l| {
+                l.payload["model"] == REVIEWER_MODEL
+                    && l.payload["reviewer"]["action_id"] == json!(id)
+            })
+            .map(|l| {
+                l.payload["reviewer"]["purpose"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(purposes, expected[n], "call {n}");
+    }
     assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
 }
 
