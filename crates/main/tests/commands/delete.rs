@@ -55,6 +55,21 @@ fn ask_recent(feed: &Socket, setup: &Setup, id: &str, what: &str) -> Vec<String>
     recent_rows(&answer)
 }
 
+#[test]
+fn installs_the_requested_provider_version_before_returning() {
+    let setup = Setup::without_provider();
+    let server = fakes::ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
+    setup.provider(&server);
+
+    let installed = setup.home().join("extensions/fake");
+    let request: Value =
+        serde_json::from_slice(&fs::read(installed.join(".fiber.json")).unwrap()).unwrap();
+    assert_eq!(request["name"], "fake");
+    assert_eq!(request["version"], "v0.0.0");
+    assert_eq!(request["requested"], true);
+    assert!(installed.join("providers/fake.json").is_file());
+}
+
 /// Appends a `moved` last line to `dir`'s log naming `next`: the parent's
 /// post-move state, as `fiber sessions delete` meets it.
 fn append_moved(dir: &Path, old: &str, next: &str) {
@@ -877,34 +892,10 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         )])
     })
     .unwrap();
-    {
-        let (name, server) = ("pa", &server_parent);
-        let source = setup.root.path().join(format!("src-{name}"));
-        let mut manifest = json!({"name": name, "version": "v0.0.0", "fiber": "0.0.0", "api": 1});
-        manifest["providers"] = Value::Object(
-            [(name.to_owned(), json!([format!("{}/v1", server.url())]))]
-                .into_iter()
-                .collect(),
-        );
-        write_json(&source.join("extension.json"), &manifest);
-        write_json(
-            &source.join(format!("providers/{name}.json")),
-            &json!({"name": name, "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-                "models": [{"id": "m", "protocol": "openai-responses",
-                    "base_url": format!("{}/v1", server.url()), "context_window": 100000}]}),
-        );
-        let request = extensions::Request::Path(source);
-        support::install_with_retry(
-            &setup.home(),
-            setup.deadline.start_wait(),
-            &request,
-            "0.0.0",
-            None,
-        );
-    }
+    setup.provider(&server_parent);
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "pa/m", "reviewer": {"model": "pa/m"},
+        &json!({"model": "fake/m", "reviewer": {"model": "fake/m"},
             "session": {"idle_exit_ms": 3600000}}),
     );
     fs::write(

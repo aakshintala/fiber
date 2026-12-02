@@ -1251,7 +1251,6 @@ const HOME_ALLOWANCES: &[SourceAllowance] = &[
     source_allowance!("crates/hub/src/sessions_stop.rs", "fn list|root:hub.home", "join:run", "#2959"),
     source_allowance!("crates/hub/src/sessions_stop.rs", "fn connect_now|root:hub.home", "join:run", "#2959"),
     source_allowance!("crates/hub/src/sessions_stop.rs", "fn connect_session|root:hub.home", "join:run", "#2959"),
-    source_allowance!("crates/hub/src/start.rs", "fn run|root:hub.home", "join:run", "#1720"),
     source_allowance!(
         "crates/hub/src/start.rs",
         "fn run_with_pre_session_exit|root:hub.home",
