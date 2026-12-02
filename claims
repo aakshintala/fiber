@@ -859,8 +859,6 @@ crates/loop/src/status_tests.rs:2473-2474	fiber-3705	plan	2026-12-02T06:29:49Z	A
 crates/loop/src/status_tests.rs:2494-2495	fiber-3705	plan	2026-12-02T06:29:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 docs/architecture.md:270-271	fiber-3705	plan	2026-12-02T06:29:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 docs/events.md:566-567	fiber-3705	plan	2026-12-02T06:29:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
-crates/main/tests/support/mod.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
-crates/main/tests/session_turns/session_command.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 crates/loop/src/calls.rs:31-31	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/loop/src/calls.rs:871-872	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/loop/src/calls.rs:1042-1042	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
@@ -922,3 +920,7 @@ crates/extensions/tests/models.rs	fiber-5256	grant	2026-12-02T07:34:07Z	roundhou
 crates/cli/src/model_lists_tests.rs	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
 crates/main/tests/main_journeys.rs	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
 docs/model-routing.md	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
+crates/main/tests/session_turns/session_command.rs:18-19	fiber-5272	plan	2026-12-02T07:51:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
+crates/main/tests/session_turns/session_command.rs:4573-4574	fiber-5272	plan	2026-12-02T07:51:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
+crates/main/tests/support/mod.rs:18-19	fiber-5272	plan	2026-12-02T07:51:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
+crates/main/tests/support/mod.rs:392-393	fiber-5272	plan	2026-12-02T07:51:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
