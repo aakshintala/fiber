@@ -173,7 +173,35 @@ if [ "$rules" = 1 ]; then
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       echo "== $spec: cargo nextest run (selected tests)"
-      build_step cargo nextest run -p "$spec" -E "$filter"
+      if ((${#filter} <= 20000)); then
+        build_step cargo nextest run -p "$spec" -E "$filter"
+      else
+        # Each filter term is an independent branch of the generated union.
+        # A 20,000-character cap stays below Linux MAX_ARG_STRLEN even for
+        # four-byte UTF-8 characters, with room for argument metadata.
+        local_filter=$filter
+        chunk=
+        while [[ -n "$local_filter" ]]; do
+          if [[ "$local_filter" == *' | '* ]]; then
+            term=${local_filter%%' | '*}
+            local_filter=${local_filter#*' | '}
+          else
+            term=$local_filter
+            local_filter=
+          fi
+          if [[ -n "$chunk" ]] && ((${#chunk} + ${#term} + 3 > 20000)); then
+            build_step cargo nextest run -p "$spec" -E "$chunk"
+            chunk=$term
+          elif [[ -n "$chunk" ]]; then
+            chunk+=" | $term"
+          else
+            chunk=$term
+          fi
+        done
+        if [[ -n "$chunk" ]]; then
+          build_step cargo nextest run -p "$spec" -E "$chunk"
+        fi
+      fi
     done <<<"$test_selection"
   fi
   if [ "$scripts_touched" = 1 ]; then
