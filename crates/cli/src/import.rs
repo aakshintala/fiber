@@ -161,8 +161,9 @@ mod tests {
         );
     }
 
-    /// The child's success marker: set, the test runs the entry and exits
-    /// with its code, so the parent proves the success path returns zero.
+    /// The child's success marker: set, the test runs the entry and
+    /// exits with its code, so the parent proves the success path returns
+    /// zero.
     const CHILD_SUCCESS: &str = "FIBER_CLI_IMPORT_CHILD_SUCCESS";
 
     /// The success exit code, and nothing else: with a person's home
