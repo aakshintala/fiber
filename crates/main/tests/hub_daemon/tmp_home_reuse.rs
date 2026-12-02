@@ -63,7 +63,10 @@ fn a_hub_does_not_recreate_its_removed_home() {
     drop(setup);
     assert!(!root.exists(), "setup removes its non-held temp root");
     drop(client);
-    assert!(fakes::group_empties(group, deadline.start_wait()));
+    match hub.lock().unwrap().take() {
+        Some(hub) => assert_eq!(hub.wait().code(), Some(0)),
+        None => assert!(fakes::group_empties(group, deadline.start_wait())),
+    }
     assert!(
         !root.exists(),
         "the hub must not recreate its removed home after it exits"
