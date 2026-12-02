@@ -384,10 +384,6 @@ scripts/test-bug-red:652-653	fiber-5367	plan	2026-12-02T21:59:36Z	roundhouse-701
 crates/main/src/delegates.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
 crates/main/src/delegates_tests.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
 crates/main/tests/providers/scripted.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
-crates/hub/src/start.rs	fiber-5371	grant	2026-12-02T22:18:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5371-hub-cause-words-cause-ack-test	
-crates/hub/src/resume_tests.rs	fiber-5371	grant	2026-12-02T22:18:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5371-hub-cause-words-cause-ack-test	
-crates/hub/src/rewind.rs	fiber-5371	grant	2026-12-02T22:18:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5371-hub-cause-words-cause-ack-test	
-crates/hub/src/rewind_tests.rs	fiber-5371	grant	2026-12-02T22:18:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5371-hub-cause-words-cause-ack-test	
 crates/tui/src/app/rewind/fold.rs:70-71	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 crates/tui/src/app/rewind/fold.rs:92-93	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 crates/tui/src/app/rewind/fold.rs:327-328	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
