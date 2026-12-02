@@ -558,7 +558,7 @@ fn generated_models(file: &Value) -> Vec<ModelData> {
 
 pub(crate) fn open_catalog(home: &Path) -> Option<BufReader<File>> {
     #[cfg(test)]
-    // Count catalog opens so the regression test can prove provider loading and application share one open.
+    // The open-count regression test observes the real catalog-open seam used by both loading and application.
     CATALOG_OPENS.with(|opens| opens.set(opens.get() + 1));
     config::open_models_dev(home).ok().flatten()
 }
