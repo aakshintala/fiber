@@ -364,7 +364,20 @@ def median_report(rows):
     } for name, items in sorted(groups.items())]
 
 
+def validate_repetitions(repetitions, diagnostic):
+    if repetitions < 5 and not (diagnostic and repetitions == 1):
+        raise ValueError('--repetitions must be at least 5')
+
+
 def self_test():
+    validate_repetitions(5, False)
+    validate_repetitions(1, True)
+    for repetitions, diagnostic in ((1, False), (2, True), (4, True)):
+        try:
+            validate_repetitions(repetitions, diagnostic)
+            raise AssertionError('invalid repetition count was accepted')
+        except ValueError:
+            pass
     assert normalize_cmdline(b'fiber' + bytes([0]) + b'hub' + bytes([0]) + b'serve' + bytes([0])) == 'fiber hub serve '
     calls = driver_steps('delegates', 2, Path('/tmp'))[0]['tool_calls']
     assert len(calls) == 2 and all(c['name'] == 'delegate_spawn' for c in calls)
@@ -455,8 +468,11 @@ def main():
     args = parser.parse_args()
     if args.self_test:
         self_test(); return
-    if args.repetitions < 5:
-        parser.error('--repetitions must be at least 5')
+    diagnostic_mode = args.diagnostic_dir is not None and (args.scenario, args.count, args.repetitions) == ('delegates', 1, 1)
+    try:
+        validate_repetitions(args.repetitions, diagnostic_mode)
+    except ValueError as error:
+        parser.error(str(error))
     if not args.output:
         parser.error('--output is required and must be outside the checkout')
     repo = Path(os.environ['FIBER_MEASURE_SCRIPT_DIR']).resolve().parent
