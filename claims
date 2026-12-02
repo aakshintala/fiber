@@ -1027,3 +1027,4 @@ crates/main/tests/support/mod.rs:316-345	fiber-5156	plan	2026-12-02T04:03:28Z	ro
 crates/main/tests/support/mod.rs:391-391	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/main/tests/support/mod.rs:393-393	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/main/tests/support/mod.rs:395-419	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
+crates/extensions/src/lua/schedule_tests.rs	fiber-4672	plan	2026-12-02T04:04:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
