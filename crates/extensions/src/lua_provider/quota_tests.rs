@@ -922,6 +922,23 @@ fn a_raised_quota_error_cannot_expose_credential_token_or_header_values() {
 }
 
 #[test]
+fn a_raised_quota_error_keeps_its_reason_when_the_credential_is_absent() {
+    let root = fakes::TempDir::new("fiber-quota-raise-nonmatching-secret");
+    let provider = verbatim_provider(
+        &root,
+        "fiber.provider(\"p\", { credential = { timeout = 60000, run = function() return { token = \"tok-secret\", expires_at = 4102444800, headers = {} } end }, quota = { timeout = 60000, run = function() error(\"denied 503\") end } })\n",
+    );
+
+    assert_eq!(
+        read(&provider),
+        QuotaEntry::UnreachableWithReason {
+            last: None,
+            reason: "providers/p.lua:1: denied 503".into(),
+        }
+    );
+}
+
+#[test]
 fn quota_failure_timeout_text_uses_the_declared_duration() {
     let timeout = Error::Timeout {
         extension: "ext".into(),
