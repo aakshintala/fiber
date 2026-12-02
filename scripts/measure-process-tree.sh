@@ -74,6 +74,11 @@ def prepare_home(home):
     (home / 'rules').write_text('{"decision":"allow","tool":"shell","prefix":"sleep 90"}\n')
 
 
+def prepare_scripted_reviewer(home, workspace):
+    (home / 'config.json').write_text('{"reviewer":{"model":"scripted/reviewer.json"}}\n')
+    write_fixture(workspace / 'reviewer.json', [{'text': 'allow'}])
+
+
 def write_fixture(path, steps):
     path.write_text(json.dumps({'steps': steps}, separators=(',', ':')))
 
@@ -167,6 +172,8 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
         base = Path(tmp)
         home, workspace = base / 'home', base / 'workspace'
         prepare_home(home); workspace.mkdir()
+        if scenario == 'delegates':
+            prepare_scripted_reviewer(home, workspace)
         write_fixture(workspace / 'child.json', [
             {'text': ['holding', 'done'], 'every_ms': FINAL_WAIT_MS},
         ])
@@ -456,6 +463,11 @@ def self_test():
     try:
         prepare_home(rule_home)
         assert (rule_home / 'rules').read_text() == '{"decision":"allow","tool":"shell","prefix":"sleep 90"}\n'
+        rule_workspace = rule_root / 'workspace'
+        rule_workspace.mkdir()
+        prepare_scripted_reviewer(rule_home, rule_workspace)
+        assert json.loads((rule_home / 'config.json').read_text()) == {'reviewer': {'model': 'scripted/reviewer.json'}}
+        assert json.loads((rule_workspace / 'reviewer.json').read_text()) == {'steps': [{'text': 'allow'}]}
     finally:
         import shutil
         shutil.rmtree(rule_root)
