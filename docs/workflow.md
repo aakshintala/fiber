@@ -85,10 +85,7 @@ exception is an owner's break-glass merge ("Break-glass merge"). Before a
 push, the implementer runs the checks for the paths they changed ("Rules by
 path").
 
-`scripts/check` refuses before selection, builds or tests when a Fiber session
-is an ancestor: a gate run there would make its tests descendants of the
-session and invalidate session tests. `--rules-by-path` skips this refusal
-because it runs no tests.
+`scripts/check` refuses before selection, builds or tests when a Fiber session is an ancestor: a gate run there would make its tests descendants of the session and invalidate session tests; before a push, run the checks for the paths changed under "Rules by path".
 
 `scripts/check` runs what CI runs, for the crates `docs/ci.md`, "Selection",
 chooses. The list of checks is `docs/ci.md`, "On every pull request that

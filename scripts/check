@@ -47,32 +47,20 @@ while [ $# -gt 0 ]; do
 done
 if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,15p' "$0" >&2; exit 2; fi
 
-# rules-by-path drives no tests. Other scopes that select nextest must first
-# refuse an ancestor that hosts a Fiber session.
-# Keep this exclusion aligned with the nextest guard below: shared-only
-# currently has no nextest step, so it does not need the refusal helper.
-if [ "$rules" != 1 ] && [ "$scope" != shared ]; then
-  helper=$(cargo build -q -p contract --example session-ancestor-check --message-format=json \
-    | python3 -c 'import json,sys; [print(x["executable"]) for line in sys.stdin if (x:=json.loads(line)).get("reason")=="compiler-artifact" and x.get("target",{}).get("name")=="session-ancestor-check"]' | tail -1)
-  if [ -z "$helper" ]; then
-    echo "scripts/check: could not find the session-ancestor helper executable" >&2
-    exit 1
-  fi
-  if matches=$("$helper"); then :; else exit 1; fi
-  if [ -n "$matches" ]; then
-    pid=${matches%%$'\n'*}
-    echo "scripts/check: refusing to run under a Fiber session (pid $pid): a gate here is invalid (RULING-4954-51); hand the gate to flywheel or the job-end gate" >&2
-    exit 1
-  fi
-fi
-
 # A compile or link step, wrapped: the pipeline status is the step's (tee
 # exits 0, and pipefail keeps cargo's), so a pass truncates the shared log
 # and a failure classifies the output. Runs in the main shell, so a failure
 # exits the script. Defined beside count would run too late: the select step
 # below already calls step_failed.
 build_step() {
-  if "$@" 2>&1 | tee "$log"; then : >"$log"; else step_rc=$?; step_failed "$step_rc"; fi
+  if output=$("$@" 2>&1); then
+    printf '%s\n' "$output"
+    : >"$log"
+  else
+    step_rc=$?
+    printf '%s\n' "$output" | tee "$log"
+    step_failed "$step_rc"
+  fi
 }
 
 # The failure branch of a wrapped step: classify turns a killed compile or
@@ -100,6 +88,25 @@ step_failed() {
 if pre=$(scripts/check-resources preflight); then echo "== preflight: $pre"; else pre_rc=$?; [ "$pre_rc" -ne 75 ] || resource_cause=$pre; exit "$pre_rc"; fi
 
 log=$(mktemp)
+
+# rules-by-path drives no tests. Other scopes that select nextest must first
+# refuse an ancestor that hosts a Fiber session.
+# Keep this exclusion aligned with the nextest guard below: shared-only
+# currently has no nextest step, so it does not need the refusal helper.
+if [ "$rules" != 1 ] && [ "$scope" != shared ]; then
+  helper_output=$(build_step cargo build -p contract --example session-ancestor-check --message-format=json)
+  helper=$(printf '%s\n' "$helper_output" | python3 -c 'import json,sys; [print(x["executable"]) for line in sys.stdin if line.startswith("{") for x in [json.loads(line)] if x.get("reason")=="compiler-artifact" and x.get("target",{}).get("name")=="session-ancestor-check"]' | tail -1)
+  if [ -z "$helper" ]; then
+    echo "scripts/check: could not find the session-ancestor helper executable" >&2
+    exit 1
+  fi
+  if matches=$("$helper"); then :; else exit 1; fi
+  if [ -n "$matches" ]; then
+    pid=${matches%%$'\n'*}
+    echo "scripts/check: refusing to run under a Fiber session (pid $pid): a gate here is invalid (RULING-4954-51); hand the gate to flywheel or the job-end gate" >&2
+    exit 1
+  fi
+fi
 
 # The select step's stderr goes to the log and is replayed after the step
 # ends; a cold xtask build shows no progress until it finishes. A pass

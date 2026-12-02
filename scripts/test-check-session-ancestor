@@ -19,6 +19,10 @@ exit "$gate_status"
 SH
 chmod +x "$work/gate-wrapper"
 export GATE_WRAPPER="$work/gate-wrapper"
+# Build the helper outside every deadline-bound fixture; tests run its binary,
+# never cargo, while the fake parent is under its self-stop deadline.
+cargo build -q -p contract --example session-ancestor-check --message-format=json >/dev/null
+
 for name in session keeper ordinary-parent; do
   cat >"$work/$name" <<'SH'
 printf '%s\n' "$$" >"$FAKE_PID_FILE"
@@ -40,7 +44,7 @@ done
 # Keep selection cheap while allowing the real helper build and process walk.
 cargo() {
   printf '%s\n' "$*" >>"$CARGO_TRACE"
-  if [[ "$*" == "build -q -p contract --example session-ancestor-check --message-format=json" ]]; then
+  if [[ "$*" == "build -p contract --example session-ancestor-check --message-format=json" ]]; then
     if [[ "${OMIT_HELPER_ARTIFACT-}" = 1 ]]; then return 0; fi
     command cargo "$@"
   elif [[ "$*" == "xtask select"* ]]; then
@@ -132,7 +136,7 @@ check_refusal() {
   grep -q '^xtask select' "$CARGO_TRACE" && fail "$label reached test selection before refusing"
   grep -Eq '(^| )(clippy|nextest)( |$)|build .* -p (fakes|main)( |$)' "$CARGO_TRACE" &&
     fail "$label started a test build before refusing"
-  grep -Fqx 'build -q -p contract --example session-ancestor-check --message-format=json' "$CARGO_TRACE" ||
+  grep -Fqx 'build -p contract --example session-ancestor-check --message-format=json' "$CARGO_TRACE" ||
     fail "$label did not use the Fiber ancestry helper"
 }
 
@@ -151,7 +155,6 @@ deadline=$((started_at + 120))
 while [ ! -e "$STOP_FILE" ] && [ "$SECONDS" -lt "$deadline" ]; do
   sleep 0.05
 done
-printf done >"$FAKE_GATE_DONE"
 exit 1
 SH
 cat >"$work/fast-seconds" <<'SH'
@@ -210,6 +213,8 @@ for mode in ("stop-file", "self-stop-cap"):
         process.wait(timeout=10)
         if process.returncode == 0:
             raise RuntimeError(f"{mode}: stalled fixture exited successfully")
+        if not os.path.exists(gate_done):
+            open(gate_done, "w").close()
         deadline = time.monotonic() + 10
         while not os.path.exists(gate_done):
             if time.monotonic() >= deadline:
