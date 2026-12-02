@@ -1219,13 +1219,12 @@ impl Providers {
             .iter()
             .any(|notice| notice.code == ErrorCode::ModelInvalid);
         let combined_notices = self.filter_recorded(&name, combined);
-        // debt: single-suppression-result unification, any change to either suppression path.
+        // The combined notice is the single suppression decision shared by both outputs.
         let suppress_invalid = has_invalid
             && !combined_notices
                 .iter()
                 .any(|notice| notice.code == ErrorCode::ModelInvalid);
-        let notices = self
-            .filter_recorded_detailed(&name, admitted)
+        let notices = admitted
             .into_iter()
             .filter(|discovery| {
                 !suppress_invalid || discovery.notice.code != ErrorCode::ModelInvalid

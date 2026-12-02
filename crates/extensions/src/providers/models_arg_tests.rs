@@ -6,6 +6,24 @@ use fakes::clock::FakeClock;
 
 use super::*;
 
+#[test]
+fn recorded_invalid_notice_is_suppressed() {
+    let notice = Notice {
+        code: ErrorCode::ModelInvalid,
+        message: "1 invalid model: `p/m` has an invalid setting.".to_owned(),
+        extension: Some("ext".to_owned()),
+    };
+    let providers = Providers {
+        reported_notices: BTreeMap::from([(
+            "p".to_owned(),
+            vec![(notice.code.clone(), notice.message.clone())],
+        )]),
+        ..Default::default()
+    };
+
+    assert!(providers.filter_recorded("p", vec![notice]).is_empty());
+}
+
 /// A credential source that cannot be read is the error, never an
 /// absent key: `models_arg` returns `Error::Config`, so the caller
 /// reports the real cause instead of running `models()` keyless.
