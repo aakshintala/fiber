@@ -1184,6 +1184,9 @@ fn another_harness_body_shows_the_output_path() {
 
 #[test]
 fn job_views_have_flat_text_layouts_at_eighty_and_one_twenty_columns() {
+    // Row order and the single command copy are promised by `docs/tui.md`,
+    // "A delegate's or job's view".
+
     for width in [80, 120] {
         for (finished, outcome) in [(false, "running"), (true, "completed")] {
             let clock = fakes::clock::FakeClock::new();
@@ -1372,7 +1375,7 @@ fn plain_job_header_has_no_live_screen_line() {
 }
 
 #[test]
-fn a_job_status_cut_leaves_six_cells_for_the_stop() {
+fn a_job_short_metadata_and_stop_fit_at_forty_columns() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home(40, 24);
     opened(&mut app);
@@ -1460,9 +1463,8 @@ fn a_tty_job_draws_its_live_screen_line_only_from_five_rows() {
             "output_path": "/tmp/out"}),
     ));
     open_job(&mut app, "j_2");
-    // Four rows fit the top, the breadcrumb, the status and the live
-    // line; three rows stop after the status. Either boundary flip
-    // would move that edge.
+    // Five rows fit the top, breadcrumb, card, status and live line; four
+    // rows stop after the status. Either boundary flip would move that edge.
     let area = Rect::new(0, 0, 80, 5);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
