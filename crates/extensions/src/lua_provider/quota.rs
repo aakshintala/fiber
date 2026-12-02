@@ -283,12 +283,16 @@ fn timeout_reason(timeout: Duration) -> String {
 
 /// A quota fetch's failure text, without Rust's `Debug` or `Display` wrapper.
 fn safe_quota_failure(error: &Error, secrets: &[Secret]) -> String {
-    let text = match error {
-        Error::Credential(_) => "credential read failed".to_owned(),
-        Error::Timeout { timeout_ms, .. } => timeout_reason(Duration::from_millis(*timeout_ms)),
-        Error::BadReturn { .. } => "quota provider returned invalid data".to_owned(),
-        Error::Lua { message, .. } => message.clone(),
-        _ => "quota fetch failed".to_owned(),
+    let text = if let Error::Credential(_) = error {
+        "credential read failed".to_owned()
+    } else if let Error::Timeout { timeout_ms, .. } = error {
+        timeout_reason(Duration::from_millis(*timeout_ms))
+    } else if let Error::BadReturn { .. } = error {
+        "quota provider returned invalid data".to_owned()
+    } else if let Error::Lua { message, .. } = error {
+        message.clone()
+    } else {
+        "quota fetch failed".to_owned()
     };
     sanitize_quota_reason(&text, secrets)
 }

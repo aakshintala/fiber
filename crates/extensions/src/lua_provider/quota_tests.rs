@@ -857,7 +857,11 @@ fn a_raised_quota_error_keeps_its_first_line_and_truncates_to_200_characters() {
 
     let reason = match read(&provider) {
         QuotaEntry::UnreachableWithReason { reason, .. } => reason,
-        entry => panic!("raised quota error did not become unreachable: {entry:?}"),
+        entry @ QuotaEntry::Reported(_)
+        | entry @ QuotaEntry::NoQuota
+        | entry @ QuotaEntry::Unreachable { .. } => {
+            panic!("raised quota error did not become unreachable: {entry:?}")
+        }
     };
     let prefix = "HTTP 401 from /api/v1/key";
     let expected = format!("{prefix}{}…", "x".repeat(199 - prefix.chars().count()));
