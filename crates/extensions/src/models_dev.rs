@@ -264,6 +264,12 @@ pub(crate) struct ProviderMetadata {
     pub(crate) meta: Option<CatalogMeta>,
 }
 
+impl ProviderMetadata {
+    pub(crate) fn catalog_meta(&self) -> CatalogMeta {
+        self.meta.clone().unwrap_or_default()
+    }
+}
+
 /// One provider's prepared projection, retained for the later application pass.
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedProvider {
@@ -469,9 +475,8 @@ pub fn merge_admission(
     let Some(metadata) = provider_metadata(extension_dir, provider) else {
         return cautious(models);
     };
-    let empty_meta = CatalogMeta::default();
-    let meta = metadata.meta.as_ref().unwrap_or(&empty_meta);
-    let catalog = load_catalog(home, enabled, &models, meta);
+    let meta = metadata.catalog_meta();
+    let catalog = load_catalog(home, enabled, &models, &meta);
     merge_admission_prepared(models, Some(&metadata), Some(&catalog))
 }
 
@@ -511,13 +516,12 @@ pub(crate) fn merge_admission_prepared(
     let Some(metadata) = metadata else {
         return cautious(models);
     };
-    let empty_meta = CatalogMeta::default();
-    let meta = metadata.meta.as_ref().unwrap_or(&empty_meta);
+    let meta = metadata.catalog_meta();
     let empty = Value::Object(Default::default());
     let catalog = catalog.unwrap_or(&empty);
     retain_capable_models(
-        enrich(models, &metadata.generated, meta, catalog),
-        meta,
+        enrich(models, &metadata.generated, &meta, catalog),
+        &meta,
         catalog,
     )
 }
@@ -701,21 +705,16 @@ impl ModelDeprecations {
 fn prepare_current_projection(
     home: &Path,
     providers: &Providers,
-    prepared: Option<&BTreeMap<String, ProviderMetadata>>,
 ) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
     let reader = open_catalog(home)?;
     let version = catalog_version(&reader)?;
     let mut requests = Vec::new();
     let mut pending = Vec::new();
     for name in providers.names().map(str::to_owned) {
-        let metadata = prepared
-            .and_then(|metadata| metadata.get(&name).cloned())
-            .or_else(|| {
-                let base = providers
-                    .provider_source_dir(&name)
-                    .unwrap_or_else(|| home.join("providers").join(&name));
-                provider_metadata(&base, &name)
-            });
+        let base = providers
+            .provider_source_dir(&name)
+            .unwrap_or_else(|| home.join("providers").join(&name));
+        let metadata = provider_metadata(&base, &name);
         let Some(metadata) = metadata else {
             continue;
         };
@@ -769,12 +768,10 @@ pub fn apply(
             {
                 Some((prepared.clone(), version.clone()))
             } else {
-                prepare_current_projection(home, providers, None)
+                prepare_current_projection(home, providers)
             }
         }
-        Some(PreparedApply::Unavailable) | None => {
-            prepare_current_projection(home, providers, None)
-        }
+        Some(PreparedApply::Unavailable) | None => prepare_current_projection(home, providers),
     };
     let Some((prepared, version)) = prepared else {
         return Applied::default();

@@ -592,14 +592,9 @@ impl Providers {
                                 let request_index = if catalog_reader.is_some() {
                                     metadata.as_ref().map(|metadata| {
                                         let index = requests.len();
-                                        let empty_meta = crate::models_dev::CatalogMeta::default();
                                         requests.push(crate::models_dev::ProjectionRequest {
                                             models: data.models.clone(),
-                                            meta: metadata
-                                                .meta
-                                                .as_ref()
-                                                .unwrap_or(&empty_meta)
-                                                .clone(),
+                                            meta: metadata.catalog_meta(),
                                         });
                                         index
                                     })
@@ -752,7 +747,7 @@ impl Providers {
                         .or(metadata.as_ref()),
                     prepared.as_ref().map(|prepared| &prepared.rows),
                 );
-                let admitted = providers.admit(&data.name, &manifest.name, &mut data.models, None);
+                let admitted = providers.admit(&data.name, &manifest.name, &mut data.models);
                 providers.record_notices(&data.name, &admitted);
                 notices.extend(admitted);
                 // One extension's addenda are read into a local buffer
@@ -844,14 +839,8 @@ impl Providers {
     /// A missing entry admits no model. Every extension-supplied model
     /// list passes through here before entering the registry; only the
     /// built-in scripted provider's model does not.
-    fn admit(
-        &self,
-        provider: &str,
-        extension: &str,
-        models: &mut Vec<ModelData>,
-        catalog: Option<(&Path, PathBuf, bool)>,
-    ) -> Vec<Notice> {
-        self.admit_detailed(provider, extension, models, catalog)
+    fn admit(&self, provider: &str, extension: &str, models: &mut Vec<ModelData>) -> Vec<Notice> {
+        self.admit_detailed(provider, extension, models, None)
             .into_iter()
             .map(|discovery| discovery.notice)
             .collect()
@@ -1461,7 +1450,7 @@ impl Providers {
             .find(|(_, entries)| entries.contains_key(name))
             .map(|(extension, _)| extension.clone())?;
         let mut models = models;
-        let admitted = self.admit(name, &owner, &mut models, None);
+        let admitted = self.admit(name, &owner, &mut models);
         let notices = self.suppress_recorded(name, admitted);
         let mut data = self.data(name);
         data.models = models;
@@ -1580,7 +1569,7 @@ impl Providers {
             notices.extend(declared::leave_out_unlisted(name, name, &[], &mut models));
             return self.suppress_recorded(name, notices);
         };
-        let admitted = self.admit(name, &owner, &mut models, None);
+        let admitted = self.admit(name, &owner, &mut models);
         let notices = self.suppress_recorded(name, admitted);
         match self.by_name.get_mut(name) {
             Some(data) => data.models = models,
