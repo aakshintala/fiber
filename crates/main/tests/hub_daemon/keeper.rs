@@ -1382,8 +1382,8 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
-    two.serving.crash();
     let crashed_log = fs::read(dir.join("events.jsonl")).unwrap();
+    two.serving.crash();
     // Two keepers race for the lock and either may win. The label names the
     // winner once it holds the lock, and the socket accepts once it serves.
     let holder = dir.clone();
