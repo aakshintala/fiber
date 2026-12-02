@@ -63,47 +63,16 @@ impl Feedback {
 }
 
 fn written_rows(path: &str, inner: usize) -> Vec<Row> {
-    let lines =
-        crate::format::wrap_joined(path, inner.saturating_sub(WRITTEN_DECORATION_WIDTH).max(1));
-    let line_count = lines.len();
-    let mut rows = Vec::with_capacity(line_count);
-    for (at, (line, join)) in lines.into_iter().enumerate() {
-        let prefix = if at == 0 {
-            "Wrote ".to_owned()
-        } else if join == crate::rows::Join::WrapSpace {
-            " ".to_owned()
-        } else {
-            String::new()
-        };
-        let suffix = if at + 1 == line_count { "." } else { "" };
-        rows.push(Row {
-            spans: vec![Span::raw(format!("{prefix}{line}{suffix}"))],
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        });
-    }
-    rows
+    crate::view::overlay::wrapped_text_rows(
+        path,
+        inner.saturating_sub(WRITTEN_DECORATION_WIDTH).max(1),
+        "Wrote ",
+        ".",
+    )
 }
 
-// debt: at most 2 local wrap-to-Row adapters; extract a shared helper in `view/overlay.rs` when a third is added.
 fn text_rows(text: &str, inner: usize) -> Vec<Row> {
-    crate::format::wrap_joined(text, inner.saturating_sub(1).max(1))
-        .into_iter()
-        .map(|(line, join)| {
-            let prefix = if join == crate::rows::Join::WrapSpace {
-                " "
-            } else {
-                ""
-            };
-            Row {
-                spans: vec![Span::raw(format!("{prefix}{line}"))],
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            }
-        })
-        .collect()
+    crate::view::overlay::wrapped_text_rows(text, inner.saturating_sub(1).max(1), "", "")
 }
 
 impl App {
