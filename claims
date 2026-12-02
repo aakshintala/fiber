@@ -395,12 +395,6 @@ providers/opencode/providers/opencode-go.lua:74-77	fiber-5194	plan	2026-12-01T06
 providers/opencode/providers/opencode-go.lua:88-89	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 providers/opencode/providers/opencode-go.lua:92-93	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
 providers/opencode/tests/quota-recorded-usage-returns-three-windows.json:1-1	fiber-5194	plan	2026-12-01T06:17:57Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
-xtask/src/bench_tests.rs	fiber-5127	plan	2026-12-01T06:45:22Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-xtask/src/bench/judge.rs	fiber-5127	plan	2026-12-01T08:34:08Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-docs/performance.md	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-scripts/class-data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-scripts/test-class-data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
-xtask/tests/class_data	fiber-5127	plan	2026-12-01T10:12:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/group.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/jobs/src/delegate/group_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/contract/src/events.rs	fiber-5194	plan	2026-12-01T11:14:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5194	
