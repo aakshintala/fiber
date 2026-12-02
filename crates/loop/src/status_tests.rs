@@ -2492,3 +2492,223 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
     assert_eq!(*reads.lock().unwrap(), 1);
     assert_eq!(observer.fold.status().jobs, 1);
 }
+
+/// Runs an observer with the selected branch read held until the test releases it.
+fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
+    use contract::events::{Event, EventKind, InputItem, TurnCompleted, TurnOutcome, TurnStarted};
+    use contract::shapes::{ContentPart, Origin, Sender};
+    use contract::{CommandId, TurnId};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    let root = fakes::TempDir::new("status-slow-git");
+    let log = Arc::new(
+        log::Log::create(
+            root.path(),
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let seen = log.watch();
+    let (statuses_tx, statuses_rx) = mpsc::channel::<Value>();
+    let (finished_tx, finished_rx) = mpsc::channel::<()>();
+    let collector = std::thread::spawn(move || {
+        let mut seen = seen;
+        while let Ok(Some(line)) = seen.recv() {
+            if line.kind() == EventKind::SessionStatus
+                && statuses_tx.send(Value::Object(line.payload)).is_err()
+            {
+                break;
+            }
+        }
+        let _ = finished_tx.send(());
+    });
+
+    let (held_tx, held_rx) = mpsc::channel::<()>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let calls = Arc::new(Mutex::new(0u32));
+    let calls_for_branch = Arc::clone(&calls);
+    let branch = Box::new(move || {
+        let call = {
+            let mut calls = calls_for_branch.lock().unwrap();
+            *calls += 1;
+            *calls
+        };
+        if call == held_read {
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        }
+        let branch = match call {
+            1 if held_read == 2 => "before-turn",
+            _ if held_read == 1 => "at-start",
+            _ => "after-turn",
+        };
+        Some(Git {
+            branch: Some(branch.to_owned()),
+        })
+    });
+    let status = super::start(
+        &log,
+        Fold::new(
+            "-w".to_owned(),
+            "/w".to_owned(),
+            "fake/m".to_owned(),
+            None,
+            Box::new(Vec::new),
+            branch,
+            Box::new(|| 0),
+        ),
+    )
+    .expect("an observer");
+
+    let mut statuses = Vec::new();
+    let mut branch_seen = |wanted: &str, statuses: &mut Vec<Value>| {
+        if statuses
+            .iter()
+            .any(|status| status["git"]["branch"].as_str() == Some(wanted))
+        {
+            return true;
+        }
+        let deadline = Deadline::after(WAIT);
+        loop {
+            match deadline.recv(&statuses_rx) {
+                Ok(status) => {
+                    let found = status["git"]["branch"].as_str() == Some(wanted);
+                    statuses.push(status);
+                    if found {
+                        return true;
+                    }
+                }
+                Err(_) => return false,
+            }
+        }
+    };
+    let initial_branch_seen = if held_read == 2 {
+        branch_seen("before-turn", &mut statuses)
+    } else {
+        true
+    };
+
+    let turn = Some(TurnId("t_1".into()));
+    let append_start = || {
+        log.append(
+            &Event::TurnStarted(TurnStarted {
+                input: vec![InputItem::Message {
+                    content: vec![ContentPart::Text { text: "go".into() }],
+                    sender: Sender {
+                        origin: Origin::Driver,
+                        command_id: Some(CommandId("c_1".into())),
+                    },
+                    changed_by: None,
+                }],
+            }),
+            turn.clone(),
+            None,
+        )
+        .unwrap();
+    };
+    let append_completed = || {
+        log.append(
+            &Event::TurnCompleted(TurnCompleted {
+                outcome: TurnOutcome::Completed,
+                error: None,
+                questions: None,
+            }),
+            turn.clone(),
+            None,
+        )
+        .unwrap();
+    };
+    if held_read == 1 {
+        let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
+        append_start();
+        append_completed();
+        let (streaming, idle) = wait_for_streaming_and_idle(&statuses_rx, &mut statuses, WAIT);
+        let flowing_while_held = held && streaming && idle;
+
+        // Release before any assertion or observer join so a failed wait cannot
+        // leave the branch reader or status observer blocked.
+        release_tx.send(()).unwrap();
+        let final_branch_seen = branch_seen("at-start", &mut statuses);
+        status.stop();
+        drop(log);
+        Deadline::after(WAIT)
+            .recv(&finished_rx)
+            .expect("the status watcher ended");
+        collector.join().unwrap();
+        return (true, held, flowing_while_held, final_branch_seen);
+    }
+
+    append_start();
+    let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
+    append_completed();
+    let (streaming, idle) = wait_for_streaming_and_idle(&statuses_rx, &mut statuses, WAIT);
+    let flowing_while_held = held && streaming && idle;
+
+    // Release before any assertion or observer join so a failed wait cannot
+    // leave the branch reader or status observer blocked.
+    release_tx.send(()).unwrap();
+    let final_branch_seen = branch_seen("after-turn", &mut statuses);
+    status.stop();
+    drop(log);
+    Deadline::after(WAIT)
+        .recv(&finished_rx)
+        .expect("the status watcher ended");
+    collector.join().unwrap();
+
+    (
+        initial_branch_seen,
+        held,
+        flowing_while_held,
+        final_branch_seen,
+    )
+}
+
+/// Waits for both status states under one wall-clock deadline.
+fn wait_for_streaming_and_idle(
+    statuses_rx: &std::sync::mpsc::Receiver<Value>,
+    statuses: &mut Vec<Value>,
+    wait: std::time::Duration,
+) -> (bool, bool) {
+    let mut streaming = false;
+    let mut idle = false;
+    let deadline = Deadline::after(wait);
+    while !(streaming && idle) {
+        match deadline.recv(statuses_rx) {
+            Ok(status) => {
+                streaming |= status["state"] == "streaming";
+                idle |= status["state"] == "idle";
+                statuses.push(status);
+            }
+            Err(_) => break,
+        }
+    }
+    (streaming, idle)
+}
+
+#[test]
+fn a_slow_git_read_at_start_does_not_block_status_lines() {
+    let (initial, held, flowing, branch) = slow_git_read_statuses(1);
+    assert!(initial, "the initial live branch read completed");
+    assert!(held, "the initial branch read reached its pause point");
+    assert!(
+        flowing,
+        "streaming and idle status lines arrived while git was held"
+    );
+    assert!(branch, "the initial branch result appeared after release");
+}
+
+#[test]
+fn a_slow_git_read_after_turn_start_does_not_block_status_lines() {
+    let (initial, held, flowing, branch) = slow_git_read_statuses(2);
+    assert!(initial, "the initial branch result was folded");
+    assert!(held, "the per-turn branch read reached its pause point");
+    assert!(
+        flowing,
+        "streaming and idle status lines arrived while git was held"
+    );
+    assert!(branch, "the per-turn branch result appeared after release");
+}
