@@ -1,6 +1,8 @@
 #!/bin/sh
 # Repeat the Linux process-tree workloads from #3655 on a scripted Fiber build.
 set -eu
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+export FIBER_MEASURE_SCRIPT_DIR="$script_dir"
 exec python3 - "$@" <<'PY'
 import argparse
 import json
@@ -276,7 +278,7 @@ def main():
         self_test(); return
     if args.repetitions < 5:
         parser.error('--repetitions must be at least 5')
-    repo = Path(__file__).resolve().parent.parent
+    repo = Path(os.environ['FIBER_MEASURE_SCRIPT_DIR']).resolve().parent.parent
     binary = (args.binary or repo / 'target/x86_64-unknown-linux-musl/release/fiber').resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f'musl Fiber binary is missing or not executable: {binary}')
