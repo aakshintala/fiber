@@ -2,6 +2,7 @@
 //! repository pointers.
 
 use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -106,7 +107,10 @@ pub fn is_bare(dir: &Path) -> bool {
             .is_ok_and(|meta| meta.is_dir() || meta.file_type().is_symlink())
 }
 
-fn isolate_process_group(_command: &mut Command) {}
+// Git helpers and their descendants must not share the caller's process group.
+fn isolate_process_group(command: &mut Command) {
+    command.process_group(0);
+}
 
 /// A `git` command with the scrubbed environment: `core.fsmonitor` off
 /// (`-c core.fsmonitor=false`), `GIT_OPTIONAL_LOCKS` and
