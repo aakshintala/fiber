@@ -35,7 +35,18 @@ def procfs_snapshot(home):
             if not any(item == b'FIBER_HOME=' + os.fsencode(home) for item in env):
                 continue
             status = (entry / 'status').read_text()
-            status_values = dict(re.findall(r'^(Name|PPid|Threads|voluntary_ctxt_switches|nonvoluntary_ctxt_switches):\s*(.*)$', status, re.M))
+            task_switches = 0
+            for task in (entry / 'task').iterdir():
+                try:
+                    task_status = (task / 'status').read_text()
+                    task_switches += sum(
+                        int(value) for value in re.findall(
+                            r'^voluntary_ctxt_switches:\s*(\d+)$', task_status, re.M
+                        )
+                    )
+                except (OSError, ValueError):
+                    continue
+            status_values = dict(re.findall(r'^(Name|PPid|Threads):\s*(.*)$', status, re.M))
             rollup = (entry / 'smaps_rollup').read_text()
             mem = dict(re.findall(r'^(Pss|Private_Clean|Private_Dirty):\s*(\d+) kB$', rollup, re.M))
             stat = (entry / 'stat').read_text()
@@ -45,7 +56,7 @@ def procfs_snapshot(home):
                 'name': status_values['Name'], 'threads': int(status_values['Threads']),
                 'pss_kib': int(mem.get('Pss', 0)),
                 'private_kib': int(mem.get('Private_Clean', 0)) + int(mem.get('Private_Dirty', 0)),
-                'wakeup_count': int(status_values['voluntary_ctxt_switches']) + int(status_values['nonvoluntary_ctxt_switches']),
+                'voluntary_switches': task_switches,
                 'start_ticks': tail[19],
             })
         except (OSError, KeyError, ValueError, IndexError):
@@ -63,10 +74,11 @@ def scripted_tool(name, args):
 
 def driver_steps(kind, count, workspace):
     if kind == 'delegates':
+        # Fiber allows at most ten active delegates, even when a larger count is requested.
         calls = [scripted_tool('delegate_spawn', {
             'description': f'measurement child {i}', 'prompt': 'Reply done.',
             'model': 'scripted/child.json', 'isolation': 'none',
-        }) for i in range(count)]
+        }) for i in range(min(count, 10))]
     elif kind == 'nested':
         calls = [scripted_tool('delegate_spawn', {
             'description': f'nested parent {i}', 'prompt': 'Start three children.',
@@ -232,7 +244,7 @@ def aggregate(name, requested, repetition, before, after, load):
     common = [first[pid] for pid in first.keys() & last.keys()
               if first[pid]['start_ticks'] == last[pid]['start_ticks']]
     ending = {p['pid']: p for p in last.values()}
-    wakeups = {p['pid']: max(0, ending[p['pid']]['wakeup_count'] - p['wakeup_count']) / SAMPLE_SECONDS
+    wakeups = {p['pid']: (ending[p['pid']]['voluntary_switches'] - p['voluntary_switches']) / SAMPLE_SECONDS
                for p in common}
     for process in ending.values():
         process['wakeups_per_second'] = wakeups.get(process['pid'], 0)
@@ -261,6 +273,8 @@ def median_report(rows):
 def self_test():
     calls = driver_steps('delegates', 2, Path('/tmp'))[0]['tool_calls']
     assert len(calls) == 2 and all(c['name'] == 'delegate_spawn' for c in calls)
+    assert len(driver_steps('delegates', 10, Path('/tmp'))[0]['tool_calls']) == 10
+    assert len(driver_steps('delegates', 20, Path('/tmp'))[0]['tool_calls']) == 10
     assert len(driver_steps('background', 5, Path('/tmp'))[0]['tool_calls']) == 5
     assert len(driver_steps('nested', 3, Path('/tmp'))[0]['tool_calls']) == 3
     assert procfs_snapshot('/definitely/not/a/fiber/home') == []
@@ -271,6 +285,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, help='musl release fiber binary (default: target/x86_64-unknown-linux-musl/release/fiber)')
     parser.add_argument('--output', type=Path, help='raw JSON results (default: results/process-tree-<commit>.json)')
+    parser.add_argument('--measured-commit', help='source commit used to build the binary (default: current HEAD)')
     parser.add_argument('--repetitions', type=int, default=REPETITIONS)
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
@@ -282,7 +297,7 @@ def main():
     binary = (args.binary or repo / 'target/x86_64-unknown-linux-musl/release/fiber').resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f'musl Fiber binary is missing or not executable: {binary}')
-    commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True,
+    commit = args.measured_commit or subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True,
                             capture_output=True, check=True).stdout.strip()
     scenarios = [('delegates', n) for n in (1, 5, 10, 20)]
     scenarios += [('nested', 3)]
