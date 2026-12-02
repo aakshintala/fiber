@@ -15,14 +15,52 @@ use std::io;
 use std::sync::Arc;
 
 use contract::clock::Clock;
-use contract::events::{CacheLifetime, Empty, Event, PreambleBuilt, PreambleReason, SentTool};
-use contract::{ActionId, SessionId};
+use contract::events::{
+    CacheLifetime, Empty, Event, PreambleBuilt, PreambleReason, SentTool, ToolInfo, ToolSource,
+    ToolState, UsageRecorded,
+};
+use contract::shapes::Tokens;
+use contract::{ActionId, GenerationId, SessionId};
 use doors::{Session, mint};
 use fakes::Client;
 use fakes::clock::FakeClock;
 use log::Log;
 use serde_json::Value;
 use support::*;
+
+fn tool() -> ToolInfo {
+    ToolInfo {
+        name: "read".into(),
+        source: ToolSource::Builtin,
+        state: ToolState::Full,
+        bytes: 12,
+        tokens: None,
+    }
+}
+
+/// A first own request of `input` uncached tokens and `written` written to
+/// the 5-minute cache, over 500 bytes.
+fn usage(generation: &str, input: u64, written: u64) -> Event {
+    Event::UsageRecorded(UsageRecorded {
+        generation_id: GenerationId(generation.into()),
+        model: "fake/m".into(),
+        tokens: Tokens {
+            input,
+            cache_read: 0,
+            cache_write: [("5m".to_owned(), written)].into_iter().collect(),
+            output: 3,
+        },
+        web_searches: None,
+        cost: None,
+        subscription: None,
+        extension: None,
+        origin_session_id: None,
+        reviewer: None,
+        warming: None,
+        input_bytes: 500,
+        input_media: None,
+    })
+}
 
 fn preamble(reason: PreambleReason) -> Event {
     Event::PreambleBuilt(PreambleBuilt {
@@ -46,7 +84,7 @@ fn preamble(reason: PreambleReason) -> Event {
     })
 }
 
-fn started() -> Event {
+fn assistant_started() -> Event {
     Event::AssistantMessageStarted(Empty {})
 }
 
@@ -72,7 +110,9 @@ fn tools_after_a_resume_use_the_replayed_rate_then_follow_new_events() {
     created
         .append(&preamble(PreambleReason::Start), None, None)
         .unwrap();
-    created.append(&started(), None, a1.clone()).unwrap();
+    created
+        .append(&assistant_started(), None, a1.clone())
+        .unwrap();
     created
         .append(&usage("g_1", 10, 90), None, a1.clone())
         .unwrap();
@@ -108,7 +148,9 @@ fn tools_after_a_resume_use_the_replayed_rate_then_follow_new_events() {
             assert!(reset.get("tokens").is_none(), "{reset}");
 
             let a2 = Some(ActionId("a_2".into()));
-            appended.append(&started(), None, a2.clone()).unwrap();
+            appended
+                .append(&assistant_started(), None, a2.clone())
+                .unwrap();
             appended
                 .append(&usage("g_2", 10, 240), None, a2.clone())
                 .unwrap();

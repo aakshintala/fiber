@@ -18,13 +18,13 @@ use std::thread;
 use std::time::Duration;
 
 use contract::ErrorCode;
+use contract::SessionId;
 use contract::clock::Clock;
 use contract::events::{
     Empty, Event, ExtensionsLoaded, FiberExited, LoadedExtension, Notice, SessionState,
-    SessionStatus, ToolInfo, ToolSource, ToolState, UsageRecorded,
+    SessionStatus, ToolInfo,
 };
 use contract::shapes::{Tokens, Usage};
-use contract::{GenerationId, SessionId};
 use doors::{Session, mint};
 use fakes::Client;
 use fakes::Deadline;
@@ -44,19 +44,6 @@ pub(crate) fn notice(message: &str) -> Event {
         message: message.to_owned(),
         extension: None,
     })
-}
-
-pub(crate) fn default_usage() -> Usage {
-    Usage {
-        tokens: Tokens {
-            input: 0,
-            cache_read: 0,
-            cache_write: std::collections::BTreeMap::new(),
-            output: 0,
-        },
-        cost: Some(0.0),
-        subscription_cost: 0.0,
-    }
 }
 
 pub(crate) fn status(name: &str) -> Event {
@@ -79,7 +66,16 @@ pub(crate) fn status(name: &str) -> Event {
         git: None,
         context: None,
         cache_expires: None,
-        spend: default_usage(),
+        spend: Usage {
+            tokens: Tokens {
+                input: 0,
+                cache_read: 0,
+                cache_write: std::collections::BTreeMap::new(),
+                output: 0,
+            },
+            cost: Some(0.0),
+            subscription_cost: 0.0,
+        },
         delegates: 0,
         jobs: 0,
         project: "-w".into(),
@@ -99,48 +95,23 @@ pub(crate) fn extensions() -> Event {
     })
 }
 
-/// A first own request of `input` uncached tokens and `written` written to
-/// the 5-minute cache, over 500 bytes.
-pub(crate) fn usage(generation: &str, input: u64, written: u64) -> Event {
-    Event::UsageRecorded(UsageRecorded {
-        generation_id: GenerationId(generation.into()),
-        model: "fake/m".into(),
-        tokens: Tokens {
-            input,
-            cache_read: 0,
-            cache_write: [("5m".to_owned(), written)].into_iter().collect(),
-            output: 3,
-        },
-        web_searches: None,
-        cost: None,
-        subscription: None,
-        extension: None,
-        origin_session_id: None,
-        reviewer: None,
-        warming: None,
-        input_bytes: 500,
-        input_media: None,
-    })
-}
-
 pub(crate) fn exited() -> FiberExited {
     FiberExited {
         exit_code: 0,
-        usage: default_usage(),
+        usage: Usage {
+            tokens: Tokens {
+                input: 0,
+                cache_read: 0,
+                cache_write: std::collections::BTreeMap::new(),
+                output: 0,
+            },
+            cost: Some(0.0),
+            subscription_cost: 0.0,
+        },
         final_message: None,
         error: None,
         suspended_on: None,
         questions: None,
-    }
-}
-
-pub(crate) fn tool() -> ToolInfo {
-    ToolInfo {
-        name: "read".into(),
-        source: ToolSource::Builtin,
-        state: ToolState::Full,
-        bytes: 12,
-        tokens: None,
     }
 }
 

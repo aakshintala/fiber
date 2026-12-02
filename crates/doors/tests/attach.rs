@@ -29,7 +29,7 @@ use contract::events::{
     Clients, Empty, Event, FiberExited, InputItem, TurnCompleted, TurnOutcome, TurnStarted,
 };
 use contract::inbox::{Ack, Delivery, Rejection};
-use contract::shapes::{ContentPart, Failure, Origin, Sender};
+use contract::shapes::{ContentPart, Failure, Origin, Sender, Tokens, Usage};
 use contract::{CommandId, ErrorCode, SCHEMA_VERSION, SessionId, TurnId};
 use doors::{Session, SessionError, attach, failure, mint};
 use fakes::Deadline;
@@ -230,7 +230,16 @@ fn attach_prints_only_its_turn_and_leaves_the_session_up() {
         .append(
             &Event::FiberExited(FiberExited {
                 exit_code: 0,
-                usage: default_usage(),
+                usage: Usage {
+                    tokens: Tokens {
+                        input: 0,
+                        cache_read: 0,
+                        cache_write: std::collections::BTreeMap::new(),
+                        output: 0,
+                    },
+                    cost: Some(0.0),
+                    subscription_cost: 0.0,
+                },
                 final_message: None,
                 error: None,
                 suspended_on: None,
@@ -447,7 +456,16 @@ fn the_session_ending_before_the_turn_completes_is_a_failure_not_a_hang() {
         log.append(
             &Event::FiberExited(FiberExited {
                 exit_code: 0,
-                usage: default_usage(),
+                usage: Usage {
+                    tokens: Tokens {
+                        input: 0,
+                        cache_read: 0,
+                        cache_write: std::collections::BTreeMap::new(),
+                        output: 0,
+                    },
+                    cost: Some(0.0),
+                    subscription_cost: 0.0,
+                },
                 final_message: None,
                 error: None,
                 suspended_on: None,

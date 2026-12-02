@@ -28,14 +28,14 @@ use contract::emit::Emit;
 use contract::events::{
     CacheLifetime, CommandInfo, CommandResult, Empty, Event, InputItem, NamedBy, PreambleBuilt,
     PreambleReason, QueuedMessage, SentTool, SessionNamed, SkillInfo, SkillSource, SteeringQueue,
-    TurnStarted, UsageRecorded,
+    ToolInfo, ToolSource, ToolState, TurnStarted, UsageRecorded,
 };
 use contract::extension::Drive;
 use contract::inbox::{Ack, Answer, Delivery, Message, Rejection};
 use contract::jobs::{Foreground, Jobs, Opening, Stop};
 use contract::provider::ToolDefinition;
 use contract::shapes::{
-    ContentPart, DeclaredEffects, Effect, Failure, Origin, Process, Sender, Tokens,
+    ContentPart, DeclaredEffects, Effect, Failure, Origin, Process, Sender, Tokens, Usage,
 };
 use contract::tool::{
     Bound, Cancel, Effects, EffectsError, Output, SpillFile, Spilled, Tool, Unsaved,
@@ -863,6 +863,16 @@ fn tools_and_history_answer_while_the_inbox_is_unread() {
     });
 }
 
+fn tool() -> ToolInfo {
+    ToolInfo {
+        name: "read".into(),
+        source: ToolSource::Builtin,
+        state: ToolState::Full,
+        bytes: 12,
+        tokens: None,
+    }
+}
+
 #[test]
 fn tools_give_tokens_from_the_first_request_after_each_preamble() {
     fn definition() -> Map<String, Value> {
@@ -891,7 +901,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         })
     }
 
-    fn usage(
+    fn socket_usage(
         generation: &str,
         input: u64,
         cache_write: Vec<(&str, u64)>,
@@ -924,7 +934,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         })
     }
 
-    fn started() -> Event {
+    fn socket_started() -> Event {
         Event::AssistantMessageStarted(Empty {})
     }
 
@@ -954,11 +964,14 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         assert!(tools_of(&t1)[0].get("tokens").is_none(), "{t1}");
 
         let a1 = Some(ActionId("a_1".into()));
-        opened.log.append(&started(), None, a1.clone()).unwrap();
+        opened
+            .log
+            .append(&socket_started(), None, a1.clone())
+            .unwrap();
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
+                &socket_usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
                 None,
                 None,
             )
@@ -966,7 +979,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 1000)], 500, None, Some("x"), None),
+                &socket_usage("g_x", 10, vec![("5m", 1000)], 500, None, Some("x"), None),
                 None,
                 a1.clone(),
             )
@@ -974,7 +987,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage(
+                &socket_usage(
                     "g_x",
                     10,
                     vec![("5m", 1000)],
@@ -990,7 +1003,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
+                &socket_usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
                 None,
                 Some(ActionId("a_9".into())),
             )
@@ -998,7 +1011,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 5000)], 500, Some(true), None, None),
+                &socket_usage("g_x", 10, vec![("5m", 5000)], 500, Some(true), None, None),
                 None,
                 a1.clone(),
             )
@@ -1011,7 +1024,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_1", 10, vec![("5m", 90)], 500, None, None, None),
+                &socket_usage("g_1", 10, vec![("5m", 90)], 500, None, None, None),
                 None,
                 a1.clone(),
             )
@@ -1030,7 +1043,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_1", 10, vec![("5m", 555)], 500, None, None, None),
+                &socket_usage("g_1", 10, vec![("5m", 555)], 500, None, None, None),
                 None,
                 a1.clone(),
             )
@@ -1056,7 +1069,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_1", 10, vec![("5m", 1000)], 500, None, None, None),
+                &socket_usage("g_1", 10, vec![("5m", 1000)], 500, None, None, None),
                 None,
                 a1.clone(),
             )
@@ -1068,12 +1081,12 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
 
         opened
             .log
-            .append(&started(), None, Some(ActionId("a_2".into())))
+            .append(&socket_started(), None, Some(ActionId("a_2".into())))
             .unwrap();
         opened
             .log
             .append(
-                &usage("g_2", 0, Vec::new(), 500, None, None, None),
+                &socket_usage("g_2", 0, Vec::new(), 500, None, None, None),
                 None,
                 Some(ActionId("a_2".into())),
             )
