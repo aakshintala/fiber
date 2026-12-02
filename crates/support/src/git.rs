@@ -17,7 +17,8 @@ pub fn read_gitdir_pointer(dir: &Path) -> Option<PathBuf> {
     if meta.is_dir() {
         return git.canonicalize().ok().filter(|path| path.is_dir());
     }
-    // removed: read_bounded opens with NOFOLLOW and returns None for non-regular files.
+    // removed: read_bounded opens with NOFOLLOW and returns None for non-regular files,
+    // so separate symlink and file-type checks here are redundant too.
     let target = parse_pointer(&read_pointer(&git)?, "gitdir: ")?;
     let gitdir = dir.join(target).canonicalize().ok()?;
     if !gitdir.is_dir() || !under_dot_git(&gitdir) {
@@ -25,10 +26,7 @@ pub fn read_gitdir_pointer(dir: &Path) -> Option<PathBuf> {
     }
     let commondir = gitdir.join("commondir");
     match std::fs::symlink_metadata(&commondir) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.is_file() {
-                return None;
-            }
+        Ok(_) => {
             let target = parse_pointer(&read_pointer(&commondir)?, "")?;
             let common = gitdir.join(target).canonicalize().ok()?;
             (common.is_dir() && under_dot_git(&common)).then_some(common)
