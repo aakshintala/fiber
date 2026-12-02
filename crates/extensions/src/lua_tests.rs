@@ -374,13 +374,11 @@ fn abandoned_notices(shared: &Shared) -> Vec<&contract::events::Notice> {
         .router
         .emitted_events()
         .iter()
-        .filter_map(|event| match event {
-            contract::events::Event::Notice(notice)
-                if notice.code == contract::ErrorCode::ExtensionAbandoned =>
-            {
-                Some(notice)
-            }
-            _ => None,
+        .filter_map(|event| {
+            let contract::events::Event::Notice(notice) = event else {
+                return None;
+            };
+            (notice.code == contract::ErrorCode::ExtensionAbandoned).then_some(notice)
         })
         .collect()
 }
@@ -636,13 +634,11 @@ fn a_call_queued_behind_a_stuck_collect_abandons_and_emits_one_notice() {
     let events = emitter.events();
     let notices: Vec<_> = events
         .iter()
-        .filter_map(|event| match event {
-            contract::events::Event::Notice(notice)
-                if notice.code == contract::ErrorCode::ExtensionAbandoned =>
-            {
-                Some(notice)
-            }
-            _ => None,
+        .filter_map(|event| {
+            let contract::events::Event::Notice(notice) = event else {
+                return None;
+            };
+            (notice.code == contract::ErrorCode::ExtensionAbandoned).then_some(notice)
         })
         .collect();
     assert_eq!(notices.len(), 1);
