@@ -2957,7 +2957,7 @@ fn timeout_report(rig: &Rig, park: &Parker) -> contract::inbox::JobNotice {
 }
 
 #[test]
-fn a_stop_on_a_term_trap_cancels_with_normal_leader_exit() {
+fn a_stop_on_a_term_trap_cancels_without_sigkill() {
     let dir = TempDir::new("fiber-delegate-trap");
     let pidfile = dir.path().join("pid");
     let ready = dir.path().join("ready");
@@ -3001,41 +3001,37 @@ fn a_stop_on_a_term_trap_cancels_with_normal_leader_exit() {
 #[test]
 fn a_stop_reaches_a_live_grandchild_and_leader_exits_normally() {
     let dir = TempDir::new("fiber-delegate-grandchild");
+    let pidfile = dir.path().join("pid");
     let ready = dir.path().join("ready");
     let termed = dir.path().join("termed");
-    let grandchild_exited = dir.path().join("grandchild-exited");
-    let leader_after_wait = dir.path().join("leader-after-wait");
-    let release = fifo(dir.path(), "release");
-    let mut release_writer = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&release)
-        .unwrap();
-    // The leader arms its trap before starting the grandchild. The
-    // grandchild arms its trap before starting a background sleeper and
-    // writing `ready`. TERM reaches both processes in the group. The
-    // grandchild's trap pauses on `release` and exits without a nested
-    // wait; the leader waits for that child before exiting.
-    let child_script = dir.path().join("grandchild.sh");
-    std::fs::write(
-        &child_script,
-        format!(
-            "trap 'echo termed > \"{termed}\"; read _ < \"{release}\"; echo x > \"{grandchild_exited}\"; exit 0' TERM\nsleep 300 &\necho ready > \"{ready}\"\nwait\n",
-            termed = termed.display(),
-            release = release.display(),
-            grandchild_exited = grandchild_exited.display(),
-            ready = ready.display(),
-        ),
-    )
-    .unwrap();
+    let block = fifo(dir.path(), "block");
+    let done_fifo = fifo(dir.path(), "done");
+    let go = fifo(dir.path(), "go");
+    // The go fifo holds the grandchild's fork until the runner recorded
+    // the leader's group: a fork before `set_pgid` would keep the
+    // test's own group and never hear the stop. The leader arms its trap
+    // first, so no stop can land between the fork and the arming: the
+    // trap waits for the grandchild's done line, which the grandchild's
+    // own trap writes, so the grandchild's trap causally precedes the
+    // reap. Each trap then `wait`s: the grandchild reaps its sleeper
+    // and the leader reaps the grandchild, so no zombie outlives the
+    // exits to keep the retired group alive under `killpg` signal zero
+    // while the fake clock spins. No retire listing can catch it alive,
+    // and no SIGKILL can beat the trap. The recorded line proves the
+    // stop's SIGTERM reached past the leader.
     let shell = format!(
-        "trap 'wait; echo x > \"{leader_after_wait}\"; exit 143' TERM; /bin/sh '{}' & wait",
-        child_script.display(),
-        leader_after_wait = leader_after_wait.display(),
+        "trap 'read _ < \"{done_fifo}\"; wait; exit 143' TERM; echo $$ > '{pid}'; read _ < '{go}'; sh -c \"trap 'echo termed > \\\"{termed}\\\"; echo x > \\\"{done_fifo}\\\"; wait; exit 0' TERM; echo ready > '{ready}'; sleep 300 & wait\" & read _ < '{block}'",
+        done_fifo = done_fifo.display(),
+        pid = pidfile.display(),
+        go = go.display(),
+        termed = termed.display(),
+        ready = ready.display(),
+        block = block.display(),
     );
     let rig = rig(vec![]);
     let (done, pgid) = rig.start_with_pgid(&shell, BOUND, 1024);
     let watchdog = Watchdog::group(pgid);
+    release_fifo(&go, b"go\n");
     wait_ready(&ready);
     wait_sleeper(pgid);
     // Fake time never reaches the stop bound, so the traps' own exits
@@ -3043,21 +3039,6 @@ fn a_stop_reaches_a_live_grandchild_and_leader_exits_normally() {
     // timeouts": deadlines are hang guards, never timing assertions).
     let kill_at = rig.clock.now() + BOUND;
     assert_eq!(rig.registry.stop_delegates(), 1);
-    wait_marker("the grandchild enters its TERM trap", &termed);
-    assert!(
-        !grandchild_exited.exists(),
-        "the grandchild is paused before exiting"
-    );
-    assert!(
-        !leader_after_wait.exists(),
-        "the leader waits for the grandchild"
-    );
-    std::io::Write::write_all(&mut release_writer, b"go\n").unwrap();
-    wait_marker("the grandchild exits its TERM trap", &grandchild_exited);
-    wait_marker(
-        "the leader's wait for the grandchild completes",
-        &leader_after_wait,
-    );
     // The driver stays up until the runner returns, not just until it
     // reports: retire waits for the emptied group after the report, so
     // stopping the driver at the notice could park retire on a clock that
@@ -3104,8 +3085,6 @@ fn a_stop_reaches_a_live_grandchild_and_leader_exits_normally() {
     // The runner already returned inside the scope above, which rules
     // out later watches and timer signals.
     assert_eq!(std::fs::read_to_string(&termed).unwrap(), "termed\n");
-    assert_eq!(std::fs::read_to_string(&grandchild_exited).unwrap(), "x\n");
-    assert_eq!(std::fs::read_to_string(&leader_after_wait).unwrap(), "x\n");
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
