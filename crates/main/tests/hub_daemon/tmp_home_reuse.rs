@@ -79,6 +79,45 @@ fn a_hub_does_not_recreate_its_removed_home() {
 }
 
 #[test]
+fn setup_drop_surfaces_a_normal_hub_kill_panic() {
+    use std::os::unix::process::CommandExt;
+
+    let setup = Setup::new();
+    let hub = Arc::new(Mutex::new(None::<HubProc>));
+    let (client, _) = connect_hub(&setup, &hub);
+    drop(client);
+    hub.lock()
+        .unwrap()
+        .take()
+        .expect("the hub started")
+        .kill_and_wait();
+
+    let mut command = std::process::Command::new("/bin/sh");
+    command.arg("-c").arg("exit 0").process_group(0);
+    let child = command.spawn().unwrap();
+    let group = child.id();
+    let child = fakes::within("the fixture hub child to exit", setup.deadline, move || {
+        let mut child = child;
+        child.wait().unwrap();
+        child
+    });
+    // The child is already reaped; group 1 makes kill_and_wait panic before
+    // any signal, so this safely proves normal Setup drop surfaces failures.
+    *hub.lock().unwrap() = Some(HubProc {
+        child,
+        watchdog: fakes::Watchdog::group(group),
+        group: 1,
+        deadline: setup.deadline,
+    });
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(setup)));
+    assert!(
+        result.is_err(),
+        "normal Setup drop must not swallow a hub kill panic"
+    );
+}
+
+#[test]
 fn setup_drop_reaps_a_live_hub_during_test_unwind() {
     let mut group = None;
     let mut root = None;
