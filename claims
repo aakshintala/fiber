@@ -621,3 +621,6 @@ crates/tui/src/view/snapshots/tui__view__item__tests__job_view_80_running.snap	f
 docs/tui.md:688-710	fiber-5191	plan	2026-12-02T14:35:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
 docs/tui.md:731-734	fiber-5191	plan	2026-12-02T14:35:34Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
 crates/main/src/keeper_tests.rs	fiber-5281	grant	2026-12-02T14:54:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+.cargo/config.toml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
+.github/workflows/ci.yml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
+.github/workflows/release.yml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
