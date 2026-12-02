@@ -809,7 +809,6 @@ crates/loop/src/status.rs	fiber-3705	plan	2026-12-01T23:51:13Z	Amoghs-MacBook-Pr
 crates/loop/src/status_tests.rs	fiber-3705	plan	2026-12-01T23:51:13Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/screen_looks/link_look.rs	fiber-5186	plan	2026-12-02T00:22:56Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
 crates/main/tests/screens/pty_sync_output.rs	fiber-5186	plan	2026-12-02T00:28:46Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
-crates/main/tests/hub_daemon/keeper.rs	fiber-4351	plan	2026-12-02T01:18:58Z	roundhouse-7010-plus-1:/home/aakshintala	
 crates/extensions/src/lua/hub.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 crates/extensions/src/lua/router.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 crates/extensions/src/lua_tests.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
@@ -917,3 +916,8 @@ crates/main/tests/support/mod.rs:391-391	fiber-5156	plan	2026-12-02T04:03:28Z	ro
 crates/main/tests/support/mod.rs:393-393	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/main/tests/support/mod.rs:395-419	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/extensions/src/lua/schedule_tests.rs	fiber-4672	plan	2026-12-02T04:04:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
+crates/main/tests/hub_daemon/keeper.rs:543-543	fiber-4351	plan	2026-12-02T04:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T04:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T04:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:1386-1387	fiber-4351	plan	2026-12-02T04:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:2344-2345	fiber-4351	plan	2026-12-02T04:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
