@@ -154,6 +154,11 @@ mod tests {
             },
         );
         assert_ne!(output.status.code(), Some(0), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("HOME must be an absolute path, so the source home cannot be found."),
+            "{output:?}"
+        );
     }
 
     /// The child's success marker: set, the test runs the entry and exits
