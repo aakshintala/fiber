@@ -192,11 +192,20 @@ fn reach_locked(
             // the new process's own sentence, unless it is `io_failed`
             // or names the new session, when it gets a fixed sentence.
             let code = failure.as_ref().map(|failure| failure.code.clone());
+            let line = if failure.is_none() {
+                start::failure_log_line("start", next, start::Cause::Ack, None)
+            } else {
+                start::child_cause_log_line(
+                    "could not start",
+                    &next.0,
+                    code.as_ref().unwrap_or(&ErrorCode::IoFailed),
+                )
+            };
             hub.diag.line(
                 Severity::Warn,
                 Some(next),
                 &start::code_name(code.as_ref().unwrap_or(&ErrorCode::IoFailed)),
-                &format!("Session {} could not start.", next.0),
+                &line,
             );
             Err(match failure {
                 Some(failure) if failure.code == ErrorCode::IoFailed => {
@@ -226,15 +235,34 @@ fn reach_locked(
             started.kill();
             Err(crate::connection::stopping())
         }
-        Bind::TimedOut | Bind::Failed(_) => {
-            // The child outlives the wait on both arms, as on `Stopping`:
-            // it must never bind after the stop's scans.
+        Bind::TimedOut {
+            child_alive,
+            elapsed_ms,
+        } => {
             started.kill();
             hub.diag.line(
                 Severity::Warn,
                 Some(next),
                 "io_failed",
-                &format!("Session {} could not start.", next.0),
+                &start::failure_log_line(
+                    "start",
+                    next,
+                    start::Cause::TimedOut,
+                    Some((child_alive, elapsed_ms)),
+                ),
+            );
+            Err(crate::connection::Refused {
+                code: ErrorCode::IoFailed,
+                message: "The new session could not start.".to_owned(),
+            })
+        }
+        Bind::Failed(_) => {
+            started.kill();
+            hub.diag.line(
+                Severity::Warn,
+                Some(next),
+                "io_failed",
+                &start::failure_log_line("start", next, start::Cause::BindFailed, None),
             );
             Err(crate::connection::Refused {
                 code: ErrorCode::IoFailed,

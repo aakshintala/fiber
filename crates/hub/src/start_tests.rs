@@ -330,6 +330,23 @@ fn a_session_that_exits_first_rejects_with_its_fiber_exited() {
     };
     assert_eq!(refused.code, ErrorCode::NoModel);
     assert_eq!(refused.message, "No model is configured.");
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=child_no_model."), "{log}");
+}
+
+#[test]
+fn a_start_that_exits_without_a_report_logs_ack_cause() {
+    const DETAIL: &str = "private starter detail";
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let outcome = started(hub, temp.workspace(), None, false, None);
+    let Outcome::Rejected(refused) = outcome else {
+        panic!("the start without an exit report is rejected");
+    };
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(DETAIL), "no starter detail in the log: {log}");
 }
 
 /// A start that times out kills its starter: the stop arriving just
@@ -355,6 +372,11 @@ fn a_start_that_times_out_kills_its_starter() {
         panic!("the start that binds nothing is rejected");
     };
     assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(
+        log.contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{log}"
+    );
     hub.request_stop();
     // Exactly the timed-out session dies; a live child would bind its
     // socket after the scans below, escaping the stop.
@@ -457,7 +479,7 @@ fn a_starter_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("could not start: cause=spawn."));
     assert!(!log.contains(SECRET), "no starter text in the log");
 }
 
@@ -489,11 +511,12 @@ fn an_unexpected_connect_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("cause=bind_failed."));
     assert!(!log.contains(SECRET), "no path or model text in the log");
+    let detail = refused.message.split_once(": ").unwrap().1;
     assert!(
-        !log.contains("could not start:"),
-        "no connect detail in the log"
+        !log.contains(detail),
+        "no OS connect detail in the log: {detail}"
     );
 }
 
