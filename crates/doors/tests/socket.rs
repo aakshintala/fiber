@@ -35,7 +35,7 @@ use contract::inbox::{Ack, Answer, Delivery, Message, Rejection};
 use contract::jobs::{Foreground, Jobs, Opening, Stop};
 use contract::provider::ToolDefinition;
 use contract::shapes::{
-    ContentPart, DeclaredEffects, Effect, Failure, Origin, Process, Sender, Tokens, Usage,
+    ContentPart, DeclaredEffects, Effect, Failure, Origin, Process, Sender, Tokens,
 };
 use contract::tool::{
     Bound, Cancel, Effects, EffectsError, Output, SpillFile, Spilled, Tool, Unsaved,
