@@ -540,13 +540,14 @@ i=0
 while [ $i -lt 24 ]; do emit $i; i=$((i + 1)); done
 echo $$ > "{first}"
 cat "{gate}"
-while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); echo $i > "{receipt}"; done
+while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); printf '%s\n' "$i" > "{receipt_tmp}"; mv -f "{receipt_tmp}" "{receipt}"; done
 echo $i > "{final_count}"
 "#,
                 first = ready.path().display(),
                 gate = gate.display(),
                 stop = stop.display(),
                 receipt = receipt.display(),
+                receipt_tmp = format!("{}.tmp", receipt.display()),
                 final_count = final_count.display(),
             ),
         )
@@ -2342,6 +2343,14 @@ fn keeper_handover_flood_exact_output_and_rss() {
         "the verdict restores the held job"
     );
     let serving_receipt = fixture.receipt.clone();
+    fakes::wait_until(
+        "the producer to publish a receipt before the first frame",
+        setup.deadline.start_wait(),
+        {
+            let serving_receipt = serving_receipt.clone();
+            move || published(&serving_receipt).is_some()
+        },
+    );
     let at_signal = published(&serving_receipt).expect("the receipt at the first frame");
     fakes::wait_until(
         "further whole-chunk progress past the first frame",
