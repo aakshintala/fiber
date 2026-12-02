@@ -416,7 +416,7 @@ impl App {
         let Some(call) = self.find_call(id) else {
             return Effect::None;
         };
-        let width = self.column_width();
+        let width = self.call_view_width();
         let mut view = CallView::open(call, session, width);
         if !self.connected() {
             view.notice = Some("The call's output could not load: not connected.".to_owned());
@@ -436,7 +436,13 @@ impl App {
             .flat_map(|turns| turns.iter())
             .flat_map(|turn| turn.groups())
             .flat_map(|group| group.calls());
-        opened::snapshot(calls, id, self.column_width())
+        opened::snapshot(calls, id, self.call_view_width())
+    }
+
+    /// The width available to a swapped view's body, after its shared
+    /// two-column inset on either side.
+    fn call_view_width(&self) -> u16 {
+        crate::text::to_u16(crate::swapped::body_width(usize::from(self.column_width())))
     }
 
     /// Refreshes the open view when its call completes: a view opened
@@ -449,7 +455,7 @@ impl App {
         done: &ToolCallCompleted,
     ) -> Vec<String> {
         let id = crate::turn::target_id(action);
-        let width = self.column_width();
+        let width = self.call_view_width();
         let Some(view) = self.call_view_mut() else {
             return Vec::new();
         };
@@ -466,7 +472,7 @@ impl App {
     /// new rows. Compares the view's own width, not the screen's wrap
     /// result, which a frozen conversation reports unchanged.
     pub(in crate::app) fn rewrap_call_view(&mut self) {
-        let width = self.column_width();
+        let width = self.call_view_width();
         let Some(view) = self.call_view_mut() else {
             return;
         };

@@ -396,7 +396,7 @@ pub(crate) fn frame(
         };
         let span = trigger.unwrap_or(sized.window);
         // The bar leaves the indent's two columns.
-        let cells = usize::from(width).saturating_sub(2);
+        let cells = crate::swapped::body_width(usize::from(width)).saturating_sub(2);
         let runs = if sized.window == 0 {
             Vec::new()
         } else {

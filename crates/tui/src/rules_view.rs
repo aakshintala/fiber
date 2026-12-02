@@ -239,7 +239,9 @@ impl Rules {
                 .items
                 .iter()
                 .enumerate()
-                .map(|(at, item)| self.line(*item, at, width, wall_ms))
+                .map(|(at, item)| {
+                    self.line(*item, at, crate::swapped::body_width(width), wall_ms)
+                })
                 .collect(),
             list,
             gutter_mark: ratatui::style::Style::default(),

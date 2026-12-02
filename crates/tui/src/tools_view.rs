@@ -11,7 +11,7 @@ use crate::format::tokens;
 use crate::keys::{Edit, Key};
 use crate::scope_switches::ScopeSwitches;
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, about, rows_height};
+use crate::swapped::{Frame, Ink, List, Spot, about, rows_height};
 use crate::text;
 
 /// A switch at its widest, as the name's room counts it.
@@ -368,6 +368,7 @@ impl Tools {
     /// The frame to draw at `width` columns. `cost` is what a reload's
     /// cache rebuild costs, as the footer says it, when known.
     pub(crate) fn frame(&self, width: usize, cost: Option<&str>) -> Frame {
+        let width = crate::swapped::body_width(width);
         let rows = self
             .rows
             .iter()
@@ -435,7 +436,7 @@ impl Tools {
             String::new()
         };
         let rest = format!(" · {}{size}", row.state);
-        let room = width.saturating_sub(GUTTER + text::width(&rest) + text::width(&widest));
+        let room = width.saturating_sub(crate::swapped::GUTTER + text::width(&rest) + text::width(&widest));
         let head = format!("{}{rest}", text::cut(&row.name, room, "…"));
         let Some(group) = &row.group else {
             return vec![(head, None, Ink::Plain)];

@@ -1,16 +1,20 @@
 ---
 source: crates/tui/src/status_view_tests.rs
+assertion_line: 209
 expression: screen
 ---
  Status  /status                                                     Esc returns
-session      s_aaaaaaaaaaaaaaaa · fix the parser
-workspace    /w/fiber · branch main
-model        anthropic/opus · thinking high
-credential   work
-permissions  auto
-hub          this machine
-version      0.4.0
-context      268k of 1M tokens
-spend        $1.35 billed · $0.50 subscription
-turns        3 turns · 12 calls
-clients      2
+
+  Session
+  id          s_aaaaaaaaaaaaaaaa
+  name        fix the parser
+  workspace   /w/fiber · main
+  activity    3 turns · 12 calls
+
+  Model
+  model       anthropic/opus · thinking high
+  credential  work
+  context     ▆▆▆▆▆▆▆▆▆▆  268k of 1M tokens · 26%
+  spend       $0.50 on subscription · $1.35 billed
+
+  Fiber

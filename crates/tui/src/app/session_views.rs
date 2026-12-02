@@ -532,18 +532,6 @@ impl App {
             }
             return Effect::None;
         }
-        if let Spot::Row(at) = spot
-            && let Some(
-                Open::Usage(list)
-                | Open::Quota(list)
-                | Open::Context(list)
-                | Open::Status(list)
-                | Open::ReleaseNotes(list)
-                | Open::Hooks(list),
-            ) = self.session_views.open.as_mut()
-        {
-            list.select(at, rows, height);
-        }
         Effect::None
     }
 

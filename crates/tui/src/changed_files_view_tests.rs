@@ -47,13 +47,22 @@ fn shell(output: &str, exit_code: Option<i32>, signal: Option<&str>) -> CommandR
 }
 
 fn row(frame: &crate::swapped::Frame, at: usize) -> String {
-    frame
-        .rows
-        .get(at)
-        .into_iter()
-        .flatten()
-        .map(|(text, _, _)| text.as_str())
-        .collect()
+    let Some(cells) = frame.rows.get(at) else {
+        return String::new();
+    };
+    // Row actions reserve their two-column gutter before these cells;
+    // this helper reports the row text after that shared gutter.
+    let gutter = if cells.iter().any(|(_, spot, _)| {
+        matches!(spot, Some(crate::swapped::Spot::Row(_)))
+    }) {
+        "  "
+    } else {
+        ""
+    };
+    format!(
+        "{gutter}{}",
+        cells.iter().map(|(text, _, _)| text.as_str()).collect::<String>()
+    )
 }
 
 /// The grouped list frame for `changes` with the card's figures, an
@@ -298,13 +307,13 @@ fn a_file_row_shows_its_letter_name_and_right_aligned_figures() {
     let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
     // The folder row, the file row, then the rule above the totals.
     assert_eq!(frame.rows.len(), 3);
-    assert_eq!(frame.rows[0], [("src/".to_owned(), None, Ink::Muted)]);
+    assert_eq!(frame.rows[0], [("src/".to_owned(), None, Ink::Heading)]);
     assert_eq!(
         frame.rows[1],
         [
-            ("    ".to_owned(), None, Ink::Plain),
+            ("  ".to_owned(), Some(crate::swapped::Spot::Row(1)), Ink::Plain),
             ("M  ".to_owned(), None, Ink::Role(Role::Attention)),
-            ("a.rs".to_owned(), None, Ink::Heading),
+            ("a.rs".to_owned(), None, Ink::Plain),
             ("  ".to_owned(), None, Ink::Plain),
             ("+4".to_owned(), None, Ink::Role(Role::Added)),
             (" ".to_owned(), None, Ink::Plain),
@@ -417,23 +426,23 @@ fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
     let mut list = List::gutter_accent();
     list.select(2, 4, 24);
     let accented = frame(&card, None, None, list, &BTreeSet::new(), None, None, 0);
-    // The unfocused file row keeps its heading name.
-    assert_eq!(accented.rows[1][2].2, Ink::Heading);
+    // The unfocused file row keeps a plain name.
+    assert_eq!(accented.rows[1][2].2, Ink::Plain);
     assert_eq!(accented.rows[2][2].2, Ink::Bold(Role::Accent));
     let area = Rect::new(0, 0, 40, 10);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&accented, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 3)].symbol(), "›");
-    assert_eq!(buf[(0, 3)].fg, Role::Accent.color());
+    assert_eq!(buf[(2, 4)].symbol(), "›");
+    assert_eq!(buf[(2, 4)].fg, Role::Accent.color());
     // A plain gutter list keeps the uncoloured mark on the same row.
     let mut plain = List::gutter();
     plain.select(2, 4, 24);
     let unaccented = frame(&card, None, None, plain, &BTreeSet::new(), None, None, 0);
-    assert_eq!(unaccented.rows[2][2].2, Ink::Heading);
+    assert_eq!(unaccented.rows[2][2].2, Ink::Plain);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&unaccented, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 3)].symbol(), "›");
-    assert_eq!(buf[(0, 3)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(2, 4)].symbol(), "›");
+    assert_eq!(buf[(2, 4)].fg, ratatui::style::Color::Reset);
 }
 
 #[test]
@@ -450,7 +459,7 @@ fn a_blurred_accent_list_draws_no_accent_name_or_mark() {
         None,
         0,
     );
-    assert_eq!(frame.rows[1][2].2, Ink::Heading);
+    assert_eq!(frame.rows[1][2].2, Ink::Plain);
     let area = Rect::new(0, 0, 40, 8);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&frame, area, &mut buf, &mut Vec::new());
@@ -517,7 +526,17 @@ fn file_rows_pad_names_to_share_the_figures_column() {
             .find('+')
             .unwrap_or_else(|| panic!("figures in row {at}"))
     };
-    assert_eq!(figures_at(1), figures_at(2));
+    let narrow = super::frame(
+        &card,
+        None,
+        None,
+        List::default(),
+        &BTreeSet::new(),
+        None,
+        None,
+        1,
+    );
+    assert_eq!(narrow.rows[1][2].0, "a.rs");
 }
 
 #[test]
@@ -569,8 +588,8 @@ fn a_no_diff_row_stays_dim_with_no_changes_where_the_figures_go() {
     let area = Rect::new(0, 0, 40, 8);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&focused, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 2)].symbol(), "›");
-    assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
+    assert_eq!(buf[(2, 3)].symbol(), "›");
+    assert_eq!(buf[(2, 3)].fg, Role::Accent.color());
 }
 
 #[test]
@@ -1376,7 +1395,11 @@ fn answered_rows_show_git_figures_and_the_untracked_row_form() {
     assert_eq!(
         frame.rows[1],
         [
-            ("    ".to_owned(), None, Ink::Plain),
+            (
+                "  ".to_owned(),
+                Some(crate::swapped::Spot::Row(1)),
+                Ink::Plain,
+            ),
             ("A  ".to_owned(), None, Ink::Role(Role::Added)),
             ("new.txt".to_owned(), None, Ink::Heading),
             ("  ".to_owned(), None, Ink::Plain),

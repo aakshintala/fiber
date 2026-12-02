@@ -513,8 +513,9 @@ impl KeysScreen {
                     .get(line)
                     .map(|(text, _)| text.clone())
                     .unwrap_or_else(|| " ".repeat(description.max(1)));
+                let line_at = rows.len();
                 rows.push(vec![
-                    (key, None, Ink::Plain),
+                    (key, Some(Spot::Row(line_at)), Ink::Plain),
                     (format!(" {id} "), None, Ink::Muted),
                     (description, None, Ink::Plain),
                 ]);
@@ -579,7 +580,11 @@ pub(crate) fn columns(keys: &Keyset, width: usize) -> (usize, usize, usize) {
         wide.1 = wide.1.max(crate::format::width(binding.id));
         wide.2 = wide.2.max(crate::format::width(binding.description));
     }
-    let room = width.saturating_sub(GUTTER).saturating_sub(2);
+    // `width` is the full screen width. The shared view frame keeps two
+    // columns on each side before this gutter and the two separators.
+    let room = crate::swapped::body_width(width)
+        .saturating_sub(GUTTER)
+        .saturating_sub(2);
     if wide.0 + wide.1 + wide.2 <= room {
         return wide;
     }

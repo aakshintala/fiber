@@ -60,25 +60,27 @@ fn every_row_names_what_the_terminal_holds() {
     assert_eq!(
         lines(&facts),
         [
-            "session      s_aaaaaaaaaaaaaaaa · fix the parser",
-            "workspace    /w/fiber · branch main",
-            "model        anthropic/opus · thinking high",
-            "credential   work",
-            "permissions  auto",
-            "hub          this machine",
-            "version      0.4.0",
-            "context      268k of 1M tokens",
-            "spend        $1.35 billed · $0.50 subscription",
-            "turns        3 turns · 12 calls",
-            "clients      2",
+            "Session",
+            "id          s_aaaaaaaaaaaaaaaa",
+            "name        fix the parser",
+            "workspace   /w/fiber · branch main",
+            "activity    3 turns · 12 calls",
+            "Model",
+            "model       anthropic/opus · thinking high",
+            "credential  work",
+            "context     ▆▆▆▆▆▆▆▆▆▆  268k of 1M tokens · 26%",
+            "spend       $1.35 billed · $0.50 subscription",
+            "Fiber",
+            "permissions auto",
+            "hub         this machine · 2 terminals attached",
+            "version     0.4.0",
         ]
     );
     let built = frame(&facts, List::default());
     assert_eq!(built.title, "Status");
     assert_eq!(built.command, "/status");
-    // The name dim, the value plain.
-    assert_eq!(built.rows[0][0].2, Ink::Muted);
-    assert_eq!(built.rows[0][1].2, Ink::Plain);
+    assert_eq!(built.rows[1][0].2, Ink::Muted);
+    assert_eq!(built.rows[1][1].2, Ink::Role(crate::theme::Role::Info));
 }
 
 #[test]
@@ -93,21 +95,21 @@ fn values_not_received_yet_say_so_dim() {
     let built = frame(&facts, List::default());
     let rows = lines(&facts);
     for (at, name) in [
-        (0, "session"),
-        (1, "workspace"),
-        (2, "model"),
-        (3, "credential"),
-        (6, "version"),
-        (7, "context"),
-        (8, "spend"),
-        (9, "turns"),
-        (10, "clients"),
+        (1, "id"),
+        (2, "name"),
+        (3, "workspace"),
+        (4, "activity"),
+        (6, "model"),
+        (7, "credential"),
+        (8, "context"),
+        (9, "spend"),
+        (13, "version"),
     ] {
-        assert_eq!(rows[at], format!("{name:<13}not known yet"), "{name}");
+        assert_eq!(rows[at], format!("{name:<12}not known yet"), "{name}");
         assert_eq!(built.rows[at][1].2, Ink::Muted, "{name}");
     }
-    assert_eq!(rows[4], "permissions  auto");
-    assert_eq!(rows[5], "hub          work-box");
+    assert_eq!(rows[11], "permissions auto");
+    assert_eq!(rows[12], "hub         work-box");
 }
 
 #[test]
@@ -124,10 +126,13 @@ fn the_rows_follow_what_the_status_says() {
         version: Some("0.4.0"),
     };
     let rows = lines(&facts);
-    assert_eq!(rows[1], "workspace    /w/fiber · detached");
-    assert_eq!(rows[3], "credential   none");
-    assert_eq!(rows[8], "spend        unknown billed · $0.50 subscription");
-    assert_eq!(rows[9], "turns        1 call");
+    assert_eq!(rows[3], "workspace   /w/fiber · detached");
+    assert_eq!(rows[7], "credential  none");
+    assert_eq!(
+        rows[9],
+        "spend       not known yet billed · $0.50 subscription"
+    );
+    assert_eq!(rows[4], "activity    1 call");
     // Outside a git repository, and one turn.
     let plain = status(serde_json::Value::Null, Some(1), 2, Some(0.0));
     let facts = Facts {
@@ -135,8 +140,44 @@ fn the_rows_follow_what_the_status_says() {
         ..facts
     };
     let rows = lines(&facts);
-    assert_eq!(rows[1], "workspace    /w/fiber");
-    assert_eq!(rows[9], "turns        1 turn · 2 calls");
+    assert_eq!(rows[3], "workspace   /w/fiber");
+    assert_eq!(rows[4], "activity    1 turn · 2 calls");
+}
+
+#[test]
+fn status_groups_the_session_model_and_fiber_facts_with_inset_spacing() {
+    let session = SessionId("s_bd5d2a11f2af8161".to_owned());
+    let status = status(json!({"branch": "main"}), Some(8), 6, Some(0.0));
+    let facts = Facts {
+        session: Some(&session),
+        status: Some(&status),
+        credential: Some(Some("work")),
+        hub: None,
+        version: Some("0.0.1-nightly"),
+    };
+    let frame = frame(&facts, List::default());
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&frame, area, &mut buffer, &mut targets);
+    let screen = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(screen[2], "  Session");
+    assert!(screen[3].starts_with("  id          s_bd5d2a11f2af8161"));
+    assert_eq!(screen[8], "  Model");
+    assert_eq!(screen[14], "  Fiber");
+    assert!(screen.iter().all(|line| line.len() <= 80));
+    assert!(targets.iter().all(|target| !matches!(
+        target.id,
+        crate::mouse::TargetId::View(crate::swapped::Spot::Row(_))
+    )));
 }
 
 #[test]

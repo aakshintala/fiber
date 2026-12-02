@@ -1361,14 +1361,14 @@ fn place_with_nothing_shown_keeps_the_clamped_top() {
 }
 
 /// The shares leave no spare column at the exact boundary: at width
-/// 52 the room past the gutter is 48, the id keeps 20, and the keys
-/// and description shares of the rest are exactly 8 and 20, so no
-/// column is left for the keys to take. Allowing the boundary would
-/// hand the keys a 29th column the room does not hold.
+/// 56, the two-column inset leaves a body of 52. Past the gutter and two
+/// separators, the room is 48; the id keeps 20, and the keys and
+/// description shares of the rest are exactly 8 and 20. Allowing the
+/// boundary would hand the keys a 29th column the room does not hold.
 #[test]
 fn columns_leave_no_spare_column_at_the_exact_share_boundary() {
     let keys = keys();
-    assert_eq!(columns(&keys, 52), (8, 20, 20));
+    assert_eq!(columns(&keys, 56), (8, 20, 20));
 }
 
 /// The natural column widths the share math rests on: longer label, id

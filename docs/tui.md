@@ -654,8 +654,15 @@ error just as it does after a local edit. The Ctrl+G sentences of `/rules`,
 `/settings` and `/skills` in the list below describe the local editor; this
 paragraph replaces them on a remote terminal.
 
-A view whose rows take Enter or a switch marks the focused row with "› " in a
-two-column gutter, as overlay choices do, without the bar.
+A swapped view keeps its title in the top row. The body starts after one blank
+row and sits two columns in from each side. Group headings are bold in
+`accent`, with one blank row between groups; a single group may omit its
+heading. Label/value rows use padded, muted labels and plain values. Secondary
+parts of a value are muted, while meaning colors use the existing theme roles.
+Long values stay on one row and end with an ellipsis; paths keep their final
+component when it fits. Only rows with an action can take focus. The focused
+action uses a bold accent `› ` in a two-column gutter on the `surface` tint,
+without a selection bar. Informational rows never take focus.
 
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
@@ -861,7 +868,8 @@ name as it filters models. "Show all" leaves both row groups as they are.
 focused until ↓ or a click puts it there, so Enter with no row focused does
 what it does with none
 listed (a query that hides every model focuses nothing). The focused row
-reads as a focused model does, with "› " in its gutter, bold, on the bar.
+reads as a focused model does, with "› " in its gutter and the `surface` tint,
+without a bar.
 Enter, or a click on the name, installs the provider as `fiber extension
 install <name>` does, asking nothing more: choosing the row is the approval.
 While it installs the row reads " ⟳ installing" and the spinner in
@@ -920,30 +928,30 @@ install still running.
   Opening the view sends `quota` with `fetch: true`.
   The view draws the cached answer at once and redraws on the fetch's
   answer, which also updates the panel card.
-- **The status view,** `/status`: what the terminal already holds about the
-  session on screen, asking nothing. The top row reads "Status" bold, "  /status"
-  dim and "Esc returns" dim, right-aligned. Each row is a name dim, padded to
-  one column, then the value:
-  - "session": the session's id, then " · " and its name;
-  - "workspace": its workspace, then " · branch " and the branch in a git
-    repository, or " · detached" when HEAD is detached;
-  - "model": the model, then " · thinking " and the level when it has one;
-  - "credential": the label the session's requests use, or "none" when its
-    provider takes no credential;
-  - "permissions": "auto", the one mode (`docs/permissions.md`, "One mode");
-  - "hub": "this machine", or the listed hub's name on a remote terminal;
-  - "version": Fiber's version;
-  - "context": the context's size and the model's window, "268k of 1M
-    tokens";
-  - "spend": "$1.35 billed · $0.00 subscription", delegates included;
-  - "turns": "3 turns · 12 calls", or the calls alone when the session
-    reports no turn count;
-  - "clients": the `full` connections attached.
+- **The status view,** `/status`: the facts Fiber already holds about the
+  session on screen; opening it asks for no data. Its body groups rows under
+  `Session`, `Model` and `Fiber`. Labels are padded and muted; unknown values
+  read "not known yet" in muted text.
 
-  The session's rows come from its latest `session_status`, and "credential"
-  from its latest `preamble_built` or `model_changed` (`docs/events.md`); a
-  value not received yet reads "not known yet", dim. The view redraws as
-  they change.
+  - **Session:** `id` is the session id; `name` is its name; `workspace` is
+    its path, followed by `branch <name>` in a repository or `detached` when
+    HEAD has no branch; `activity` is the turn and call count, or calls alone
+    when no turn count is available.
+  - **Model:** `model` is the model and optional thinking level; `credential`
+    is the credential label or `none`; `context` shows a bar, token count,
+    model window and used percentage; `spend` shows billed cost, then
+    subscription cost. The bar uses `accent` below 60%, `warning` from 60%,
+    and `error` from 85%; unused cells use `rule`.
+  - **Fiber:** `permissions` is `auto`, the one mode
+    (`docs/permissions.md`, "One mode"); `hub` is `this machine` or the
+    remote hub's name, followed by the number of attached terminals; `version`
+    is Fiber's version.
+
+  The session name, workspace, model, credential, counts, context and spend
+  come from the latest status or model events (`docs/events.md`). A value not
+  received yet reads "not known yet". A billed cost that has not arrived is
+  "not known yet billed"; zero billed cost is "nothing billed". The view
+  redraws as its values change.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
   opens and shown one plain row per line, from the same code that prints

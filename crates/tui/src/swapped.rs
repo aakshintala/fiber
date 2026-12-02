@@ -20,9 +20,13 @@ use crate::view::overlay;
 /// The columns a list with a gutter keeps before each row's text.
 pub(crate) const GUTTER: usize = 2;
 
-/// The selected row's style: reversed, so it shows on every theme and
-/// with no colour.
-const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
+/// The selected action row's background. Its focused marker carries the
+/// accent role; the row itself keeps each cell's meaning colour.
+const SELECTED: Style = Style::new().bg(Role::Surface.color());
+const FOCUS_MARK: Style = Style::new()
+    .fg(Role::Accent.color())
+    .bg(Role::Surface.color())
+    .add_modifier(Modifier::BOLD);
 
 /// A click target in a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +74,9 @@ impl Ink {
     pub(crate) fn style(self) -> Style {
         match self {
             Ink::Plain => Style::default(),
-            Ink::Heading => Style::new().add_modifier(Modifier::BOLD),
+            Ink::Heading => Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
             Ink::Muted => Style::new()
                 .fg(Role::Muted.color())
                 .add_modifier(Modifier::DIM),
@@ -517,7 +523,7 @@ fn top_rows(frame: &Frame) -> usize {
 /// The rows a view of `height` shows for `frame`: the height less the
 /// header, the fixed rows, the lines below, the field and the footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let fixed = 2 + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
+    let fixed = 3 + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
     height.saturating_sub(fixed)
 }
 
@@ -661,45 +667,56 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
     let mut noted = Vec::new();
     let mut y = area
         .y
-        .saturating_add(1)
+        .saturating_add(2)
         .saturating_add(crate::text::to_u16(top_rows(frame)));
     let body_top = y;
-    for (at, cells) in frame
-        .rows
+    let display = display_rows(frame);
+    let start = display
         .iter()
-        .enumerate()
-        .skip(frame.list.top())
-        .take(shown)
-    {
-        let gutter = frame.list.is_gutter();
-        let x = if gutter {
-            area.x.saturating_add(crate::text::to_u16(GUTTER))
-        } else {
-            area.x
+        .position(|row| *row == Some(frame.list.top()))
+        .unwrap_or(0);
+    for row in display.iter().skip(start).take(shown) {
+        let Some(at) = *row else {
+            y = y.saturating_add(1);
+            continue;
         };
+        let Some(cells) = frame.rows.get(at) else {
+            continue;
+        };
+        let gutter = has_action(cells);
+        let x = area.x.saturating_add(2).saturating_add(if gutter {
+            crate::text::to_u16(GUTTER)
+        } else {
+            0
+        });
         let mut text = String::new();
         for (cell, _, _) in cells {
             text.push_str(cell);
         }
-        let cut = crate::format::cut(&text, usize::from(area.right().saturating_sub(x)));
+        let room = usize::from(area.right().saturating_sub(2).saturating_sub(x));
         noted.push(crate::app::SpanRow {
             y,
             x,
-            end: area.right(),
-            text: cut,
+            end: area.right().saturating_sub(2),
+            text: cut_cell(&text, room),
             join: frame.joins.get(at).copied().unwrap_or(Join::Break),
         });
         y = y.saturating_add(1);
     }
-    if let Some(inline) = frame
+    let inline_row = frame
         .chrome
         .as_ref()
         .and_then(|chrome| chrome.draft.as_ref())
-        && let Some(shown_row) = inline.row.checked_sub(frame.list.top())
-        && shown_row < shown
-    {
+        .and_then(|inline| display_row_offset(&display, start, inline.row, shown));
+    if let (Some(inline), Some(shown_row)) = (
+        frame
+            .chrome
+            .as_ref()
+            .and_then(|chrome| chrome.draft.as_ref()),
+        inline_row,
+    ) {
         let x = inline_x(frame, area, inline);
-        let room = usize::from(area.right().saturating_sub(x));
+        let room = usize::from(area.right().saturating_sub(2).saturating_sub(x));
         noted.push(crate::app::SpanRow {
             y: body_top.saturating_add(crate::text::to_u16(shown_row)),
             x,
@@ -712,16 +729,16 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
     let mut y = footer
         .saturating_sub(u16::try_from(frame.below.len()).unwrap_or(u16::MAX))
         .saturating_sub(u16::from(frame.field.is_some()))
-        .max(area.y.saturating_add(1));
+        .max(body_top);
     for line in &frame.below {
         if y >= footer {
             break;
         }
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x,
-            end: area.right(),
-            text: crate::format::cut(line, usize::from(area.width)),
+            x: area.x.saturating_add(2),
+            end: area.right().saturating_sub(2),
+            text: crate::format::cut(line, usize::from(area.width).saturating_sub(4)),
             join: crate::rows::Join::Break,
         });
         y = y.saturating_add(1);
@@ -732,7 +749,7 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         // The field's `> ` prompt marks the edit; the copy reads the
         // text after it, scrolled as drawn, as the input box reads past
         // its prompt.
-        let room = usize::from(area.width).saturating_sub(3);
+        let room = usize::from(area.width).saturating_sub(6);
         let skip = caret.saturating_sub(room);
         let shown: String = text
             .chars()
@@ -741,8 +758,8 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
             .collect();
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x.saturating_add(2),
-            end: area.right(),
+            x: area.x.saturating_add(4),
+            end: area.right().saturating_sub(2),
             text: shown,
             join: crate::rows::Join::Break,
         });
@@ -754,23 +771,8 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
     crate::view::marks::paint_selection(app, buf, crate::app::SurfaceId::Swapped, area);
 }
 
-/// Whether display line `at` belongs to the focused action's span: the
-/// selected first line and the wrap continuations after it, up to the
-/// next break. A wrapped action reads as one row barred on every line.
-fn focused_span(frame: &Frame, at: usize) -> bool {
-    let selected = frame.list.selected();
-    if at < selected {
-        return false;
-    }
-    if at == selected {
-        return true;
-    }
-    ((selected.saturating_add(1))..=at)
-        .all(|row| matches!(frame.joins.get(row), Some(Join::Wrap | Join::WrapSpace)))
-}
-
-/// Draws `frame` into `area`: the top row, then what fits top down,
-/// the footer on the last row.
+/// Draws `frame` into `area`: the top row, one blank row, then the
+/// inset body and the footer on the last row.
 pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
     if area.is_empty() {
         return;
@@ -806,44 +808,54 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             y = y.saturating_add(1);
         }
     }
+    y = y.saturating_add(1);
     let body_top = y;
-    for (at, cells) in frame
-        .rows
+    let display = display_rows(frame);
+    let start = display
         .iter()
-        .enumerate()
-        .skip(frame.list.top())
-        .take(shown)
-    {
-        let line = Rect::new(area.x, y, area.width, 1);
-        targets.push(Target {
-            id: TargetId::View(Spot::Row(at)),
-            rect: line,
-        });
-        let gutter = frame.list.is_gutter();
-        // The rebinding screen notes how its wrapped lines join: its
-        // focused action reads barred on every display line, with the
-        // gutter mark on the first only. Every other view keeps its
-        // shape: a plain list bars its selected row, a gutter list
-        // notes no bar.
-        let span = gutter && !frame.joins.is_empty();
-        let mut x = area.x;
-        if gutter {
-            if at == frame.list.selected() {
-                buf.set_stringn(x, y, "› ", GUTTER, frame.gutter_mark);
-            }
-            x = x
-                .saturating_add(crate::text::to_u16(GUTTER))
-                .min(area.right());
+        .position(|row| *row == Some(frame.list.top()))
+        .unwrap_or(0);
+    for row in display.iter().skip(start).take(shown) {
+        let Some(at) = *row else {
+            y = y.saturating_add(1);
+            continue;
+        };
+        let Some(cells) = frame.rows.get(at) else {
+            continue;
+        };
+        let line = Rect::new(area.x.saturating_add(2), y, area.width.saturating_sub(4), 1);
+        let actionable = has_action(cells);
+        let focused_action = frame
+            .rows
+            .get(frame.list.selected())
+            .is_some_and(|selected| has_action(selected));
+        let gutter = frame.list.is_gutter() || actionable;
+        let selected = actionable && at == frame.list.selected();
+        let selected_span = selected || (focused_action && gutter && focused_span(frame, at));
+        if actionable {
+            targets.push(Target {
+                id: TargetId::View(Spot::Row(at)),
+                rect: line,
+            });
         }
+        if selected_span {
+            buf.set_style(line, SELECTED);
+        }
+        if selected {
+            buf.set_stringn(line.x, y, "› ", GUTTER, FOCUS_MARK);
+        }
+        let mut x = line.x.saturating_add(if gutter {
+            crate::text::to_u16(GUTTER)
+        } else {
+            0
+        });
         for (text, spot, ink) in cells {
-            let (end, _) = buf.set_stringn(
-                x,
-                y,
-                text,
-                usize::from(area.right().saturating_sub(x)),
-                ink.style(),
-            );
-            if let Some(spot) = spot {
+            let room = usize::from(line.right().saturating_sub(x));
+            let visible = cut_cell(text, room);
+            let (end, _) = buf.set_stringn(x, y, &visible, room, ink.style());
+            if let Some(spot) = spot
+                && !matches!(spot, Spot::Row(row) if *row == at)
+            {
                 targets.push(Target {
                     id: TargetId::View(*spot),
                     rect: Rect::new(x, y, end.saturating_sub(x), 1),
@@ -851,23 +863,20 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             }
             x = end;
         }
-        let barred = if span {
-            focused_span(frame, at)
-        } else {
-            !gutter && at == frame.list.selected()
-        };
-        if barred {
-            buf.set_style(line, SELECTED);
-        }
         y = y.saturating_add(1);
     }
-    if let Some(inline) = frame
+    let inline_row = frame
         .chrome
         .as_ref()
         .and_then(|chrome| chrome.draft.as_ref())
-        && let Some(shown_row) = inline.row.checked_sub(frame.list.top())
-        && shown_row < shown
-    {
+        .and_then(|inline| display_row_offset(&display, start, inline.row, shown));
+    if let (Some(inline), Some(shown_row)) = (
+        frame
+            .chrome
+            .as_ref()
+            .and_then(|chrome| chrome.draft.as_ref()),
+        inline_row,
+    ) {
         let x = inline_x(frame, area, inline);
         field_in(
             &inline.text,
@@ -875,7 +884,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             Rect::new(
                 x,
                 body_top.saturating_add(crate::text::to_u16(shown_row)),
-                area.right().saturating_sub(x),
+                area.right().saturating_sub(2).saturating_sub(x),
                 1,
             ),
             buf,
@@ -885,18 +894,30 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
     let mut y = footer
         .saturating_sub(u16::try_from(frame.below.len()).unwrap_or(u16::MAX))
         .saturating_sub(u16::from(frame.field.is_some()))
-        .max(area.y.saturating_add(1));
+        .max(body_top);
     for line in &frame.below {
         if y >= footer {
             break;
         }
-        buf.set_stringn(area.x, y, line, width, Ink::Muted.style());
+        buf.set_stringn(
+            area.x.saturating_add(2),
+            y,
+            line,
+            width.saturating_sub(4),
+            Ink::Muted.style(),
+        );
         y = y.saturating_add(1);
     }
     if let Some((text, caret)) = &frame.field
         && y < footer
     {
-        field_in(text, *caret, Rect::new(area.x, y, area.width, 1), buf, "> ");
+        field_in(
+            text,
+            *caret,
+            Rect::new(area.x.saturating_add(2), y, area.width.saturating_sub(4), 1),
+            buf,
+            "> ",
+        );
     }
     if footer > area.y {
         let styled = frame
@@ -922,11 +943,86 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
     }
 }
 
+fn display_row_offset(
+    display: &[Option<usize>],
+    start: usize,
+    row: usize,
+    shown: usize,
+) -> Option<usize> {
+    let position = display
+        .iter()
+        .position(|shown_row| *shown_row == Some(row))?;
+    let offset = position.checked_sub(start)?;
+    (offset < shown).then_some(offset)
+}
+
+/// Whether display line `at` belongs to the focused action's wrapped span.
+fn focused_span(frame: &Frame, at: usize) -> bool {
+    let selected = frame.list.selected();
+    at >= selected
+        && ((selected.saturating_add(1))..=at)
+            .all(|row| matches!(frame.joins.get(row), Some(Join::Wrap | Join::WrapSpace)))
+}
+
+/// Whether a row represents an action rather than information.
+fn has_action(cells: &[(String, Option<Spot>, Ink)]) -> bool {
+    cells.iter().any(|(_, spot, _)| spot.is_some())
+}
+
+/// The content width inside the shared frame's two-column inset on each side.
+pub(crate) fn body_width(width: usize) -> usize {
+    width.saturating_sub(2 * GUTTER)
+}
+
+/// Adds one visual blank row before each group heading after the first.
+/// The returned logical row indices keep click targets and selection tied
+/// to the view's original row model.
+fn display_rows(frame: &Frame) -> Vec<Option<usize>> {
+    let mut rows = Vec::new();
+    let mut has_group = false;
+    for (at, cells) in frame.rows.iter().enumerate() {
+        let heading = cells.iter().any(|(_, _, ink)| *ink == Ink::Heading);
+        if heading
+            && has_group
+            && !at
+                .checked_sub(1)
+                .and_then(|previous| frame.rows.get(previous))
+                .is_some_and(|previous| {
+                    previous.is_empty() || previous.iter().all(|(text, _, _)| text.is_empty())
+                })
+        {
+            rows.push(None);
+        }
+        rows.push(Some(at));
+        if heading {
+            has_group = true;
+        }
+    }
+    rows
+}
+
+/// Cut a value at a grapheme boundary, preserving a path's final component.
+fn cut_cell(text: &str, width: usize) -> String {
+    if crate::text::width(text) <= width {
+        return text.to_owned();
+    }
+    if text.starts_with('/') || text.starts_with("~/") {
+        crate::text::cut_path(text, width)
+    } else {
+        crate::text::cut(text, width, "…")
+    }
+}
+
 /// The column an inline field starts at: the row's text start (after the
 /// gutter) plus the field's own column, never past the right edge.
 fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
-    let gutter = if frame.list.is_gutter() { GUTTER } else { 0 };
+    let gutter = frame
+        .rows
+        .get(inline.row)
+        .is_some_and(|cells| has_action(cells)) as usize
+        * GUTTER;
     area.x
+        .saturating_add(2)
         .saturating_add(crate::text::to_u16(gutter.saturating_add(inline.column)))
         .min(area.right())
 }
@@ -960,7 +1056,7 @@ fn field_in(text: &str, caret: usize, line: Rect, buf: &mut Buffer, prompt: &str
     if column < line.width {
         buf.set_style(
             Rect::new(line.x.saturating_add(column), line.y, 1, 1),
-            SELECTED,
+            Style::new().add_modifier(Modifier::REVERSED),
         );
     }
 }

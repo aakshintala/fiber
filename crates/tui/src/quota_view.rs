@@ -173,7 +173,7 @@ pub(crate) fn frame(
             Ink::Muted,
         )]);
     }
-    let width = usize::from(width);
+    let width = crate::swapped::body_width(usize::from(width));
     for (at, info) in rows.iter().enumerate() {
         if at > 0 {
             out.push(vec![cell(String::new(), Ink::Plain)]);

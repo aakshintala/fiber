@@ -603,11 +603,6 @@ pub(crate) fn frame(
     };
     let presence = if answered { root } else { None };
     let plan = list_rows(changes, root, viewed);
-    // The name column's width: every file row pads its name to it, so
-    // rows with different filename widths still place their figures at
-    // the same columns (`issue-4592.md:70` right-aligns the figures in
-    // one column). The figures column's widths: every figured row
-    // right-aligns its counts in them, and the totals reuse them below.
     let mut name_w = 0;
     for row in &plan {
         let ListRow::File(path) = row else {
@@ -629,6 +624,15 @@ pub(crate) fn frame(
         added_w = added_w.max(crate::text::width(&format!("+{added}")));
         removed_w = removed_w.max(crate::text::width(&format!("−{removed}")));
     }
+    let figures_room = added_w.saturating_add(removed_w).saturating_add(1);
+    let name_room = if width == 0 {
+        usize::MAX
+    } else {
+        crate::swapped::body_width(usize::from(width))
+            .saturating_sub(crate::swapped::GUTTER)
+            .saturating_sub(7usize.saturating_add(figures_room.max(crate::text::width("no changes"))))
+    };
+    name_w = name_w.min(name_room);
     // The content's width so far: the rule spans it, since the frame
     // knows no terminal width to span instead.
     let mut content_w = 0;
@@ -638,7 +642,7 @@ pub(crate) fn frame(
             ListRow::Folder(folder) => {
                 let folder = safe_line(folder);
                 content_w = content_w.max(crate::text::width(&folder));
-                rows.push(vec![(folder, None, Ink::Muted)]);
+                rows.push(vec![(folder, None, Ink::Heading)]);
             }
             ListRow::Rule => {
                 rows.push(vec![(
@@ -651,7 +655,7 @@ pub(crate) fn frame(
                 // The focused name draws bold in accent only for the
                 // accent list: any other list keeps its plain names, so
                 // the focus stays scoped to the Changed files list.
-                let row = file_row(
+                let mut row = file_row(
                     path,
                     figures,
                     changes,
@@ -664,7 +668,10 @@ pub(crate) fn frame(
                     added_w,
                     removed_w,
                 );
-                content_w = content_w.max(row_width(&row));
+                if let Some((_, spot, _)) = row.first_mut() {
+                    *spot = Some(Spot::Row(at));
+                }
+                content_w = content_w.max(row_width(&row).saturating_add(crate::swapped::GUTTER));
                 rows.push(row);
             }
         }
@@ -734,7 +741,7 @@ fn file_row(
     };
     if no_diff.contains(path) {
         return vec![
-            ("    ".to_owned(), None, Ink::Muted),
+            ("  ".to_owned(), None, Ink::Muted),
             ("·  ".to_owned(), None, Ink::Muted),
             (padded_name, None, Ink::Muted),
             ("  ".to_owned(), None, Ink::Muted),
@@ -751,11 +758,11 @@ fn file_row(
     let name_ink = if focused {
         Ink::Bold(crate::theme::Role::Accent)
     } else {
-        Ink::Heading
+        Ink::Plain
     };
     let (added, removed) = display_figures(figures, changes, path);
     vec![
-        ("    ".to_owned(), None, Ink::Plain),
+        ("  ".to_owned(), None, Ink::Plain),
         (letter, None, letter_ink),
         (padded_name, None, name_ink),
         ("  ".to_owned(), None, Ink::Plain),

@@ -25,60 +25,39 @@ pub(crate) struct Facts<'a> {
     pub(crate) version: Option<&'a str>,
 }
 
-/// The rows' name column: the longest name and two spaces.
-const NAME: usize = 13;
+/// The rows' label column: one cell per label character, then two spaces.
+const LABEL: usize = 12;
 
-/// The status rows, one per name, each the name dim and its value, or
-/// "not known yet" dim where the value has not arrived.
+/// The status facts, grouped by what they describe.
 pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
     let status = facts.status;
     let rows = vec![
-        entry(
-            "session",
-            facts.session.map(|session| match status {
-                Some(status) => format!("{} · {}", session.0, status.name),
-                None => session.0.clone(),
-            }),
+        group("Session"),
+        label_value(
+            "id",
+            facts.session.map(|session| session.0.clone()),
+            Ink::Role(crate::theme::Role::Info),
         ),
-        entry("workspace", status.map(workspace)),
-        entry("model", status.map(model)),
-        entry(
+        label_value("name", status.map(|status| status.name.clone()), Ink::Plain),
+        workspace_row(status),
+        label_value("activity", status.map(turns), Ink::Plain),
+        group("Model"),
+        model_row(status),
+        label_value(
             "credential",
             facts
                 .credential
                 .map(|label| label.unwrap_or("none").to_owned()),
+            Ink::Plain,
         ),
-        entry("permissions", Some("auto".to_owned())),
-        entry("hub", Some(facts.hub.unwrap_or("this machine").to_owned())),
-        entry("version", facts.version.map(str::to_owned)),
-        entry(
-            "context",
-            status
-                .and_then(|status| status.context.as_ref())
-                .map(|context| {
-                    format!(
-                        "{} of {} tokens",
-                        compact(context.tokens),
-                        compact(context.window)
-                    )
-                }),
-        ),
-        entry(
-            "spend",
-            status.map(|status| {
-                let billed = status
-                    .spend
-                    .cost
-                    .map_or_else(|| "unknown".to_owned(), money);
-                format!(
-                    "{billed} billed · {} subscription",
-                    money(status.spend.subscription_cost)
-                )
-            }),
-        ),
-        entry("turns", status.map(turns)),
-        entry("clients", status.map(|status| status.clients.to_string())),
+        context_row(status),
+        spend_row(status),
+        group("Fiber"),
+        label_value("permissions", Some("auto".to_owned()), Ink::Plain),
+        hub_row(facts.hub, status),
+        label_value("version", facts.version.map(str::to_owned), Ink::Plain),
     ];
+
     Frame {
         joins: Vec::new(),
         chrome: None,
@@ -93,36 +72,159 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
     }
 }
 
-/// One row: `name` dim in its column, then `value`, or "not known yet"
-/// dim when it has not arrived.
-fn entry(name: &str, value: Option<String>) -> Vec<(String, Option<Spot>, Ink)> {
-    let name = format!("{name:<NAME$}");
+fn group(name: &str) -> Vec<(String, Option<Spot>, Ink)> {
+    vec![(name.to_owned(), None, Ink::Heading)]
+}
+
+fn label_value(name: &str, value: Option<String>, ink: Ink) -> Vec<(String, Option<Spot>, Ink)> {
+    let label = format!("{name:<LABEL$}");
     match value {
-        Some(value) => vec![(name, None, Ink::Muted), (value, None, Ink::Plain)],
+        Some(value) => vec![(label, None, Ink::Muted), (value, None, ink)],
         None => vec![
-            (name, None, Ink::Muted),
+            (label, None, Ink::Muted),
             ("not known yet".to_owned(), None, Ink::Muted),
         ],
     }
 }
 
-/// The workspace, with its branch in a git repository.
-fn workspace(status: &SessionStatus) -> String {
-    match &status.git {
-        None => status.workspace.clone(),
-        Some(git) => match &git.branch {
-            Some(branch) => format!("{} · branch {branch}", status.workspace),
-            None => format!("{} · detached", status.workspace),
-        },
+fn workspace_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink)> {
+    let label = format!("{:<LABEL$}", "workspace");
+    let Some(status) = status else {
+        return vec![
+            (label, None, Ink::Muted),
+            ("not known yet".to_owned(), None, Ink::Muted),
+        ];
+    };
+    let mut row = vec![
+        (label, None, Ink::Muted),
+        (
+            status.workspace.clone(),
+            None,
+            Ink::Role(crate::theme::Role::Info),
+        ),
+    ];
+    if let Some(git) = &status.git {
+        if let Some(branch) = &git.branch {
+            row.push((" · branch ".to_owned(), None, Ink::Muted));
+            row.push((
+                branch.clone(),
+                None,
+                Ink::Role(crate::theme::Role::Secondary),
+            ));
+        } else {
+            row.push((" · detached".to_owned(), None, Ink::Muted));
+        }
     }
+    row
 }
 
-/// The model, with its thinking level when it has one.
-fn model(status: &SessionStatus) -> String {
-    match &status.thinking {
-        Some(level) => format!("{} · thinking {level}", status.model),
-        None => status.model.clone(),
+fn model_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink)> {
+    let label = format!("{:<LABEL$}", "model");
+    let Some(status) = status else {
+        return vec![
+            (label, None, Ink::Muted),
+            ("not known yet".to_owned(), None, Ink::Muted),
+        ];
+    };
+    let mut row = vec![
+        (label, None, Ink::Muted),
+        (status.model.clone(), None, Ink::Plain),
+    ];
+    if let Some(level) = &status.thinking {
+        row.push((" · ".to_owned(), None, Ink::Muted));
+        row.push((format!("thinking {level}"), None, Ink::Muted));
     }
+    row
+}
+
+fn context_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink)> {
+    let label = format!("{:<LABEL$}", "context");
+    let Some(context) = status.and_then(|status| status.context.as_ref()) else {
+        return vec![
+            (label, None, Ink::Muted),
+            ("not known yet".to_owned(), None, Ink::Muted),
+        ];
+    };
+    let percent = if context.window == 0 {
+        0
+    } else {
+        (u128::from(context.tokens).saturating_mul(100) / u128::from(context.window)).min(100)
+            as usize
+    };
+    let filled = if context.window == 0 {
+        0
+    } else {
+        (u128::from(context.tokens).saturating_mul(10) / u128::from(context.window)).min(10)
+            as usize
+    };
+    let fill_role = if percent >= 85 {
+        crate::theme::Role::Error
+    } else if percent >= 60 {
+        crate::theme::Role::Warning
+    } else {
+        crate::theme::Role::Accent
+    };
+    let mut row = vec![(label, None, Ink::Muted)];
+    row.push(("▆".repeat(filled), None, Ink::Role(fill_role)));
+    row.push((
+        "▆".repeat(10usize.saturating_sub(filled)),
+        None,
+        Ink::Role(crate::theme::Role::Rule),
+    ));
+    row.push((
+        format!(
+            "  {} of {} tokens",
+            compact(context.tokens),
+            compact(context.window)
+        ),
+        None,
+        Ink::Plain,
+    ));
+    row.push((format!(" · {percent}%"), None, Ink::Muted));
+    row
+}
+
+fn spend_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink)> {
+    let label = format!("{:<LABEL$}", "spend");
+    let Some(spend) = status.map(|status| &status.spend) else {
+        return vec![
+            (label, None, Ink::Muted),
+            ("not known yet".to_owned(), None, Ink::Muted),
+        ];
+    };
+    let subscription = money(spend.subscription_cost);
+    let (billed_text, billed_ink) = match spend.cost {
+        None => ("not known yet billed".to_owned(), Ink::Muted),
+        Some(0.0) => ("nothing billed".to_owned(), Ink::Muted),
+        Some(cost) => (format!("{} billed", money(cost)), Ink::Plain),
+    };
+    vec![
+        (label, None, Ink::Muted),
+        (billed_text, None, billed_ink),
+        (" · ".to_owned(), None, Ink::Muted),
+        (format!("{subscription} subscription"), None, Ink::Muted),
+    ]
+}
+
+fn hub_row(hub: Option<&str>, status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink)> {
+    let label = format!("{:<LABEL$}", "hub");
+    let mut row = vec![
+        (label, None, Ink::Muted),
+        (hub.unwrap_or("this machine").to_owned(), None, Ink::Plain),
+    ];
+    if let Some(status) = status {
+        row.push((" · ".to_owned(), None, Ink::Muted));
+        row.push((
+            format!(
+                "{} terminal{} attached",
+                status.clients,
+                if status.clients == 1 { "" } else { "s" }
+            ),
+            None,
+            Ink::Muted,
+        ));
+    }
+    row
 }
 
 /// The turns and the calls, or the calls alone when the session reports
