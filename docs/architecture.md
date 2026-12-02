@@ -268,6 +268,7 @@ Fiber uses blocking threads and no async runtime.
 | signals | the process's SIGTERM, SIGINT and SIGHUP, and end of file on a delegate's lifeline; it starts a shutdown (`docs/invocation.md`, "Shutdown") | the process |
 | accept | the session's socket: it accepts each connection and starts that client's two threads | the session |
 | status | `session_status`: it folds the log as it is written into the session's status line (`docs/events.md`) | the session |
+| status-git | branch reads for `session_status.git`, handing each result to the status thread | from status startup until the status observer stops; an in-flight read may finish afterward |
 | printer | the session's stdout, as a watcher: the `fiber ask` run's output, and the hub's drain of a hub-started session | the session |
 | one per blocking wait | one wait and nothing else: a command's exit, a web fetch's deadline, one Lua host call's HTTP request, a background refresh, a switch's credential read, the shutdown bound | the wait |
 | late-cost | Pending cost lookups: a call recorded without the vendor's own figure gets one lookup 30 seconds later on the session's clock (`docs/model-routing.md`, "Cost"). The thread calls `cost()` and hands any figure back; only the loop writes it | the session, from the first deferred lookup until the loop stops; an in-flight lookup may finish after the loop stops |

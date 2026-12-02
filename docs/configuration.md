@@ -138,7 +138,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `cache.warm_cap` | `2` | yes | How many cache lifetimes after the last turn warming stops, an integer; less than 12 (`docs/prompt-cache.md`, "Warming while idle"). |
 | `cache.diagnostics` | false | yes | Whether a debug `http_request` line for a model call also carries redacted prefix hashes and the reported cache use (`docs/prompt-cache.md`, "Cache diagnostics"). |
 | `keys."<action>"` | the binding in `docs/tui.md` | no | A key, or a list of keys, for a terminal action; `[]` unbinds it (`docs/tui.md`, "Bindings"). |
-| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). |
+| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer request retries at most once (`docs/permissions.md`, "Its verdict"). |
 | `retry.initial_delay_ms` | 2000 | yes | The first backoff, doubling each retry. |
 | `retry.max_delay_ms` | 60000 | yes | The cap on one backoff, and on a wait a server asks for. |
 | `tools."<name>".max_result_bytes` | the tool's own, or 16384 | yes | The tool's result cap (`docs/tools.md`, "Bounded results"). |

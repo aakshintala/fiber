@@ -123,14 +123,22 @@ fn serve(
         }
     }
     let mut latest = fakes::Response::status(302, "");
-    latest
-        .headers
-        .push(("location".to_owned(), format!("/releases/tag/{redirect}")));
+    latest.headers.push((
+        "location".to_owned(),
+        if redirect == "/releases" {
+            "/releases".to_owned()
+        } else {
+            format!("/releases/tag/{redirect}")
+        },
+    ));
     routes.push(("/releases/latest".to_owned(), latest));
     routes.push((
         format!("/releases/tag/{redirect}"),
         fakes::Response::status(200, ""),
     ));
+    if redirect == "/releases" {
+        routes.push(("/releases".to_owned(), fakes::Response::status(200, "")));
+    }
     if let Some(nightly) = nightly {
         routes.push((
             "/releases".to_owned(),
@@ -302,6 +310,56 @@ fn member_version(home: &std::path::Path) -> String {
         .as_str()
         .unwrap()
         .to_owned()
+}
+
+#[test]
+fn stable_update_without_a_release() {
+    let world = World::new("0.1.0", "0.2.0", "/releases", None, OLD_BINARY);
+    let binary_before = fs::read(&world.binary).unwrap();
+    let member_before = fs::read(world.home.join("extensions/anthropic/extension.json")).unwrap();
+    let docs_before = fs::read(world.home.join("docs/README.md")).unwrap();
+    let home_entries_before = fs::read_dir(&world.home)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect::<std::collections::BTreeSet<_>>();
+    let requests_before = world.server.requests().len();
+
+    let (result, _) = world.run("0.1.0", Channel::Stable, false, b"", &World::no_restart);
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The stable channel has no release yet. Run `fiber update --channel nightly`."
+    );
+    assert_eq!(error.code(), ErrorCode::ExtensionNotFound);
+    assert!(matches!(
+        error,
+        CliError::Extensions(extensions::Error::StableNoRelease)
+    ));
+    let requests = world.server.requests();
+    assert_eq!(
+        requests[requests_before..]
+            .iter()
+            .map(|request| (request.method.as_str(), request.path.as_str()))
+            .collect::<Vec<_>>(),
+        [("GET", "/releases/latest"), ("GET", "/releases")],
+        "the lookup follows the redirect to `/releases`"
+    );
+    assert_eq!(fs::read(&world.binary).unwrap(), binary_before);
+    assert_eq!(
+        fs::read(world.home.join("extensions/anthropic/extension.json")).unwrap(),
+        member_before
+    );
+    assert_eq!(
+        fs::read(world.home.join("docs/README.md")).unwrap(),
+        docs_before
+    );
+    assert_eq!(
+        fs::read_dir(&world.home)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>(),
+        home_entries_before
+    );
 }
 
 #[test]
@@ -651,6 +709,18 @@ fn nightly_equal_to_running_is_already_newest() {
     );
     assert_eq!(result.unwrap(), 0, "{err}");
     assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+}
+
+#[test]
+fn stable_redirect_to_an_empty_tag_is_still_a_bad_version() {
+    let world = World::new("0.1.0", "0.2.0", "", None, OLD_BINARY);
+    let (result, _) = world.run("0.1.0", Channel::Stable, false, b"", &World::no_restart);
+    let CliError::Extensions(extensions::Error::BadVersion { text }) = result.unwrap_err() else {
+        panic!("an empty tag component is an invalid version, not no release");
+    };
+    assert_eq!(text, "");
+    assert_eq!(fs::read(&world.binary).unwrap(), OLD_BINARY);
+    assert_eq!(member_version(&world.home), "0.1.0");
 }
 
 #[test]
