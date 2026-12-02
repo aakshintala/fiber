@@ -522,3 +522,6 @@ crates/tools/src/shell/command.rs	fiber-5140	grant	2026-12-02T23:51:41Z	roundhou
 crates/tools/src/shell/command_tests.rs	fiber-5140	grant	2026-12-02T23:51:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell_tests.rs	fiber-5140	grant	2026-12-02T23:51:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5140	grant	2026-12-02T23:51:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
+crates/main/tests/screens/terminal.rs	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+docs/tui.md	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+docs/testing/screens.md	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
