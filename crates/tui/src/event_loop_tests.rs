@@ -814,7 +814,7 @@ fn resize_redraws_at_the_new_size() {
     let shown = crate::view::text(lp.screen.backend().buffer());
     let rows: Vec<&str> = shown.lines().collect();
     // The first column is the grip's.
-    assert_eq!(rows.get(6).copied(), Some("⋮▌ › hi█"), "{rows:?}");
+    assert_eq!(rows.get(6).copied(), Some("⋮▌ › hi"), "{rows:?}");
     assert!(
         rows.get(9)
             .is_some_and(|row| row.chars().skip(1).all(|ch| ch == '▀')),

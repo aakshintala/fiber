@@ -398,7 +398,7 @@ fn an_empty_row_two_takes_no_row() {
     // The slab floor is last, so row one sits one up, above the status
     // row, the rule and the input row.
     assert!(rows[bottom - 1].contains("$1.50"), "{}", screen);
-    assert_eq!(rows[bottom - 4], " ▌ › █", "{}", screen);
+    assert_eq!(rows[bottom - 4], " ▌ ›", "{}", screen);
 }
 
 /// A `session_status` with billed `cost` and `subscription` spend.
@@ -597,7 +597,7 @@ fn no_narrow_rows_drawn_outside_the_narrow_layout() {
     // the slab floor.
     assert_eq!(
         screen.lines().rev().nth(3),
-        Some("                              ▌ › █")
+        Some("                              ▌ ›")
     );
     // The row above the input box is blank inside the column: past the
     // drawn cursor.

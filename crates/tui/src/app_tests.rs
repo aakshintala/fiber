@@ -1962,7 +1962,7 @@ fn shell_row_running_chrome_settles_into_the_noted_row() {
     let (edge, draft) = shell_box_rows(&shell_screen(&app));
     assert!(edge.ends_with("shell"), "running label, got {edge:?}");
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt while running, got {draft:?}"
     );
     // The answer settles the run before its event draws the row.

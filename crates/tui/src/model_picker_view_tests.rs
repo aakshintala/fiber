@@ -568,13 +568,18 @@ fn the_filter_row_draws_the_query_bold_with_its_count() {
     let text = crate::view::text(&buf);
     let row = text
         .lines()
-        .position(|line| line.contains("› m1█"))
+        .position(|line| line.contains("› m1"))
         .expect("filter row");
     let line = text.lines().nth(row).unwrap();
     let byte = line.find("m1").unwrap();
     let x = u16::try_from(crate::format::width(&line[..byte])).unwrap_or(u16::MAX);
     let y = u16::try_from(row).unwrap_or(u16::MAX);
     assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
+    let cursor = &buf[(x + 2, y)];
+    assert_eq!(cursor.symbol(), " ");
+    assert!(cursor.modifier.contains(ratatui::style::Modifier::REVERSED));
+    assert_eq!(cursor.bg, crate::theme::Role::Surface.color());
+    assert!(!cursor.modifier.contains(ratatui::style::Modifier::DIM));
 }
 
 #[test]
@@ -687,7 +692,7 @@ fn model_picker_filtered() {
     open(&mut app);
     type_filter(&mut app, "m1");
     let text = screen(&app, 80, 24);
-    assert!(text.contains("› m1█"), "{text}");
+    assert!(text.contains("› m1 "), "{text}");
     assert!(text.contains("1 of 4 models"), "{text}");
     insta::assert_snapshot!("model_picker_filtered", text);
 }

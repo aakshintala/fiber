@@ -181,7 +181,7 @@ fn socket(dir: &Path) -> PathBuf {
     home.join("run").join(dir.file_name().unwrap())
 }
 
-fn started() -> Event {
+fn fiber_started() -> Event {
     Event::FiberStarted(FiberStarted {
         version: "0.0.0".into(),
         resumed: false,
@@ -203,7 +203,7 @@ fn a_session_binds_its_socket_and_one_that_never_got_a_prompt_leaves_nothing() {
         fs::metadata(run).unwrap().permissions().mode() & 0o777,
         0o700
     );
-    log.append(&started(), None, None).unwrap();
+    log.append(&fiber_started(), None, None).unwrap();
 
     session.close(log).unwrap_or(());
 
@@ -223,7 +223,7 @@ fn ask_runs_the_prompt_alone_and_stdout_is_the_log() {
     let out = Shared::new();
     let (log, dir, session) = open(&temp, "h", &out);
     let session = session.unwrap();
-    log.append(&started(), None, None).unwrap();
+    log.append(&fiber_started(), None, None).unwrap();
     let failed = failure(ErrorCode::IoFailed, "disk full");
 
     let ran = session.ask("hi".into(), Arc::new(|| false), |inbox| {

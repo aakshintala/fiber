@@ -939,10 +939,15 @@ fn the_cursor_marks_the_last_fitting_row_and_sheds_below_it() {
         home_only(&app, area, &mut buf);
         let at: Vec<(u16, u16)> = (0..height)
             .flat_map(|y| (0..80).map(move |x| (x, y)))
-            .filter(|(x, y)| buf[(*x, *y)].symbol() == "█")
+            .filter(|(x, y)| {
+                buf[(*x, *y)]
+                    .modifier
+                    .contains(ratatui::style::Modifier::REVERSED)
+            })
             .collect();
         if drawn {
             assert_eq!(at, vec![(5, 3)], "height {height}");
+            assert_eq!(buf[at[0]].symbol(), " ");
         } else {
             assert!(at.is_empty(), "height {height}: {at:?}");
         }
@@ -960,11 +965,15 @@ fn a_cursor_on_the_areas_bottom_edge_draws_nothing() {
     let area = Rect::new(0, 0, 80, 6);
     let mut buf = Buffer::empty(area);
     home_only(&app, area, &mut buf);
-    let blocks: Vec<(u16, u16)> = (0..6)
+    let cursors: Vec<(u16, u16)> = (0..6)
         .flat_map(|y| (0..80).map(move |x| (x, y)))
-        .filter(|(x, y)| buf[(*x, *y)].symbol() == "█")
+        .filter(|(x, y)| {
+            buf[(*x, *y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
         .collect();
-    assert!(blocks.is_empty(), "{blocks:?}");
+    assert!(cursors.is_empty(), "{cursors:?}");
 }
 
 #[test]
@@ -1084,7 +1093,12 @@ fn the_empty_home_prompt_is_info_and_its_text_dim() {
             "cell {x}"
         );
     }
-    assert_eq!(buf[(4, row)].symbol(), "█");
+    assert_eq!(buf[(4, row)].symbol(), " ");
+    assert!(
+        buf[(4, row)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert!(
         buf[(5, row)]
             .style()
@@ -2445,7 +2459,7 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
 fn the_box_is_the_full_width_with_the_session_box_inset() {
     let frame = screen(&home(160, 48), 160, 48);
     assert_eq!(frame.lines().nth(42).unwrap(), "▄".repeat(160));
-    assert!(frame.lines().nth(43).unwrap().starts_with("▌ › "));
+    assert!(frame.lines().nth(43).unwrap().starts_with("▌ ›"));
 }
 
 #[test]
@@ -4523,8 +4537,16 @@ fn home_focus_chip() {
     let mut app = focus_home();
     app.on_key(Key::Down, fakes::clock::FakeClock::new().now());
     check_chips(&app, Some(Spot::Workspace));
+    let area = Rect::new(0, 0, 80, 24);
+    let buf = buffer(&app, 80, 24);
+    let cursor = cursor(&app, area).expect("the entry bar keeps its cursor");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     let drawn = screen(&app, 80, 24);
-    assert!(drawn.contains('█'), "the entry bar keeps its cursor");
     insta::assert_snapshot!("home_focus_chip", drawn);
 }
 
@@ -4830,7 +4852,15 @@ fn the_typed_picker_row_styles() {
         &["fiber", "fiber-worktrees"],
         "/repo/",
     );
-    let buf = buffer(&app, 80, 24);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    buf.set_style(
+        area,
+        ratatui::style::Style::new()
+            .fg(crate::theme::Role::Text.color())
+            .bg(crate::theme::Role::Background.color()),
+    );
+    render(&app, area, &mut buf, None);
     let shown = screen(&app, 80, 24);
     let row = |piece: &str| {
         shown
@@ -4851,8 +4881,17 @@ fn the_typed_picker_row_styles() {
         Some(crate::theme::Role::Info.color()),
         "{shown}"
     );
-    // Its cursor is a block in the text colour on the slab, with no dim.
-    let cursor = col(typed, "█");
+    // Its cursor is a reversed space in the text colour on the slab,
+    // with no dim.
+    let cursor = (0..80)
+        .find(|x| {
+            buf[(*x, typed)]
+                .style()
+                .add_modifier
+                .contains(Modifier::REVERSED)
+        })
+        .expect("the typed row's cursor");
+    assert_eq!(buf[(cursor, typed)].symbol(), " ", "{shown}");
     assert_eq!(
         buf[(cursor, typed)].style().fg,
         Some(crate::theme::Role::Text.color()),
@@ -4911,19 +4950,29 @@ fn the_typed_row_keeps_its_cursor_on_a_narrow_screen() {
     let path = format!("/{}", "a".repeat(33));
     assert_eq!(path.chars().count(), 34);
     let (app, _sent) = typing(40, 24, &path);
-    let buf = buffer(&app, 40, 24);
+    let area = Rect::new(0, 0, 40, 24);
+    let mut buf = Buffer::empty(area);
+    buf.set_style(
+        area,
+        ratatui::style::Style::new()
+            .fg(crate::theme::Role::Text.color())
+            .bg(crate::theme::Role::Background.color()),
+    );
+    render(&app, area, &mut buf, None);
     let shown = screen(&app, 40, 24);
     let y = shown
         .lines()
         .position(|line| line.contains("› /a"))
         .and_then(|row| u16::try_from(row).ok())
         .unwrap_or_else(|| panic!("the typed row draws: {shown}"));
-    let text: String = (0..40).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-    let at = text
-        .find("█")
-        .unwrap_or_else(|| panic!("the cursor draws: {text:?}"));
-    let x = u16::try_from(text[..at].chars().count()).unwrap_or(u16::MAX);
-    assert_eq!(buf[(x, y)].symbol(), "█", "{shown}");
+    let x = (0..40)
+        .find(|x| {
+            buf[(*x, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .unwrap_or_else(|| panic!("the cursor draws: {shown}"));
+    assert_eq!(buf[(x, y)].symbol(), " ", "{shown}");
 }
 
 /// A focused recent while typing sits on the bar, and keeps no dim.
@@ -5353,17 +5402,20 @@ fn no_color_boxes_the_home_box_and_narrows_its_text() {
     let draft = &shown[usize::from(top) + 1];
     assert!(draft.contains("hello"), "{draft:?}");
     assert!(draft.starts_with("│ ›"), "{draft:?}");
-    let caret: String = (0..80u16).map(|x| buf[(x, top + 1)].symbol()).collect();
-    assert!(caret.contains('█'), "{caret:?}");
-    assert!(!caret.ends_with('█'), "the cursor never sits on a border");
     // Chip targets keep inside the interior, clear of the sides.
     for target in &targets {
         assert!(target.rect.x >= 1, "{target:?}");
         assert!(target.rect.right() <= 79, "{target:?}");
     }
-    // The view's cursor agrees with the drawn one, one column in.
+    // The view's cursor agrees with the drawn reversed space, one
+    // column in and clear of both sides.
     let cursor = cursor(&app, Rect::new(0, 0, 80, 24)).expect("the cursor");
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert!((1..79).contains(&cursor.x));
 }
 
@@ -5491,7 +5543,7 @@ fn typed_picker_rows(height: u16) -> (usize, usize, usize) {
     };
     let title = find("Workspaces");
     let footer = find("↑↓ move · Enter open");
-    let box_top = find("▌ › ").saturating_sub(1);
+    let box_top = find("▌ ›").saturating_sub(1);
     (title, footer, box_top)
 }
 
