@@ -581,3 +581,9 @@ scripts/measure-process-tree.sh	fiber-5129	grant	2026-12-02T11:04:35Z	roundhouse
 .github/workflows/bench.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
 .github/actions/linux-arm64-bench/action.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
 docs/ci.md	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+docs/user/cost-and-quota.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
+docs/user/first-task.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
+docs/user/getting-help.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
+docs/user/install.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
+docs/user/login.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
+docs/user/permissions.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
