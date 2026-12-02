@@ -1657,7 +1657,7 @@ fn session_statuses_with_a_held_clients_read(counts: &[u32]) -> Vec<Value> {
     status.signal();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -1857,7 +1857,7 @@ fn a_dropped_clients_line_is_read_at_the_next_durable_line() {
     release.send(()).unwrap();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -1987,7 +1987,7 @@ fn a_lagging_observer_folds_every_written_line_before_it_stops() {
 
     status.signal();
     release.send(()).unwrap();
-    status.join();
+    status.join().unwrap();
 
     // The log keeps the latest status it was handed.
     let last = log.latest("session_status").expect("a session_status");
@@ -2161,7 +2161,7 @@ fn stopping_mid_git_read_kills_and_reaps_the_child() {
 
     let (stopped_tx, stopped_rx) = mpsc::channel();
     let stopper = std::thread::spawn(move || {
-        status.stop();
+        status.stop().unwrap();
         stopped_tx.send(()).unwrap();
     });
     if Deadline::after(WAIT).recv(&stopped_rx).is_err() {
@@ -2269,7 +2269,7 @@ fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
         Deadline::after(WAIT),
         move || !fakes::group_alive(pid),
     );
-    status.stop();
+    status.stop().unwrap();
     Deadline::after(WAIT).recv_or_fail(&read_done_rx, "Status::stop to release the git reader");
     watchdog.stand_down(Deadline::after(WAIT));
 }
@@ -2349,7 +2349,7 @@ fn stop_returns_after_the_observer_folded_what_was_written() {
     // the observer owns a sender, so `stop` returning means it was dropped.
     let (done_tx, done) = std::sync::mpsc::channel::<Result<(), std::sync::mpsc::TryRecvError>>();
     let _stopper = std::thread::spawn(move || {
-        status.stop();
+        status.stop().unwrap();
         done_tx.send(exit_rx.try_recv()).unwrap();
     });
     release.send(()).unwrap();
@@ -2509,7 +2509,7 @@ fn closing_returns_once_the_observer_has_ended() {
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         status.signal();
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -2653,7 +2653,7 @@ fn close_ack_waits_for_the_queued_closing_publication() {
         .expect("closing returns after the observer publishes closing");
     let latest = log.latest("session_status").expect("a session_status");
     assert_eq!(latest.payload["closing"].as_bool(), Some(true));
-    status.stop();
+    status.stop().unwrap();
 }
 
 #[test]
@@ -2710,6 +2710,7 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
         git_results,
         git_result_tx,
         git_injector: dead_injector(),
+        git_spawn_error_tx: std::sync::mpsc::channel().0,
         read_git: Arc::from(Box::new(|| None) as super::Branch),
         git_read: super::GitRead::Idle,
     };
@@ -2770,6 +2771,7 @@ fn observer_with_git_reader() -> super::Observer {
         git_results,
         git_result_tx,
         git_injector: dead_injector(),
+        git_spawn_error_tx: std::sync::mpsc::channel().0,
         read_git: Arc::from(Box::new(|| None) as super::Branch),
         git_read: super::GitRead::Idle,
     }
@@ -2935,7 +2937,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
     });
 
     // The reader is released before the observer is joined or a wait result is asserted.
-    status.stop();
+    status.stop().unwrap();
     (held, streaming && idle, branch, initial_git_absent)
 }
 
@@ -3057,12 +3059,13 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             })
         },
     );
-    // The result is folded only after the reader returns and its handle is joined.
+    // `docs/events.md`, "`session_status`" and `docs/architecture.md`, "The threads":
+    // the result is folded only after the reader returns and its handle is joined.
     let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
     assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
     assert!(
         !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
         "the branch-reader worker {tid} has exited before its folded result is emitted"
     );
-    status.stop();
+    status.stop().unwrap();
 }

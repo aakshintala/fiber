@@ -977,6 +977,7 @@ pub(crate) struct Status {
     closing: mpsc::Sender<Published>,
     git_child: Arc<GitChild>,
     thread: JoinHandle<()>,
+    git_spawn_error_rx: mpsc::Receiver<std::io::Error>,
 }
 
 impl Status {
@@ -992,9 +993,9 @@ impl Status {
 
     /// Ends the thread after every line already written, and waits for it:
     /// no `session_status` follows this call.
-    pub(crate) fn stop(self) {
+    pub(crate) fn stop(self) -> Result<(), crate::Error> {
         self.signal();
-        self.join();
+        self.join()
     }
 
     /// Queues the stop line, after every line already written.
@@ -1003,11 +1004,15 @@ impl Status {
     }
 
     /// Waits for the thread to end.
-    fn join(self) {
+    fn join(self) -> Result<(), crate::Error> {
         self.git_child.stop();
         // A thread that panicked has nothing left to write.
         match self.thread.join() {
             Ok(()) | Err(_) => {}
+        }
+        match self.git_spawn_error_rx.try_recv() {
+            Ok(error) => Err(crate::Error::StatusGitSpawn(error.to_string())),
+            Err(mpsc::TryRecvError::Empty | mpsc::TryRecvError::Disconnected) => Ok(()),
         }
     }
 }
@@ -1062,6 +1067,7 @@ fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
     injector.push_kept(control(LIVE));
     let git_injector = injector.clone();
     let (git_result_tx, git_results) = mpsc::channel::<Option<Git>>();
+    let (git_spawn_error_tx, git_spawn_error_rx) = mpsc::channel();
     let (closing, requests) = mpsc::channel::<Published>();
     let thread = match Builder::new().name("status".to_owned()).spawn(move || {
         let mut observer = Observer {
@@ -1073,6 +1079,7 @@ fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
             git_results,
             git_result_tx,
             git_injector,
+            git_spawn_error_tx,
             read_git: Arc::from(read_git),
             git_read: GitRead::Idle,
         };
@@ -1089,6 +1096,7 @@ fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
         closing,
         git_child,
         thread,
+        git_spawn_error_rx,
     })
 }
 
@@ -1141,6 +1149,7 @@ struct Observer {
     git_results: mpsc::Receiver<Option<Git>>,
     git_result_tx: mpsc::Sender<Option<Git>>,
     git_injector: Injector,
+    git_spawn_error_tx: mpsc::Sender<std::io::Error>,
     read_git: Arc<dyn Fn() -> Option<Git> + Send + Sync>,
     git_read: GitRead,
 }
@@ -1268,20 +1277,24 @@ impl Observer {
         let read_git = Arc::clone(&self.read_git);
         let result_tx = self.git_result_tx.clone();
         let injector = self.git_injector.clone();
-        self.git_read = Builder::new()
-            .name("status-git".to_owned())
-            .spawn(move || {
-                let result = read_git();
-                if result_tx.send(result).is_ok() {
-                    injector.push_kept(control(GIT));
-                }
-            })
-            .map(|handle| GitRead::Reading {
+        let result = Builder::new().name("status-git".to_owned()).spawn(move || {
+            let result = read_git();
+            if result_tx.send(result).is_ok() {
+                injector.push_kept(control(GIT));
+            }
+        });
+        self.git_read = match result {
+            Ok(handle) => GitRead::Reading {
                 handle,
                 refresh_pending: false,
-            })
-            // debt: keep spawn failure non-fatal; upgrade when status can report worker-start errors.
-            .unwrap_or(GitRead::Idle);
+            },
+            Err(error) => {
+                match self.git_spawn_error_tx.send(error) {
+                    Ok(()) | Err(_) => {}
+                }
+                GitRead::Idle
+            }
+        };
     }
 
     fn reap_reader(&mut self) -> bool {
