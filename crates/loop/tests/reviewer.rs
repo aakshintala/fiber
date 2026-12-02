@@ -14,6 +14,7 @@ mod support;
 
 use std::sync::Arc;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use contract::commands::{Remember, RememberScope, Reply, ReplyAnswer};
 use contract::events::{CacheLifetime, Decision, EventKind, TurnOutcome};
@@ -29,7 +30,7 @@ use serde_json::{Value, json};
 
 use support::{
     CountingHooks, REVIEWER_MODEL, Session, TestTool, allow, calls_reply, completed, delivery,
-    deny, ignore, kinds, on_request, paris, reply_delivery, shell, text_first,
+    deny, ignore, kinds, on_request, paris, reply_delivery, shell, spawn_run, text_first,
 };
 
 /// Sends "go", runs one turn, and returns its lines.
@@ -3056,5 +3057,641 @@ fn a_reviewer_allow_cancelled_before_its_start_keeps_the_effects() {
     assert_eq!(resolved[0].payload["decision"], "deny");
     assert_eq!(resolved[0].payload["decided_by"], "cancel");
     assert!(lines.iter().all(|l| l.kind() != EventKind::ToolCallStarted));
+    assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
+}
+
+/// A transient stage-1 failure is sent once more, and the retry's verdict
+/// runs the call: two reviewer requests, one per send, each with its own
+/// `stage_1` usage line.
+#[test]
+fn a_transient_stage_1_failure_retries_then_allows() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("allow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(tool.ran().len(), 1);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert_eq!(reviewer.requests().len(), 2);
+    let id = resolved.action_id.as_ref().unwrap().0.clone();
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert_eq!(review.len(), 2);
+    for (n, usage) in review.iter().enumerate() {
+        assert_eq!(usage.action_id, None, "review {n}");
+        assert_eq!(
+            usage.payload["reviewer"],
+            json!({"purpose": "stage_1", "action_id": id}),
+            "review {n}"
+        );
+    }
+}
+
+/// A transient stage-2 failure is sent once more: three requests, and the
+/// retry's verdict allows at stage 2.
+#[test]
+fn a_transient_stage_2_failure_retries_then_allows() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
+        Scripted::failed(Failure {
+            code: ErrorCode::ConnectionFailed,
+            message: "the connection dropped".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("looks fine\nallow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(tool.ran().len(), 1);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(
+        resolved.payload["reviewer"],
+        json!({"model": REVIEWER_MODEL, "stage": 2})
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[1].conversation.len(),
+        requests[2].conversation.len()
+    );
+    let id = resolved.action_id.as_ref().unwrap().0.clone();
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert_eq!(review.len(), 3);
+    for (n, purpose) in ["stage_1", "stage_2", "stage_2"].iter().enumerate() {
+        assert_eq!(
+            review[n].payload["reviewer"],
+            json!({"purpose": purpose, "action_id": id}),
+            "review {n}"
+        );
+    }
+}
+
+/// Two transient failures in one stage send twice, then fail: no third
+/// request, and a headless session denies naming the failure.
+#[test]
+fn two_transient_failures_in_one_stage_fail_without_a_third_request() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    })
+    .answerable(false);
+    let reviewer = session.reviewer(vec![
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was still unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 2);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert_eq!(
+        resolved.payload["reason"],
+        "the reviewer was still unavailable"
+    );
+    assert_eq!(
+        resolved.payload["reviewer"],
+        json!({"model": REVIEWER_MODEL, "stage": 1})
+    );
+    assert_eq!(resolved.payload.get("request_id"), None);
+    assert!(tool.ran().is_empty());
+}
+
+/// An unreadable verdict, then a transient failure, then a readable
+/// verdict: three requests, one retry and one re-ask.
+#[test]
+fn an_unreadable_verdict_then_a_transient_failure_retries_then_reads() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::text("maybe ZQX-RETRY-UNREAD"),
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("allow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(tool.ran().len(), 1);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 3);
+    for (n, request) in requests.iter().enumerate().skip(1) {
+        assert!(
+            user_text(request.conversation.last().unwrap())
+                .starts_with("Your reply could not be read: "),
+            "request {n} re-sends the stage with the note"
+        );
+    }
+    let id = resolved.action_id.as_ref().unwrap().0.clone();
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert_eq!(review.len(), 3);
+    for (n, usage) in review.iter().enumerate() {
+        assert_eq!(
+            usage.payload["reviewer"],
+            json!({"purpose": "stage_1", "action_id": id}),
+            "review {n}"
+        );
+    }
+}
+
+/// A timeout is never retried: one request, and a headless session denies
+/// with the failure.
+#[test]
+fn a_timeout_is_not_retried() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
+        code: ErrorCode::Timeout,
+        message: "the reviewer timed out".into(),
+        retry_after_ms: None,
+        provider: None,
+    })]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 1);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert_eq!(resolved.payload["reason"], "the reviewer timed out");
+    assert!(tool.ran().is_empty());
+}
+
+/// With no attempts configured, a transient failure is never retried.
+#[test]
+fn a_reviewer_with_no_retry_attempts_sends_once() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 0,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    })
+    .answerable(false);
+    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
+        code: ErrorCode::ProviderUnavailable,
+        message: "the reviewer was unavailable".into(),
+        retry_after_ms: None,
+        provider: None,
+    })]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 1);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert!(tool.ran().is_empty());
+}
+
+/// A batch whose fanned-out stage-1 sends fail transiently retries each
+/// call serially: four requests, and each call's two `stage_1` usage lines
+/// come before its `permission_resolved`, in request order.
+#[test]
+fn a_transient_batch_stage_1_failure_retries_serially() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    let failed = || {
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let reviewer = session.reviewer(vec![
+        failed(),
+        failed(),
+        Scripted::text("allow"),
+        Scripted::text("allow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 4);
+    assert_eq!(tool.ran().len(), 2);
+    let requested: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::ToolCallRequested)
+        .collect();
+    let resolved: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 2);
+    for (n, (requested, resolved)) in requested.iter().zip(resolved.iter()).enumerate() {
+        assert_eq!(resolved.action_id, requested.action_id, "call {n}");
+        assert_eq!(resolved.payload["decision"], "allow", "call {n}");
+    }
+    for (n, resolved) in resolved.iter().enumerate() {
+        let id = resolved.action_id.as_ref().unwrap().0.clone();
+        let at = lines.iter().position(|l| l == *resolved).unwrap();
+        let before: Vec<_> = lines[..at]
+            .iter()
+            .filter(|l| {
+                l.kind() == EventKind::UsageRecorded
+                    && l.payload["model"] == REVIEWER_MODEL
+                    && l.payload["reviewer"] == json!({"purpose": "stage_1", "action_id": id})
+            })
+            .collect();
+        assert_eq!(before.len(), 2, "call {n}");
+    }
+}
+
+/// A batch whose pre-sent stage-2 send fails transiently retries it before
+/// write-back: five requests, and each call's usages precede its decision.
+#[test]
+fn a_transient_batch_stage_2_failure_retries_before_write_back() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
+        Scripted::text("check"),
+        Scripted::failed(Failure {
+            code: ErrorCode::StreamIncomplete,
+            message: "the stream ended early".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("first reason\nallow"),
+        Scripted::text("second reason\nallow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 5);
+    assert_eq!(tool.ran().len(), 2);
+    let resolved: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["decision"], "allow");
+    assert_eq!(resolved[0].payload["reason"], "first reason");
+    assert_eq!(resolved[1].payload["decision"], "allow");
+    assert_eq!(resolved[1].payload["reason"], "second reason");
+    let expected = [
+        vec!["stage_1", "stage_2", "stage_2"],
+        vec!["stage_1", "stage_2"],
+    ];
+    for (n, resolved) in resolved.iter().enumerate() {
+        let id = resolved.action_id.as_ref().unwrap().0.clone();
+        let at = lines.iter().position(|l| l == *resolved).unwrap();
+        let purposes: Vec<_> = lines[..at]
+            .iter()
+            .filter(|l| {
+                l.kind() == EventKind::UsageRecorded
+                    && l.payload["model"] == REVIEWER_MODEL
+                    && l.payload["reviewer"]["action_id"] == json!(id)
+            })
+            .map(|l| {
+                l.payload["reviewer"]["purpose"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(purposes, expected[n], "call {n}");
+    }
+}
+
+/// A transient stage-1 failure parks the retry on the log's clock: still
+/// parked 1 ms before the first backoff ends, with one request sent.
+#[test]
+fn a_transient_retry_waits_the_first_backoff() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::failed(Failure {
+            code: ErrorCode::RateLimited,
+            message: "the reviewer was rate limited".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("allow"),
+    ]);
+    session.inbox.send(delivery("go")).unwrap();
+    let clock = Arc::clone(&session.clock);
+    let until = clock.origin() + Duration::from_millis(2_000);
+    let finished = spawn_run(&mut session);
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_millis(1_999),
+        &Deadline::after(support::DEADLINE),
+    );
+    assert!(
+        clock.await_parked(until, Deadline::after(support::DEADLINE)),
+        "the retry parks 2s out"
+    );
+    assert_eq!(
+        reviewer.requests().len(),
+        1,
+        "no retry before the wait ends"
+    );
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_millis(1),
+        &Deadline::after(support::DEADLINE),
+    );
+    let lines = session.lines();
+    session.inbox.send(Delivery::Close(ignore())).unwrap();
+    let ran = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("run ended in time");
+    assert!(ran.is_ok(), "{ran:?}");
+    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(tool.ran().len(), 1);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+}
+
+/// A transient failure carrying a longer `Retry-After` parks until the
+/// provider's wait ends.
+#[test]
+fn a_transient_retry_waits_the_providers_retry_after() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![
+        Scripted::failed(Failure {
+            code: ErrorCode::RateLimited,
+            message: "the reviewer was rate limited".into(),
+            retry_after_ms: Some(3_000),
+            provider: None,
+        }),
+        Scripted::text("allow"),
+    ]);
+    session.inbox.send(delivery("go")).unwrap();
+    let clock = Arc::clone(&session.clock);
+    let until = clock.origin() + Duration::from_millis(3_000);
+    let finished = spawn_run(&mut session);
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_millis(3_000),
+        &Deadline::after(support::DEADLINE),
+    );
+    let lines = session.lines();
+    session.inbox.send(Delivery::Close(ignore())).unwrap();
+    let ran = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("run ended in time");
+    assert!(ran.is_ok(), "{ran:?}");
+    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(tool.ran().len(), 1);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+}
+
+/// A cancel during a stage-1 retry wait decides the call cancelled: one
+/// reviewer request, and the tool never runs.
+#[test]
+fn a_cancel_during_a_retry_wait_decides_cancel() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    });
+    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
+        code: ErrorCode::RateLimited,
+        message: "the reviewer was rate limited".into(),
+        retry_after_ms: None,
+        provider: None,
+    })]);
+    session.inbox.send(delivery("go")).unwrap();
+    let clock = Arc::clone(&session.clock);
+    let cancel = Arc::clone(&session.cancel);
+    let until = clock.origin() + Duration::from_millis(2_000);
+    let finished = spawn_run(&mut session);
+    assert!(
+        clock.await_parked(until, Deadline::after(support::DEADLINE)),
+        "the retry parks 2s out"
+    );
+    assert!(cancel.cancel());
+    let lines = session.lines();
+    session.inbox.send(Delivery::Close(ignore())).unwrap();
+    let ran = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("run ended in time");
+    assert!(ran.is_ok(), "{ran:?}");
+    assert_eq!(reviewer.requests().len(), 1);
+    assert!(tool.ran().is_empty());
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "cancel");
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert_eq!(review.len(), 1);
+}
+
+/// A cancel during a batch stage-1 retry wait sends no stage 2, and every
+/// remaining call is decided cancelled.
+#[test]
+fn a_cancel_during_a_batch_retry_wait_sends_no_stage_2() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    });
+    let failed = || {
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let reviewer = session.reviewer(vec![failed(), failed()]);
+    session.inbox.send(delivery("go")).unwrap();
+    let clock = Arc::clone(&session.clock);
+    let cancel = Arc::clone(&session.cancel);
+    let until = clock.origin() + Duration::from_millis(2_000);
+    let finished = spawn_run(&mut session);
+    assert!(
+        clock.await_parked(until, Deadline::after(support::DEADLINE)),
+        "the retry parks 2s out"
+    );
+    assert!(cancel.cancel());
+    let lines = session.lines();
+    session.inbox.send(Delivery::Close(ignore())).unwrap();
+    let ran = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("run ended in time");
+    assert!(ran.is_ok(), "{ran:?}");
+    assert_eq!(reviewer.requests().len(), 2);
+    assert!(tool.ran().is_empty());
+    // Write-back decides every remaining call cancelled through its
+    // existing cancel handling, which writes no decision line: the
+    // fanned-out failures record nothing and no stage 2 went out.
+    assert!(
+        lines
+            .iter()
+            .all(|l| l.kind() != EventKind::PermissionResolved),
+        "a cancelled batch resolves nothing"
+    );
+    assert!(
+        lines.iter().all(|l| l.kind() != EventKind::ToolCallStarted),
+        "a cancelled batch starts nothing"
+    );
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert!(review.is_empty());
     assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
 }
