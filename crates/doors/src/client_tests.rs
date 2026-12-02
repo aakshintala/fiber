@@ -398,7 +398,7 @@ mod import_tests {
         let output = fakes::rerun_prepared(
             &format!("{}::relative_home_is_refused_io_failed", child_name()),
             &[(CHILD, "relative-home")],
-            Deadline::after(CHILD_WITHIN),
+            Deadline::after(Duration::from_secs(30)),
             |command| {
                 command.env("HOME", "relative-home");
             },
