@@ -423,11 +423,16 @@ fn common_dir_walk_declines_stat_error_without_looping() {
     use std::os::unix::fs::PermissionsExt;
 
     let repo = fakes::git::repo("support-common-dir-walk-error");
-    let inaccessible = repo.path().join("a");
-    let start = inaccessible.join("b");
+    let start = repo.path().join("a").join("b");
     fs::create_dir_all(&start).unwrap();
-    fs::set_permissions(&inaccessible, fs::Permissions::from_mode(0o000)).unwrap();
-    let probe = fs::symlink_metadata(inaccessible.join(".git"));
+    fs::write(start.join("sentinel"), "").unwrap();
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o000)).unwrap();
+    let probe = fs::symlink_metadata(start.join("sentinel"));
+    if probe.is_ok() {
+        // Root (or a platform ignoring mode bits) can stat through 000; no decline assertion applies.
+        return;
+    }
+
     let (sender, receiver) = mpsc::channel();
     let start_for_thread = start.clone();
     thread::spawn(move || {
@@ -436,14 +441,10 @@ fn common_dir_walk_declines_stat_error_without_looping() {
             .expect("receiver remains alive until the walk finishes or times out");
     });
     let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
-    fs::set_permissions(&inaccessible, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Kills the `||`-to-`&&` loop mutant: require the spawned walk to finish before the timeout.
+    // The spawned walk must finish at the non-NotFound guard before the timeout.
     let result = result.unwrap();
-    if probe.is_ok() {
-        // Root (or a platform ignoring mode bits) can stat through 000; no decline assertion applies.
-        return;
-    }
     // Kills the NotFound-guard-to-true mutant: a permission error must not yield a common directory.
     assert_eq!(result, None);
 }
