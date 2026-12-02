@@ -3379,9 +3379,12 @@ fn reviewer_denies_skip_legacy_handoff_usage_and_count_it() {
         Vec::new(),
     )
     .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
     assert_eq!(report.lines.len(), 1);
     let entry = parse_line(&report.lines[0]).unwrap();
     assert_eq!(entry.id, "a_deny");
+    // The skipped legacy record is counted (`docs/testing/fakes.md`, "Jigs").
     assert_eq!(report.legacy_skipped, 1);
     assert!(report.dropped.is_empty());
 }
@@ -3442,6 +3445,8 @@ fn reviewer_denies_accept_flagged_workspace_outside_the_allowlist() {
         Vec::new(),
     )
     .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
     assert_eq!(report.lines.len(), 1);
     let entry = parse_line(&report.lines[0]).unwrap();
     assert_eq!(entry.id, "a_flag");
@@ -3484,6 +3489,8 @@ fn reviewer_denies_flag_matches_canonical_paths() {
         Vec::new(),
     )
     .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
     assert_eq!(report.lines.len(), 1);
     // A `..` segment resolves to the same directory.
     let mut dotted = deny_opts();
@@ -3494,6 +3501,8 @@ fn reviewer_denies_flag_matches_canonical_paths() {
         Vec::new(),
     )
     .unwrap();
+    // One unlabelled sampled-kind line per reviewer deny
+    // (`docs/testing/fakes.md`, "Jigs").
     assert_eq!(report.lines.len(), 1);
 }
 

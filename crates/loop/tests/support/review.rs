@@ -88,7 +88,7 @@ pub(crate) fn parse_args(args: impl Iterator<Item = String>) -> Result<ReviewArg
             notes,
             keep_all,
         }),
-        None => Err("usage: review [--notes FILE] [--keep-all] [--allow-workspace PATH] [--sample N] [--scrub [--as-home PATH --owner-name NAME --owner-email EMAIL] | --import-claude PATH | --import-pi PATH | --synthetic DIR | --reviewer-denies DIR | --scan FILE] [<session directory>]".to_owned()),
+        None => Err("usage: review [--notes FILE] [--keep-all] [--allow-workspace PATH (local evals only, never committed)] [--sample N] [--scrub [--as-home PATH --owner-name NAME --owner-email EMAIL] | --import-claude PATH | --import-pi PATH | --synthetic DIR | --reviewer-denies DIR | --scan FILE] [<session directory>]".to_owned()),
     }
 }
 
@@ -635,11 +635,10 @@ impl Driver {
         let index = Self::index_chain(chain)?;
         let mut summary = false;
         // The replay prints calls, never usage: a legacy record is
-        // tolerated and sunk here, counted only by the emitting fold.
-        let mut sunk = 0u64;
+        // skipped here and counted only by the emitting fold.
         for (position, item) in chain.iter().enumerate() {
             let envelope = &item.envelope;
-            let event = parse_or_skip_legacy_usage(envelope, &mut sunk).map_err(|error| {
+            let event = parse_or_skip_legacy_usage(envelope).map_err(|error| {
                 format!(
                     "review: {} {}: a {} payload that does not parse: {error}",
                     item.dir.display(),
@@ -708,12 +707,11 @@ impl Driver {
             review: HashSet::new(),
             nonreview: HashSet::new(),
         };
-        // The index only maps declarations: a legacy record is tolerated
-        // and sunk here, counted only by the fold that emits.
-        let mut sunk = 0u64;
+        // The index only maps declarations: a legacy record is skipped
+        // here and counted only by the fold that emits.
         for (position, item) in chain.iter().enumerate() {
             let envelope = &item.envelope;
-            let event = parse_or_skip_legacy_usage(envelope, &mut sunk).map_err(|error| {
+            let event = parse_or_skip_legacy_usage(envelope).map_err(|error| {
                 format!(
                     "review: {} {}: a {} payload that does not parse: {error}",
                     item.dir.display(),
@@ -1162,20 +1160,16 @@ fn describe(envelope: &contract::Envelope, position: usize) -> String {
 /// Parses one source envelope, skipping the legacy `usage_recorded` line:
 /// a `usage_recorded` envelope whose payload does not parse is a legacy
 /// record from before the closed purpose set (no supported writer emits
-/// `handoff`), so it is skipped and counted instead of failing the
-/// session. Every other parse failure is returned for the caller to report
-/// with its hard error. The index pass sinks the count with a local: it
-/// only maps declarations, so only the fold that emits counts.
+/// `handoff`), so it is skipped instead of failing the session. Every
+/// other parse failure is returned for the caller to report with its hard
+/// error. The emitting fold counts the skip; the replay and index passes
+/// only skip it.
 fn parse_or_skip_legacy_usage(
     envelope: &contract::Envelope,
-    legacy_skipped: &mut u64,
 ) -> Result<Option<Event>, serde_json::Error> {
     match Event::from_envelope(envelope) {
         Ok(event) => Ok(event),
-        Err(_) if envelope.kind() == EventKind::UsageRecorded => {
-            *legacy_skipped += 1;
-            Ok(None)
-        }
+        Err(_) if envelope.kind() == EventKind::UsageRecorded => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -1414,7 +1408,7 @@ fn fold_and_emit(
     let mut summary = false;
     for (position, item) in chain.iter().enumerate() {
         let envelope = &item.envelope;
-        let event = parse_or_skip_legacy_usage(envelope, legacy_skipped).map_err(|error| {
+        let event = parse_or_skip_legacy_usage(envelope).map_err(|error| {
             format!(
                 "review: {} {}: a {} payload that does not parse: {error}",
                 item.dir.display(),
@@ -1423,6 +1417,9 @@ fn fold_and_emit(
             )
         })?;
         let Some(event) = event else {
+            // The skipped line is a legacy `usage_recorded` record: the
+            // emitting fold counts it.
+            *legacy_skipped += 1;
             continue;
         };
         if r#loop::summary_skips(&mut summary, &event) {
