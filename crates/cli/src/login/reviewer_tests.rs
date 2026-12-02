@@ -481,17 +481,95 @@ fn an_invalid_discovered_model_is_left_out_with_its_typed_notice() {
     );
     assert_eq!(choices.notices.len(), 1);
     assert!(
-        choices.notices[0].contains("left out a model"),
+        choices.notices[0].contains("failed validation"),
         "the model_invalid classification is retained: {}",
         choices.notices[0]
     );
-    for forbidden in ["bad-m", "web_search_20250305"] {
-        assert!(
-            !choices.notices[0].contains(forbidden),
-            "no entry detail leaks: {}",
-            choices.notices[0]
-        );
-    }
+    assert!(
+        choices.notices[0].contains("bad-m"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(
+        !choices.notices[0].contains("web_search_20250305"),
+        "the invalid field detail stays redacted: {}",
+        choices.notices[0]
+    );
+}
+
+#[test]
+fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct() {
+    let setup = Setup::new();
+    setup.install(
+        "acme",
+        "acme",
+        json!({"name": "acme", "models": []}),
+        &["http://x/v1"],
+        Some(&models_lua(
+            "acme",
+            &format!(
+                "return {{{}, {}, {}}}",
+                r#"{id = "good-m", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000}"#,
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000, web_search = "web_search_20250305"}"#,
+            ),
+        )),
+    );
+    setup.store("acme");
+    let choices = setup.choices("acme");
+    assert_eq!(choices.models, ["good-m"]);
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        choices.notices[0].contains("bad-a"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(
+        choices.notices[0].contains("bad-b"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(!choices.notices[0].contains("lists no models"));
+
+    let all_invalid = Setup::new();
+    all_invalid.install(
+        "acme",
+        "acme",
+        json!({"name": "acme", "models": []}),
+        &["http://x/v1"],
+        Some(&models_lua(
+            "acme",
+            &format!(
+                "return {{{}, {}}}",
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+            ),
+        )),
+    );
+    all_invalid.store("acme");
+    let choices = all_invalid.choices("acme");
+    assert!(choices.models.is_empty());
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        choices.notices[0].contains("bad-a"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(
+        choices.notices[0].contains("bad-b"),
+        "{:?}",
+        choices.notices
+    );
+    assert!(!choices.notices[0].contains("lists no models"));
+
+    let empty = Setup::new();
+    empty.install_data("acme", &[]);
+    let choices = empty.choices("acme");
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
+    assert_eq!(choices.notices.len(), 1);
+    assert!(choices.notices[0].contains("lists no models"));
 }
 
 #[test]
