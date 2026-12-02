@@ -918,3 +918,8 @@ crates/main/tests/support/mod.rs:359-359	fiber-5156	plan	2026-12-02T04:23:49Z	ro
 crates/main/tests/support/mod.rs:391-391	fiber-5156	plan	2026-12-02T04:23:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/main/tests/support/mod.rs:393-393	fiber-5156	plan	2026-12-02T04:23:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/main/tests/support/mod.rs:395-419	fiber-5156	plan	2026-12-02T04:23:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
+crates/tui/src/app/paste_tests.rs	fiber-5158	grant	2026-12-02T04:26:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/rail_tests.rs	fiber-5158	grant	2026-12-02T04:26:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/reconcile_tests.rs	fiber-5158	grant	2026-12-02T04:26:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/screen_tests.rs	fiber-5158	grant	2026-12-02T04:26:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/select_tests.rs	fiber-5158	grant	2026-12-02T04:26:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
