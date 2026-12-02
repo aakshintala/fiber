@@ -38,15 +38,15 @@ jobs:
         with:
           shared-key: release
           save-if: false
-      # debt: Keep at most two musl setup owners (manual dispatch and shared release action); extract shared setup when a third benchmark workflow needs it.
-      - name: Install the musl target and C compiler
+      - name: Install the musl target, GNU time and strace
+        # A mirror that stops answering must fail the step, not hold the job to its bound.
         timeout-minutes: 5
         run: |
           rustup target add aarch64-unknown-linux-musl
           # shellcheck disable=SC2086 # APT_OPTS is a list of options
           sudo apt-get $APT_OPTS update
           # shellcheck disable=SC2086 # APT_OPTS is a list of options
-          sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools
+          sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools time strace
       - name: Build the Linux arm64 release binary
         env:
           FIBER_RELEASE_BUILD: "1"
