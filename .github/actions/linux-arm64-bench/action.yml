@@ -15,6 +15,7 @@ runs:
   steps:
     - name: Install the musl target, GNU time and strace
       shell: bash
+      # A mirror that stops answering must fail the step, not hold the job to its bound.
       timeout-minutes: 5
       run: |
         rustup target add aarch64-unknown-linux-musl
@@ -29,7 +30,8 @@ runs:
         out=$RUNNER_TEMP/bench
         mkdir -p "$out"
         cargo build -p bench --example bench
-        cargo build --release --target aarch64-unknown-linux-musl -p tui --example paging
+        # The jig ships in the release profile for the target that ships (docs/performance.md, "Measuring").
+        cargo build --locked --release --target aarch64-unknown-linux-musl -p tui --example paging
         status=0
         target/debug/examples/bench --fiber "${{ inputs.fiber-path }}" --out "$out/head.json" \
           --only all --idle-secs 60 \

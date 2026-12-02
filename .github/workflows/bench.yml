@@ -38,9 +38,22 @@ jobs:
         with:
           shared-key: release
           save-if: false
+      - name: Install the musl target and C compiler
+        timeout-minutes: 5
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS update
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools
       - name: Build the Linux arm64 release binary
-        run: cargo build --release --target aarch64-unknown-linux-musl -p main --bin fiber
+        env:
+          FIBER_RELEASE_BUILD: "1"
+        run: cargo build --locked --release --target aarch64-unknown-linux-musl -p main --bin fiber
+      - name: Record the checked-out commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/linux-arm64-bench
         with:
           fiber-path: target/aarch64-unknown-linux-musl/release/fiber
-          label: ${{ github.sha }}
+          label: ${{ steps.commit.outputs.sha }}

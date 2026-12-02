@@ -831,7 +831,7 @@ regenerates it and fails when the committed copy differs.
 
 ## Manually dispatched workflows
 
-Five workflows never run on a push or a pull request. Someone starts them with
+Six workflows never run on a push or a pull request. Someone starts them with
 `gh workflow run <file> --ref <branch>`, and GitHub allows that only once the
 workflow file is on `main`.
 
