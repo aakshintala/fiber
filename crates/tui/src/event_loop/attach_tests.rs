@@ -7844,23 +7844,12 @@ fn late_resume_refusal_is_rendered_on_screen() {
     let session = "s_aaaaaaaaaaaaaaaa";
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_size(60, 24);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: std::path::PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        open_at: crate::OpenAt::Session(contract::SessionId(session.to_owned()), None),
-        ..Default::default()
+    app.set_home({
+        let mut built = crate::app::testkit::launch();
+        built.hover = false;
+        built.model = None;
+        built.open_at = crate::OpenAt::Session(contract::SessionId(session.to_owned()), None);
+        built
     });
     let screen = super::super::Screen::new(ratatui::backend::TestBackend::new(60, 24), 60, 24)
         .unwrap_or_else(|err| panic!("screen: {err}"));
