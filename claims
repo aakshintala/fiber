@@ -868,9 +868,6 @@ docs/architecture.md:270-271	fiber-3705	plan	2026-12-02T06:29:49Z	Amoghs-MacBook
 docs/events.md:566-567	fiber-3705	plan	2026-12-02T06:29:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 crates/main/tests/support/mod.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 crates/main/tests/session_turns/session_command.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
-crates/main/tests/commands/delete.rs	fiber-5156	grant	2026-12-02T07:05:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p2-commands	
-crates/main/tests/commands/setup.rs	fiber-5156	grant	2026-12-02T07:05:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p2-commands	
-crates/main/tests/delegation/ask.rs,crates/main/tests/delegation/delegate_final_message.rs,crates/main/tests/delegation/delegate_provider_message.rs,crates/main/tests/delegation/delegates.rs	fiber-5156	grant	2026-12-02T07:18:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p3-delegation	
 crates/loop/src/calls.rs:31-31	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/loop/src/calls.rs:871-872	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/loop/src/calls.rs:1042-1042	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
@@ -927,7 +924,3 @@ docs/permissions.md:623-624	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-
 docs/permissions.md:728-729	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/main/tests/providers/model_switch.rs	fiber-5157	grant	2026-12-02T07:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/support/mod.rs	fiber-5157	grant	2026-12-02T07:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
-crates/main/tests/delegation/ask.rs	fiber-5156	plan	2026-12-02T07:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p3-delegation	
-crates/main/tests/delegation/delegate_final_message.rs	fiber-5156	plan	2026-12-02T07:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p3-delegation	
-crates/main/tests/delegation/delegate_provider_message.rs	fiber-5156	plan	2026-12-02T07:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p3-delegation	
-crates/main/tests/delegation/delegates.rs	fiber-5156	plan	2026-12-02T07:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p3-delegation	
