@@ -1622,14 +1622,30 @@ fn reserved_case(protocol: &str, reserved: &[&str]) {
         );
     }
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
-    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    assert!(
+        notices
+            .iter()
+            .all(|notice| notice.code == ErrorCode::ModelInvalid),
+        "{notices:?}"
+    );
+    assert!(
+        notices
+            .iter()
+            .all(|notice| notice.extension.as_deref() == Some("acme")),
+        "{notices:?}"
+    );
     for field in reserved {
         assert!(
-            notices[0].message.contains(&format!("acme/bad-{field}"))
-                && notices[0].message.contains(&format!("`{field}`")),
-            "{}",
-            notices[0].message
+            notices
+                .iter()
+                .any(|notice| notice.message.contains(&format!("acme/bad-{field}"))),
+            "{notices:?}"
+        );
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.message.contains(&format!("`{field}`"))),
+            "{notices:?}"
         );
     }
 }
