@@ -24,6 +24,8 @@ use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::*;
 
+const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
+
 /// Installs a provider `fake` with `m` and `n` on `openai-responses` at
 /// the fake server, and makes `fake/m` the configured model. `n` takes
 /// `low` and `high`, defaulting to `low`.
@@ -986,7 +988,21 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
             .count(),
         1
     );
-    assert_eq!(kinds(&stream), expected);
+    assert_kinds_multiset(&stream, &expected, &[], None, COUNT_DOC);
+    // `docs/events.md:1058-1059`: "`preamble_built` follows `session_started` or
+    // `fiber_started`, `reloaded`, or `model_changed`, before the next model request."
+    let changed_at = stream
+        .iter()
+        .position(|line| line["kind"] == "model_changed")
+        .unwrap();
+    let built_at = stream
+        .iter()
+        .position(|line| line["kind"] == "preamble_built")
+        .unwrap();
+    assert!(
+        changed_at < built_at,
+        "`preamble_built` must follow `model_changed`: {stream:?}"
+    );
     let built = stream
         .iter()
         .rev()
@@ -1324,13 +1340,18 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
     let message = rejected["payload"]["message"].as_str().unwrap();
     assert!(message.contains("`sh`"), "{message}");
     assert!(!message.contains("exit 1"), "{message}");
-    let before = log_kinds(&setup, &id);
-    // The complete ordered kinds so far: startup only, since a rejected
-    // switch writes no durable line.
-    assert_eq!(
-        before,
-        ["session_started", "fiber_started", "extensions_loaded"].map(str::to_owned),
-        "{before:?}"
+    // The kinds with counts so far: startup only, since a rejected switch
+    // writes no durable line.
+    let before = log_kinds(&setup, &id)
+        .into_iter()
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    assert_kinds_multiset(
+        &before,
+        &["session_started", "fiber_started", "extensions_loaded"],
+        &[],
+        None,
+        COUNT_DOC,
     );
     fs::write(&fixed, "").unwrap();
     model(&client, "c_2", "other/om", None);
@@ -1409,22 +1430,21 @@ fn sigterm_during_a_switchs_read_exits_143_and_kills_the_command() {
         "the command was killed"
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
-    // The complete ordered kinds of the session log: the turn, then the
-    // exit, with no `model_changed`, since the switch died in its read.
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            &["session_started", "fiber_started", "extensions_loaded"],
-            OPENING_TURN,
-            &["step_started", "assistant_message_started"],
-            DURABLE_TEXT_REPLY,
-            &["fiber_exited"],
-        ]
-        .concat()
+    // The session log kinds with counts: the turn, then the exit, with no
+    // `model_changed`, since the switch died in its read.
+    let actual = log_kinds(&setup, &id)
         .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>()
-    );
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    let expected = [
+        &["session_started", "fiber_started", "extensions_loaded"],
+        OPENING_TURN,
+        &["step_started", "assistant_message_started"],
+        DURABLE_TEXT_REPLY,
+        &["fiber_exited"],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
 }
 
 /// A SIGTERM held back until the switch's read blocks on its FIFO:
@@ -1484,22 +1504,21 @@ fn sigterm_while_a_switchs_read_is_held_exits_143_and_kills_the_command() {
         "the command was killed"
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
-    // The complete ordered kinds of the session log: the turn, then the
-    // exit, with no `model_changed`, since the switch died in its read.
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            &["session_started", "fiber_started", "extensions_loaded"],
-            OPENING_TURN,
-            &["step_started", "assistant_message_started"],
-            DURABLE_TEXT_REPLY,
-            &["fiber_exited"],
-        ]
-        .concat()
+    // The session log kinds with counts: the turn, then the exit, with no
+    // `model_changed`, since the switch died in its read.
+    let actual = log_kinds(&setup, &id)
         .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>()
-    );
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    let expected = [
+        &["session_started", "fiber_started", "extensions_loaded"],
+        OPENING_TURN,
+        &["step_started", "assistant_message_started"],
+        DURABLE_TEXT_REPLY,
+        &["fiber_exited"],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
 }
 
 /// A SIGTERM sent only after the switch's read resolves: the read wins
@@ -1559,22 +1578,21 @@ fn sigterm_after_a_switchs_read_resolves_keeps_model_changed_and_exits_143() {
         "the command was killed"
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
-    // The complete ordered kinds of the session log: the turn, the
-    // applied switch, then the exit.
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            &["session_started", "fiber_started", "extensions_loaded"],
-            OPENING_TURN,
-            &["step_started", "assistant_message_started"],
-            DURABLE_TEXT_REPLY,
-            &["model_changed", "fiber_exited"],
-        ]
-        .concat()
+    // The session log kinds with counts: the turn, the applied switch,
+    // then the exit.
+    let actual = log_kinds(&setup, &id)
         .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>(),
-    );
+        .map(|kind| json!({"kind": kind}))
+        .collect::<Vec<_>>();
+    let expected = [
+        &["session_started", "fiber_started", "extensions_loaded"],
+        OPENING_TURN,
+        &["step_started", "assistant_message_started"],
+        DURABLE_TEXT_REPLY,
+        &["model_changed", "fiber_exited"],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
 }
 
 /// An `openai-responses` stream calling `read` on `path`.
