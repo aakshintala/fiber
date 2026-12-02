@@ -247,7 +247,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             }
             let sources = rust_files(&members)?;
             let index = TestIndex::build(Path::new("."), &rust_changes, &members, None)?;
-            let diff = changed_test_diff(&base)?;
+            let diff = changed_test_diff(Path::new("."), &base)?;
             for (package, filter) in
                 select::rules_test_filter(&rust_changes, &diff, &members, &sources, &index)?
             {
@@ -1105,12 +1105,7 @@ fn rules_changed_rust_files(changed: &[String], members: &Members) -> Vec<String
         .collect()
 }
 
-/// test files as additions so the changed-test parser can map their functions.
-fn changed_test_diff(base: &str) -> Result<String, String> {
-    changed_test_diff_at(Path::new("."), base)
-}
-
-fn changed_test_diff_at(root: &Path, base: &str) -> Result<String, String> {
+fn changed_test_diff(root: &Path, base: &str) -> Result<String, String> {
     let run_git = |args: &[&str]| -> Result<String, String> {
         let out = Command::new("git")
             .arg("-C")

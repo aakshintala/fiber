@@ -153,6 +153,7 @@ has_call build -p fakes --example process-extension
 has_call build -p main --examples
 has_call build -p log@0.0.0 --examples
 # `docs/testing/fakes.md`, "Jigs": exactly one filtered command per selected package.
+# `docs/workflow.md`, "Rules by path".
 [ "$(grep -Fc "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE")" -eq 2 ] || fail "expected one filtered test command per package"
 
 # `docs/testing/fakes.md`, "Jigs": the ordering loop verifies prerequisites precede tests.
