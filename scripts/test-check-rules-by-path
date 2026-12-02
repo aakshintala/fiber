@@ -203,6 +203,8 @@ if grep -Fq "$(printf 'CALL\tbuild\t-q\t-p\tfakes\t')" "$CARGO_TRACE"; then fail
 
 # An oversized selection is split only at nextest's top-level union delimiter;
 # the calls retain every expression exactly once and stay below MAX_ARG_STRLEN.
+# `docs/workflow.md`, "Rules by path": selected expressions run once each,
+# in selector order, across a package's nextest calls.
 : >"$CARGO_TRACE"
 (cd "$work/fixture" && RULES_MODE=large bash scripts/check --rules-by-path --base HEAD) >"$work/large.out" 2>&1 || {
   cat "$work/large.out" >&2

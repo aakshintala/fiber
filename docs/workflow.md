@@ -112,6 +112,8 @@ those.
     library target, so its clippy takes `--bins --tests` in place of
     `--all-targets`. `log` shares its name with a dependency, so its clippy
     takes `-p log@0.0.0`, while `cargo fmt` takes plain `-p log`.
+  - The selector's selected expressions run once each, in selector order,
+    across the nextest calls for that package.
   - The tests the diff adds or changes, and the tests of the modules it
     changes, selected with a nextest filter (`cargo nextest run -p <crate>
     -E '<filter>'`). There's no whole-crate run and no `main` suite run. A
