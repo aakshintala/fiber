@@ -470,7 +470,10 @@ impl Fold {
         }
         let mut occurrences: Vec<(String, usize)> = Vec::new();
         for turn in &mut turns {
-            if turn.summary || turn.prompt.is_empty() {
+            if turn.summary {
+                continue;
+            }
+            if turn.prompt.is_empty() {
                 continue;
             }
             let count = if let Some((_, count)) = occurrences
