@@ -57,7 +57,7 @@ type Key = (&'static str, Option<String>);
 pub(crate) type Running = Box<dyn Fn() -> Vec<JobId> + Send>;
 
 /// Reads the workspace's branch: `None` outside a git repository.
-type Branch = Box<dyn Fn() -> Option<Git> + Send>;
+type Branch = Box<dyn Fn() -> Option<Git> + Send + Sync>;
 
 /// Owns the in-flight `git` child so session shutdown can kill it while its
 /// stdout reader is blocked.
@@ -1073,9 +1073,8 @@ fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
             git_results,
             git_result_tx,
             git_injector,
-            read_git: Arc::new(Mutex::new(read_git)),
-            git_reader: None,
-            git_refresh_pending: false,
+            read_git: Arc::from(read_git),
+            git_read: GitRead::Idle,
         };
         follow(&mut watcher, &mut observer);
     }) {
@@ -1124,6 +1123,14 @@ enum Flow {
     Gone,
 }
 
+enum GitRead {
+    Idle,
+    Reading {
+        handle: JoinHandle<()>,
+        refresh_pending: bool,
+    },
+}
+
 /// The thread's state: the fold and what was last emitted.
 struct Observer {
     fold: Fold,
@@ -1134,9 +1141,8 @@ struct Observer {
     git_results: mpsc::Receiver<Option<Git>>,
     git_result_tx: mpsc::Sender<Option<Git>>,
     git_injector: Injector,
-    read_git: Arc<Mutex<Branch>>,
-    git_reader: Option<JoinHandle<()>>,
-    git_refresh_pending: bool,
+    read_git: Arc<dyn Fn() -> Option<Git> + Send + Sync>,
+    git_read: GitRead,
 }
 
 impl Observer {
@@ -1252,25 +1258,44 @@ impl Observer {
     }
 
     fn request_git(&mut self) {
-        if self.git_reader.is_some() {
-            self.git_refresh_pending = true;
+        if let GitRead::Reading {
+            refresh_pending, ..
+        } = &mut self.git_read
+        {
+            *refresh_pending = true;
             return;
         }
         let read_git = Arc::clone(&self.read_git);
         let result_tx = self.git_result_tx.clone();
         let injector = self.git_injector.clone();
-        self.git_reader = Builder::new()
+        self.git_read = Builder::new()
             .name("status-git".to_owned())
             .spawn(move || {
-                let result = (read_git
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner))(
-                );
+                let result = read_git();
                 if result_tx.send(result).is_ok() {
                     injector.push_kept(control(GIT));
                 }
             })
-            .ok();
+            .map(|handle| GitRead::Reading {
+                handle,
+                refresh_pending: false,
+            })
+            .unwrap_or(GitRead::Idle);
+    }
+
+    fn reap_reader(&mut self) -> bool {
+        match std::mem::replace(&mut self.git_read, GitRead::Idle) {
+            GitRead::Reading {
+                handle,
+                refresh_pending,
+            } => {
+                match handle.join() {
+                    Ok(()) | Err(_) => {}
+                }
+                refresh_pending
+            }
+            GitRead::Idle => false,
+        }
     }
 
     /// Folds one branch-read result and reaps its transient worker.
@@ -1278,14 +1303,9 @@ impl Observer {
         let Ok(git) = self.git_results.try_recv() else {
             return false;
         };
-        if let Some(reader) = self.git_reader.take() {
-            match reader.join() {
-                Ok(()) | Err(_) => {}
-            }
-        }
+        let refresh_pending = self.reap_reader();
         let changed = self.fold.git(git);
-        if self.git_refresh_pending {
-            self.git_refresh_pending = false;
+        if refresh_pending {
             self.request_git();
         }
         changed
@@ -1311,11 +1331,7 @@ impl Observer {
 impl Drop for Observer {
     fn drop(&mut self) {
         self.fold.git_child.stop();
-        if let Some(reader) = self.git_reader.take() {
-            match reader.join() {
-                Ok(()) | Err(_) => {}
-            }
-        }
+        self.reap_reader();
     }
 }
 

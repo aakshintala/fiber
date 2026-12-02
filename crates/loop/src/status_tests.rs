@@ -2710,9 +2710,8 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
         git_results,
         git_result_tx,
         git_injector: dead_injector(),
-        read_git: Arc::new(Mutex::new(Box::new(|| None))),
-        git_reader: None,
-        git_refresh_pending: false,
+        read_git: Arc::from(Box::new(|| None) as super::Branch),
+        git_read: super::GitRead::Idle,
     };
     let line = envelope("future_kind", 1001, None, None, Some(1001), &json!({}));
     assert!(matches!(line.kind(), EventKind::Unknown(_)));
@@ -2750,7 +2749,7 @@ fn dead_injector() -> log::Injector {
     injector
 }
 
-fn observer_with_git_requests() -> super::Observer {
+fn observer_with_git_reader() -> super::Observer {
     let fold = Fold::new(
         "-w".to_owned(),
         "/w".to_owned(),
@@ -2771,15 +2770,14 @@ fn observer_with_git_requests() -> super::Observer {
         git_results,
         git_result_tx,
         git_injector: dead_injector(),
-        read_git: Arc::new(Mutex::new(Box::new(|| None))),
-        git_reader: None,
-        git_refresh_pending: false,
+        read_git: Arc::from(Box::new(|| None) as super::Branch),
+        git_read: super::GitRead::Idle,
     }
 }
 
 #[test]
 fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
-    let mut observer = observer_with_git_requests();
+    let mut observer = observer_with_git_reader();
     let historical = envelope(
         "turn_started",
         1001,
@@ -2791,25 +2789,31 @@ fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
 
     assert!(matches!(observer.line(&historical), super::Flow::Go));
     assert!(!observer.live, "the observer has not reached LIVE");
-    assert!(observer.git_reader.is_none());
+    assert!(matches!(observer.git_read, super::GitRead::Idle));
 }
 
 #[test]
 fn a_live_non_turn_started_line_does_not_request_a_git_refresh() {
-    let mut observer = observer_with_git_requests();
+    let mut observer = observer_with_git_reader();
     let live = envelope("status_live", 1001, None, None, None, &json!({}));
 
     assert!(matches!(observer.line(&live), super::Flow::Gone));
     assert!(observer.live, "LIVE made the observer live");
     assert!(
-        observer.git_reader.is_some(),
+        matches!(observer.git_read, super::GitRead::Reading { .. }),
         "LIVE requests an initial refresh"
     );
 
     let unrelated = envelope("step_started", 1002, Some("t_1"), None, Some(1), &json!({}));
     let _ = observer.line(&unrelated);
     assert!(
-        !observer.git_refresh_pending,
+        matches!(
+            observer.git_read,
+            super::GitRead::Reading {
+                refresh_pending: false,
+                ..
+            }
+        ),
         "unrelated lines do not refresh git"
     );
 }
@@ -2833,8 +2837,10 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
     let mut seen = log.watch();
     let (held_tx, held_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
     let calls = Arc::new(Mutex::new(0u32));
     let calls_for_branch = Arc::clone(&calls);
+    let release_for_branch = Arc::clone(&release_rx);
     let branch = Box::new(move || {
         let call = {
             let mut calls = calls_for_branch.lock().unwrap();
@@ -2843,7 +2849,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
         };
         if call == held_read {
             held_tx.send(()).unwrap();
-            match release_rx.recv() {
+            match release_for_branch.lock().unwrap().recv() {
                 Ok(()) | Err(_) => {}
             }
         }
@@ -3037,18 +3043,15 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             })
         },
     );
-    fakes::wait_until(
-        "the status-git thread to exit",
-        Deadline::after(DEADLINE),
-        || {
-            std::fs::read_dir("/proc/self/task")
-                .ok()
-                .into_iter()
-                .flatten()
-                .filter_map(Result::ok)
-                .filter_map(|entry| std::fs::read_to_string(entry.path().join("comm")).ok())
-                .all(|name| name.trim() != "status-git")
-        },
+    assert!(
+        std::fs::read_dir("/proc/self/task")
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|entry| std::fs::read_to_string(entry.path().join("comm")).ok())
+            .all(|name| name.trim() != "status-git"),
+        "the branch-reader worker has exited before its folded result is emitted"
     );
     status.stop();
 }
