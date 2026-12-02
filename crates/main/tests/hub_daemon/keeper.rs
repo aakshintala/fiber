@@ -587,13 +587,14 @@ i=0
 while [ $i -lt 24 ]; do emit $i; i=$((i + 1)); done
 echo $$ > "{first}"
 cat "{gate}"
-while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); echo $i > "{receipt}"; done
+while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); printf '%s\n' "$i" > "{receipt_tmp}"; mv -f "{receipt_tmp}" "{receipt}"; done
 echo $i > "{final_count}"
 "#,
                 first = ready.path().display(),
                 gate = gate.display(),
                 stop = stop.display(),
                 receipt = receipt.display(),
+                receipt_tmp = format!("{}.tmp", receipt.display()),
                 final_count = final_count.display(),
             ),
         )
@@ -1429,8 +1430,18 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
-    two.serving.crash();
+    // The resumed serving socket reports the scripted turn's completion
+    // before the snapshot used to bound the takeover.
+    two.serving
+        .until("the serving scripted turn to end", |line| {
+            line["kind"] == "turn_completed"
+        });
+    // Take the snapshot while the serving process is still alive: the only
+    // post-snapshot `keeper_bound` can then come from the takeover after crash.
+    // Waiting below for that marker proves the append completed before reading
+    // the takeover tail.
     let crashed_log = fs::read(dir.join("events.jsonl")).unwrap();
+    two.serving.crash();
     // Two keepers race for the lock and either may win. The label names the
     // winner once it holds the lock, and the socket accepts once it serves.
     let holder = dir.clone();
@@ -2389,6 +2400,14 @@ fn keeper_handover_flood_exact_output_and_rss() {
         "the verdict restores the held job"
     );
     let serving_receipt = fixture.receipt.clone();
+    fakes::wait_until(
+        "the producer to publish a receipt before the first frame",
+        setup.deadline.start_wait(),
+        {
+            let serving_receipt = serving_receipt.clone();
+            move || published(&serving_receipt).is_some()
+        },
+    );
     let at_signal = published(&serving_receipt).expect("the receipt at the first frame");
     fakes::wait_until(
         "further whole-chunk progress past the first frame",

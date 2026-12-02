@@ -292,7 +292,6 @@ pub(crate) fn wait_switch_waiting() {
 /// through the gate seam. Refusals answer synchronously; the allowed cases
 /// assert that nothing is rejected.
 mod refusal_tests {
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     use super::{Gate, reset};
@@ -309,54 +308,7 @@ mod refusal_tests {
 
     /// Scripted kernel reads: the refusal paths answer from these tables,
     /// and a missing entry reads as unreadable.
-    #[derive(Default)]
-    struct Script {
-        current: support::peer::EffectiveUid,
-        parents: HashMap<support::peer::Pid, support::peer::Pid>,
-        euids: HashMap<support::peer::Pid, support::peer::EffectiveUid>,
-        argvs: HashMap<support::peer::Pid, Vec<Vec<u8>>>,
-    }
-
-    impl ::support::peer::ProcessRead for Script {
-        fn current_euid(
-            &self,
-        ) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
-            Ok(self.current)
-        }
-
-        fn euid(
-            &self,
-            pid: ::support::peer::Pid,
-        ) -> Result<::support::peer::EffectiveUid, ::support::peer::ReadError> {
-            self.euids
-                .get(&pid)
-                .copied()
-                .ok_or(::support::peer::ReadError::Unreadable { pid, what: "euid" })
-        }
-
-        fn parent(
-            &self,
-            pid: ::support::peer::Pid,
-        ) -> Result<::support::peer::Pid, ::support::peer::ReadError> {
-            self.parents
-                .get(&pid)
-                .copied()
-                .ok_or(::support::peer::ReadError::Unreadable {
-                    pid,
-                    what: "parent",
-                })
-        }
-
-        fn argv(
-            &self,
-            pid: ::support::peer::Pid,
-        ) -> Result<Vec<Vec<u8>>, ::support::peer::ReadError> {
-            self.argvs
-                .get(&pid)
-                .cloned()
-                .ok_or(::support::peer::ReadError::Unreadable { pid, what: "argv" })
-        }
-    }
+    type Script = fakes::process_read::ScriptedReads;
 
     /// The target's walk with no session above it: the target session
     /// itself decides. The target is always this test process.
@@ -379,6 +331,7 @@ mod refusal_tests {
             argvs: [(::support::peer::Pid(1), vec![b"/sbin/init".to_vec()])]
                 .into_iter()
                 .collect(),
+            ..Default::default()
         }
     }
 
@@ -418,6 +371,7 @@ mod refusal_tests {
             ]
             .into_iter()
             .collect(),
+            ..Default::default()
         }
     }
 
@@ -446,6 +400,7 @@ mod refusal_tests {
             ]
             .into_iter()
             .collect(),
+            ..Default::default()
         }
     }
 
@@ -528,7 +483,9 @@ mod refusal_tests {
     }
 
     fn scripted(gate: &Arc<Gate>, script: Script) {
-        *::support::lock(&gate.test_read) = Some(Arc::new(script));
+        *::support::lock(&gate.test_read) = Some(Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(script),
+        ));
     }
 
     fn rejected(answer: contract::inbox::Answer) -> contract::inbox::Rejection {
@@ -728,6 +685,7 @@ mod refusal_tests {
             ]
             .into_iter()
             .collect(),
+            ..Default::default()
         };
         scripted(&gate, script);
         let attribution = crate::client::Attribution::Incomplete {
@@ -3356,7 +3314,8 @@ fn a_served_session_appends_each_accepted_prompt_in_order() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let session_id = opened.session.gate.session_id.0.clone();
@@ -3402,7 +3361,8 @@ fn a_served_session_appends_no_rejected_dropped_steered_or_own_prompt() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     opened
@@ -3438,7 +3398,8 @@ fn an_ask_session_appends_no_prompt_even_one_a_client_sends() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     opened
@@ -3508,7 +3469,8 @@ fn a_rewritten_prompt_records_its_replacement_before_its_acceptance() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
@@ -3541,7 +3503,8 @@ fn a_rewrite_for_an_unknown_or_rejected_prompt_writes_nothing() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
@@ -3580,7 +3543,8 @@ fn a_dropped_prompt_leaves_no_pending_rewrite() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
     let rewrites = opened.session.rewrites();
@@ -3971,7 +3935,8 @@ fn a_rejected_command_id_may_be_sent_again() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     opened
         .session
@@ -4016,7 +3981,8 @@ fn a_prompt_id_sent_again_while_the_first_is_unanswered_is_not_applied_twice() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     opened
         .session
@@ -5226,7 +5192,8 @@ fn a_prompt_read_after_close_is_rejected_closing() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let clock = Arc::clone(&opened.clock);
     let armed = Arc::new(AtomicBool::new(false));
     let probe_armed = Arc::clone(&armed);
@@ -5635,7 +5602,8 @@ fn a_first_subscribe_with_an_unknown_label_is_accepted_then_noticed() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     opened
         .log
         .append(&Event::StepStarted(contract::events::Empty {}), None, None)
@@ -5892,7 +5860,8 @@ fn a_closing_session_cancels_a_pending_label_switch_despite_a_held_acknowledgeme
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let (held_tx, held_rx) = mpsc::channel();
     opened
@@ -6555,7 +6524,8 @@ fn quiesce_answers_a_dispatching_prompt_closing_before_cut() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let gate = Arc::clone(&opened.session.gate);
     let (settle_tx, settle) = mpsc::channel();
     let (hold_settle_tx, hold_settle) = mpsc::channel::<()>();
@@ -6961,7 +6931,8 @@ fn a_prompt_after_the_loop_returned_is_answered_closing_before_end_of_file() {
     reset();
     let opened = Opened::open(Vec::new());
     let gate = Arc::clone(&opened.session.gate);
-    *::support::lock(&gate.test_read) = Some(Arc::new(fakes::process_read::ProcessReadScript));
+    *::support::lock(&gate.test_read) =
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let (hold, entered) = Dispatch::new();
     wire_quota(&opened.session, &hold);
     let client = subscribed_client(&opened);
@@ -7871,6 +7842,7 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
     let temp = fakes::TempDir::new("already-read-check");
     let fiber_home = temp.path().join("fiber-home");
     let source_home = temp.path().join("source");
+    let skills_dir = temp.path().join("person/.agents/skills");
     fs::create_dir_all(source_home.join("skills/review")).unwrap();
     fs::write(
         source_home.join("skills/review/SKILL.md"),
@@ -7901,6 +7873,7 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
     let report = config::import_source(
         &fiber_home,
         &source_home,
+        &skills_dir,
         config::ImportSource::ClaudeCode,
         check.as_ref(),
         clock.as_ref(),
@@ -7916,7 +7889,8 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
         entry.reason, "already read from /person/.agents/skills/review/SKILL.md",
         "{report:?}"
     );
-    assert!(!fiber_home.join("skills/review/SKILL.md").exists());
+    assert!(!fiber_home.join("skills").exists());
+    assert!(!skills_dir.join("review/SKILL.md").exists());
     close_within(opened.session, opened.log);
 }
 

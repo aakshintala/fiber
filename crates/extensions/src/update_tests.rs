@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    Observe, PUBLISHED_ARCHIVES, Target, release_triple, stage_update, stage_update_observed,
+    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, release_triple, stage_update,
+    stage_update_observed,
 };
 use crate::Error;
 use crate::manage::{Request, plan};
@@ -60,10 +61,27 @@ fn serve(
     shorts: &[(&str, &str)],
     nightlies: &str,
 ) -> fakes::ProviderServer {
-    let binary = gzip(&archive(&[(
+    serve_binary(marker, None, docs, shorts, nightlies)
+}
+
+fn serve_binary(
+    marker: &[u8],
+    keeper: Option<&[u8]>,
+    docs: &[u8],
+    shorts: &[(&str, &str)],
+    nightlies: &str,
+) -> fakes::ProviderServer {
+    let mut binary_members = vec![(
         header("fiber", b'0', marker.len() as u64, 0o755, ""),
         marker,
-    )]));
+    )];
+    if let Some(keeper) = keeper {
+        binary_members.push((
+            header("fiber-keeper", b'0', keeper.len() as u64, 0o755, ""),
+            keeper,
+        ));
+    }
+    let binary = gzip(&archive(&binary_members));
     let docs_archive = gzip(&archive(&[(
         header("v", b'0', docs.len() as u64, 0o644, ""),
         docs,
@@ -354,25 +372,26 @@ impl Setup {
         }
     }
 
-    /// The installed extension files, the docs, and the commit journal:
+    /// Every installed extension and docs file, and the commit journal:
     /// what a failure before the first rename must leave alone.
     fn installed_state(&self) -> (Vec<(PathBuf, Vec<u8>)>, bool, bool) {
         let mut files = Vec::new();
-        let root = self.home().join("extensions");
-        if root.exists() {
-            let mut stack = vec![root];
-            while let Some(dir) = stack.pop() {
-                for entry in fs::read_dir(&dir).unwrap() {
-                    let path = entry.unwrap().path();
-                    if path.is_dir() {
-                        stack.push(path);
-                    } else {
-                        files.push((path.clone(), fs::read(&path).unwrap()));
+        for root in [self.home().join("extensions"), self.home().join("docs")] {
+            if root.exists() {
+                let mut stack = vec![root];
+                while let Some(dir) = stack.pop() {
+                    for entry in fs::read_dir(&dir).unwrap() {
+                        let path = entry.unwrap().path();
+                        if path.is_dir() {
+                            stack.push(path);
+                        } else {
+                            files.push((path.clone(), fs::read(&path).unwrap()));
+                        }
                     }
                 }
             }
-            files.sort();
         }
+        files.sort();
         let docs = self.home().join("docs").exists();
         let journal = self.home().join("extensions/.commit").exists();
         (files, docs, journal)
@@ -428,9 +447,97 @@ fn cross_device_commit_falls_back_to_copy() {
         Some(&installed),
     )
     .unwrap();
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     assert_eq!(binary.parent(), Some(shm.path()));
+}
+
+#[test]
+fn pair_archive_stages_both_binaries_beside_the_install() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let server = serve_binary(
+        b"fiber staged",
+        Some(b"keeper staged"),
+        b"new",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let bindir = setup.root.path().join("bin");
+    fs::create_dir(&bindir).unwrap();
+    let binary = bindir.join("fiber");
+    let keeper = bindir.join("fiber-keeper");
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        BinaryDestinations {
+            fiber: Some(&binary),
+            keeper: Some(&keeper),
+        },
+        &observe,
+    )
+    .unwrap();
+    let (staged_binary, staged_keeper) = staged.commit().unwrap();
+    let staged_binary = staged_binary.unwrap();
+    let staged_keeper = staged_keeper.unwrap();
+    assert_eq!(staged_binary.parent(), Some(bindir.as_path()));
+    assert_eq!(staged_keeper.parent(), Some(bindir.as_path()));
+    assert_eq!(fs::read(staged_binary).unwrap(), b"fiber staged");
+    assert_eq!(fs::read(staged_keeper).unwrap(), b"keeper staged");
+}
+
+#[test]
+fn fiber_only_archive_stages_only_the_fiber_binary() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let server = serve(
+        b"fiber staged",
+        b"new",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let bindir = setup.root.path().join("bin");
+    fs::create_dir(&bindir).unwrap();
+    let binary = bindir.join("fiber");
+    let keeper = bindir.join("fiber-keeper");
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        BinaryDestinations {
+            fiber: Some(&binary),
+            keeper: Some(&keeper),
+        },
+        &observe,
+    )
+    .unwrap();
+    let (staged_binary, staged_keeper) = staged.commit().unwrap();
+    let staged_binary = staged_binary.unwrap();
+    assert_eq!(staged_keeper, None);
+    assert_eq!(staged_binary.parent(), Some(bindir.as_path()));
+    assert_eq!(fs::read(staged_binary).unwrap(), b"fiber staged");
 }
 
 #[test]
@@ -469,7 +576,8 @@ fn an_update_moves_every_member_and_leaves_a_removed_first_party_absent() {
     .unwrap();
     let names: Vec<String> = staged.plan().items().map(|i| i.name.clone()).collect();
     assert_eq!(names, ["github.com/acme/widget"]);
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     assert_eq!(binary.parent(), Some(bindir.as_path()));
     assert_eq!(
@@ -529,7 +637,8 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     .unwrap();
     let names: Vec<String> = staged.plan().items().map(|i| i.name.clone()).collect();
     assert_eq!(names, [memory]);
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(std::fs::read(&binary).unwrap(), b"marker");
     let record = setup.record("memory");
     assert_eq!(record["version"], NIGHTLY);
@@ -957,11 +1066,185 @@ fn a_member_binary_mismatch_in_pre_stage_renames_nothing() {
 }
 
 #[test]
-fn a_binary_archive_without_fiber_errors_before_any_rename() {
+fn binary_staging_failure_leaves_installed_state_and_staged_keeper_untouched() {
+    let mut setup = Setup::new();
+    setup.member("github.com/acme/widget", "1.0.0");
+    setup.install("github.com/acme/widget");
+    setup.release("github.com/acme/widget", "1.1.0");
+    setup.tag_release();
+    fs::create_dir_all(setup.home().join("docs")).unwrap();
+    fs::write(setup.home().join("docs/README.md"), b"installed docs").unwrap();
+    let before = setup.installed_state();
+    let blocked_parent = setup.root.path().join("not-a-directory");
+    fs::write(&blocked_parent, b"not a directory").unwrap();
+    let installed_binary = blocked_parent.join("fiber");
+    let keeper_dir = setup.root.path().join("keeper-install");
+    fs::create_dir(&keeper_dir).unwrap();
+    let installed_keeper = keeper_dir.join("fiber-keeper");
+    let server = serve_binary(
+        b"new fiber",
+        Some(b"new keeper"),
+        b"new docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        BinaryDestinations {
+            fiber: Some(&installed_binary),
+            keeper: Some(&installed_keeper),
+        },
+        &Observe {
+            debug: None,
+            clock: clock.as_ref(),
+        },
+    )
+    .unwrap();
+    let err = match staged.commit() {
+        Ok(_) => panic!("a fiber staging destination that is not a directory fails"),
+        Err(err) => err,
+    };
+    assert!(
+        matches!(err, Error::Io { .. }),
+        "the failed staging is an I/O error: {err}"
+    );
+    assert_eq!(setup.installed_state(), before);
+    assert!(
+        fs::read_dir(&keeper_dir).unwrap().next().is_none(),
+        "a keeper staged before the fiber failure is removed"
+    );
+}
+
+#[test]
+fn fiber_staging_failure_cleans_staged_keeper_and_versions_untouched() {
+    let mut setup = Setup::new();
+    setup.member("github.com/acme/widget", "1.0.0");
+    setup.install("github.com/acme/widget");
+    setup.release("github.com/acme/widget", "1.1.0");
+    setup.tag_release();
+    let before = setup.installed_state();
+    let bindir = setup.root.path().join("installed");
+    fs::create_dir(&bindir).unwrap();
+    let installed_fiber = bindir.join("fiber");
+    fs::write(&installed_fiber, b"old fiber").unwrap();
+    let installed_keeper = bindir.join("fiber-keeper");
+    fs::write(&installed_keeper, b"old keeper").unwrap();
+    let blocked_parent = setup.root.path().join("not-a-directory");
+    fs::write(&blocked_parent, b"not a directory").unwrap();
+    let blocked_fiber_destination = blocked_parent.join("fiber");
+    let server = serve_binary(
+        b"new fiber",
+        Some(b"new keeper"),
+        b"new docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        false,
+        BinaryDestinations {
+            fiber: Some(&blocked_fiber_destination),
+            keeper: Some(&installed_keeper),
+        },
+        &Observe {
+            debug: None,
+            clock: clock.as_ref(),
+        },
+    )
+    .unwrap();
+    let err = match staged.commit() {
+        Ok(_) => panic!("a fiber staging destination whose parent is not a directory fails"),
+        Err(err) => err,
+    };
+    assert!(
+        matches!(err, Error::Io { .. }),
+        "the failed staging is an I/O error: {err}"
+    );
+    assert_eq!(fs::read(&installed_fiber).unwrap(), b"old fiber");
+    assert_eq!(fs::read(&installed_keeper).unwrap(), b"old keeper");
+    assert_eq!(setup.installed_state(), before);
+}
+
+#[test]
+fn keeper_staging_failure_leaves_installed_fiber_and_versions_untouched() {
+    let mut setup = Setup::new();
+    setup.member("github.com/acme/widget", "1.0.0");
+    setup.install("github.com/acme/widget");
+    setup.release("github.com/acme/widget", "1.1.0");
+    setup.tag_release();
+    let before = setup.installed_state();
+    let bindir = setup.root.path().join("installed");
+    fs::create_dir(&bindir).unwrap();
+    let installed_fiber = bindir.join("fiber");
+    fs::write(&installed_fiber, b"old fiber").unwrap();
+    let installed_keeper = bindir.join("fiber-keeper");
+    fs::write(&installed_keeper, b"old keeper").unwrap();
+    let blocked_parent = setup.root.path().join("not-a-directory");
+    fs::write(&blocked_parent, b"not a directory").unwrap();
+    let blocked_keeper_destination = blocked_parent.join("fiber-keeper");
+    let server = serve_binary(
+        b"new fiber",
+        Some(b"new keeper"),
+        b"new docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update_observed(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        false,
+        BinaryDestinations {
+            fiber: Some(&installed_fiber),
+            keeper: Some(&blocked_keeper_destination),
+        },
+        &Observe {
+            debug: None,
+            clock: clock.as_ref(),
+        },
+    )
+    .unwrap();
+    let err = match staged.commit() {
+        Ok(_) => panic!("a keeper staging destination whose parent is not a directory fails"),
+        Err(err) => err,
+    };
+    assert!(
+        matches!(err, Error::Io { .. }),
+        "the failed staging is an I/O error: {err}"
+    );
+    assert_eq!(fs::read(&installed_fiber).unwrap(), b"old fiber");
+    assert_eq!(fs::read(&installed_keeper).unwrap(), b"old keeper");
+    assert_eq!(setup.installed_state(), before);
+}
+
+#[test]
+fn fiber_staging_failure_leaves_installed_fiber_and_versions_untouched() {
     let mut setup = Setup::new();
     setup.member("github.com/acme/widget", "1.0.0");
     setup.install("github.com/acme/widget");
     setup.tag_release();
+    fs::create_dir_all(setup.home().join("docs")).unwrap();
+    fs::write(setup.home().join("docs/README.md"), b"installed docs").unwrap();
     let before = setup.installed_state();
     let binary = gzip(&archive(&[(
         header("not-fiber", b'0', 6, 0o755, ""),
@@ -988,6 +1271,76 @@ fn a_binary_archive_without_fiber_errors_before_any_rename() {
     };
     assert_eq!(archive, &binary_file);
     assert_eq!(setup.installed_state(), before);
+}
+
+fn keeper_archive_member_errors_before_any_rename(
+    keeper_header: [u8; 512],
+    keeper_payload: &[u8],
+    expected_reason: &str,
+) {
+    let mut setup = Setup::new();
+    setup.member("github.com/acme/widget", "1.0.0");
+    setup.install("github.com/acme/widget");
+    setup.tag_release();
+    fs::create_dir_all(setup.home().join("docs")).unwrap();
+    fs::write(setup.home().join("docs/README.md"), b"installed docs").unwrap();
+    let before = setup.installed_state();
+    let binary = gzip(&archive(&[
+        (header("fiber", b'0', 6, 0o755, ""), b"marker".as_slice()),
+        (keeper_header, keeper_payload),
+    ]));
+    let binary_file = format!("fiber-{TRIPLE}.tar.gz");
+    let server = fakes::ProviderServer::start_routed(
+        [
+            (
+                format!("/download/v{RELEASE}/{binary_file}").as_str(),
+                fakes::Response::status(200, binary.clone()),
+            ),
+            (
+                format!("/download/v{RELEASE}/{binary_file}.sha256").as_str(),
+                fakes::Response::status(200, sha(&binary).into_bytes()),
+            ),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let err = setup.stage_err(&server);
+    let Error::BadArchive { archive, why } = &err else {
+        panic!("a malformed keeper member fails the archive: {err}");
+    };
+    assert_eq!(archive, &binary_file);
+    assert!(
+        why.contains(expected_reason),
+        "the error names the malformed member: {err}"
+    );
+    assert_eq!(setup.installed_state(), before);
+}
+
+#[test]
+fn a_non_file_keeper_archive_member_errors_before_any_rename() {
+    keeper_archive_member_errors_before_any_rename(
+        header("fiber-keeper", b'5', 0, 0o755, ""),
+        b"",
+        "fiber-keeper",
+    );
+}
+
+#[test]
+fn a_dangling_symlink_keeper_archive_member_errors_before_any_rename() {
+    keeper_archive_member_errors_before_any_rename(
+        header("fiber-keeper", b'2', 0, 0o777, "missing-target"),
+        b"",
+        "fiber-keeper",
+    );
+}
+
+#[test]
+fn a_symlink_keeper_archive_member_errors_before_any_rename() {
+    keeper_archive_member_errors_before_any_rename(
+        header("fiber-keeper", b'2', 0, 0o777, "fiber"),
+        b"",
+        "fiber-keeper",
+    );
 }
 
 /// A Linux gnu build stages the musl archive: the fixture serves only
@@ -1022,7 +1375,8 @@ fn a_gnu_linux_build_stages_the_musl_archive() {
         None,
     )
     .unwrap();
-    let binary = staged.commit().unwrap();
+    let (binary, _) = staged.commit().unwrap();
+    let binary = binary.unwrap();
     assert_eq!(fs::read(&binary).unwrap(), b"marker");
     // Only the musl archive is ever fetched: no request names the gnu
     // archive the binary was built against.
@@ -1203,7 +1557,10 @@ fn an_observed_stage_writes_one_extension_release_line_per_archive() {
         &setup.origin(),
         clock.as_ref(),
         true,
-        None,
+        BinaryDestinations {
+            fiber: None,
+            keeper: None,
+        },
         &observe,
     )
     .unwrap();
@@ -1278,7 +1635,10 @@ fn an_unlisted_platform_stage_writes_no_line() {
         &setup.origin(),
         clock.as_ref(),
         true,
-        None,
+        BinaryDestinations {
+            fiber: None,
+            keeper: None,
+        },
         &observe,
     ) {
         Ok(_) => panic!("an unlisted platform stages no update"),

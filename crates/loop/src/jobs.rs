@@ -475,7 +475,7 @@ impl Loop {
             self.write_taken_raw(taken, Some(turn), None)?;
         }
         if let Some(finished) = delegate {
-            let event = super::calls::job_event(&self.log, JobRecord::DelegateFinished(finished));
+            let event = super::calls::job_event(JobRecord::DelegateFinished(finished));
             self.append(&event, turn, None)?;
         }
         self.append(&Event::JobCompleted(completed), turn, None)?;
@@ -540,14 +540,14 @@ impl Loop {
                         let process = completed.process.clone();
                         let delivered =
                             self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
-                        OrphanFinish::Pair(Some(crate::delegated::bounded(&self.log, delivered)))
+                        OrphanFinish::Pair(Some(crate::delegated::bounded(delivered)))
                     }
                     OrphanFinish::Pair(None) => OrphanFinish::Pair(None),
                     OrphanFinish::Only(raw) => {
                         let process = completed.process.clone();
                         let delivered =
                             self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
-                        OrphanFinish::Only(crate::delegated::bounded(&self.log, delivered))
+                        OrphanFinish::Only(crate::delegated::bounded(delivered))
                     }
                 };
             }

@@ -13,12 +13,8 @@
 
 mod support;
 
-use contract::ErrorCode;
-use contract::events::{
-    Empty, Event, ExtensionsLoaded, LoadedExtension, Notice, SessionState, SessionStatus,
-};
+use contract::events::Event;
 use contract::inbox::Delivery;
-use contract::shapes::{Tokens, Usage};
 use fakes::Client;
 use fakes::Deadline;
 use serde_json::Value;
@@ -47,71 +43,6 @@ fn corrupt(dir: &Path, index: usize) {
     let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
     file.write_all_at(&vec![b'x'; len], u64::try_from(start).unwrap())
         .unwrap();
-}
-
-fn step() -> Event {
-    Event::StepStarted(Empty {})
-}
-
-fn notice(message: &str) -> Event {
-    Event::Notice(Notice {
-        code: ErrorCode::IoFailed,
-        message: message.to_owned(),
-        extension: None,
-    })
-}
-
-fn usage() -> Usage {
-    Usage {
-        tokens: Tokens {
-            input: 0,
-            cache_read: 0,
-            cache_write: std::collections::BTreeMap::new(),
-            output: 0,
-        },
-        cost: Some(0.0),
-        subscription_cost: 0.0,
-    }
-}
-
-fn status(name: &str) -> Event {
-    Event::SessionStatus(SessionStatus {
-        name: name.to_owned(),
-        named: false,
-        workspace: "/w".into(),
-        parent: None,
-        model: "m".into(),
-        thinking: None,
-        state: SessionState::Idle,
-        since: 0,
-        output_at: None,
-        tool_output_at: None,
-        started: 0,
-        calls: 0,
-        repeats: None,
-        turns: Some(0),
-        step: None,
-        git: None,
-        context: None,
-        cache_expires: None,
-        spend: usage(),
-        delegates: 0,
-        jobs: 0,
-        project: "-w".into(),
-        clients: 0,
-        closing: false,
-        supervised: false,
-    })
-}
-
-fn extensions() -> Event {
-    Event::ExtensionsLoaded(ExtensionsLoaded {
-        extensions: vec![LoadedExtension {
-            name: "demo".into(),
-            version: "1".into(),
-            replaces: Vec::new(),
-        }],
-    })
 }
 
 fn count(line: &Value) -> u64 {
@@ -155,7 +86,7 @@ fn summary_then_full_folds_the_stream_and_counts_in_clients() {
     let (tx, rx) = mpsc::channel();
     let _temp = opened.run(move |_opened, _inbox| {
         for _ in 0..3 {
-            log.append(&step(), None, None).unwrap();
+            step(&log);
         }
         log.append(&status("one"), None, None).unwrap();
         log.append(&extensions(), None, None).unwrap();
@@ -414,7 +345,7 @@ fn an_upgrade_over_an_unreadable_line_folds_the_lines_before_it_then_ends() {
     let dir = opened.dir.clone();
     opened.run(move |_opened, _inbox| {
         for _ in 0..3 {
-            log.append(&step(), None, None).unwrap();
+            step(&log);
         }
         corrupt(&dir, 1);
         let raw = UnixStream::connect(&socket).unwrap();
@@ -450,7 +381,7 @@ fn an_acknowledgement_pending_across_a_change_reaches_the_client() {
     let log = Arc::clone(&opened.log);
     opened.run(move |_opened, inbox| {
         for _ in 0..3 {
-            log.append(&step(), None, None).unwrap();
+            step(&log);
         }
         log.append(&status("one"), None, None).unwrap();
         log.append(&extensions(), None, None).unwrap();
@@ -571,7 +502,7 @@ fn two_changes_in_one_write_apply_in_order() {
     let (tx, rx) = mpsc::channel();
     let _temp = opened.run(move |_opened, _inbox| {
         for _ in 0..3 {
-            log.append(&step(), None, None).unwrap();
+            step(&log);
         }
         log.append(&status("one"), None, None).unwrap();
         log.append(&extensions(), None, None).unwrap();
@@ -680,7 +611,7 @@ fn a_writer_that_fails_on_a_later_page_ends_the_connection() {
     let dir = opened.dir.clone();
     opened.run(move |_opened, _inbox| {
         for _ in 0..1_030 {
-            log.append(&step(), None, None).unwrap();
+            step(&log);
         }
         let observer = Client::connect(&socket).unwrap();
         subscribe(&observer, "c_b_sub", "full");

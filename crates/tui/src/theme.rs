@@ -472,6 +472,17 @@ impl Theme {
             .unwrap_or(Shade::Terminal)
     }
 
+    /// The text and surface colours the past-end cursor reverses on this theme.
+    #[cfg(test)]
+    pub(crate) fn past_end_cursor_colors(&self) -> (Color, Color) {
+        let painted = |role| match self.shade(role) {
+            Shade::Terminal => Color::Reset,
+            Shade::Dim => Color::Reset,
+            Shade::Rgb((r, g, b)) => Color::Rgb(r, g, b),
+        };
+        (painted(Role::Text), painted(Role::Surface))
+    }
+
     /// Reads a theme file (`docs/tui.md`, "Themes"): an object with
     /// `base`, `dark` or `light`, which gives every role the file leaves
     /// out, and `roles`, role names to `#rrggbb`. Any other key, an unknown

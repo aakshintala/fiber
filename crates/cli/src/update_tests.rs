@@ -66,6 +66,12 @@ const MARKER: &[u8] = b"new-fiber-binary";
 /// newer target, untouched on the already-newest path.
 const OLD_BINARY: &[u8] = b"old-fiber-binary";
 
+/// The bytes the fixture binary archive holds for `fiber-keeper`.
+const KEEPER_MARKER: &[u8] = b"new-fiber-keeper";
+
+/// The bytes an installed `fiber-keeper` holds before a full update.
+const OLD_KEEPER: &[u8] = b"old-fiber-keeper";
+
 /// A release server for `install` and `stage`: archives for every version
 /// in `archived`, the `/releases/latest` redirect to `redirect`, and the
 /// nightly list `nightly` at `/releases`.
@@ -73,6 +79,7 @@ fn serve(
     archived: &[&str],
     redirect: &str,
     nightly: Option<serde_json::Value>,
+    keeper: Option<&[u8]>,
 ) -> fakes::ProviderServer {
     let manifest = |version: &str| {
         serde_json::json!({
@@ -86,7 +93,11 @@ fn serve(
     let file = |name: &str, body: &[u8]| header(name, b'0', body.len() as u64, 0o644, "");
     let mut routes: Vec<(String, fakes::Response)> = Vec::new();
     for version in archived {
-        let binary = gzip(&archive(&[(file("fiber", MARKER), MARKER)]));
+        let mut binaries = vec![(file("fiber", MARKER), MARKER)];
+        if let Some(keeper) = keeper {
+            binaries.push((file("fiber-keeper", keeper), keeper));
+        }
+        let binary = gzip(&archive(&binaries));
         let docs = gzip(&archive(&[(file("README.md", b"docs"), b"docs")]));
         let anthropic = manifest(version);
         let extensions = gzip(&archive(&[(
@@ -154,6 +165,18 @@ impl World {
         nightly: Option<serde_json::Value>,
         binary_bytes: &[u8],
     ) -> Self {
+        Self::new_with_keeper(install, stage, redirect, nightly, binary_bytes, None, None)
+    }
+
+    fn new_with_keeper(
+        install: &str,
+        stage: &str,
+        redirect: &str,
+        nightly: Option<serde_json::Value>,
+        binary_bytes: &[u8],
+        release_keeper: Option<&[u8]>,
+        installed_keeper: Option<&[u8]>,
+    ) -> Self {
         let root = fakes::TempDir::new("fiber-cli-update");
         let fiber = root.path().join("fiber");
         fs::create_dir(&fiber).unwrap();
@@ -178,7 +201,7 @@ impl World {
         if stage != install {
             fakes::git::git(&fiber, &["tag", &format!("v{stage}")]);
         }
-        let server = serve(&[install, stage], redirect, nightly);
+        let server = serve(&[install, stage], redirect, nightly, release_keeper);
         let home = root.path().join("home");
         let base = format!("{}/releases", server.url());
         let commit = fakes::git::git(&fiber, &["rev-parse", "HEAD"]);
@@ -196,6 +219,9 @@ impl World {
         fs::create_dir(&bindir).unwrap();
         let binary = bindir.join("fiber");
         fs::write(&binary, binary_bytes).unwrap();
+        if let Some(keeper) = installed_keeper {
+            fs::write(bindir.join("fiber-keeper"), keeper).unwrap();
+        }
         Self {
             root,
             server,
@@ -220,9 +246,7 @@ impl World {
         })
     }
 
-    /// Runs the update the way `update` does, with `restart` in place of
-    /// the service restart: [`crate::hub_service::hub_restart`] in
-    /// production, a scripted answer here.
+    /// Runs the update with the real binary rename and a scripted restart.
     fn run(
         &self,
         running: &str,
@@ -230,6 +254,20 @@ impl World {
         terminal: bool,
         input: &[u8],
         restart: &dyn Fn(&std::path::Path) -> Result<bool, CliError>,
+    ) -> (Result<i32, CliError>, String) {
+        self.run_with_rename(running, channel, terminal, input, restart, &|from, to| {
+            std::fs::rename(from, to)
+        })
+    }
+
+    fn run_with_rename(
+        &self,
+        running: &str,
+        channel: Channel,
+        terminal: bool,
+        input: &[u8],
+        restart: &dyn Fn(&std::path::Path) -> Result<bool, CliError>,
+        rename: &dyn Fn(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
     ) -> (Result<i32, CliError>, String) {
         let mut err = Vec::new();
         let result = super::run(
@@ -246,6 +284,7 @@ impl World {
             },
             &self.binary,
             &self.origin(),
+            rename,
             restart,
         );
         (result, String::from_utf8(err).unwrap())
@@ -266,13 +305,102 @@ fn member_version(home: &std::path::Path) -> String {
 }
 
 #[test]
-fn stable_full_update_replaces_the_binary_moves_members_and_installs_docs() {
-    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+fn stable_full_update_replaces_both_binaries_moves_members_and_installs_docs() {
+    let world = World::new_with_keeper(
+        "0.1.0",
+        "0.2.0",
+        "v0.2.0",
+        None,
+        OLD_BINARY,
+        Some(KEEPER_MARKER),
+        Some(OLD_KEEPER),
+    );
     let (result, err) = world.run("0.1.0", Channel::Stable, false, b"", &World::no_restart);
-    assert_eq!(result.unwrap(), 0);
+    assert_eq!(result.unwrap(), 0, "{err}");
     assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+    assert_eq!(
+        fs::read(world.binary.with_file_name("fiber-keeper")).unwrap(),
+        KEEPER_MARKER
+    );
     assert_eq!(member_version(&world.home), "0.2.0");
     assert!(world.home.join("docs").is_dir(), "{err}");
+}
+
+#[test]
+fn already_newest_missing_keeper_installs_it_without_replacing_fiber() {
+    let world = World::new_with_keeper(
+        "0.1.0",
+        "0.2.0",
+        "v0.2.0",
+        None,
+        MARKER,
+        Some(KEEPER_MARKER),
+        None,
+    );
+    let keeper = world.binary.with_file_name("fiber-keeper");
+    assert!(!keeper.exists(), "the installed pair is missing its keeper");
+    let (result, err) = world.run("0.2.0", Channel::Stable, false, b"", &World::no_restart);
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+    assert_eq!(fs::read(keeper).unwrap(), KEEPER_MARKER);
+    assert_eq!(
+        fs::read_dir(world.binary.parent().unwrap())
+            .unwrap()
+            .count(),
+        2,
+        "the installed fiber and keeper are the only files beside the binary directory"
+    );
+    let staged_fiber = fs::read_dir(&world.home).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".new")
+    });
+    assert!(
+        !staged_fiber,
+        "the already-newest path does not stage fiber"
+    );
+}
+
+#[test]
+fn failed_fiber_rename_keeps_old_fiber_after_replacing_keeper() {
+    let world = World::new_with_keeper(
+        "0.1.0",
+        "0.2.0",
+        "v0.2.0",
+        None,
+        OLD_BINARY,
+        Some(KEEPER_MARKER),
+        Some(OLD_KEEPER),
+    );
+    let fail_fiber_rename = |staged: &std::path::Path, destination: &std::path::Path| {
+        if destination == world.binary.as_path() {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "test blocks the fiber rename",
+            ))
+        } else {
+            fs::rename(staged, destination)
+        }
+    };
+    let (result, _) = world.run_with_rename(
+        "0.1.0",
+        Channel::Stable,
+        false,
+        b"",
+        &World::no_restart,
+        &fail_fiber_rename,
+    );
+    let CliError::UpdateBinaryRename { binary, .. } = result.unwrap_err() else {
+        panic!("the blocked fiber rename is reported");
+    };
+    assert_eq!(binary, world.binary);
+    assert_eq!(fs::read(&world.binary).unwrap(), OLD_BINARY);
+    assert_eq!(
+        fs::read(world.binary.with_file_name("fiber-keeper")).unwrap(),
+        KEEPER_MARKER
+    );
 }
 
 #[test]
@@ -432,6 +560,7 @@ fn nightly_list_failure_names_the_url() {
         },
         &binary,
         &extensions::Origin::github(),
+        &|from, to| std::fs::rename(from, to),
         &World::no_restart,
     );
     let CliError::Extensions(extensions::Error::Download { name, why }) = result.unwrap_err()
@@ -557,6 +686,7 @@ fn unwritable_binary_directory_names_it_before_any_rename() {
         },
         &binary,
         &world.origin(),
+        &|from, to| std::fs::rename(from, to),
         &World::no_restart,
     );
     let CliError::UpdateBinaryDirectory { dir, .. } = result.unwrap_err() else {
@@ -695,6 +825,7 @@ fn unlisted_platform_fails_before_any_download() {
         },
         &world.binary,
         &world.origin(),
+        &|from, to| std::fs::rename(from, to),
         &World::no_restart,
     );
     let failed = result.unwrap_err();

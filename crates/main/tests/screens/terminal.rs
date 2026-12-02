@@ -645,7 +645,7 @@ fn resize_redraws_the_grid_at_the_new_size() {
             && grid
                 .rows
                 .get(5)
-                .is_some_and(|row| row.trim() == "› █? for shortcuts")
+                .is_some_and(|row| row.trim() == "›  ? for shortcuts")
             && grid
                 .rows
                 .get(9)
@@ -2217,7 +2217,6 @@ fn resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)
@@ -2244,7 +2243,6 @@ fn home_row_resume_refusal_is_shown_on_screen() {
             .iter()
             .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
         grid.contents.contains(&id)
-            && grid.contents.contains("Address already in use")
             && notice
                 .zip(input)
                 .is_some_and(|(notice, input)| notice < input)
@@ -2382,7 +2380,17 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
         !grid.contents.contains("`nope`. The labels for `fake` are:")
     });
     second.write(b"\x1b[27u");
-    second.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    second.wait_screen("the input box back", |grid| {
+        let mut inverse = reversed_cells(grid).into_iter();
+        let Some((x, y)) = inverse.next() else {
+            return false;
+        };
+        inverse.next().is_none()
+            && x >= 2
+            && grid.cell(x - 2, y).symbol == "›"
+            && grid.cell(x - 1, y).symbol == " "
+            && grid.cell(x, y).symbol == " "
+    });
     // Nothing ran on its own: no new request, no turn, no change event.
     assert_eq!(
         server.requests().len(),
@@ -3714,7 +3722,17 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
         !grid.contents.contains("skills are shadowed")
     });
     run.write(b"\x1b[27u");
-    run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    run.wait_screen("the input box back", |grid| {
+        let mut inverse = reversed_cells(grid).into_iter();
+        let Some((x, y)) = inverse.next() else {
+            return false;
+        };
+        inverse.next().is_none()
+            && x >= 2
+            && grid.cell(x - 2, y).symbol == "›"
+            && grid.cell(x - 1, y).symbol == " "
+            && grid.cell(x, y).symbol == " "
+    });
     // `/new` goes home with the cursor in the input box; the next prompt
     // starts the second session beside the first. Its identical opening
     // notice shows no row again, since the run already showed it

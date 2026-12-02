@@ -26,17 +26,16 @@ use support::*;
 use contract::clock::{Clock, Wake};
 use contract::emit::Emit;
 use contract::events::{
-    CacheLifetime, CommandInfo, CommandResult, Empty, Event, ExtensionsLoaded, FiberExited,
-    InputItem, LoadedExtension, NamedBy, Notice, PreambleBuilt, PreambleReason, QueuedMessage,
-    SentTool, SessionNamed, SessionState, SessionStatus, SkillInfo, SkillSource, SteeringQueue,
-    ToolInfo, ToolSource, ToolState, TurnStarted, UsageRecorded,
+    CacheLifetime, CommandInfo, CommandResult, Event, InputItem, NamedBy, PreambleBuilt,
+    PreambleReason, QueuedMessage, SentTool, SessionNamed, SkillInfo, SkillSource, SteeringQueue,
+    TurnStarted, UsageRecorded,
 };
 use contract::extension::Drive;
 use contract::inbox::{Ack, Answer, Delivery, Message, Rejection};
 use contract::jobs::{Foreground, Jobs, Opening, Stop};
 use contract::provider::ToolDefinition;
 use contract::shapes::{
-    ContentPart, DeclaredEffects, Effect, Failure, Origin, Process, Sender, Tokens, Usage,
+    ContentPart, DeclaredEffects, Effect, Failure, Origin, Process, Sender, Tokens,
 };
 use contract::tool::{
     Bound, Cancel, Effects, EffectsError, Output, SpillFile, Spilled, Tool, Unsaved,
@@ -57,82 +56,6 @@ const PAST: &str = "`from_seq` is past the latest line.";
 const REVERSED: &str = "`to_seq` is before `from_seq`.";
 const ENDED: &str = "The session ended before answering.";
 
-fn step() -> Event {
-    Event::StepStarted(Empty {})
-}
-
-fn notice(message: &str) -> Event {
-    Event::Notice(Notice {
-        code: ErrorCode::IoFailed,
-        message: message.to_owned(),
-        extension: None,
-    })
-}
-
-fn usage() -> Usage {
-    Usage {
-        tokens: Tokens {
-            input: 0,
-            cache_read: 0,
-            cache_write: std::collections::BTreeMap::new(),
-            output: 0,
-        },
-        cost: Some(0.0),
-        subscription_cost: 0.0,
-    }
-}
-
-fn status(name: &str) -> Event {
-    Event::SessionStatus(SessionStatus {
-        name: name.to_owned(),
-        named: false,
-        workspace: "/w".into(),
-        parent: None,
-        model: "m".into(),
-        thinking: None,
-        state: SessionState::Idle,
-        since: 0,
-        output_at: None,
-        tool_output_at: None,
-        started: 0,
-        calls: 0,
-        repeats: None,
-        turns: Some(0),
-        step: None,
-        git: None,
-        context: None,
-        cache_expires: None,
-        spend: usage(),
-        delegates: 0,
-        jobs: 0,
-        project: "-w".into(),
-        clients: 0,
-        closing: false,
-        supervised: false,
-    })
-}
-
-fn extensions() -> Event {
-    Event::ExtensionsLoaded(ExtensionsLoaded {
-        extensions: vec![LoadedExtension {
-            name: "demo".into(),
-            version: "1".into(),
-            replaces: Vec::new(),
-        }],
-    })
-}
-
-fn exited() -> Event {
-    Event::FiberExited(FiberExited {
-        exit_code: 0,
-        usage: usage(),
-        final_message: None,
-        error: None,
-        suspended_on: None,
-        questions: None,
-    })
-}
-
 fn turn() -> Event {
     Event::TurnStarted(TurnStarted {
         input: vec![InputItem::Message {
@@ -144,16 +67,6 @@ fn turn() -> Event {
             changed_by: None,
         }],
     })
-}
-
-fn tool() -> ToolInfo {
-    ToolInfo {
-        name: "read".into(),
-        source: ToolSource::Builtin,
-        state: ToolState::Full,
-        bytes: 12,
-        tokens: None,
-    }
 }
 
 fn text_of(message: &Message) -> String {
@@ -676,8 +589,8 @@ fn artifact_page_lines_concatenate_and_mark_cut_boundaries() {
 #[test]
 fn full_folds_the_log_then_live_lines_and_the_latest_status() {
     let opened = Opened::open(vec![]);
-    opened.log.append(&step(), None, None).unwrap();
-    opened.log.append(&step(), None, None).unwrap();
+    step(&opened.log);
+    step(&opened.log);
     opened.log.append(&status("alpha"), None, None).unwrap();
     opened.run(move |opened, _inbox| {
         let client = Client::connect(&opened.socket).unwrap();
@@ -695,7 +608,7 @@ fn full_folds_the_log_then_live_lines_and_the_latest_status() {
         assert_eq!(folded[status_at]["payload"]["name"], "alpha");
         assert_eq!(seqs(&folded), vec![0, 1]);
 
-        opened.log.append(&step(), None, None).unwrap();
+        step(&opened.log);
         let live = until(&client, |line| line["seq"].as_u64() == Some(2));
         assert_eq!(seqs(&live), vec![2]);
         Ok(())
@@ -705,14 +618,14 @@ fn full_folds_the_log_then_live_lines_and_the_latest_status() {
 #[test]
 fn two_full_clients_see_the_same_durable_lines() {
     let opened = Opened::open(vec![]);
-    opened.log.append(&step(), None, None).unwrap();
+    step(&opened.log);
     opened.run(move |opened, _inbox| {
         let first = Client::connect(&opened.socket).unwrap();
         let second = Client::connect(&opened.socket).unwrap();
         subscribe(&first, "c_a", "full");
         subscribe(&second, "c_b", "full");
-        opened.log.append(&step(), None, None).unwrap();
-        opened.log.append(&step(), None, None).unwrap();
+        step(&opened.log);
+        step(&opened.log);
         let a = until(&first, |line| line["seq"].as_u64() == Some(2));
         let b = until(&second, |line| line["seq"].as_u64() == Some(2));
         assert_eq!(seqs(&a), vec![0, 1, 2]);
@@ -737,7 +650,7 @@ fn summary_gets_the_latest_status_and_extensions_and_nothing_else() {
         assert_eq!(kind(&extensions_line), "extensions_loaded");
         assert_eq!(extensions_line["payload"]["extensions"][0]["name"], "demo");
 
-        opened.log.append(&step(), None, None).unwrap();
+        step(&opened.log);
         opened.log.append(&notice("nope"), None, None).unwrap();
         opened.log.append(&status("beta"), None, None).unwrap();
         let later = until(&client, |line| {
@@ -842,7 +755,7 @@ fn tools_and_history_answer_while_the_inbox_is_unread() {
         assert!(tools["payload"]["result"]["tools"][0].get("tokens").is_none());
 
         for _ in 0..300 {
-            opened.log.append(&step(), None, None).unwrap();
+            step(&opened.log);
         }
         send(&client, r#"{"id":"c_page","command":"history","args":{"from_seq":0}}"#);
         let page = response(&client, "c_page");
@@ -978,7 +891,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         })
     }
 
-    fn usage(
+    fn socket_usage(
         generation: &str,
         input: u64,
         cache_write: Vec<(&str, u64)>,
@@ -1011,10 +924,6 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         })
     }
 
-    fn started() -> Event {
-        Event::AssistantMessageStarted(Empty {})
-    }
-
     fn tools_of(answer: &Value) -> &Vec<Value> {
         answer["payload"]["result"]["tools"].as_array().unwrap()
     }
@@ -1045,7 +954,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
+                &socket_usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
                 None,
                 None,
             )
@@ -1053,7 +962,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 1000)], 500, None, Some("x"), None),
+                &socket_usage("g_x", 10, vec![("5m", 1000)], 500, None, Some("x"), None),
                 None,
                 a1.clone(),
             )
@@ -1061,7 +970,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage(
+                &socket_usage(
                     "g_x",
                     10,
                     vec![("5m", 1000)],
@@ -1077,7 +986,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
+                &socket_usage("g_x", 10, vec![("5m", 1000)], 500, None, None, None),
                 None,
                 Some(ActionId("a_9".into())),
             )
@@ -1085,7 +994,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_x", 10, vec![("5m", 5000)], 500, Some(true), None, None),
+                &socket_usage("g_x", 10, vec![("5m", 5000)], 500, Some(true), None, None),
                 None,
                 a1.clone(),
             )
@@ -1098,7 +1007,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_1", 10, vec![("5m", 90)], 500, None, None, None),
+                &socket_usage("g_1", 10, vec![("5m", 90)], 500, None, None, None),
                 None,
                 a1.clone(),
             )
@@ -1117,7 +1026,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_1", 10, vec![("5m", 555)], 500, None, None, None),
+                &socket_usage("g_1", 10, vec![("5m", 555)], 500, None, None, None),
                 None,
                 a1.clone(),
             )
@@ -1143,7 +1052,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_1", 10, vec![("5m", 1000)], 500, None, None, None),
+                &socket_usage("g_1", 10, vec![("5m", 1000)], 500, None, None, None),
                 None,
                 a1.clone(),
             )
@@ -1160,7 +1069,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         opened
             .log
             .append(
-                &usage("g_2", 0, Vec::new(), 500, None, None, None),
+                &socket_usage("g_2", 0, Vec::new(), 500, None, None, None),
                 None,
                 Some(ActionId("a_2".into())),
             )
@@ -1406,7 +1315,7 @@ fn history_reads_only_its_window_of_the_log() {
     let opened = Opened::open(vec![]);
     opened.run(move |opened, _inbox| {
         for _ in 0..8 {
-            opened.log.append(&step(), None, None).unwrap();
+            step(&opened.log);
         }
         // Bad lines before and after the window.
         corrupt(&opened.dir, 1);
@@ -1476,7 +1385,7 @@ fn history_without_from_seq_reads_only_the_last_window() {
     let opened = Opened::open(vec![]);
     opened.run(move |opened, _inbox| {
         for _ in 0..300 {
-            opened.log.append(&step(), None, None).unwrap();
+            step(&opened.log);
         }
         // The line just before the last 256.
         corrupt(&opened.dir, 43);
@@ -1559,7 +1468,7 @@ fn inbox_commands_are_answered_only_on_the_connection_that_sent_them() {
                 "close".to_owned(),
             ]
         );
-        opened.log.append(&step(), None, None).unwrap();
+        step(&opened.log);
         let own = until(&sender, |line| line["seq"].as_u64() == Some(0));
         let mut ids: Vec<&str> = own.iter().filter_map(command_id).collect();
         // The at-once steer and drop answers race the answers the
@@ -2060,7 +1969,8 @@ fn close_delivers_fiber_exited_to_a_client_that_is_still_reading() {
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {
             let client = Client::connect(&socket).unwrap();
             subscribe(&client, "c_sub", "full");
-            log.append(&exited(), None, None).unwrap();
+            log.append(&Event::FiberExited(exited()), None, None)
+                .unwrap();
             tx.send(client).unwrap();
             Ok(())
         })
@@ -2140,7 +2050,7 @@ fn cancel_with_a_turn_running_is_accepted_and_wakes_the_inbox() {
 #[test]
 fn a_full_subscriber_after_a_queued_steer_gets_the_latest_steering_queue() {
     let opened = Opened::open(vec![]);
-    opened.log.append(&step(), None, None).unwrap();
+    step(&opened.log);
     opened
         .log
         .append(
@@ -6481,9 +6391,11 @@ mod import_sameness {
     fn direct(home: &Path, person: &Path, source: config::ImportSource) -> config::ImportReport {
         let clock = fakes::clock::FakeClock::new();
         let source_home = config::source_home(person, source);
+        let skills_dir = config::agents_skills_dir(person);
         config::import_source(
             home,
             &source_home,
+            &skills_dir,
             source,
             &config::no_personal_sources,
             clock.as_ref(),
@@ -6519,17 +6431,30 @@ mod import_sameness {
     /// the accepted report, the landed files, and both receipts.
     fn bare(person: &Path) {
         let direct_home = fakes::TempDir::new("fiber-import-direct");
+        let direct_person = fakes::TempDir::new("fiber-import-direct-person");
+        claude_home(direct_person.path());
+        codex_home(direct_person.path());
         let opened = Opened::open(Vec::new());
         let direct_root = direct_home.path().to_path_buf();
+        let direct_person = direct_person.path().to_path_buf();
         let person = person.to_path_buf();
         opened.run(move |opened, _inbox| {
             let client = fakes::Client::connect(&opened.socket).unwrap();
             subscribe(&client, "sub", "summary");
             let result = drive(&client, r#"{"id":"imp","command":"import"}"#, "imp");
-            let claude = direct(&direct_root, &person, config::ImportSource::ClaudeCode);
-            let codex = direct(&direct_root, &person, config::ImportSource::Codex);
+            let claude = direct(
+                &direct_root,
+                &direct_person,
+                config::ImportSource::ClaudeCode,
+            );
+            let codex = direct(&direct_root, &direct_person, config::ImportSource::Codex);
             assert_eq!(result, combined(&claude, &codex), "{result}");
             assert_eq!(tree(&opened.home), tree(&direct_root));
+            assert_eq!(
+                tree(&person.join(".agents/skills")),
+                tree(&direct_person.join(".agents/skills"))
+            );
+            assert!(!opened.home.join("skills").exists());
             for receipt in ["import-claude-code.json", "import-codex.json"] {
                 assert!(
                     opened.home.join(receipt).is_file(),
@@ -6548,8 +6473,12 @@ mod import_sameness {
     /// source: no Claude receipt, no Claude files.
     fn one(person: &Path) {
         let direct_home = fakes::TempDir::new("fiber-import-direct");
+        let direct_person = fakes::TempDir::new("fiber-import-direct-person");
+        claude_home(direct_person.path());
+        codex_home(direct_person.path());
         let opened = Opened::open(Vec::new());
         let direct_root = direct_home.path().to_path_buf();
+        let direct_person = direct_person.path().to_path_buf();
         let person = person.to_path_buf();
         opened.run(move |opened, _inbox| {
             let client = fakes::Client::connect(&opened.socket).unwrap();
@@ -6559,9 +6488,14 @@ mod import_sameness {
                 r#"{"id":"imp","command":"import","args":{"source":"codex"}}"#,
                 "imp",
             );
-            let codex = direct(&direct_root, &person, config::ImportSource::Codex);
+            let codex = direct(&direct_root, &direct_person, config::ImportSource::Codex);
             assert_eq!(result, serde_json::to_value(&codex).unwrap(), "{result}");
             assert_eq!(tree(&opened.home), tree(&direct_root));
+            assert_eq!(
+                tree(&person.join(".agents/skills")),
+                tree(&direct_person.join(".agents/skills"))
+            );
+            assert!(!opened.home.join("skills").exists());
             assert!(!opened.home.join("import-claude-code.json").exists());
             assert!(!direct_root.join("import-claude-code.json").exists());
             Ok(())

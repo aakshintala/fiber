@@ -755,6 +755,8 @@ anything builds. Before the release workflow publishes anything, it:
 - runs the full test suite, with no selection, on all three platforms, with
   binary-level tests run against those exact artifacts, including the built
   binary's fresh-home install of the built docs and extensions archives
+- verifies the Linux arm64 release binary is a static PIE and starts it with
+  `--version` (in both the stable and nightly build jobs)
 - runs cargo-deny's advisory check
 - measures the benchmarks on Linux arm64 and macOS arm64 and reports them,
   without gating (`docs/performance.md`)

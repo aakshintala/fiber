@@ -15,9 +15,169 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
-use super::{command, hooked_command};
+use super::{
+    command, common_dir_above, hooked_command, is_bare, read_bounded, read_gitdir_pointer,
+};
+
+/// A normal repository resolves directly to its shared `.git` directory.
+#[test]
+fn git_reader_finds_plain_repository() {
+    let temp = fakes::TempDir::new("support-git-reader");
+    let repo = temp.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    fakes::git::git(&repo, &["init", "--quiet"]);
+    let expected = std::fs::canonicalize(repo.join(".git")).unwrap();
+    assert_eq!(read_gitdir_pointer(&repo), Some(expected.clone()));
+    std::fs::create_dir_all(repo.join("nested")).unwrap();
+    assert_eq!(common_dir_above(&repo.join("nested")), Some(expected));
+}
+
+/// The bounded pointer accepts 511 and 512 bytes, and declines at 513.
+#[test]
+fn git_pointer_bound_includes_exactly_512_bytes() {
+    use std::os::unix::fs::symlink;
+
+    let source = fakes::git::repo("support-git-pointer-bound");
+    let real_git = source.path().join(".git");
+    let storage = source.path().join("storage/.git/real");
+    std::fs::create_dir_all(storage.parent().unwrap()).unwrap();
+    std::fs::rename(&real_git, &storage).unwrap();
+    let expected = std::fs::canonicalize(storage).unwrap();
+    for (pointer_len, should_read) in [(511, true), (512, true), (513, false)] {
+        let fixture = source.path().join(format!("fixture-{pointer_len}"));
+        let target_len = pointer_len - "gitdir: ".len();
+        let first = "a".repeat(200);
+        let second = "b".repeat(200);
+        let third = "c".repeat(target_len - first.len() - second.len() - 2);
+        let target = format!("{first}/{second}/{third}");
+        assert_eq!(target.len(), target_len);
+        let target_path = fixture.join(&target);
+        std::fs::create_dir_all(target_path.parent().unwrap()).unwrap();
+        symlink(&expected, &target_path).unwrap();
+        std::fs::write(fixture.join(".git"), format!("gitdir: {target}")).unwrap();
+        assert_eq!(
+            read_gitdir_pointer(&fixture),
+            should_read.then(|| expected.clone())
+        );
+    }
+}
+
+/// A gitdir without `commondir` is its own common directory.
+#[test]
+fn git_reader_uses_gitdir_when_commondir_is_missing() {
+    let source = fakes::git::repo("support-git-reader-no-commondir");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(gitdir.parent().unwrap()).unwrap();
+    std::fs::rename(source.path().join(".git"), &gitdir).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    assert_eq!(
+        read_gitdir_pointer(&fixture),
+        Some(std::fs::canonicalize(gitdir).unwrap())
+    );
+}
+
+/// A worktree pointer resolves through `commondir` to the main repository.
+#[test]
+fn git_reader_resolves_a_worktrees_commondir() {
+    let repo = fakes::git::repo("support-git-reader-worktree");
+    let linked = repo.path().join("linked");
+    fakes::git::git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        read_gitdir_pointer(&linked),
+        Some(std::fs::canonicalize(repo.path().join(".git")).unwrap())
+    );
+}
+
+/// A symlinked `.git` pointer and a pointer whose target escapes `.git` decline.
+#[test]
+fn git_reader_declines_symlinks_and_pointer_escapes() {
+    use std::os::unix::fs::symlink;
+
+    let repo = fakes::git::repo("support-git-reader-unsafe");
+    let escaped = repo.path().join("not-dot-git");
+    std::fs::create_dir_all(&escaped).unwrap();
+    let fixture = repo.path().join("fixture");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::write(
+        fixture.join(".git"),
+        format!("gitdir: {}", escaped.display()),
+    )
+    .unwrap();
+    assert_eq!(read_gitdir_pointer(&fixture), None);
+
+    let symlinked = repo.path().join("symlinked");
+    std::fs::create_dir_all(&symlinked).unwrap();
+    symlink(repo.path().join(".git"), symlinked.join(".git")).unwrap();
+    assert_eq!(read_gitdir_pointer(&symlinked), None);
+}
+
+/// A `commondir` pointer escaping `.git` declines, so a crafted worktree
+/// gitdir outside version control has no common directory.
+#[test]
+fn git_reader_declines_a_commondir_escape() {
+    let source = fakes::git::repo("support-git-reader-commondir-escape");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(&gitdir).unwrap();
+    let outside = source.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    std::fs::write(gitdir.join("commondir"), format!("{}\n", outside.display())).unwrap();
+    assert_eq!(read_gitdir_pointer(&fixture), None);
+}
+
+/// A `commondir` stat error other than not-found declines, so an
+/// unreadable worktree gitdir falls back instead of reading as its own
+/// common directory (plan Interfaces). A missing `commondir` still falls
+/// back to the gitdir itself; only the error kind decides.
+#[test]
+fn git_reader_declines_a_commondir_stat_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let source = fakes::git::repo("support-git-reader-commondir-error");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    // No `commondir` file: the gitdir itself is the common directory.
+    assert_eq!(
+        read_gitdir_pointer(&fixture),
+        Some(std::fs::canonicalize(&gitdir).unwrap())
+    );
+    // Removing every permission makes stating the `commondir` child fail
+    // with `PermissionDenied`, not `NotFound`, so the reader declines.
+    std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let stat = std::fs::symlink_metadata(gitdir.join("commondir"));
+    match stat {
+        // Running as root (or a platform that ignores mode bits) still
+        // stats the child: there is no error to pin, so skip the decline
+        // assertion rather than asserting on an error that never fired.
+        Ok(_) => {}
+        Err(error) => {
+            assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+            assert_eq!(read_gitdir_pointer(&fixture), None);
+        }
+    }
+    std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
 
 /// The scrubbed pairs, pins and removals each builder carries.
 #[test]
@@ -169,4 +329,143 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// The bounded reader returns one byte beyond the requested bound.
+#[test]
+fn bounded_reader_returns_bound_plus_one_bytes() {
+    let temp = fakes::TempDir::new("support-bounded-reader");
+    let file = temp.path().join("bytes");
+    fs::write(&file, b"abcde").unwrap();
+
+    let bytes = read_bounded(&file, 3).unwrap();
+    // Kills the `+`-to-`*` mutant: the reader must take four, not three, bytes.
+    assert_eq!(bytes.len(), 4);
+    // Kills the `+`-to-`*` mutant: the extra byte must be the file's fourth byte.
+    assert_eq!(bytes, b"abcd");
+}
+
+/// Bare-repository detection requires every marker and accepts dangling symlinks.
+#[test]
+fn bare_repository_marker_matrix() {
+    use std::os::unix::fs::symlink;
+
+    let temp = fakes::TempDir::new("support-bare-marker-matrix");
+    let bare = temp.path().join("bare");
+    fs::create_dir_all(bare.join("objects")).unwrap();
+    fs::create_dir_all(bare.join("refs")).unwrap();
+    fs::write(bare.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+    // Kills the whole-function-to-false mutant: a complete marker set is bare.
+    assert!(is_bare(&bare));
+
+    let without_objects = temp.path().join("without-objects");
+    fs::create_dir_all(without_objects.join("refs")).unwrap();
+    fs::write(without_objects.join("HEAD"), b"head").unwrap();
+    // Kills the objects-check `&&`-to-`||` mutant: HEAD and refs cannot substitute for objects.
+    assert!(!is_bare(&without_objects));
+
+    let without_refs = temp.path().join("without-refs");
+    fs::create_dir_all(without_refs.join("objects")).unwrap();
+    fs::write(without_refs.join("HEAD"), b"head").unwrap();
+    // Kills the refs-check `&&`-to-`||` mutant: HEAD and objects cannot substitute for refs.
+    assert!(!is_bare(&without_refs));
+
+    let without_head = temp.path().join("without-head");
+    fs::create_dir_all(without_head.join("objects")).unwrap();
+    fs::create_dir_all(without_head.join("refs")).unwrap();
+    // Kills the HEAD-check `&&`-to-`||` mutant: both directories without HEAD are insufficient.
+    assert!(!is_bare(&without_head));
+
+    for marker in ["HEAD", "objects", "refs"] {
+        let fixture = temp.path().join(format!("dangling-{marker}"));
+        fs::create_dir_all(&fixture).unwrap();
+        for other in ["HEAD", "objects", "refs"] {
+            if other == marker {
+                symlink(fixture.join("missing-target"), fixture.join(marker)).unwrap();
+            } else if other == "HEAD" {
+                fs::write(fixture.join(other), b"head").unwrap();
+            } else {
+                fs::create_dir(fixture.join(other)).unwrap();
+            }
+        }
+        // Kills the corresponding marker `||`-to-`&&` mutant: dangling symlinks count as present.
+        assert!(is_bare(&fixture), "marker {marker}");
+    }
+
+    let empty = temp.path().join("markerless");
+    fs::create_dir_all(&empty).unwrap();
+    // Kills a false-positive in bare marker detection: a markerless directory is not bare.
+    assert!(!is_bare(&empty));
+    let head_directory = temp.path().join("head-directory");
+    fs::create_dir_all(head_directory.join("HEAD")).unwrap();
+    fs::create_dir(head_directory.join("objects")).unwrap();
+    fs::create_dir(head_directory.join("refs")).unwrap();
+    // Kills the HEAD marker `||`-to-`&&` mutant: a directory named HEAD is not a file marker.
+    assert!(!is_bare(&head_directory));
+}
+
+/// A worktree pointer cannot target a directory outside any `.git` path.
+#[test]
+fn git_reader_rejects_gitdir_outside_dot_git() {
+    let temp = fakes::TempDir::new("support-gitdir-outside-dot-git");
+    let worktree = temp.path().join("wt");
+    let store = temp.path().join("store");
+    fs::create_dir_all(&worktree).unwrap();
+    fs::create_dir_all(&store).unwrap();
+    fs::write(worktree.join(".git"), "gitdir: ../store").unwrap();
+    // Kills the `||`-to-`&&` mutant: a valid directory still must be under a `.git` component.
+    assert_eq!(read_gitdir_pointer(&worktree), None);
+}
+
+/// A non-NotFound walk error declines, and a bad loop condition cannot spin forever.
+#[test]
+fn common_dir_walk_declines_stat_error_without_looping() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = fakes::git::repo("support-common-dir-walk-error");
+    let start = repo.path().join("a").join("b");
+    fs::create_dir_all(&start).unwrap();
+    fs::write(start.join("sentinel"), "").unwrap();
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o000)).unwrap();
+    let probe = fs::symlink_metadata(start.join("sentinel"));
+    if probe.is_ok() {
+        // Root (or a platform ignoring mode bits) can stat through 000; no decline assertion applies.
+        return;
+    }
+
+    let (sender, receiver) = mpsc::channel();
+    let start_for_thread = start.clone();
+    thread::spawn(move || {
+        sender
+            .send(common_dir_above(&start_for_thread))
+            .expect("receiver remains alive until the walk finishes or times out");
+    });
+    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // The spawned walk must finish at the non-NotFound guard before the timeout.
+    let result = result.unwrap();
+    // Kills the NotFound-guard-to-true mutant: a permission error must not yield a common directory.
+    assert_eq!(result, None);
+}
+
+/// A nested bare repository stops the upward walk instead of spinning.
+#[test]
+fn common_dir_walk_declines_nested_bare_repository() {
+    let temp = fakes::TempDir::new("support-common-dir-nested-bare");
+    let outer = temp.path().join("outer");
+    let bare = outer.join("bare.git");
+    fs::create_dir_all(bare.join("objects")).unwrap();
+    fs::create_dir_all(bare.join("refs")).unwrap();
+    fs::write(bare.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        sender
+            .send(common_dir_above(&bare))
+            .expect("receiver remains alive until the walk finishes or times out");
+    });
+    // Kills the `||`-to-`&&` loop mutant: a nested bare repository must terminate with None.
+    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    assert_eq!(result.unwrap(), None);
 }
