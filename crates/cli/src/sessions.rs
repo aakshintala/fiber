@@ -514,17 +514,6 @@ pub(crate) fn request_value(
     }
 }
 
-/// The `Failure` wrapper over [`request_value`] for the callers outside
-/// the sessions family, which still return `Failure`.
-pub(crate) fn request(
-    read: &mut BufReader<UnixStream>,
-    command_id: &str,
-    command: HubCommand,
-) -> Result<Value, Failure> {
-    // debt: a later #923 part deletes this wrapper once hub_pair, hub_token, hub_refresh and hub_list return `CliError`.
-    request_value(read, command_id, command).map_err(Failure::from)
-}
-
 fn print_ids(out: &mut dyn Write, ids: &[SessionId]) -> Result<(), CliError> {
     for id in ids {
         write_line(out, &id.0)?;
