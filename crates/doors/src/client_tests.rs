@@ -406,7 +406,7 @@ mod import_tests {
         assert_eq!(
             output.status.code(),
             Some(0),
-            "child relative-home failed: stdout: {}\\nstderr: {}",
+            "child relative-home failed: stdout: {}\nstderr: {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr),
         );
