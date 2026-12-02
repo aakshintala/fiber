@@ -436,7 +436,7 @@ def main():
         parser.error('--repetitions must be at least 5')
     if not args.output:
         parser.error('--output is required and must be outside the checkout')
-    repo = Path(os.environ['FIBER_MEASURE_SCRIPT_DIR']).resolve().parent.parent
+    repo = Path(os.environ['FIBER_MEASURE_SCRIPT_DIR']).resolve().parent
     binary = (args.binary or repo / 'target/x86_64-unknown-linux-musl/release/fiber').resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error(f'musl Fiber binary is missing or not executable: {binary}')
