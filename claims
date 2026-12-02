@@ -43,7 +43,6 @@ crates/main/tests/hub_daemon/keeper_version.rs	fiber-4481	plan	2026-11-29T06:28:
 crates/jobs/src/delegate/group_tests.rs	fiber-4708	plan	2026-12-01T10:32:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel/run	
 crates/tui/src/	fiber-5197	plan	2026-12-02T10:16:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md	fiber-5197	plan	2026-12-02T10:16:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
-scripts/measure-process-tree.sh	fiber-5129	grant	2026-12-02T11:04:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
 crates/tui/src	fiber-5197	grant	2026-12-02T12:37:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 .github/workflows/ci.yml:376-377	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 .github/workflows/ci.yml:870-871	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
@@ -495,3 +494,6 @@ crates/jobs/src/delegate/group.rs:60-61	fiber-4708	plan	2026-12-02T22:43:31Z	Amo
 crates/jobs/src/delegate/run.rs:297-298	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:500-501	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:3151-3152	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
+scripts/measure-process-tree.sh	fiber-5129	plan	2026-12-02T23:07:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
+scripts/test-measure-process-tree	fiber-5129	plan	2026-12-02T23:07:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
+scripts/test-script-selftests:16-16	fiber-5129	plan	2026-12-02T23:07:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
