@@ -22,42 +22,22 @@ use crate::configure_fake::Fake;
 
 /// The launch home opens: local /w with the model chip set.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
-    }
+    crate::app::testkit::launch()
 }
 
 /// A `permission_requested` review, which opens the approval panel.
 fn review() -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::PermissionRequested,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
-            "request_id": "r_1", "effects": ["executes"], "reversible": true,
-            "step": "review", "rule": {"subject": "npm test", "prefix": "npm test"},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    Line::Session({
+        let mut envelope = crate::app::testkit::envelope(
+            "s_aaaaaaaaaaaaaaaa",
+            "permission_requested",
+            serde_json::json!({
+                "request_id": "r_1", "effects": ["executes"], "reversible": true,
+                "step": "review", "rule": {"subject": "npm test", "prefix": "npm test"},
+            }),
+        );
+        envelope.action_id = Some(contract::ActionId("a_1".to_owned()));
+        envelope
     })
 }
 
@@ -143,11 +123,18 @@ fn home_renderer_input_projects_source_values_without_terminal_state() {
 #[test]
 fn remote_home_ignores_the_launch_project_in_sections_and_row_text() {
     let mut app = home_with(80, 24, launch());
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     linked(&mut app);
     app.on_line(live(
@@ -431,22 +418,24 @@ fn an_unnamed_home_row_with_a_display_name_still_labels_by_sender_id() {
 /// A `turn_started` in `session` carrying the sender's message beside
 /// the driver's.
 fn turn_with_sender_message(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"input": [
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"input": [
             {"type": "message", "source": "driver", "content": [{"type": "text", "text": "go"}]},
             {"type": "message", "source": "session", "from_session_id": "s_bbbbbbbbbbbbbbbb",
              "content": [{"type": "text", "text": "please check"}]},
         ]})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
@@ -512,15 +501,16 @@ fn refused(id: &str, message: &str) -> Line {
 
 /// A `session_status` for `session`, idle and named.
 fn status(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "name": "fix the parser",
             "workspace": "/w",
             "project": "-w",
@@ -533,7 +523,8 @@ fn status(session: &str) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
@@ -552,20 +543,22 @@ fn closing(session: &str) -> Line {
 
 /// A `turn_started` for `session` with one message.
 fn turn_started(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"input": [{"type": "message",
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"input": [{"type": "message",
             "source": "driver",
             "content": [{"type": "text", "text": "hi"}]}]})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
@@ -580,18 +573,20 @@ fn turn_started_answered(app: &mut App, session: &str) {
     let id = asked[0]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("commands id"));
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": id, "result": {"commands": []}})
+    let answer = Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"command_id": id, "result": {"commands": []}})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        test_value
     });
     assert!(app.on_line(answer).is_empty());
 }
@@ -1073,52 +1068,58 @@ fn live(session: &str, name: &str, workspace: &str, project: &str, state: Value)
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
 /// A session `command_accepted` for `id` from `session`.
 fn session_accepted(session: &str, id: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), Value::String(id.to_owned()))]
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = [("command_id".to_owned(), Value::String(id.to_owned()))]
             .into_iter()
-            .collect(),
+            .collect();
+        test_value
     })
 }
 
 /// A session `command_rejected` for `id` from `session`, with `code` and
 /// `message`.
 fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandRejected;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = [
             ("command_id".to_owned(), Value::String(id.to_owned())),
             ("code".to_owned(), Value::String(code.to_owned())),
             ("message".to_owned(), Value::String(message.to_owned())),
         ]
         .into_iter()
-        .collect(),
+        .collect();
+        test_value
     })
 }
 
@@ -3134,15 +3135,12 @@ fn a_pending_choice_level_follows_the_thinking_chip() {
 /// level, and no pending choice changes that (`docs/tui.md`, "Home").
 #[test]
 fn the_thinking_chip_names_the_configured_level_with_no_launch_model() {
-    let app = home_with(
-        80,
-        24,
-        Launch {
-            model: None,
-            thinking: Some("high".to_owned()),
-            ..launch()
-        },
-    );
+    let app = home_with(80, 24, {
+        let mut test_value = launch();
+        test_value.model = None;
+        test_value.thinking = Some("high".to_owned());
+        test_value
+    });
     assert_eq!(
         chips(&app),
         [
@@ -3356,22 +3354,29 @@ fn the_file_listing_follows_the_picked_workspace() {
 /// An app on home inside git: scoped to the launch project.
 fn git_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: true,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -5953,22 +5958,24 @@ fn the_back_hint_bolds_the_key_and_dims_the_rest() {
 
 /// A steering queue with one row for `session`.
 fn steering_queue(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SteeringQueue,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"messages": [{
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SteeringQueue;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"messages": [{
             "content": [{"type": "text", "text": "steer me"}],
             "source": "driver",
             "command_id": "c_1",
         }]})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
@@ -7210,18 +7217,20 @@ fn an_accept_arriving_while_its_session_reopens_falls_through_the_gate() {
     assert_eq!(raise["args"]["level"], "full");
     // The import's accept arrives while gated: it still opens the
     // report, with no notices, closing the pending entry.
-    let accepted = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": id, "result": import_result()})
+    let accepted = Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"command_id": id, "result": import_result()})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        test_value
     });
     assert!(app.on_line(accepted).is_empty());
     let report = app
@@ -8106,18 +8115,20 @@ fn a_gated_opening_session_still_hands_an_import_answer_to_its_handler() {
     // The import's answer arrives on the opening session's stream
     // while gated: the ask consumes it, opening no report here, and
     // the gate still holds for the subscribe's own answer.
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: session.clone(),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": id, "result": import_result()})
+    let answer = Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = session.clone();
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"command_id": id, "result": import_result()})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        test_value
     });
     app.on_line(answer);
     assert_eq!(app.outbox.waiting(&id), None);
@@ -8185,11 +8196,18 @@ fn only_a_remote_launch_owes_the_hubs_import_offer() {
     // terminal has no hub home to read), so the field is the proof.
     let mut app = App::new(PathBuf::from("/w"));
     assert!(!app.home.import_owed);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     assert!(app.home.import_owed);
     app.set_home(launch());
@@ -8230,9 +8248,10 @@ fn set_home_replaces_the_seeded_home() {
     assert_eq!(asked[0]["args"]["project"], "-w");
     // A launch that saved the rail hidden hides it; one that did not, does not.
     assert!(app.chrome().layout().expect("a layout").rail.is_some());
-    app.set_home(Launch {
-        rail_hidden: true,
-        ..launch()
+    app.set_home({
+        let mut test_value = launch();
+        test_value.rail_hidden = true;
+        test_value
     });
     app.settle();
     assert_eq!(app.chrome().layout().expect("a layout").rail, None);

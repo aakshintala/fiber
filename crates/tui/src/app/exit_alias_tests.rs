@@ -7,36 +7,31 @@ use super::commands_testkit::{
 use crate::app::{App, Effect};
 use crate::keys::Key;
 use crate::slash;
-use contract::{HubEventKind, events::EventKind};
+use contract::HubEventKind;
 use serde_json::json;
 use std::path::PathBuf;
 
 /// An app on home with one streaming session, so quitting asks first.
 fn working_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    app.set_home(launch);
     app.on_line(crate::link::Line::Hub(contract::HubLine {
         kind: HubEventKind::HubHello,
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
+    app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "session_status",
+        json!({
             "name": "fix the parser",
             "workspace": "/w",
             "project": "-w",
@@ -49,11 +44,8 @@ fn working_home() -> App {
             "jobs": 0,
             "clients": 0,
             "state": "streaming",
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    }));
+        }),
+    )));
     app
 }
 

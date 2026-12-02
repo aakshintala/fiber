@@ -13,17 +13,17 @@ storage budgets are
 test asserts a performance timing or sleeps to get a correct result. A wait's
 deadline ("Waits and timeouts") is a hang guard, not a timing assertion.
 
-## Work counts
-
-A test of how much work something does counts the work, such as scans or
-opens.
-
 Parts. Read the part a job needs:
 
 - `docs/testing/screens.md`: testing a terminal UI screen.
 - `docs/testing/fakes.md`: model calls, fakes, testing an extension, jigs, and live calls and evals.
 - `docs/testing/running.md`: running the suite, and working a flaky test.
 - `docs/testing/mutants.md`: proving a test bites.
+
+## Work counts
+
+A test of how much work something does counts the work, such as scans or
+opens.
 
 ## Levels
 
