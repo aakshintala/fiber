@@ -911,3 +911,4 @@ crates/tui/src/event_loop/hub.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhous
 crates/hub/src/resume.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
 crates/hub/src/connection.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
 crates/hub/src/relay.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
+crates/tui/src/app/find/scan_tests.rs	fiber-5158	grant	2026-12-02T04:41:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
