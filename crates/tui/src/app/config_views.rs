@@ -115,6 +115,7 @@ fn build_skills(id: String, ctx: &Ctx<'_>) -> Open {
 }
 
 /// The configuration views' state.
+#[derive(Default)]
 pub(in crate::app) struct ConfigViews {
     /// The seam the views read and write through, if `main` installed one
     /// before the first frame.
@@ -153,28 +154,6 @@ pub(in crate::app) struct ConfigViews {
     pending_login: Option<LoginStart>,
     /// The newest credential query and saving switch awaiting answers.
     credential: credential::Waits,
-}
-
-impl Default for ConfigViews {
-    fn default() -> Self {
-        Self {
-            seam: None,
-            remote: None,
-            models: None,
-            feedback: None,
-            doctor: None,
-            doctor_blocker: None,
-            automatic_login: false,
-            after_start_command: None,
-            copy: None,
-            open: None,
-            theme: None,
-            usage: None,
-            tickets: LoginTicket::default(),
-            pending_login: None,
-            credential: credential::Waits::default(),
-        }
-    }
 }
 
 impl App {
