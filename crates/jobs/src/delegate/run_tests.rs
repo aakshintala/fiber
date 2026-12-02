@@ -36,9 +36,8 @@ use fakes::{
 };
 
 use super::{
-    Fold, Fresh, JobEventKind, Launch, Launched, POLL, Runner, Shared, Start, Stat, TestTimeline,
-    Watch, Watched, Watcher, cap_due, classify_job_kind, kill_due, mint_session_id, note_seq,
-    over_len, park_due,
+    Fold, Fresh, JobEventKind, Launch, Launched, POLL, Runner, Shared, Start, Stat, Watch, Watched,
+    Watcher, cap_due, classify_job_kind, kill_due, mint_session_id, note_seq, over_len, park_due,
 };
 use crate::delegate::outcome::Termination;
 use crate::registry::Registry;
@@ -288,7 +287,6 @@ struct Rig {
     events: std::path::PathBuf,
     worktree_run: Mutex<Option<super::WorktreeRun>>,
     timing: Option<Timing>,
-    timeline: Arc<TestTimeline>,
     /// Set by the runner thread as its first step, so an expiry can tell
     /// a thread that never started from one that never reached its first
     /// watch or park.
@@ -298,7 +296,6 @@ struct Rig {
 fn rig(replies: Vec<WatchReply>) -> Rig {
     let dir = TempDir::new("fiber-delegate-run");
     let clock = FakeClock::new();
-    let timeline = TestTimeline::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>);
     let artifacts = dir.path().join("artifacts");
     std::fs::create_dir(&artifacts).unwrap();
     let registry = Registry::new(
@@ -322,7 +319,6 @@ fn rig(replies: Vec<WatchReply>) -> Rig {
         events,
         worktree_run: Mutex::new(None),
         timing: None,
-        timeline,
         runner_started: Arc::new(AtomicBool::new(false)),
     }
 }
@@ -369,7 +365,6 @@ impl Rig {
             None,
             None,
         );
-        let runner = runner.with_test_timeline(Arc::clone(&self.timeline));
         let stop = Arc::new(Mutex::new(Some(stop)));
         let stop_for_registry = Arc::clone(&stop);
         let (_started, finish) = self.registry.open_started(
@@ -452,9 +447,7 @@ impl Rig {
             on_usage,
             self.timing.clone(),
         );
-        let runner = runner
-            .with_worktree(self.worktree_run.lock().unwrap().take())
-            .with_test_timeline(Arc::clone(&self.timeline));
+        let runner = runner.with_worktree(self.worktree_run.lock().unwrap().take());
         let launched = Launched {
             worktree: None,
             depth: 1,
@@ -716,7 +709,6 @@ fn take_report(
         match deadline.recv(&rig.inbox) {
             Ok(Delivery::Job(notice)) => {
                 stop.store(true, Ordering::Relaxed);
-                rig.timeline.record("report_received");
                 return notice;
             }
             Ok(Delivery::DelegateUsage { session, line }) => {
@@ -724,18 +716,11 @@ fn take_report(
             }
             Ok(other) => {
                 stop.store(true, Ordering::Relaxed);
-                panic!(
-                    "expected the runner's report, got {other:?}; timeline:\n{}",
-                    rig.timeline.render()
-                );
+                panic!("expected the runner's report, got {other:?}");
             }
             Err(_) => {
                 stop.store(true, Ordering::Relaxed);
-                panic!(
-                    "{expiry}; {}; timeline:\n{}",
-                    expiry_diagnostic(&deadline, rig),
-                    rig.timeline.render()
-                );
+                panic!("{expiry}; {}", expiry_diagnostic(&deadline, rig));
             }
         }
     }
@@ -761,7 +746,6 @@ fn drive_runner_clock(
     started: &Arc<AtomicBool>,
     deadline: &Deadline,
     horizon: Option<std::time::Instant>,
-    timeline: &TestTimeline,
 ) {
     let mut carried: Option<Instant> = None;
     loop {
@@ -770,15 +754,14 @@ fn drive_runner_clock(
         }
         if deadline.left().is_zero() {
             panic!(
-                "the runner did not report; {}; timeline:\n{}",
+                "the runner did not report; {}",
                 expiry_diagnostic_parts(
                     deadline,
                     started.load(Ordering::Relaxed),
                     script.calls().len(),
                     clock.now(),
                     &clock.parked(),
-                ),
-                timeline.render()
+                )
             );
         }
         let mut candidate = carried.take();
@@ -791,10 +774,7 @@ fn drive_runner_clock(
                     // Fake time never reaches `horizon`: a zero
                     // advance wakes the parked pass without moving
                     // time, staying short of the park.
-                    let before = clock.now();
-                    let step = try_step(clock, until, Duration::ZERO);
-                    record_driver_clock_step(timeline, clock, until, Duration::ZERO, before, &step);
-                    match step {
+                    match try_step(clock, until, Duration::ZERO) {
                         Step::Moved | Step::NoPark => {}
                         Step::Next(watched) => {
                             carried = Some(watched);
@@ -803,16 +783,12 @@ fn drive_runner_clock(
                 } else {
                     let now = clock.now();
                     match until.checked_duration_since(now) {
-                        Some(gap) if gap <= super::POLL => {
-                            let step = try_step(clock, until, gap);
-                            record_driver_clock_step(timeline, clock, until, gap, now, &step);
-                            match step {
-                                Step::Moved | Step::NoPark => {}
-                                Step::Next(watched) => {
-                                    carried = Some(watched);
-                                }
+                        Some(gap) if gap <= super::POLL => match try_step(clock, until, gap) {
+                            Step::Moved | Step::NoPark => {}
+                            Step::Next(watched) => {
+                                carried = Some(watched);
                             }
-                        }
+                        },
                         _ => thread::yield_now(),
                     }
                 }
@@ -820,25 +796,6 @@ fn drive_runner_clock(
             None => thread::yield_now(),
         }
     }
-}
-
-fn record_driver_clock_step(
-    timeline: &TestTimeline,
-    clock: &FakeClock,
-    until: Instant,
-    requested: Duration,
-    before: Instant,
-    step: &Step,
-) {
-    let outcome = match step {
-        Step::Moved => "moved".to_owned(),
-        Step::NoPark => "no_park".to_owned(),
-        Step::Next(watched) => format!("next_park={watched:?}"),
-    };
-    timeline.record(format!(
-        "driver_clock_advance target={until:?} requested={requested:?} before={before:?} after={:?} result={outcome}",
-        clock.now()
-    ));
 }
 
 /// `reported` with a horizon: fake time never reaches `horizon`. A park
@@ -864,14 +821,9 @@ fn reported_with_usage_before(
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
-    let timeline = Arc::clone(&rig.timeline);
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     thread::scope(|scope| {
-        scope.spawn(|| {
-            drive_runner_clock(
-                &stop, &clock, &script, &started, &deadline, horizon, &timeline,
-            )
-        });
+        scope.spawn(|| drive_runner_clock(&stop, &clock, &script, &started, &deadline, horizon));
         let mut usages = Vec::new();
         let notice = take_report(rig, &stop, "the runner did not report", &mut usages);
         (notice, usages)
@@ -1222,11 +1174,10 @@ fn the_receive_and_deliver_traces_fire_in_order_for_one_exit() {
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
-    let timeline = Arc::clone(&rig.timeline);
     thread::scope(|scope| {
         scope.spawn(|| {
             let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
-            drive_runner_clock(&stop, &clock, &script, &started, &deadline, None, &timeline);
+            drive_runner_clock(&stop, &clock, &script, &started, &deadline, None);
         });
         // The watcher folds the scripted line while the child still
         // blocks: the receive lands with no reap in flight.
@@ -2993,7 +2944,6 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
     let driver_clock = Arc::clone(&rig.clock);
     let driver_script = Arc::clone(&rig.script);
     let driver_started = Arc::clone(&rig.runner_started);
-    let driver_timeline = Arc::clone(&rig.timeline);
     let driver_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let notice = thread::scope(|scope| {
         scope.spawn(|| {
@@ -3004,7 +2954,6 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
                 &driver_started,
                 &driver_deadline,
                 Some(kill_at),
-                &driver_timeline,
             )
         });
         Deadline::after(fakes::MUST_SUCCEED_WITHIN)
@@ -4062,19 +4011,15 @@ fn take_report_with_usages(
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
-    let timeline = Arc::clone(&rig.timeline);
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     thread::scope(|scope| {
-        scope.spawn(|| {
-            drive_runner_clock(&stop, &clock, &script, &started, &deadline, None, &timeline)
-        });
+        scope.spawn(|| drive_runner_clock(&stop, &clock, &script, &started, &deadline, None));
         let mut usages = Vec::new();
         let mut notice = None;
         while notice.is_none() || usages.len() < want {
             match deadline.recv(&rig.inbox) {
                 Ok(Delivery::Job(got)) => {
                     if notice.is_none() {
-                        rig.timeline.record("report_received");
                         notice = Some(got);
                     }
                 }
@@ -4083,19 +4028,15 @@ fn take_report_with_usages(
                 }
                 Ok(other) => {
                     stop.store(true, Ordering::Relaxed);
-                    panic!(
-                        "expected the report or the streamed usage, got {other:?}; timeline:\n{}",
-                        rig.timeline.render()
-                    );
+                    panic!("expected the report or the streamed usage, got {other:?}");
                 }
                 Err(_) => {
                     stop.store(true, Ordering::Relaxed);
                     panic!(
-                        "the report and the streamed usage never arrived; job={} usages={want} got={}; {}; timeline:\n{}",
+                        "the report and the streamed usage never arrived; job={} usages={want} got={}; {}",
                         notice.is_some(),
                         usages.len(),
                         expiry_diagnostic(&deadline, rig),
-                        rig.timeline.render(),
                     );
                 }
             }
