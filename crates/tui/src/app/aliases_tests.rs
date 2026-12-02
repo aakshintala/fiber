@@ -497,6 +497,9 @@ fn permissions_opens_the_standing_rules_as_rules_does() {
     // Typing an alias runs its row's command (`docs/tui.md`, "Slash commands").
     for command in ["/rules", "/permissions"] {
         let mut app = attached();
+        app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+            Vec::new(),
+        )));
         assert_eq!(run(&mut app, command), Effect::None, "{command}");
         let frame = app.config_view_screen().expect("the view is open");
         assert_eq!(frame.title, "Rules", "{command}");
