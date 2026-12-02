@@ -371,38 +371,27 @@ fn a_model_sent_between_turns_applies_at_the_next_turn_boundary() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     let seen = bodies(&server);
     assert_eq!(seen.len(), 2, "{seen:?}");
@@ -491,57 +480,57 @@ fn reasoning_stays_with_the_model_that_produced_it() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "reasoning_started",
-            "reasoning_delta",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "reasoning_completed",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "reasoning_started",
-            "reasoning_delta",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "reasoning_completed",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            &[
+                "reasoning_started",
+                "reasoning_delta",
+                "assistant_message_delta",
+                "assistant_message_delta",
+                "reasoning_completed",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "turn_completed",
+            ],
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            &[
+                "reasoning_started",
+                "reasoning_delta",
+                "assistant_message_delta",
+                "assistant_message_delta",
+                "reasoning_completed",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "turn_completed",
+            ],
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
 }
 
@@ -583,26 +572,17 @@ fn an_unknown_model_is_rejected_and_changes_nothing() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_rejected",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &["command_rejected", "command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     assert!(
         !log_kinds(&setup, &id).contains(&"model_changed".to_owned()),
@@ -649,26 +629,17 @@ fn an_unsupported_thinking_level_is_rejected() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_rejected",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &["command_rejected", "command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     assert!(
         !log_kinds(&setup, &id).contains(&"model_changed".to_owned()),
@@ -721,38 +692,27 @@ fn a_resume_restores_the_switched_model_and_level() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
 
     let resumed = start_session(&setup, &id, &["--resume"]);
@@ -778,43 +738,31 @@ fn a_resume_restores_the_switched_model_and_level() {
     assert_eq!(
         kinds(&second),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &[
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "step_started",
+                "assistant_message_started",
+            ],
+            DURABLE_TEXT_REPLY,
+            &[
+                "fiber_exited",
+                "fiber_started",
+                "extensions_loaded",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
         ]
+        .concat()
     );
     let built = second
         .iter()
@@ -839,45 +787,32 @@ fn a_resume_restores_the_switched_model_and_level() {
     assert_eq!(
         kinds(&second),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &[
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "step_started",
+                "assistant_message_started",
+            ],
+            DURABLE_TEXT_REPLY,
+            &[
+                "fiber_exited",
+                "fiber_started",
+                "extensions_loaded",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     let seen = bodies(&server);
     assert_eq!(seen.len(), 3, "{seen:?}");
@@ -1021,16 +956,9 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
         (openai_reply, reply)
     };
     let expected = [
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-        ] as &[&str],
+        MODEL_SWITCH_START,
+        OPENING_TURN,
+        &["command_accepted"] as &[&str],
         first,
         &[
             "turn_completed",
@@ -1233,27 +1161,18 @@ fn a_switch_to_an_unloaded_lua_provider_sends_its_token() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            &["command_accepted", "model_changed"],
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     let changed = stream
         .iter()
@@ -1352,31 +1271,25 @@ fn a_command_source_runs_once_across_switches() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
-            "model_changed",
-            "command_accepted",
-            "model_changed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            &[
+                "command_accepted",
+                "model_changed",
+                "command_accepted",
+                "model_changed",
+                "command_accepted",
+                "model_changed",
+            ],
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     assert_eq!(fs::read_to_string(&marker).unwrap(), "x\n", "one run");
     assert_eq!(
@@ -1440,16 +1353,16 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_rejected",
-            "command_accepted",
-            "model_changed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            &[
+                "command_rejected",
+                "command_accepted",
+                "model_changed",
+                "command_accepted",
+                "fiber_exited",
+            ],
         ]
+        .concat()
     );
     // No turn ever started, so closing the session leaves no log behind.
     assert!(
@@ -1501,22 +1414,16 @@ fn sigterm_during_a_switchs_read_exits_143_and_kills_the_command() {
     assert_eq!(
         log_kinds(&setup, &id),
         [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>()
     );
 }
 
@@ -1582,22 +1489,16 @@ fn sigterm_while_a_switchs_read_is_held_exits_143_and_kills_the_command() {
     assert_eq!(
         log_kinds(&setup, &id),
         [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>()
     );
 }
 
@@ -1663,23 +1564,16 @@ fn sigterm_after_a_switchs_read_resolves_keeps_model_changed_and_exits_143() {
     assert_eq!(
         log_kinds(&setup, &id),
         [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "fiber_exited",
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["model_changed", "fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>(),
     );
 }
 
@@ -1744,34 +1638,24 @@ fn the_file_a_switch_read_is_denied_after_its_link_moves() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            &["command_accepted", "model_changed"],
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_completed",
+            ],
+            &["step_started", "assistant_message_started"],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     let resolved = stream
         .iter()
@@ -1938,67 +1822,49 @@ fn a_credential_sent_between_turns_switches_the_label() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &[
+                "command_accepted",
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     assert_eq!(
         log_kinds(&setup, &id),
         [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &[
+                "model_changed",
+                "preamble_built",
+                "turn_started",
+                "step_started",
+                "assistant_message_started",
+            ],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>(),
     );
 }
 
@@ -2059,63 +1925,41 @@ fn a_credential_naming_no_label_is_rejected_and_changes_nothing() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_rejected",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &[
+                "command_rejected",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     assert_eq!(
         log_kinds(&setup, &id),
         [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["turn_started", "step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>()
     );
 }
 
@@ -2189,38 +2033,26 @@ fn a_credential_switch_changes_no_other_running_session() {
     assert_eq!(
         kinds(&stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "model_changed"],
+            &[
+                "preamble_built",
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started",
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     // `docs/events.md`, "`clients`": one line for this full connection attaching.
     assert_eq!(
@@ -2233,61 +2065,39 @@ fn a_credential_switch_changes_no_other_running_session() {
     assert_eq!(
         kinds(&peer_stream),
         [
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
+            MODEL_SWITCH_START,
+            OPENING_TURN,
+            &[
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &[
+                "turn_started",
+                "command_accepted",
+                "step_started",
+                "assistant_message_started"
+            ],
+            TEXT_REPLY,
+            &["command_accepted", "fiber_exited"],
         ]
+        .concat()
     );
     assert_eq!(
         log_kinds(&setup, &second),
         [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
+            &["session_started", "fiber_started", "extensions_loaded"],
+            OPENING_TURN,
+            &["step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["turn_started", "step_started", "assistant_message_started"],
+            DURABLE_TEXT_REPLY,
+            &["fiber_exited"],
         ]
+        .concat()
+        .into_iter()
         .map(str::to_owned)
-        .to_vec(),
+        .collect::<Vec<_>>()
     );
 }

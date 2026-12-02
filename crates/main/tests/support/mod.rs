@@ -2439,6 +2439,35 @@ pub(crate) fn first_line(
     serde_json::from_str(&line).unwrap()
 }
 
+/// Event-kind segments shared by model-switch integration tests.
+pub(crate) const MODEL_SWITCH_START: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+];
+
+/// The initial turn setup, including the opening message.
+pub(crate) const OPENING_TURN: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+
+/// A text-only reply after `step_started` and `assistant_message_started`.
+pub(crate) const TEXT_REPLY: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+/// The durable completion kinds following a text reply's `assistant_message_started`.
+pub(crate) const DURABLE_TEXT_REPLY: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
 /// The event kinds of a turn answered by [`hello`].
 pub(crate) const HELLO_KINDS: [&str; 15] = [
     "session_started",
