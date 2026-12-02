@@ -1049,3 +1049,5 @@ docs/model-routing.md:931-932	fiber-5256	plan	2026-12-02T08:56:51Z	roundhouse-70
 crates/worktree/src/project_tests.rs:297-297	fiber-5307	plan	2026-12-02T09:03:27Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5307-submodule-macos-symlink	
 providers/muse/providers/muse.lua	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
 crates/extensions/tests/models.rs	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
+crates/jobs/src/delegate/run.rs	fiber-5145	grant	2026-12-02T09:06:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
+crates/loop/src/resume.rs	fiber-5145	grant	2026-12-02T09:06:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5145-share-drive-watcher	
