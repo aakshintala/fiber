@@ -195,10 +195,10 @@ fn reach_locked(
             let line = if failure.is_none() {
                 start::failure_log_line("start", next, start::Cause::Ack, None)
             } else {
-                format!(
-                    "Session {} could not start: cause=child_{}.",
-                    next.0,
-                    start::code_name(code.as_ref().unwrap_or(&ErrorCode::IoFailed))
+                start::child_cause_log_line(
+                    "could not start",
+                    &next.0,
+                    code.as_ref().unwrap_or(&ErrorCode::IoFailed),
                 )
             };
             hub.diag.line(

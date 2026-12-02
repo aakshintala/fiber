@@ -445,11 +445,7 @@ fn exited_or_io(hub: &Hub, id: &SessionId, started: &dyn crate::Started) -> Outc
                 Severity::Warn,
                 Some(id),
                 &code_name(&failure.code),
-                &format!(
-                    "Session {} exited before it answered: cause=child_{}.",
-                    id.0,
-                    code_name(&failure.code)
-                ),
+                &child_cause_log_line("exited before it answered", &id.0, &failure.code),
             );
             Outcome::Rejected(Refused {
                 code: failure.code,
@@ -464,6 +460,10 @@ fn exited_or_io(hub: &Hub, id: &SessionId, started: &dyn crate::Started) -> Outc
             None,
         ),
     }
+}
+
+pub(crate) fn child_cause_log_line(action: &str, id: &str, code: &ErrorCode) -> String {
+    format!("Session {id} {action}: cause=child_{}.", code_name(code))
 }
 
 #[derive(Clone, Copy)]
