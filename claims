@@ -611,16 +611,6 @@ docs/tui.md	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aa
 docs/extensions.md	fiber-4672	plan	2026-12-02T01:37:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
 crates/extensions/src/lua/schedule.rs	fiber-4672	plan	2026-12-02T01:37:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
 crates/extensions/src/lua/schedule_tests.rs	fiber-4672	plan	2026-12-02T04:04:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
-crates/tui/src/lib.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/configure_fake.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app/config_views.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app/completion.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app/home/prompt/hooks_offer.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app/keyboard.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app/model_picker.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/event_loop.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/tui/src/app/config_views_tests.rs	fiber-5146	grant	2026-12-02T04:36:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5146-recording-fake-out	
 crates/tui/src/app/testkit.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/app/commands_testkit.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/app/items/testkit.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
