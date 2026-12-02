@@ -835,6 +835,7 @@ Five workflows never run on a push or a pull request. Someone starts them with
 `gh workflow run <file> --ref <branch>`, and GitHub allows that only once the
 workflow file is on `main`.
 
+- `bench.yml` runs the Linux arm64 release benchmark at its required `ref` input and uploads the benchmark artifact without publishing a release.
 - `tui-demo.yml` builds the two static Linux binaries of the tui-prototype demo
   (`research/tui-prototype/demo`).
 - `dependency-probe.yml` runs a probe on Linux x86_64, Linux arm64 and macOS
