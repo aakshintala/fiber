@@ -149,15 +149,15 @@ has_call clippy -p main@0.0.0 --bins --tests -- -D warnings
 has_call nextest run -p log@0.0.0 -E 'test(=log::cache::selected)'
 has_call nextest run -p main@0.0.0 -E 'test(=cache::tests::selected)'
 # `docs/testing/fakes.md`, "Jigs": build current jig binaries before selected tests.
-has_call build -p fakes --example process_extension
+has_call build -p fakes --example process-extension
 has_call build -p main --examples
 has_call build -p log@0.0.0 --examples
 # `docs/testing/fakes.md`, "Jigs": exactly one filtered command per selected package.
 [ "$(grep -Fc "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE")" -eq 2 ] || fail "expected one filtered test command per package"
 
-# The Jigs prerequisite and non-main package example build precede tests.
+# `docs/testing/fakes.md`, "Jigs": the ordering loop verifies prerequisites precede tests.
 for prerequisite in \
-  "$(printf 'CALL\tbuild\t-p\tfakes\t--example\tprocess_extension\t')" \
+  "$(printf 'CALL\tbuild\t-p\tfakes\t--example\tprocess-extension\t')" \
   "$(printf 'CALL\tbuild\t-p\tmain\t--examples\t')" \
   "$(printf 'CALL\tbuild\t-p\tlog@0.0.0\t--examples\t')"; do
   prerequisite_line=$(grep -nF "$prerequisite" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)

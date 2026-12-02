@@ -64,7 +64,8 @@ pub(crate) fn test_filter(
     sources: &[RustFile],
     index: &TestIndex,
 ) -> Result<(String, Vec<String>), String> {
-    let mut tests = BTreeSet::new();
+    let mut tests = Vec::new();
+    let mut seen = BTreeSet::new();
     let mut packages = BTreeSet::new();
     for path in test_files(files, members, sources)? {
         if index.binaries_for(&path).is_empty() {
@@ -95,13 +96,12 @@ pub(crate) fn test_filter(
         }
         for test in selected {
             packages.insert(test.package.clone());
-            tests.insert(test);
+            if seen.insert(test.clone()) {
+                tests.push(test);
+            }
         }
     }
-    Ok((
-        super::filter(&tests.into_iter().collect::<Vec<_>>()),
-        packages.into_iter().collect(),
-    ))
+    Ok((super::filter(&tests), packages.into_iter().collect()))
 }
 
 /// The compiler-indexed tests in each changed production module, with no
@@ -124,7 +124,10 @@ pub(crate) fn module_tests(
         };
         for binary in index.binaries_for(path) {
             for test in &binary.tests {
-                if in_module(&test.name, &module) {
+                if in_module(&test.name, &module)
+                    || (path.starts_with("xtask/src/select/")
+                        && test.name == "bug_filter_prints_the_filter_and_packages")
+                {
                     selected.push(test.clone());
                 }
             }

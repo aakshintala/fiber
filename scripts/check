@@ -158,7 +158,7 @@ if [ "$rules" = 1 ]; then
     if [ "$main_tests" = 1 ]; then
       # ProcessFixture tests require the process-extension example.
       echo "== build fakes process-extension example"
-      build_step cargo build -p fakes --example process_extension
+      build_step cargo build -p fakes --example process-extension
       # `main`'s tests run jigs, whose examples must be newer than their sources.
       echo "== build main examples"
       build_step cargo build -p main --examples

@@ -21,10 +21,10 @@ A filter that matches no
 tests fails: nextest exits 4 with "no tests to run", where `cargo test` prints
 "0 passed" and exits 0. `--test` takes a test target's name, such as `inline_images`, not a file path. To run one file, pass `-E 'binary(=<target>)'`. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)` via `cargo xtask threads`. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`.
 
-`scripts/check` exports `FIBER_CHECK_RUN` for the run, and `scripts/leak-scan`
-fails the run when a process still carries it after the tests, listing each
-leak's PID, command, and nextest test identity (`NEXTEST_BINARY_ID` and
-`NEXTEST_TEST_NAME`). A process without either identity value is reported as
+The full `scripts/check` run that CI makes exports `FIBER_CHECK_RUN`, and
+`scripts/leak-scan` fails that run when a process still carries it after the
+tests, listing each leak's PID, command, and nextest test identity
+(`NEXTEST_BINARY_ID` and `NEXTEST_TEST_NAME`). A process without either identity value is reported as
 `test: unknown (not in env)`. The scan only reports: reaping stays the test's job,
 above. A process carrying the nonce whose executable is a shared build-cache
 server the toolchain starts (today only `sccache`) is listed in a warning and
@@ -39,7 +39,7 @@ which Fiber starts with a cleared environment. A shell-tool command gets
 the nonce through the session's environment: `fiber ask` passes its
 caller's, and a hub a test starts gets no `SHELL`, so it uses its
 inherited environment (`docs/invocation.md`, "A session's environment").
-When the selection includes `main`, `scripts/test-leak-probe` leaks a
+When the full run's selection includes `main`, `scripts/test-leak-probe` leaks a
 process through the shell tool under `fiber ask`, with its own nonce, and
 requires the scan to name its PID.
 On macOS `ps` withholds the environment of some processes, such as
