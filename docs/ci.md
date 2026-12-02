@@ -27,7 +27,7 @@ file containing `target_os`, and `scripts_self_test_macos` when its diff
 touches `scripts/`; the latter two run on the macOS arm64 runner
 ("On every pull request that changes code")). The `arm64_static_pie` job
 runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
-`Cargo.toml`, or a workflow under `.github/workflows/release`. It builds the
+`Cargo.toml`, or `.github/workflows/release.yml`. It builds the
 release binary, checks that it is a static PIE, launches it, and runs the
 paging jig. This pull-request check does not replace the release and nightly
 launch checks in `release.yml`.
@@ -131,7 +131,7 @@ A pull request runs only what its diff can affect.
   anything under `.github/` or `scripts/`, `clippy.toml`, `deny.toml`,
   `.cargo/config.toml` or `.config/nextest.toml` runs everything. The
   `arm64_static_pie` job is selected only for `.cargo/config.toml`, the root
-  `Cargo.toml`, or a workflow under `.github/workflows/release`; the
+  `Cargo.toml`, or `.github/workflows/release.yml`; the
   selection chooses whether that job runs. These files are matched outside
   `research/`, which is not part of the workspace: a manifest there is a
   docs file.
