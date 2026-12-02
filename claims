@@ -409,7 +409,6 @@ crates/main/src/session_command.rs:1910-1911	fiber-5147	plan	2026-12-02T12:04:24
 crates/main/tests/hub_daemon/keeper.rs:863-864	fiber-5147	plan	2026-12-02T12:04:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:866-866	fiber-5147	plan	2026-12-02T12:04:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/tui/src	fiber-5197	grant	2026-12-02T12:37:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
-crates/main/tests/commands/resume.rs	fiber-5309	grant	2026-12-02T12:41:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5309-resume-test-helpers	
 .github/workflows/ci.yml:376-377	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 .github/workflows/ci.yml:870-871	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 .github/workflows/ci.yml:1324-1325	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
