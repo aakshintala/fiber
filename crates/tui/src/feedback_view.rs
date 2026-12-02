@@ -86,7 +86,7 @@ fn written_rows(path: &str, inner: usize) -> Vec<Row> {
     rows
 }
 
-// debt: only two overlays wrap rows this way; a third overlay needs wrapped rows — extract one shared helper in `view/overlay.rs`.
+// debt: at most 2 local wrap-to-Row adapters; extract a shared helper in `view/overlay.rs` when a third is added.
 fn text_rows(text: &str, inner: usize) -> Vec<Row> {
     crate::format::wrap_joined(text, inner.saturating_sub(1).max(1))
         .into_iter()
@@ -166,6 +166,29 @@ impl App {
             | Key::CtrlV
             | Key::CtrlL => Some(Effect::None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::written_rows;
+
+    fn raw_rows(path: &str, inner: usize) -> Vec<String> {
+        written_rows(path, inner)
+            .into_iter()
+            .map(|row| {
+                row.spans
+                    .into_iter()
+                    .map(|span| span.content.into_owned())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn written_rows_preserve_each_continuation_join() {
+        assert_eq!(raw_rows("abc def", 10), ["Wrote abc", " def."]);
+        assert_eq!(raw_rows("abcdefghi", 10), ["Wrote abc", "def", "ghi."]);
     }
 }
 
