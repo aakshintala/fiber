@@ -21,7 +21,12 @@ fn recorded_invalid_notice_is_suppressed() {
         ..Default::default()
     };
 
-    assert!(providers.filter_recorded("p", vec![notice]).is_empty());
+    // `docs/model-routing.md`, "Model discovery": reports only what the registry has not already reported.
+    assert!(providers.filter_recorded("p", vec![notice.clone()]).is_empty());
+    let detailed = ProviderDiscoveryNotice::without_model(notice);
+    assert!(providers
+        .filter_recorded_detailed("p", vec![detailed])
+        .is_empty());
 }
 
 /// A credential source that cannot be read is the error, never an
