@@ -1494,6 +1494,63 @@ fn historical_diffs_select_as_before() {
 }
 
 #[test]
+fn binary_entry_sources_map_only_main_and_mod_to_the_binary_root() {
+    use crate::test_index::{TestBinary, TestIndex};
+
+    let test = |name: &str| TestRef {
+        package: "main".to_owned(),
+        binary: None,
+        name: name.to_owned(),
+        unit: true,
+    };
+    let paths = [
+        (
+            "crates/main/src/bin/fiber/main.rs",
+            vec!["tests::main_entry", "tests::mod_entry"],
+        ),
+        (
+            "crates/main/src/bin/fiber/mod.rs",
+            vec!["tests::main_entry", "tests::mod_entry"],
+        ),
+        (
+            "crates/main/src/bin/fiber/other.rs",
+            vec!["fiber::other::tests::other_source"],
+        ),
+        (
+            "crates/main/src/bin/fiber/nested/other.rs",
+            vec!["fiber::nested::other::tests::nested_source"],
+        ),
+    ];
+    let fixtures = paths
+        .iter()
+        .map(|(path, _)| {
+            (
+                (*path).to_owned(),
+                TestBinary {
+                    tests: vec![
+                        test("tests::main_entry"),
+                        test("tests::mod_entry"),
+                        test("fiber::other::tests::other_source"),
+                        test("fiber::nested::other::tests::nested_source"),
+                    ],
+                },
+            )
+        })
+        .collect();
+    let index = TestIndex::from_fixtures(fixtures);
+    for (path, expected) in paths {
+        let selected = super::test_filter::module_tests(&[path.to_owned()], &members(), &index);
+        assert_eq!(
+            selected
+                .iter()
+                .map(|test| test.name.as_str())
+                .collect::<Vec<_>>(),
+            expected,
+            "{path}"
+        );
+    }
+}
+#[test]
 fn rules_test_filter_selects_only_the_changed_module_tests() {
     use crate::test_index::{TestBinary, TestIndex};
 

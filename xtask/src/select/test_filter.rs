@@ -123,7 +123,7 @@ pub(crate) fn module_tests(
         };
         for binary in index.binaries_for(path) {
             for test in &binary.tests {
-                if in_module(&test.name, &module) && !selected.contains(test) {
+                if in_module(&test.name, &module) {
                     selected.push(test.clone());
                 }
             }
@@ -194,22 +194,24 @@ pub(crate) fn rules_test_filter(
     index: &TestIndex,
 ) -> Result<Vec<(String, String)>, String> {
     let mut tests = module_tests(files, members, index);
-    for test in super::changed_tests::changed_tests(diff, members, sources, index)? {
-        if !tests.contains(&test) {
-            tests.push(test);
-        }
-    }
+    tests.extend(super::changed_tests::changed_tests(
+        diff, members, sources, index,
+    )?);
     let mut by_package =
-        std::collections::BTreeMap::<String, Vec<super::changed_tests::TestRef>>::new();
+        std::collections::BTreeMap::<String, BTreeSet<super::changed_tests::TestRef>>::new();
     for test in tests {
-        let package = test.package.clone();
-        let package_tests = by_package.entry(package).or_default();
-        if !package_tests.contains(&test) {
-            package_tests.push(test);
-        }
+        by_package
+            .entry(test.package.clone())
+            .or_default()
+            .insert(test);
     }
     Ok(by_package
         .into_iter()
-        .map(|(package, tests)| (package, super::filter(&tests)))
+        .map(|(package, tests)| {
+            (
+                package,
+                super::filter(&tests.into_iter().collect::<Vec<_>>()),
+            )
+        })
         .collect())
 }

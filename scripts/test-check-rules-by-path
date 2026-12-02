@@ -148,14 +148,23 @@ has_call clippy -p log@0.0.0 --all-targets -- -D warnings
 has_call clippy -p main@0.0.0 --bins --tests -- -D warnings
 has_call nextest run -p log@0.0.0 -E 'test(=log::cache::selected)'
 has_call nextest run -p main@0.0.0 -E 'test(=cache::tests::selected)'
+# `docs/testing/fakes.md`, "Jigs": build current jig binaries before selected tests.
+has_call build -p fakes --example process_extension
 has_call build -p main --examples
+has_call build -p log@0.0.0 --examples
+[ "$(grep -Fc "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE")" -eq 2 ] || fail "expected one filtered test command per package"
 
-# The required example build precedes only the selected main nextest run.
-build_line=$(grep -nF "$(printf 'CALL\tbuild\t-p\tmain\t--examples\t')" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)
-main_test_line=$(grep -nF "$(printf 'CALL\tnextest\trun\t-p\tmain@0.0.0\t-E\t')" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)
-if ! { [ -n "$build_line" ] && [ -n "$main_test_line" ] && [ "$build_line" -lt "$main_test_line" ]; }; then
-  fail "main examples were not built before selected main tests"
-fi
+# The Jigs prerequisite and non-main package example build precede tests.
+for prerequisite in \
+  "$(printf 'CALL\tbuild\t-p\tfakes\t--example\tprocess_extension\t')" \
+  "$(printf 'CALL\tbuild\t-p\tmain\t--examples\t')" \
+  "$(printf 'CALL\tbuild\t-p\tlog@0.0.0\t--examples\t')"; do
+  prerequisite_line=$(grep -nF "$prerequisite" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)
+  [ -n "$prerequisite_line" ] || fail "missing example prerequisite: $prerequisite"
+  if grep -nF "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE" | cut -d: -f1 | awk -v before="$prerequisite_line" '$1 < before { found=1 } END { exit !found }'; then
+    fail "example prerequisite followed a selected test run"
+  fi
+done
 python3 - "$CARGO_TRACE" <<'PY'
 from pathlib import Path
 import sys
@@ -182,6 +191,20 @@ if grep -Fq "$(printf 'CALL\tnextest\trun\t--all-targets\t')" "$CARGO_TRACE"; th
 fi
 if grep -Fq 'untouched' "$CARGO_TRACE"; then fail "an unrelated test entered the nextest filter"; fi
 if grep -Fq "$(printf 'CALL\tbuild\t-q\t-p\tfakes\t')" "$CARGO_TRACE"; then fail "rules-by-path built unrelated fakes examples"; fi
+
+# A changed non-workspace prototype still gets its separately documented checks.
+mkdir -p "$work/fixture/research/tui-prototype/src"
+printf 'fn main() {}\n' >"$work/fixture/research/tui-prototype/src/main.rs"
+: >"$CARGO_TRACE"
+(cd "$work/fixture" && RULES_MODE=docs bash scripts/check --rules-by-path --base HEAD) >"$work/prototype.out" 2>&1 || {
+  cat "$work/prototype.out" >&2
+  fail "prototype rules-by-path run failed"
+}
+grep -Fq 'scripts/check: PASS' "$work/prototype.out" || fail "prototype run did not pass"
+has_call fmt --check --manifest-path research/tui-prototype/Cargo.toml
+has_call clippy --all-targets --manifest-path research/tui-prototype/Cargo.toml -- -D warnings
+has_call test --manifest-path research/tui-prototype/Cargo.toml
+rm -r "$work/fixture/research"
 
 # Empty/docs-only selection runs the docs check and no crate or test command.
 run_rules docs docs

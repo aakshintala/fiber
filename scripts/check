@@ -105,7 +105,15 @@ if [ "$rules" = 1 ]; then
   # rules-by-path: start
   echo "== docs check"
   scripts/check-docs
-  # An empty or docs-only diff runs check-docs alone.
+  prototype=research/tui-prototype
+  if { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } | grep -q "^$prototype/"; then
+    echo "== tui-prototype: cargo fmt --check, cargo clippy, cargo test"
+    cargo fmt --check --manifest-path "$prototype/Cargo.toml"
+    build_step cargo clippy --all-targets --manifest-path "$prototype/Cargo.toml" -- -D warnings
+    build_step cargo test --manifest-path "$prototype/Cargo.toml"
+  fi
+  # An empty or docs-only diff runs check-docs alone unless it includes the
+  # separately documented non-workspace tui prototype checks above.
   if [ "$mode" = docs ]; then
     exit 0
   fi
@@ -147,10 +155,20 @@ if [ "$rules" = 1 ]; then
       esac
     done <<<"$test_selection"
     if [ "$main_tests" = 1 ]; then
+      # ProcessFixture tests require the process-extension example.
+      echo "== build fakes process-extension example"
+      build_step cargo build -p fakes --example process_extension
       # `main`'s tests run jigs, whose examples must be newer than their sources.
       echo "== build main examples"
       build_step cargo build -p main --examples
     fi
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      case "$spec" in
+        main|main@*) ;;
+        *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
+      esac
+    done <<<"$test_selection"
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       echo "== $spec: cargo nextest run (selected tests)"

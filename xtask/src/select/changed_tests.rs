@@ -19,7 +19,7 @@ use crate::test_index::TestIndex;
 /// unit tests. `unit` records whether nextest lists the suite as a `lib` or
 /// `bin`: those tests use the package term, so a unit test whose module
 /// path holds no `tests::` segment still matches.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TestRef {
     pub(crate) package: String,
     pub(crate) binary: Option<String>,

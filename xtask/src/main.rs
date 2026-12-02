@@ -241,10 +241,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             let base = flag(rest, "--base")?;
             let members = workspace_members()?;
             let changed = changed_files(&base)?;
-            let rust_changes: Vec<String> = changed
-                .into_iter()
-                .filter(|path| path.ends_with(".rs") && select::owner(path, &members).is_some())
-                .collect();
+            let rust_changes = rules_changed_rust_files(&changed, &members);
             if rust_changes.is_empty() {
                 return Ok(true);
             }
@@ -1100,21 +1097,48 @@ fn changed_files(base: &str) -> Result<Vec<String>, String> {
     Ok(files.into_iter().collect())
 }
 
-/// The unified diff against the merge base, including untracked Rust and
+fn rules_changed_rust_files(changed: &[String], members: &Members) -> Vec<String> {
+    changed
+        .iter()
+        .filter(|path| path.ends_with(".rs") && select::owner(path, members).is_some())
+        .cloned()
+        .collect()
+}
+
 /// test files as additions so the changed-test parser can map their functions.
 fn changed_test_diff(base: &str) -> Result<String, String> {
-    let merge_base = merge_base(base)?;
-    let mut diff = output(
-        "git",
-        &["diff", "--no-renames", "--unified=0", &merge_base, "--"],
-    )?;
-    for path in git_lines(&["ls-files", "--others", "--exclude-standard"])? {
+    changed_test_diff_at(Path::new("."), base)
+}
+
+fn changed_test_diff_at(root: &Path, base: &str) -> Result<String, String> {
+    let run_git = |args: &[&str]| -> Result<String, String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .map_err(|error| format!("git: {error}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        String::from_utf8(out.stdout).map_err(|error| format!("git: {error}"))
+    };
+    let merge_base = run_git(&["merge-base", base, "HEAD"])?;
+    let merge_base = merge_base.lines().next().ok_or("no merge base")?;
+    let mut diff = run_git(&["diff", "--no-renames", "--unified=0", merge_base, "--"])?;
+    let untracked = run_git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+    for path in untracked.split('\0').filter(|path| !path.is_empty()) {
         if path.contains('\n') || path.contains('\r') {
             return Err(format!(
                 "{path:?}: untracked path cannot be represented in a test diff"
             ));
         }
-        let contents = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+        let contents =
+            fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))?;
         let lines: Vec<&str> = contents.lines().collect();
         if lines.is_empty() {
             continue;
