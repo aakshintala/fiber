@@ -804,7 +804,6 @@ crates/doors/src/session_tests.rs:718-718	fiber-4969	plan	2026-12-01T22:05:59Z	r
 crates/hub/src/connection_tests.rs:4446-4446	fiber-4969	plan	2026-12-01T22:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-keeper-fixtures	
 crates/hub/src/relay_tests.rs:6869-6869	fiber-4969	plan	2026-12-01T22:05:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4969-keeper-fixtures	
 crates/main/tests/main_journeys.rs	fiber-5186	plan	2026-12-01T22:07:30Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
-crates/tui/src/app.rs	fiber-4970	plan	2026-12-01T22:35:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 xtask/src/main.rs	fiber-5268	plan	2026-12-01T22:45:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 xtask/src/select/test_filter.rs	fiber-5268	plan	2026-12-01T22:45:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 xtask/src/select/changed_tests.rs	fiber-5268	plan	2026-12-01T22:45:19Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
