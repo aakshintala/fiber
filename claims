@@ -1058,3 +1058,6 @@ crates/loop/src/status_tests.rs:2473-2474	fiber-3705	plan	2026-12-02T09:27:45Z	A
 crates/loop/src/status_tests.rs:2494-2495	fiber-3705	plan	2026-12-02T09:27:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 docs/architecture.md:270-271	fiber-3705	plan	2026-12-02T09:27:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 docs/events.md:566-567	fiber-3705	plan	2026-12-02T09:27:45Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
+crates/tui/src/view/item.rs	fiber-5191	grant	2026-12-02T09:35:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
+crates/tui/src/view/item_tests.rs	fiber-5191	grant	2026-12-02T09:35:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
+docs/tui.md	fiber-5191	grant	2026-12-02T09:35:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
