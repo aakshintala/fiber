@@ -1079,3 +1079,6 @@ crates/main/tests/support/mod.rs:391-391	fiber-5272	plan	2026-12-02T08:39:06Z	Am
 crates/main/tests/support/mod.rs:392-393	fiber-5272	plan	2026-12-02T08:39:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 docs/testing/running.md:56-56	fiber-5272	plan	2026-12-02T08:39:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 crates/worktree/src/project_tests.rs	fiber-5307	grant	2026-12-02T08:49:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5307-submodule-macos-symlink	
+crates/loop/src/reviewer_tests.rs	fiber-5305	plan	2026-12-02T08:51:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5305-reviewer-guard-override	
+crates/loop/prompt/reviewer.md	fiber-5305	plan	2026-12-02T08:51:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5305-reviewer-guard-override	
+crates/loop/src/prompt_tests.rs	fiber-5305	plan	2026-12-02T08:51:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5305-reviewer-guard-override	
