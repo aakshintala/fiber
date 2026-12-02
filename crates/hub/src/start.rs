@@ -469,6 +469,7 @@ pub(crate) fn child_cause_log_line(action: &str, id: &str, code: &ErrorCode) -> 
 #[derive(Clone, Copy)]
 pub(crate) enum Cause {
     Spawn,
+    Lookup,
     TimedOut,
     BindFailed,
     Ack,
@@ -479,6 +480,7 @@ impl Cause {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Spawn => "spawn",
+            Self::Lookup => "lookup",
             Self::TimedOut => "timed_out",
             Self::BindFailed => "bind_failed",
             Self::Ack => "ack",
