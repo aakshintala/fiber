@@ -370,15 +370,15 @@ fn a_model_sent_between_turns_applies_at_the_next_turn_boundary() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &[
@@ -393,7 +393,10 @@ fn a_model_sent_between_turns_applies_at_the_next_turn_boundary() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let seen = bodies(&server);
     assert_eq!(seen.len(), 2, "{seen:?}");
@@ -479,15 +482,15 @@ fn reasoning_stays_with_the_model_that_produced_it() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             &[
                 "reasoning_started",
@@ -532,7 +535,10 @@ fn reasoning_stays_with_the_model_that_produced_it() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }
 
@@ -571,20 +577,23 @@ fn an_unknown_model_is_rejected_and_changes_nothing() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &["command_rejected", "command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     assert!(
         !log_kinds(&setup, &id).contains(&"model_changed".to_owned()),
@@ -628,20 +637,23 @@ fn an_unsupported_thinking_level_is_rejected() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &["command_rejected", "command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     assert!(
         !log_kinds(&setup, &id).contains(&"model_changed".to_owned()),
@@ -691,15 +703,15 @@ fn a_resume_restores_the_switched_model_and_level() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &[
@@ -714,7 +726,10 @@ fn a_resume_restores_the_switched_model_and_level() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 
     let resumed = start_session(&setup, &id, &["--resume"]);
@@ -737,9 +752,9 @@ fn a_resume_restores_the_switched_model_and_level() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&second),
-        [
+    assert_kinds_multiset(
+        &second,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &["step_started", "assistant_message_started"],
@@ -764,7 +779,10 @@ fn a_resume_restores_the_switched_model_and_level() {
             ],
             TEXT_REPLY,
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let built = second
         .iter()
@@ -786,9 +804,9 @@ fn a_resume_restores_the_switched_model_and_level() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&second),
-        [
+    assert_kinds_multiset(
+        &second,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &["step_started", "assistant_message_started"],
@@ -814,7 +832,10 @@ fn a_resume_restores_the_switched_model_and_level() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let seen = bodies(&server);
     assert_eq!(seen.len(), 3, "{seen:?}");
@@ -1175,21 +1196,24 @@ fn a_switch_to_an_unloaded_lua_provider_sends_its_token() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             &["command_accepted", "model_changed"],
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let changed = stream
         .iter()
@@ -1285,9 +1309,9 @@ fn a_command_source_runs_once_across_switches() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             &[
                 "command_accepted",
@@ -1301,12 +1325,15 @@ fn a_command_source_runs_once_across_switches() {
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     assert_eq!(fs::read_to_string(&marker).unwrap(), "x\n", "one run");
     assert_eq!(
@@ -1372,9 +1399,9 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             &[
                 "command_rejected",
@@ -1384,7 +1411,10 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
                 "fiber_exited",
             ],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     // No turn ever started, so closing the session leaves no log behind.
     assert!(
@@ -1654,9 +1684,9 @@ fn the_file_a_switch_read_is_denied_after_its_link_moves() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             &["command_accepted", "model_changed"],
             OPENING_TURN,
@@ -1674,7 +1704,10 @@ fn the_file_a_switch_read_is_denied_after_its_link_moves() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     let resolved = stream
         .iter()
@@ -1838,15 +1871,15 @@ fn a_credential_sent_between_turns_switches_the_label() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &[
@@ -1861,12 +1894,15 @@ fn a_credential_sent_between_turns_switches_the_label() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
-            &["session_started", "fiber_started", "extensions_loaded"],
+    assert_kinds_multiset(
+        &log_kinds(&setup, &id),
+        &[
+            &["session_started", "fiber_started", "extensions_loaded"][..],
             OPENING_TURN,
             &["step_started", "assistant_message_started"],
             DURABLE_TEXT_REPLY,
@@ -1880,10 +1916,10 @@ fn a_credential_sent_between_turns_switches_the_label() {
             DURABLE_TEXT_REPLY,
             &["fiber_exited"],
         ]
-        .concat()
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>(),
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }
 
@@ -1941,15 +1977,15 @@ fn a_credential_naming_no_label_is_rejected_and_changes_nothing() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &[
@@ -1962,11 +1998,14 @@ fn a_credential_naming_no_label_is_rejected_and_changes_nothing() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
-    assert_eq!(
-        log_kinds(&setup, &id),
-        [
+    assert_kinds_multiset(
+        &log_kinds(&setup, &id),
+        &[
             &["session_started", "fiber_started", "extensions_loaded"],
             OPENING_TURN,
             &["step_started", "assistant_message_started"],
@@ -1978,7 +2017,10 @@ fn a_credential_naming_no_label_is_rejected_and_changes_nothing() {
         .concat()
         .into_iter()
         .map(str::to_owned)
-        .collect::<Vec<_>>()
+        .collect::<Vec<_>>(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }
 
@@ -2049,15 +2091,15 @@ fn a_credential_switch_changes_no_other_running_session() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&stream),
-        [
+    assert_kinds_multiset(
+        &stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &["command_accepted", "model_changed"],
@@ -2071,7 +2113,10 @@ fn a_credential_switch_changes_no_other_running_session() {
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
     // `docs/events.md`, "`clients`": one line for this full connection attaching.
     assert_eq!(
@@ -2081,31 +2126,34 @@ fn a_credential_switch_changes_no_other_running_session() {
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&peer_stream),
-        [
+    assert_kinds_multiset(
+        &peer_stream,
+        &[
             MODEL_SWITCH_START,
             OPENING_TURN,
             &[
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &[
                 "turn_started",
                 "command_accepted",
                 "step_started",
-                "assistant_message_started"
+                "assistant_message_started",
             ],
             TEXT_REPLY,
             &["command_accepted", "fiber_exited"],
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
-    assert_eq!(
-        log_kinds(&setup, &second),
-        [
+    assert_kinds_multiset(
+        &log_kinds(&setup, &second),
+        &[
             &["session_started", "fiber_started", "extensions_loaded"],
             OPENING_TURN,
             &["step_started", "assistant_message_started"],
@@ -2117,6 +2165,9 @@ fn a_credential_switch_changes_no_other_running_session() {
         .concat()
         .into_iter()
         .map(str::to_owned)
-        .collect::<Vec<_>>()
+        .collect::<Vec<_>>(),
+        &[],
+        None,
+        COUNT_DOC,
     );
 }

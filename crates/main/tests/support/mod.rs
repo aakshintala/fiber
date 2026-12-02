@@ -2654,22 +2654,39 @@ pub(crate) enum Relation {
 /// rejected as contradictory policies. A counted set-aside kind may be
 /// absent from `expected` to assert its expected count is zero. Only the
 /// documented `job_delta` is excludable; no other kind can be ignored.
+pub(crate) trait EventKind {
+    fn event_kind(&self) -> &str;
+}
+
+impl EventKind for Value {
+    fn event_kind(&self) -> &str {
+        self["kind"].as_str().unwrap()
+    }
+}
+
+impl EventKind for String {
+    fn event_kind(&self) -> &str {
+        self
+    }
+}
+
 #[track_caller]
 pub(crate) fn assert_kinds_multiset(
-    lines: &[Value],
-    expected: &[&str],
+    lines: &[impl EventKind],
+    expected: &[impl AsRef<str>],
     counted_set_aside: &[&str],
     ignore_job_delta: Option<&str>,
     count_doc: &str,
 ) {
     for kind in expected {
-        if *kind == "job_delta" && ignore_job_delta.is_some() {
+        let kind = kind.as_ref();
+        if kind == "job_delta" && ignore_job_delta.is_some() {
             panic!(
                 "contradictory policy: `job_delta` is expected yet excluded ({})",
                 ignore_job_delta.unwrap_or_default()
             );
         }
-        if UNORDERED_KINDS.contains(kind) && !counted_set_aside.contains(kind) {
+        if UNORDERED_KINDS.contains(&kind) && !counted_set_aside.contains(&kind) {
             panic!(
                 "contradictory policy: set-aside kind `{kind}` is expected but not counted; \
                  name it in `counted_set_aside` or drop it ({count_doc})"
@@ -2678,7 +2695,7 @@ pub(crate) fn assert_kinds_multiset(
     }
     let mut actual: Vec<&str> = Vec::with_capacity(lines.len());
     for line in lines {
-        let kind = line["kind"].as_str().unwrap();
+        let kind = line.event_kind();
         if kind == "job_delta" && ignore_job_delta.is_some() {
             continue;
         }
@@ -2689,7 +2706,7 @@ pub(crate) fn assert_kinds_multiset(
     }
     let mut actual_sorted = actual;
     actual_sorted.sort_unstable();
-    let mut expected_sorted = expected.to_vec();
+    let mut expected_sorted: Vec<&str> = expected.iter().map(AsRef::as_ref).collect();
     expected_sorted.sort_unstable();
     assert_eq!(
         actual_sorted, expected_sorted,
