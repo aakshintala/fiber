@@ -904,3 +904,8 @@ crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T05:00:
 crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:1386-1387	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:2344-2345	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/tui/src/view/completions_tests.rs	fiber-5158	grant	2026-12-02T05:03:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/view/drag_tests.rs	fiber-5158	grant	2026-12-02T05:03:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/view/history_tests.rs	fiber-5158	grant	2026-12-02T05:03:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/view/hooks_offer_tests.rs	fiber-5158	grant	2026-12-02T05:03:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/view/input_box_tests.rs	fiber-5158	grant	2026-12-02T05:03:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
