@@ -720,9 +720,7 @@ fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
         QuotaEntry::NoQuota => return None,
     };
     let Some(value) = value else {
-        let Some(reason) = reason else {
-            return None;
-        };
+        let reason = reason?;
         return Some(QuotaInfo {
             provider: provider.into(),
             credential: label.into(),
