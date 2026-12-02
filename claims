@@ -903,11 +903,6 @@ crates/contract/src/events.rs	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-70
 crates/contract/src/events_tests.rs	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4970-p1-eventkind-sections	
 docs/adr/0011-event-kind-sections.md	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4970-p1-eventkind-sections	
 Cargo.toml	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4970-p1-eventkind-sections	
-crates/tui/src/app/home/scoped_page_tests.rs	fiber-5158	grant	2026-12-02T04:01:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/home/workspace_tests.rs	fiber-5158	grant	2026-12-02T04:01:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/home_tests.rs	fiber-5158	grant	2026-12-02T04:01:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/hub_version_tests.rs	fiber-5158	grant	2026-12-02T04:01:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/images_tests.rs	fiber-5158	grant	2026-12-02T04:01:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/main/tests/commands/delete.rs:57-58	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/main/tests/commands/delete.rs:880-904	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
 crates/main/tests/commands/delete.rs:907-907	fiber-5156	plan	2026-12-02T04:03:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-provider-install-helper	
