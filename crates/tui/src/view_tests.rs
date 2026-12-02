@@ -159,6 +159,69 @@ fn first_frame() {
 }
 
 #[test]
+fn swapped_page_uncovered_cells_use_background() {
+    use crate::look::{Look, ThemeSetting};
+    use ratatui::backend::TestBackend;
+
+    for setting in [ThemeSetting::Dark, ThemeSetting::Light] {
+        let mut app = empty();
+        app.set_size(80, 24);
+        app.on_line(session_line(
+            "s_aaaaaaaaaaaaaaaa",
+            "job_started",
+            serde_json::json!({"job_id": "j_1", "description": "run a check", "output_path": "/w/out"}),
+            None,
+        ));
+        assert_eq!(
+            app.open_session_view(crate::app::SessionView::Jobs),
+            crate::app::Effect::None
+        );
+        let mut screen = crate::screen::Screen::new(TestBackend::new(80, 24), 80, 24)
+            .unwrap_or_else(|err| panic!("screen: {err}"));
+        let (look, notice) = Look::new(setting.clone(), &|name| {
+            (name == "COLORTERM").then(|| "truecolor".to_owned())
+        });
+        assert_eq!(notice, None);
+        screen.set_look(look);
+        screen
+            .draw_with(&mut app, None, super::render)
+            .unwrap_or_else(|err| panic!("draw: {err}"));
+
+        let frame = &screen.last().expect("a drawn frame").0;
+        let conversation = super::placement(&app)
+            .and_then(|placement| placement.regions().get(crate::layout::Region::Conversation))
+            .expect("the jobs page has a conversation area");
+        let background = Role::Background.color();
+        for y in 0..frame.area.height {
+            assert_eq!(
+                frame[(0, y)].bg,
+                background,
+                "uncovered terminal first-column cell at (0, {y}) in {setting:?}; screen:\n{}",
+                text(frame)
+            );
+        }
+        for y in conversation.y.saturating_add(1)..conversation.bottom() {
+            assert_eq!(
+                frame[(conversation.x, y)].bg,
+                background,
+                "uncovered page first-column cell at ({}, {y}) in {setting:?}; screen:\n{}",
+                conversation.x,
+                text(frame)
+            );
+        }
+        let band = conversation.y.saturating_add(1);
+        for x in conversation.left()..conversation.right() {
+            assert_eq!(
+                frame[(x, band)].bg,
+                background,
+                "uncovered band cell at ({x}, {band}) in {setting:?}; screen:\n{}",
+                text(frame)
+            );
+        }
+    }
+}
+
+#[test]
 fn streaming_reply() {
     let mut app = empty();
     attach(&mut app, "s_aaaaaaaaaaaaaaaa");
