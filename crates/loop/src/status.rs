@@ -28,9 +28,11 @@ use crate::usage::Ledger;
 /// without emitting.
 const LIVE: &str = "status_live";
 
-/// The control line that ends the thread. Both control lines are internal:
-/// they go to this watcher alone, never to a client or the log.
+/// The control lines are internal: they go to this watcher alone, never to a client or the log.
 const STOP: &str = "status_stop";
+
+/// The control line that wakes the observer when a branch read finishes.
+const GIT: &str = "status_git";
 
 /// A classified subject, kept only on this watcher's queue.
 const SUBJECT: &str = "status_subject";
@@ -123,10 +125,11 @@ pub(crate) struct Fold {
     step: Option<String>,
     latest: Option<(String, serde_json::Map<String, serde_json::Value>)>,
     pending_subject: Option<(serde_json::Value, Option<String>)>,
-    /// Whether history is folded: from then on `running` and `git` are read.
+    /// Whether history is folded: from then on `running` and clients are read.
     live: bool,
     read_running: Running,
-    read_git: Branch,
+    /// The branch reader moves to its worker when the observer starts.
+    read_git: Option<Branch>,
     read_clients: Count,
 }
 
@@ -219,7 +222,7 @@ impl Fold {
             pending_subject: None,
             live: false,
             read_running,
-            read_git,
+            read_git: Some(read_git),
             read_clients,
         };
         fold.last = fold.status();
@@ -237,14 +240,23 @@ impl Fold {
         true
     }
 
-    /// History is folded: reads the jobs and the branch now, and from here
-    /// at the lines that change them.
+    /// History is folded: reads the jobs and clients now; live branch
+    /// refreshes are requested here and at each turn start.
     pub(crate) fn go_live(&mut self) {
         self.live = true;
         self.running = (self.read_running)();
-        self.git = (self.read_git)();
         self.clients = (self.read_clients)();
         self.last = self.status();
+    }
+
+    /// Folds a branch-read result. Equal values leave the status untouched.
+    fn git(&mut self, git: Option<Git>) -> bool {
+        if self.git == git {
+            return false;
+        }
+        self.git = git;
+        self.last = self.status();
+        true
     }
 
     /// Folds `line`. True when a field of the status changed.
@@ -363,9 +375,6 @@ impl Fold {
                 // A new turn is a new request: no output yet.
                 self.output_at = None;
                 self.refresh_running();
-                if self.live {
-                    self.git = (self.read_git)();
-                }
             }
             Event::TurnCompleted(_) => {
                 self.turn_running = false;
@@ -960,11 +969,26 @@ pub(crate) fn spawn(looped: &Loop) -> Option<Status> {
 }
 
 /// Registers the watcher and starts the thread that folds it with `fold`.
-fn start(log: &Arc<Log>, fold: Fold) -> Option<Status> {
+fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
+    let read_git = fold.read_git.take()?;
     let weak = Arc::downgrade(log);
     let mut watcher = log.watch_all();
     let injector = watcher.injector();
     injector.push_kept(control(LIVE));
+    let git_injector = injector.clone();
+    let (git_requests, git_request_rx) = mpsc::channel::<()>();
+    let (git_result_tx, git_results) = mpsc::channel::<Option<Git>>();
+    let _reader = Builder::new()
+        .name("status-git".to_owned())
+        .spawn(move || {
+            while git_request_rx.recv().is_ok() {
+                if git_result_tx.send(read_git()).is_err() {
+                    break;
+                }
+                git_injector.push_kept(control(GIT));
+            }
+        })
+        .ok()?;
     let (closing, requests) = mpsc::channel::<Published>();
     let thread = Builder::new()
         .name("status".to_owned())
@@ -975,6 +999,8 @@ fn start(log: &Arc<Log>, fold: Fold) -> Option<Status> {
                 live: false,
                 last: None,
                 requests,
+                git_requests,
+                git_results,
             };
             follow(&mut watcher, &mut observer);
         })
@@ -1024,12 +1050,16 @@ struct Observer {
     live: bool,
     last: Option<SessionStatus>,
     requests: mpsc::Receiver<Published>,
+    git_requests: mpsc::Sender<()>,
+    git_results: mpsc::Receiver<Option<Git>>,
 }
 
 impl Observer {
     fn line(&mut self, line: &Envelope) -> Flow {
+        let refresh_git = self.live && line.kind() == EventKind::TurnStarted;
         let changed = match line.kind() {
             EventKind::Unknown(name) if name == STOP => return Flow::Stop,
+            EventKind::Unknown(name) if name == GIT => self.git_result(),
             EventKind::Unknown(name) if name == SUBJECT => self.fold.subject(line),
             EventKind::Unknown(name) if name == CLOSING => {
                 let changed = self.fold.close();
@@ -1046,6 +1076,7 @@ impl Observer {
             EventKind::Unknown(name) if name == LIVE => {
                 self.live = true;
                 self.fold.go_live();
+                self.request_git();
                 true
             }
             EventKind::FiberStarted
@@ -1126,10 +1157,27 @@ impl Observer {
             | EventKind::CommandRejected
             | EventKind::Unknown(_) => self.fold.observe(line),
         };
+        if refresh_git {
+            self.request_git();
+        }
         if self.live && changed && !self.emit() {
             return Flow::Gone;
         }
         Flow::Go
+    }
+
+    fn request_git(&self) {
+        match self.git_requests.send(()) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+
+    /// Folds one branch-read result. Equal values leave the status untouched.
+    fn git_result(&mut self) -> bool {
+        match self.git_results.try_recv() {
+            Ok(git) => self.fold.git(git),
+            Err(_) => false,
+        }
     }
 
     /// Emits the fold's status when it differs from the last one emitted.
