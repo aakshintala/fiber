@@ -633,3 +633,6 @@ crates/tui/src/view/snapshots	fiber-5191	grant	2026-12-02T15:44:47Z	Amoghs-MacBo
 crates/main/tests/screen_looks/item_views_look.rs	fiber-5191	grant	2026-12-02T15:44:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
 crates/main/tests/screen_looks/search_look.rs	fiber-5191	grant	2026-12-02T15:44:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
 crates/main/tests/support/mod.rs	fiber-5341	grant	2026-12-02T15:51:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/loop/src/status.rs	fiber-5340	grant	2026-12-02T15:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
+crates/loop/src/status_tests.rs	fiber-5340	grant	2026-12-02T15:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
+docs/architecture.md	fiber-5340	grant	2026-12-02T15:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
