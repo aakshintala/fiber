@@ -984,7 +984,7 @@ fn display_rows(frame: &Frame) -> Vec<Option<usize>> {
     let mut rows = Vec::new();
     let mut has_group = false;
     for (at, cells) in frame.rows.iter().enumerate() {
-        let heading = cells.len() == 1 && cells[0].1.is_none() && cells[0].2 == Ink::Heading;
+        let heading = matches!(cells.as_slice(), [(_, None, Ink::Heading)]);
         if heading
             && has_group
             && !at
