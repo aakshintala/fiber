@@ -654,15 +654,17 @@ error just as it does after a local edit. The Ctrl+G sentences of `/rules`,
 `/settings` and `/skills` in the list below describe the local editor; this
 paragraph replaces them on a remote terminal.
 
-A swapped view keeps its title in the top row. The body starts after one blank
-row and sits two columns in from each side. Group headings are bold in
-`accent`, with one blank row between groups; a single group may omit its
-heading. Label/value rows use padded, muted labels and plain values. Secondary
-parts of a value are muted, while meaning colors use the existing theme roles.
-Long values stay on one row and end with an ellipsis; paths keep their final
-component when it fits. Only rows with an action can take focus. The focused
-action uses a bold accent `› ` in a two-column gutter on the `surface` tint,
-without a selection bar. Informational rows never take focus.
+A swapped view keeps its title in the top row. After one blank row, its body
+sits two columns in from each side. Group headings are bold in `accent`, with
+one blank row between groups; a single group may omit its heading. Label/value
+rows use muted, padded labels. Values use
+`text`; secondary parts follow " · " in `muted`. Use existing roles by meaning:
+ids and paths use `info`, git branches use `secondary`, fractions use a small
+bar filled in `accent` over `rule`, and failures use `error`. Long values stay
+on one row: paths are cut from the left to keep their last component, and names
+are cut at the end. Only rows with an action can take focus. The focused action
+uses a bold accent `› ` in a two-column gutter on the `surface` tint, without a
+selection bar. Views with no row actions have no focused row.
 
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
@@ -929,29 +931,35 @@ install still running.
   The view draws the cached answer at once and redraws on the fetch's
   answer, which also updates the panel card.
 - **The status view,** `/status`: the facts Fiber already holds about the
-  session on screen; opening it asks for no data. Its body groups rows under
-  `Session`, `Model` and `Fiber`. Labels are padded and muted; unknown values
-  read "not known yet" in muted text.
+  session on screen; opening it asks for no data. Its body has three groups:
 
-  - **Session:** `id` is the session id; `name` is its name; `workspace` is
-    its path, followed by `branch <name>` in a repository or `detached` when
-    HEAD has no branch; `activity` is the turn and call count, or calls alone
-    when no turn count is available.
-  - **Model:** `model` is the model and optional thinking level; `credential`
-    is the credential label or `none`; `context` shows a bar, token count,
-    model window and used percentage; `spend` shows billed cost, then
-    subscription cost. The bar uses `accent` below 60%, `warning` from 60%,
-    and `error` from 85%; unused cells use `rule`.
-  - **Fiber:** `permissions` is `auto`, the one mode
-    (`docs/permissions.md`, "One mode"); `hub` is `this machine` or the
-    remote hub's name, followed by the number of attached terminals; `version`
-    is Fiber's version.
+  ```text
+  Session
+    id          s_bd5d2a11f2af8161                    (info)
+    name        <session name, cut with …>
+    workspace   ~/work/fiber · main                   (path info, branch secondary)
+    activity    8 turns · 6 calls
+  Model
+    model       codex/gpt-6-luna · thinking medium
+    credential  <label>
+    context     <bar>  10k of 272k tokens · 4%
+    spend       <$0.01 on subscription · nothing billed
+  Fiber
+    permissions auto
+    hub         this machine · 1 terminal attached
+    version     0.0.1-nightly.20261130
+  ```
 
-  The session name, workspace, model, credential, counts, context and spend
-  come from the latest status or model events (`docs/events.md`). A value not
-  received yet reads "not known yet". A billed cost that has not arrived is
-  "not known yet billed"; zero billed cost is "nothing billed". The view
-  redraws as its values change.
+  The id and workspace path use `info`; a branch uses `secondary`. The
+  context bar uses `accent` for filled cells below 60%, `warning` from 60%,
+  and `error` from 85%; empty cells use `rule`. The percentage rounds to the
+  nearest whole percent. A positive subscription cost appears first as
+  "<amount> on subscription"; billed cost follows after " · ", or appears
+  alone when there is no subscription cost. A value not received yet reads
+  "not known yet". An unknown billed cost reads "not known yet billed"; zero
+  billed cost reads "nothing billed". The name, workspace, model, counts,
+  context and spend come from the latest status or model events
+  (`docs/events.md`). The view redraws as its values change.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
   opens and shown one plain row per line, from the same code that prints
