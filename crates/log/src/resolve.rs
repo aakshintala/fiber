@@ -35,7 +35,7 @@ pub fn most_recent(sessions: &Path, in_project: &dyn Fn(&str) -> bool) -> Option
             if crate::is_archived(&entry.path()) {
                 return None;
             }
-            let activity = crate::activity_ts(&entry.path()).unwrap_or(opening.ts);
+            let activity = crate::last_ts(&entry.path()).unwrap_or(opening.ts);
             Some((
                 activity,
                 SessionId(entry.file_name().to_string_lossy().into_owned()),
