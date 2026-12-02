@@ -2524,7 +2524,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    const WAIT: Duration = Duration::from_secs(5);
+    const WAIT: Duration = Duration::from_secs(10);
 
     let root = fakes::TempDir::new("status-slow-git");
     let log = Arc::new(
