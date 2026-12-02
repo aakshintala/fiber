@@ -598,6 +598,7 @@ fn a_start_that_exits_io_failed_is_refused_with_the_fixed_sentence() {
     let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
+    assert!(temp.hub_log().contains("cause=child_io_failed."));
 }
 
 #[test]

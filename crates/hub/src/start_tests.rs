@@ -330,6 +330,8 @@ fn a_session_that_exits_first_rejects_with_its_fiber_exited() {
     };
     assert_eq!(refused.code, ErrorCode::NoModel);
     assert_eq!(refused.message, "No model is configured.");
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=child_no_model."), "{log}");
 }
 
 /// A start that times out kills its starter: the stop arriving just

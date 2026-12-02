@@ -436,7 +436,11 @@ fn attempt(
                                 Severity::Warn,
                                 Some(session),
                                 &start::code_name(&failure.code),
-                                &format!("Session {} exited before it resumed.", session.0),
+                                &format!(
+                                    "Session {} exited before it resumed: cause=child_{}.",
+                                    session.0,
+                                    start::code_name(&failure.code)
+                                ),
                             );
                             Refused {
                                 code: failure.code,

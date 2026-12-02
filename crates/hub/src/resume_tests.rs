@@ -866,7 +866,11 @@ fn a_resumed_process_that_exits_first_is_refused_with_its_failure() {
     assert_eq!(refused.message, "The workspace is gone.");
     assert_eq!(starter.resumed().len(), 1);
     let log = temp.hub_log();
-    assert!(log.contains("exited before it resumed."), "{log}");
+    assert!(
+        log.contains("exited before it resumed: cause=child_io_failed."),
+        "{log}"
+    );
+    assert!(log.contains("cause=child_io_failed."), "{log}");
     assert!(!log.contains("The workspace is gone."), "{log}");
 }
 

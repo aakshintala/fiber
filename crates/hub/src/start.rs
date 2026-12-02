@@ -445,7 +445,11 @@ fn exited_or_io(hub: &Hub, id: &SessionId, started: &dyn crate::Started) -> Outc
                 Severity::Warn,
                 Some(id),
                 &code_name(&failure.code),
-                &format!("Session {} exited before it answered.", id.0),
+                &format!(
+                    "Session {} exited before it answered: cause=child_{}.",
+                    id.0,
+                    code_name(&failure.code)
+                ),
             );
             Outcome::Rejected(Refused {
                 code: failure.code,
