@@ -364,18 +364,33 @@ def median_report(rows):
     } for name, items in sorted(groups.items())]
 
 
-def validate_repetitions(repetitions, diagnostic):
-    if repetitions < 5 and not (diagnostic and repetitions == 1):
-        raise ValueError('--repetitions must be at least 5')
+def validate_repetitions(repetitions, diagnostic, first_repetition=1, selected=False):
+    if first_repetition < 1:
+        raise ValueError('--first-repetition must be at least 1')
+    if repetitions < 1:
+        raise ValueError('--repetitions must be at least 1')
+    last_repetition = first_repetition + repetitions - 1
+    if last_repetition > REPETITIONS:
+        raise ValueError('repetition range must end at 5 or earlier')
+    if diagnostic and (repetitions, first_repetition) != (1, 1):
+        raise ValueError('diagnostic mode requires exactly repetition 1')
+    partial = first_repetition != 1 or repetitions < REPETITIONS
+    if partial and not selected and not diagnostic:
+        raise ValueError('partial repetitions require both --scenario and --count')
 
 
 def self_test():
     validate_repetitions(5, False)
     validate_repetitions(1, True)
-    for repetitions, diagnostic in ((1, False), (2, True), (4, True)):
+    validate_repetitions(1, False, 5, True)
+    validate_repetitions(2, False, 4, True)
+    for repetitions, diagnostic, first, selected in (
+        (1, False, 1, False), (2, True, 1, False), (4, True, 1, False),
+        (1, False, 0, True), (2, False, 5, True), (1, False, 1, False),
+    ):
         try:
-            validate_repetitions(repetitions, diagnostic)
-            raise AssertionError('invalid repetition count was accepted')
+            validate_repetitions(repetitions, diagnostic, first, selected)
+            raise AssertionError('invalid repetition range was accepted')
         except ValueError:
             pass
     assert normalize_cmdline(b'fiber' + bytes([0]) + b'hub' + bytes([0]) + b'serve' + bytes([0])) == 'fiber hub serve '
@@ -460,6 +475,7 @@ def main():
     parser.add_argument('--output', type=Path, help='raw JSONL samples (required for a measurement run)')
     parser.add_argument('--measured-commit', help='source commit used to build the binary (default: current HEAD)')
     parser.add_argument('--repetitions', type=int, default=REPETITIONS)
+    parser.add_argument('--first-repetition', type=int, default=1)
     parser.add_argument('--scenario', choices=('delegates', 'nested', 'background', 'terminals'),
                         help='run only this scenario family')
     parser.add_argument('--count', type=int, help='run one size within --scenario')
@@ -468,9 +484,10 @@ def main():
     args = parser.parse_args()
     if args.self_test:
         self_test(); return
-    diagnostic_mode = args.diagnostic_dir is not None and (args.scenario, args.count, args.repetitions) == ('delegates', 1, 1)
+    diagnostic_mode = args.diagnostic_dir is not None and (args.scenario, args.count, args.repetitions, args.first_repetition) == ('delegates', 1, 1, 1)
+    selected = args.scenario is not None and args.count is not None
     try:
-        validate_repetitions(args.repetitions, diagnostic_mode)
+        validate_repetitions(args.repetitions, diagnostic_mode, args.first_repetition, selected)
     except ValueError as error:
         parser.error(str(error))
     if not args.output:
@@ -491,7 +508,7 @@ def main():
         scenarios = [(name, count) for name, count in scenarios if count == args.count]
     if not scenarios:
         parser.error('--scenario and --count select no workload from the measurement matrix')
-    if args.diagnostic_dir and (args.scenario, args.count, args.repetitions) != ('delegates', 1, 1):
+    if args.diagnostic_dir and (args.scenario, args.count, args.repetitions, args.first_repetition) != ('delegates', 1, 1, 1):
         parser.error('--diagnostic-dir requires --scenario delegates --count 1 --repetitions 1')
     if args.diagnostic_dir and args.diagnostic_dir.exists():
         parser.error('--diagnostic-dir must be a new path')
@@ -502,8 +519,8 @@ def main():
     output.write_text('')
     rows = []
     for name, count in scenarios:
-        for repetition in range(1, args.repetitions + 1):
-            print(f'measuring {name}={count}, run {repetition}/{args.repetitions}', flush=True)
+        for repetition in range(args.first_repetition, args.first_repetition + args.repetitions):
+            print(f'measuring {name}={count}, run {repetition}/{REPETITIONS}', flush=True)
             if name == 'terminals':
                 row = terminal_scenario(binary, count, repetition, output)
             else:
