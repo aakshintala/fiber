@@ -23,6 +23,10 @@ FINAL_WAIT_MS = 30_000
 SOURCE = "[NEW, scripted provider; scenario shapes from #3655 comments 7048267652 and 7050077591]"
 
 
+def normalize_cmdline(command_line):
+    return command_line.replace(bytes([0]), b' ').decode(errors='replace')
+
+
 def procfs_snapshot(home):
     """Return process metrics for processes whose environment names this home."""
     found = []
@@ -51,9 +55,10 @@ def procfs_snapshot(home):
             mem = dict(re.findall(r'^(Pss|Private_Clean|Private_Dirty):\s*(\d+) kB$', rollup, re.M))
             stat = (entry / 'stat').read_text()
             tail = stat[stat.rfind(')') + 2:].split()
+            cmdline = normalize_cmdline((entry / 'cmdline').read_bytes())
             found.append({
                 'pid': pid, 'ppid': int(status_values['PPid']),
-                'name': status_values['Name'], 'threads': int(status_values['Threads']),
+                'name': status_values['Name'], 'cmdline': cmdline, 'threads': int(status_values['Threads']),
                 'pss_kib': int(mem.get('Pss', 0)),
                 'private_kib': int(mem.get('Private_Clean', 0)) + int(mem.get('Private_Dirty', 0)),
                 'voluntary_switches': task_switches,
@@ -62,6 +67,11 @@ def procfs_snapshot(home):
         except (OSError, KeyError, ValueError, IndexError):
             continue
     return found
+
+
+def prepare_home(home):
+    home.mkdir(parents=True)
+    (home / 'rules').write_text('{"decision":"allow","tool":"shell","prefix":"sleep 90"}\n')
 
 
 def write_fixture(path, steps):
@@ -85,6 +95,8 @@ def driver_steps(kind, count, workspace):
             'model': 'scripted/nested.json', 'isolation': 'none',
         }) for i in range(3)]
     else:
+        if count == 0:
+            return [{'text': ['measuring', 'done'], 'every_ms': FINAL_WAIT_MS}]
         calls = [scripted_tool('shell', {
             'command': 'sleep 90', 'run_in_background': True,
         }) for _ in range(count)]
@@ -96,6 +108,10 @@ def driver_steps(kind, count, workspace):
         {'tool_calls': calls},
         {'text': ['measuring', 'done'], 'every_ms': FINAL_WAIT_MS},
     ]
+
+
+def ask_failed(status):
+    return status is not None and status != 0
 
 
 def wait_ready(proc, timeout=45):
@@ -142,7 +158,7 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root):
     with tempfile.TemporaryDirectory(prefix='fiber-measure-') as tmp:
         base = Path(tmp)
         home, workspace = base / 'home', base / 'workspace'
-        home.mkdir(); workspace.mkdir()
+        prepare_home(home); workspace.mkdir()
         write_fixture(workspace / 'child.json', [{'text': 'done'}])
         write_fixture(workspace / 'nested.json', [
             {'tool_calls': [scripted_tool('delegate_spawn', {
@@ -161,9 +177,12 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root):
             load = [float(v) for v in Path('/proc/loadavg').read_text().split()[:3]]
             time.sleep(SAMPLE_SECONDS)
             after = procfs_snapshot(home)
-            out, err = proc.communicate(timeout=45)
-            if proc.returncode:
-                raise RuntimeError(f'fiber ask failed ({proc.returncode}): {(err or out)[-2000:]}')
+            status = proc.poll()
+            if ask_failed(status):
+                out, err = proc.communicate(timeout=5)
+                raise RuntimeError(f'fiber ask failed ({status}): {(err or out)[-2000:]}')
+            if status == 0:
+                proc.communicate(timeout=5)
             return aggregate(scenario, count, repetition, before, after, load)
         finally:
             stop_group(proc)
@@ -192,35 +211,25 @@ def wait_session_id(proc, master, timeout=45):
 def terminal_scenario(binary, count, repetition, output_root):
     with tempfile.TemporaryDirectory(prefix='fiber-measure-') as tmp:
         base = Path(tmp); home, workspace = base / 'home', base / 'workspace'
-        home.mkdir(); workspace.mkdir()
-        fixture = workspace / 'terminal.json'
-        write_fixture(fixture, [{'text': 'Ready.'}])
-        env = os.environ.copy(); env['FIBER_HOME'] = str(home)
-        env['TERM'] = 'xterm-256color'
-        sessions = []
+        prepare_home(home); workspace.mkdir()
+        write_fixture(workspace / 'terminal.json', [{'text': 'Ready.'}])
         terminals = []
         try:
-            for i in range(count):
-                ask = subprocess.run([str(binary), 'ask', '--model', f'scripted/{fixture.name}', 'Say done.'],
-                    cwd=workspace, env=env, text=True, capture_output=True, timeout=60)
-                if ask.returncode:
-                    raise RuntimeError(f'fiber ask failed ({ask.returncode}): {(ask.stderr or ask.stdout)[-2000:]}')
-                events = [json.loads(line) for line in ask.stdout.splitlines() if line.startswith('{')]
-                started = next((e for e in events if e.get('kind') == 'session_started'), None)
-                if started is None:
-                    raise RuntimeError(f'fiber ask emitted no session_started event: {ask.stdout[-2000:]}')
-                sid = started.get('session_id') or started.get('payload', {}).get('session_id')
-                if not sid:
-                    raise RuntimeError('session_started has no session_id')
-                sessions.append(sid)
-            for sid in sessions:
-                proc, master = launch_terminal(binary, home, workspace, 'scripted/terminal.json', sid)
+            for _ in range(count):
+                proc, master = launch_terminal(binary, home, workspace, 'scripted/terminal.json')
                 terminals.append((proc, master))
+                time.sleep(1)
             time.sleep(3)
-            before = procfs_snapshot(home)
-            if not before:
-                raise RuntimeError('no Fiber process in isolated home after terminal attachment')
+            observed = procfs_snapshot(home)
+            terminal_pids = {proc.pid for proc, _ in terminals}
+            validate_terminal_topology(observed, terminal_pids, [str(binary)] * len(terminals))
+            env = os.environ.copy(); env['FIBER_HOME'] = str(home)
+            status = subprocess.run([str(binary), 'hub', 'status', '--json'], env=env,
+                                    text=True, capture_output=True, timeout=15, check=True)
+            client_count = json.loads(status.stdout)['clients']
+            validate_client_count(client_count, count)
             load = [float(v) for v in Path('/proc/loadavg').read_text().split()[:3]]
+            before = procfs_snapshot(home)
             time.sleep(SAMPLE_SECONDS)
             after = procfs_snapshot(home)
             return aggregate(f'terminals_{count}', count, repetition, before, after, load)
@@ -232,13 +241,29 @@ def terminal_scenario(binary, count, repetition, output_root):
             stop_home(binary, home)
 
 
+def validate_terminal_topology(observed, terminal_pids, invocations):
+    hubs = [p for p in observed if 'hub serve' in p.get('cmdline', '')]
+    if len(hubs) != 1:
+        raise RuntimeError(f'expected exactly one hub after invocations {invocations}; observed hub processes: {hubs}; process tree: {observed}')
+    observed_pids = {p['pid'] for p in observed}
+    if not terminal_pids.issubset(observed_pids):
+        raise RuntimeError(f'not every terminal is a client process of the measured home: terminals={sorted(terminal_pids)}, observed={sorted(observed_pids)}')
+
+
+def validate_client_count(actual, expected):
+    if actual != expected:
+        raise RuntimeError(f'hub reports {actual} terminal clients; expected {expected}')
+
+
 def stop_home(binary, home):
     env = os.environ.copy(); env['FIBER_HOME'] = str(home)
     try:
         subprocess.run([str(binary), 'stop'], env=env, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=15, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+                       stderr=subprocess.PIPE, text=True, timeout=15, check=True)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f'fiber stop failed ({error.returncode}): {error.stderr[-2000:]}')
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f'fiber stop failed: {error}')
 
 
 def aggregate(name, requested, repetition, before, after, load):
@@ -252,7 +277,7 @@ def aggregate(name, requested, repetition, before, after, load):
                for p in common}
     for process in ending.values():
         process['wakeups_per_second'] = wakeups.get(process['pid'], 0)
-    return {
+    result = {
         'scenario': name, 'requested': requested, 'repetition': repetition,
         'source': SOURCE, 'loadavg': load,
         'process_count': len(ending), 'pss_kib': sum(p['pss_kib'] for p in ending.values()),
@@ -260,6 +285,24 @@ def aggregate(name, requested, repetition, before, after, load):
         'threads': sum(p['threads'] for p in ending.values()),
         'wakeups_per_second': sum(wakeups.values()),
         'processes': sorted(ending.values(), key=lambda p: p['pid']),
+    }
+    if name.startswith('terminals_'):
+        hubs = [p for p in ending.values() if 'hub serve' in p.get('cmdline', '')]
+        terminals = [p for p in ending.values() if p not in hubs]
+        result['rows'] = [
+            {'role': 'terminals', 'processes': terminals, **process_totals(terminals)},
+            {'role': 'hub', 'processes': hubs, **process_totals(hubs)},
+        ]
+    return result
+
+
+def process_totals(processes):
+    return {
+        'process_count': len(processes),
+        'pss_kib': sum(p['pss_kib'] for p in processes),
+        'private_kib': sum(p['private_kib'] for p in processes),
+        'threads': sum(p['threads'] for p in processes),
+        'wakeups_per_second': sum(p.get('wakeups_per_second', 0) for p in processes),
     }
 
 
@@ -271,26 +314,80 @@ def median_report(rows):
         'scenario': name, 'runs': len(items), 'source': SOURCE,
         **{metric: statistics.median(item[metric] for item in items)
            for metric in ('process_count', 'pss_kib', 'private_kib', 'threads', 'wakeups_per_second')},
+        **({'rows': [
+            {'role': role, **{metric: statistics.median(
+                next(r for r in item.get('rows', []) if r['role'] == role)[metric]
+                for item in items
+            ) for metric in ('process_count', 'pss_kib', 'private_kib', 'threads', 'wakeups_per_second')}}
+            for role in ('terminals', 'hub')
+        ]} if name.startswith('terminals_') else {}),
     } for name, items in sorted(groups.items())]
 
 
 def self_test():
+    assert normalize_cmdline(b'fiber' + bytes([0]) + b'hub' + bytes([0]) + b'serve' + bytes([0])) == 'fiber hub serve '
     calls = driver_steps('delegates', 2, Path('/tmp'))[0]['tool_calls']
     assert len(calls) == 2 and all(c['name'] == 'delegate_spawn' for c in calls)
     assert len(driver_steps('delegates', 10, Path('/tmp'))[0]['tool_calls']) == 10
     assert len(driver_steps('delegates', 20, Path('/tmp'))[0]['tool_calls']) == 10
+    assert not ask_failed(None)
+    assert not ask_failed(0)
+    assert ask_failed(1)
+    assert len(driver_steps('background', 0, Path('/tmp'))[0].get('tool_calls', [])) == 0
+    assert len(driver_steps('background', 1, Path('/tmp'))[0]['tool_calls']) == 1
     assert len(driver_steps('background', 5, Path('/tmp'))[0]['tool_calls']) == 5
     background_batches = driver_steps('background', 20, Path('/tmp'))
     assert [len(step['tool_calls']) for step in background_batches[:2]] == [10, 10]
     assert len(driver_steps('nested', 3, Path('/tmp'))[0]['tool_calls']) == 3
     assert procfs_snapshot('/definitely/not/a/fiber/home') == []
-    print('self-test: fixture generation and procfs discovery passed')
+    one_hub = [{'pid': 10, 'cmdline': 'fiber hub serve'}, {'pid': 11, 'cmdline': 'fiber'}]
+    validate_terminal_topology(one_hub, {11}, ['fiber'])
+    for hubs in ([], [{'pid': 10, 'cmdline': 'fiber hub serve'}, {'pid': 12, 'cmdline': 'fiber hub serve'}]):
+        try:
+            validate_terminal_topology(hubs + [{'pid': 11, 'cmdline': 'fiber'}], {11}, ['fiber'])
+            raise AssertionError('invalid hub count was accepted')
+        except RuntimeError:
+            pass
+    validate_client_count(1, 1)
+    for count in (0, 2):
+        try:
+            validate_client_count(count, 1)
+            raise AssertionError('wrong terminal client count was accepted')
+        except RuntimeError:
+            pass
+    try:
+        validate_terminal_topology([{'pid': 10, 'cmdline': 'fiber hub serve'}], {11}, ['fiber'])
+        raise AssertionError('missing terminal client was accepted')
+    except RuntimeError:
+        pass
+    try:
+        validate_external_path(Path('/checkout/run.jsonl'), Path('/checkout'))
+        raise AssertionError('checkout output path was accepted')
+    except ValueError:
+        pass
+    assert validate_external_path(Path('/outside/run.jsonl'), Path('/checkout')) == Path('/outside/run.jsonl')
+    rule_root = Path(tempfile.mkdtemp(prefix='fiber-rule-test-'))
+    rule_home = rule_root / 'home'
+    try:
+        prepare_home(rule_home)
+        assert (rule_home / 'rules').read_text() == '{"decision":"allow","tool":"shell","prefix":"sleep 90"}\n'
+    finally:
+        import shutil
+        shutil.rmtree(rule_root)
+    print('self-test: fixture generation, rule, topology and procfs discovery passed')
+
+
+def validate_external_path(path, repo):
+    output = path.resolve()
+    if output.is_relative_to(repo):
+        raise ValueError('--output must be outside the checkout')
+    return output
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, help='musl release fiber binary (default: target/x86_64-unknown-linux-musl/release/fiber)')
-    parser.add_argument('--output', type=Path, help='raw JSON results (default: results/process-tree-<commit>.json)')
+    parser.add_argument('--output', type=Path, help='raw JSONL samples (required for a measurement run)')
     parser.add_argument('--measured-commit', help='source commit used to build the binary (default: current HEAD)')
     parser.add_argument('--repetitions', type=int, default=REPETITIONS)
     parser.add_argument('--self-test', action='store_true')
@@ -299,6 +396,8 @@ def main():
         self_test(); return
     if args.repetitions < 5:
         parser.error('--repetitions must be at least 5')
+    if not args.output:
+        parser.error('--output is required and must be outside the checkout')
     repo = Path(os.environ['FIBER_MEASURE_SCRIPT_DIR']).resolve().parent.parent
     binary = (args.binary or repo / 'target/x86_64-unknown-linux-musl/release/fiber').resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
@@ -307,22 +406,27 @@ def main():
                             capture_output=True, check=True).stdout.strip()
     scenarios = [('delegates', n) for n in (1, 5, 10, 20)]
     scenarios += [('nested', 3)]
-    scenarios += [('background', n) for n in (1, 5, 10, 20)]
+    scenarios += [('background', n) for n in (0, 1, 5, 10, 20)]
     scenarios += [('terminals', n) for n in (1, 5, 10)]
+    output = validate_external_path(args.output, repo)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text('')
     rows = []
     for name, count in scenarios:
         for repetition in range(1, args.repetitions + 1):
             print(f'measuring {name}={count}, run {repetition}/{args.repetitions}', flush=True)
             if name == 'terminals':
-                rows.append(terminal_scenario(binary, count, repetition, None))
+                row = terminal_scenario(binary, count, repetition, output)
             else:
-                rows.append(run_tool_scenario(binary, name, count, repetition, None))
+                row = run_tool_scenario(binary, name, count, repetition, output)
+            row['measured_commit'] = commit
+            with output.open('a') as samples:
+                samples.write(json.dumps(row, separators=(',', ':')) + '\n')
+                samples.flush(); os.fsync(samples.fileno())
+            rows.append(row)
     result = {'measured_commit': commit, 'binary': str(binary), 'repetitions': args.repetitions,
-              'sample_seconds': SAMPLE_SECONDS, 'source': SOURCE, 'raw': rows,
+              'sample_seconds': SAMPLE_SECONDS, 'source': SOURCE,
               'medians': median_report(rows)}
-    output = args.output or Path.home() / '.fiber' / 'measurements' / f'process-tree-{commit[:12]}.json'
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps({'output': str(output), 'medians': result['medians']}, indent=2))
 
 
