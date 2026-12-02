@@ -613,6 +613,12 @@ fn a_start_that_never_binds_is_refused_io_failed() {
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     assert!(
+        temp.hub_log()
+            .contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{}",
+        temp.hub_log()
+    );
+    assert!(
         temp.clock.now() >= temp.clock.origin() + START_DEADLINE,
         "the wait lasts the whole deadline"
     );

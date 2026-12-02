@@ -370,7 +370,9 @@ fn attempt(
         return Step::Done(Err(io_failed(
             hub,
             session,
+            "spawn",
             &format!("{} no longer exists", recorded.workspace.display()),
+            None,
         )));
     }
     // Whether the launch target was already missing before the start
@@ -385,9 +387,23 @@ fn attempt(
     let started = match hub.starter.resume(session, recorded.launch(), credential) {
         Ok(started) => started,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && launch_was_missing => {
-            return Step::Done(Err(io_failed(hub, session, &error.to_string())));
+            return Step::Done(Err(io_failed(
+                hub,
+                session,
+                "spawn",
+                &error.to_string(),
+                None,
+            )));
         }
-        Err(error) => return Step::Done(Err(io_failed(hub, session, &format!("{error}.")))),
+        Err(error) => {
+            return Step::Done(Err(io_failed(
+                hub,
+                session,
+                "spawn",
+                &format!("{error}."),
+                None,
+            )));
+        }
     };
     Step::Done(
         match start::await_bind(hub, socket, started.as_ref(), &kept) {
@@ -427,17 +443,36 @@ fn attempt(
                                 message: failure.message,
                             }
                         }
-                        None => io_failed(hub, session, "it exited."),
+                        None => io_failed(hub, session, "exit", "it exited.", None),
                     }),
                 }
             }
             Bind::TimedOut => {
                 started.kill();
-                Err(io_failed(hub, session, "it did not bind its socket."))
+                Err(io_failed(
+                    hub,
+                    session,
+                    "timed_out",
+                    "it did not bind its socket.",
+                    None,
+                ))
+            }
+            Bind::TimedOutWithMetadata {
+                child_alive,
+                elapsed_ms,
+            } => {
+                started.kill();
+                Err(io_failed(
+                    hub,
+                    session,
+                    "timed_out",
+                    "it did not bind its socket.",
+                    Some((child_alive, elapsed_ms)),
+                ))
             }
             Bind::Failed(detail) => {
                 started.kill();
-                Err(io_failed(hub, session, &detail))
+                Err(io_failed(hub, session, "bind_failed", &detail, None))
             }
             Bind::Stopping => {
                 started.kill();
@@ -512,14 +547,25 @@ pub(crate) fn recorded(dir: &Path) -> Option<Recorded> {
     })
 }
 
-fn io_failed(hub: &Hub, session: &SessionId, detail: &str) -> Refused {
-    // The log keeps the code and a fixed sentence: `detail` may hold an io
-    // error or a path. The rejection keeps what happened.
+fn io_failed(
+    hub: &Hub,
+    session: &SessionId,
+    cause: &str,
+    detail: &str,
+    timeout: Option<(bool, u128)>,
+) -> Refused {
+    // The log keeps only the fixed cause and safe timeout measurements.
+    let timeout = timeout.map_or_else(String::new, |(child_alive, elapsed_ms)| {
+        format!(" child_alive={child_alive} elapsed_ms={elapsed_ms}")
+    });
     hub.diag.line(
         Severity::Warn,
         Some(session),
         "io_failed",
-        &format!("Session {} could not resume.", session.0),
+        &format!(
+            "Session {} could not resume: cause={cause}{timeout}.",
+            session.0
+        ),
     );
     Refused {
         code: ErrorCode::IoFailed,

@@ -355,6 +355,11 @@ fn a_start_that_times_out_kills_its_starter() {
         panic!("the start that binds nothing is rejected");
     };
     assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(
+        log.contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{log}"
+    );
     hub.request_stop();
     // Exactly the timed-out session dies; a live child would bind its
     // socket after the scans below, escaping the stop.
@@ -457,7 +462,7 @@ fn a_starter_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("could not start: cause=spawn."));
     assert!(!log.contains(SECRET), "no starter text in the log");
 }
 
@@ -489,10 +494,10 @@ fn an_unexpected_connect_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("cause=bind_failed."));
     assert!(!log.contains(SECRET), "no path or model text in the log");
     assert!(
-        !log.contains("could not start:"),
+        !log.contains(&refused.message),
         "no connect detail in the log"
     );
 }

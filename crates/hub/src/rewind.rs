@@ -241,6 +241,27 @@ fn reach_locked(
                 message: "The new session could not start.".to_owned(),
             })
         }
+        Bind::TimedOutWithMetadata {
+            child_alive,
+            elapsed_ms,
+        } => {
+            // This retry has no client-facing start diagnostic; the child
+            // still must not bind after the stop's scans.
+            started.kill();
+            hub.diag.line(
+                Severity::Warn,
+                Some(next),
+                "io_failed",
+                &format!(
+                    "Session {} could not start: cause=timed_out child_alive={child_alive} elapsed_ms={elapsed_ms}.",
+                    next.0
+                ),
+            );
+            Err(crate::connection::Refused {
+                code: ErrorCode::IoFailed,
+                message: "The new session could not start.".to_owned(),
+            })
+        }
     }
 }
 

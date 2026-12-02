@@ -897,7 +897,10 @@ fn a_resumed_process_that_never_binds_fails_at_the_start_deadline() {
     // The wait lasts exactly the deadline, polled on the fake clock.
     assert_eq!(temp.clock.now(), temp.clock.origin() + START_DEADLINE);
     let log = temp.hub_log();
-    assert!(log.contains("could not resume."), "{log}");
+    assert!(
+        log.contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{log}"
+    );
     assert!(!log.contains(SECRET), "no workspace path in the log");
 }
 
@@ -3585,6 +3588,7 @@ fn a_starter_failure_on_an_already_missing_target_keeps_the_ruled_shape() {
         )
     );
     assert_eq!(starter.tried(), [(sid(), repository)]);
+    assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 
@@ -3607,6 +3611,7 @@ fn a_starter_failure_on_a_present_target_keeps_the_wrapper_period() {
         )
     );
     assert_eq!(starter.tried(), [(sid(), workspace)]);
+    assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 
