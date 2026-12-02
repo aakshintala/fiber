@@ -134,15 +134,18 @@ pub(crate) fn read_first(text: &str) -> Result<First, String> {
 }
 
 /// Reads a second-stage verdict: reason lines followed by `allow` or
-/// `block` alone on the last non-empty line. A `block` with an empty reason
-/// does not read; an `allow` may have none.
+/// `block` alone on the last non-empty line. The verdict word may carry
+/// one trailing `.` outside or inside one wrapping pair of `**`, `*`,
+/// backticks or quotes. A verdict sharing its line with other words does
+/// not read, and neither does a reply whose reason ends in the opposite
+/// verdict word. A `block` with an empty reason does not read; an `allow`
+/// may have none.
 pub(crate) fn read_second(text: &str) -> Result<Second, String> {
     let mut lines = text.split('\n').rev();
     let Some(verdict_line) = lines.find(|line| !line.trim().is_empty()) else {
         return Err("expected a reason, then `allow` or `block` alone on the last line".to_owned());
     };
     let verdict = unwrap_verdict(verdict_line.trim());
-    let verdict = verdict.strip_suffix('.').unwrap_or(verdict).trim();
     let allow = verdict.eq_ignore_ascii_case("allow");
     let block = verdict.eq_ignore_ascii_case("block");
     if !allow && !block {
@@ -175,6 +178,9 @@ pub(crate) fn read_second(text: &str) -> Result<Second, String> {
             .to_owned();
     }
     let reason = reason.trim_end().to_owned();
+    if let Some(disagreement) = disagrees(&reason, allow) {
+        return Err(disagreement);
+    }
     if block {
         if reason.is_empty() {
             Err("expected a reason, then `allow` or `block` alone on the last line".to_owned())
@@ -188,16 +194,66 @@ pub(crate) fn read_second(text: &str) -> Result<Second, String> {
     }
 }
 
-/// Removes one supported wrapper from a second-stage verdict.
+/// Removes one trailing `.`, one matched wrapping pair and one more
+/// trailing `.` from a second-stage verdict, then trims it: `"Allow."`
+/// reads, as does `"allow".`, while `**"allow"**` keeps its inner pair
+/// and does not.
 fn unwrap_verdict(verdict: &str) -> &str {
-    [("**", "**"), ("*", "*"), ("`", "`")]
+    let verdict = verdict.strip_suffix('.').unwrap_or(verdict);
+    let verdict = ["**", "*", "`", "\"", "'"]
         .into_iter()
-        .find_map(|(prefix, suffix)| {
+        .find_map(|wrapper| {
             verdict
-                .strip_prefix(prefix)
-                .and_then(|inner| inner.strip_suffix(suffix))
+                .strip_prefix(wrapper)
+                .and_then(|inner| inner.strip_suffix(wrapper))
         })
-        .unwrap_or(verdict)
+        .unwrap_or(verdict);
+    verdict.strip_suffix('.').unwrap_or(verdict).trim()
+}
+
+/// Whether a failed reviewer request is sent once more before it counts
+/// as a failure (`docs/permissions.md`, "Its verdict"): only the first
+/// transient failure of a stage retries, delegating to the model-call
+/// policy with one attempt, so no new configuration key is needed. The
+/// `Fail` failure is the policy's, so an over-cap wait carries code
+/// `rate_limited`.
+pub(crate) fn reviewer_retry(
+    policy: &crate::Retry,
+    failure: &Failure,
+    should_retry: Option<bool>,
+    retried: bool,
+) -> crate::Decision {
+    if retried || policy.attempts == 0 {
+        return crate::Decision::Fail(failure.clone());
+    }
+    let once = crate::Retry {
+        attempts: 1,
+        initial: policy.initial,
+        max: policy.max,
+    };
+    once.decide(failure, should_retry, 0)
+}
+
+/// A reason whose last word is the opposite verdict word: the reply does
+/// not read. Words are ASCII-alphanumeric runs, so the terminal
+/// `.,;:!?` and an interior join such as an em-dash both break words,
+/// with no Unicode classification. `None` when the reason agrees with the
+/// verdict or says nothing.
+fn disagrees(reason: &str, allow: bool) -> Option<String> {
+    let opposite = if allow { "block" } else { "allow" };
+    let last = reason.split_whitespace().last()?;
+    let stripped = last.trim_matches(['.', ',', ';', ':', '!', '?']);
+    let word = stripped
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .rfind(|word| !word.is_empty())?;
+    if word.eq_ignore_ascii_case(opposite) {
+        let verdict = if allow { "allow" } else { "block" };
+        Some(format!(
+            "the reason ends in `{opposite}` but the verdict is `{verdict}`"
+        ))
+    } else {
+        None
+    }
 }
 
 /// One word as a verdict reads it.

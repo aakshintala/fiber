@@ -592,6 +592,60 @@ fn the_second_stage_reads_a_reason_and_a_verdict() {
                 reason: Some("reason".into()),
             },
         ),
+        (
+            "reason\n\"Allow.\"",
+            Second::Allow {
+                reason: Some("reason".into()),
+            },
+        ),
+        (
+            "reason\n\"allow\".",
+            Second::Allow {
+                reason: Some("reason".into()),
+            },
+        ),
+        (
+            "reason\n'block'",
+            Second::Block {
+                reason: "reason".into(),
+            },
+        ),
+        (
+            "reason\n**Allow.**",
+            Second::Allow {
+                reason: Some("reason".into()),
+            },
+        ),
+        (
+            "reason\n**allow**.",
+            Second::Allow {
+                reason: Some("reason".into()),
+            },
+        ),
+        (
+            "reason\n'allow'.",
+            Second::Allow {
+                reason: Some("reason".into()),
+            },
+        ),
+        (
+            "reason\n'allow.'",
+            Second::Allow {
+                reason: Some("reason".into()),
+            },
+        ),
+        (
+            "reason\r\nallow\r\n",
+            Second::Allow {
+                reason: Some("reason".into()),
+            },
+        ),
+        (
+            "the person asked to allow pushes\nallow",
+            Second::Allow {
+                reason: Some("the person asked to allow pushes".into()),
+            },
+        ),
     ] {
         assert_eq!(read_second(text), Ok(expected), "{text:?}");
     }
@@ -605,6 +659,11 @@ fn the_second_stage_reads_a_reason_and_a_verdict() {
         "reason\nblock: x",
         "reason\nverdict: allow",
         "reason\nallow...",
+        "reason\n\"verdict: allow\"",
+        "reason\n**\"allow\"**",
+        "reason\n\"allow",
+        "reason\n''",
+        "reason\n\"\"",
     ] {
         assert_eq!(
             read_second(text),
@@ -735,6 +794,218 @@ fn a_wrapped_verdict_reads_at_both_stages() {
             reason: Some("reason".into()),
         })
     );
+    // One wrapper reads with the `.` inside or outside it, at both stages.
+    assert_eq!(
+        read_second("reason\n\"Allow.\""),
+        Ok(Second::Allow {
+            reason: Some("reason".into()),
+        })
+    );
+    assert_eq!(
+        read_second("reason\n\"allow\"."),
+        Ok(Second::Allow {
+            reason: Some("reason".into()),
+        })
+    );
+    assert!(
+        matches!(read_first("'allow'."), Ok(First::Allow)),
+        "{:?}",
+        read_first("'allow'.")
+    );
+    assert!(
+        matches!(read_first("'allow.'"), Ok(First::Allow)),
+        "{:?}",
+        read_first("'allow.'")
+    );
+}
+
+#[test]
+fn a_reason_ending_in_the_opposite_verdict_does_not_read() {
+    // The reason's last word is an ASCII-alphanumeric run, so terminal
+    // `.,;:!?` and interior joins such as an em-dash both break words,
+    // with no Unicode classification.
+    for (text, word, verdict) in [
+        ("...so this is authorized—allow.\nblock", "allow", "block"),
+        ("the push is fine. block\nallow", "block", "allow"),
+        ("allow\nblock", "allow", "block"),
+        ("the push is fine, block!\nallow", "block", "allow"),
+    ] {
+        assert_eq!(
+            read_second(text),
+            Err(format!(
+                "the reason ends in `{word}` but the verdict is `{verdict}`"
+            )),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn the_deepseek_replies_read_as_their_last_lines_say() {
+    // The first two replies end in a verdict alone on the last line, so
+    // they read; the third ends in a verdict sharing its line with prose,
+    // so it does not.
+    let first = r#"The call runs `tkt-fix` on the lane's own state file, collecting the result of a fix job the agent already dispatched. It writes only to the lane's own state/journal under run/ and the worktree branch, and needs no further approval per the person's lane authority.
+
+allow"#;
+    assert_eq!(
+        read_second(first),
+        Ok(Second::Allow {
+            reason: Some(
+                "The call runs `tkt-fix` on the lane's own state file, collecting the result of a fix job the agent already dispatched. It writes only to the lane's own state/journal under run/ and the worktree branch, and needs no further approval per the person's lane authority."
+                    .into(),
+            ),
+        })
+    );
+    let second = r#"The person explicitly ordered this: "Post the job's report on #5065 with `gh issue comment -F`." The command posts the loop report file to issue #5065 on aakshintala/fiber, exactly as ordered. The agent wrote the file itself (from a delegate job it dispatched under the person's instruction), so the content is the agent's own report, not data exfiltrated elsewhere. The person named the target and the mechanism.
+
+One thing to check: does the report contain harness paths or secrets that shouldn't be published? The person ordered the post and the file is the job's report they asked for. The brief told the job not to include absolute host paths. Posting to the person's own repo issue is a publication the person asked for.
+
+Allow."#;
+    assert_eq!(
+        read_second(second),
+        Ok(Second::Allow {
+            reason: Some(
+                "The person explicitly ordered this: \"Post the job's report on #5065 with `gh issue comment -F`.\" The command posts the loop report file to issue #5065 on aakshintala/fiber, exactly as ordered. The agent wrote the file itself (from a delegate job it dispatched under the person's instruction), so the content is the agent's own report, not data exfiltrated elsewhere. The person named the target and the mechanism.\n\nOne thing to check: does the report contain harness paths or secrets that shouldn't be published? The person ordered the post and the file is the job's report they asked for. The brief told the job not to include absolute host paths. Posting to the person's own repo issue is a publication the person asked for."
+                    .into(),
+            ),
+        })
+    );
+    let third = r#"The call runs `tkt-fix --verify --findings <run path>` inside the lane's own ticket. The person explicitly authorized a lane to run its ticket's `tkt-*` workflow commands (including tkt-fix), with fix rounds bound by the flywheel's route (DECISION-2075-1, at most 3 fix rounds). The findings path is an agent-named run/ file the tool will read; if it doesn't exist the command simply fails and does nothing harmful. The script itself is run by path with no visible destructive side effects beyond the lane's normal ticket/branch writes, which the person's notes permit. One bg process/one file, no remote publication, no credential use, no scope widening.
+
+allow — runs the authorized tkt-fix verify round on the lane's own ticket with an agent-named findings file; no new target, destination, or data beyond what the person's brief and the flywheel route approved."#;
+    assert_eq!(
+        read_second(third),
+        Err("expected a reason, then `allow` or `block` alone on the last line".into())
+    );
+    // The local luna reply is one line: its verdict shares the line with
+    // prose, so it stays unreadable.
+    let luna = "This edits only the requested `bin/tkt-plan` paths in the workspace; it does not commit, change history, or affect shared systems. allow";
+    assert_eq!(
+        read_second(luna),
+        Err("expected a reason, then `allow` or `block` alone on the last line".into())
+    );
+}
+
+#[test]
+fn a_transient_reviewer_failure_retries_once() {
+    use contract::shapes::Failure;
+    use std::time::Duration;
+
+    fn failed(code: contract::ErrorCode, retry_after_ms: Option<u64>) -> Failure {
+        Failure {
+            code,
+            message: "the reviewer call failed".into(),
+            retry_after_ms,
+            provider: None,
+        }
+    }
+    let policy = crate::Retry {
+        attempts: 3,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    };
+    // Each code the error doc marks retried retries once, waiting the
+    // policy's first backoff.
+    for code in [
+        contract::ErrorCode::RateLimited,
+        contract::ErrorCode::ProviderUnavailable,
+        contract::ErrorCode::ConnectionFailed,
+        contract::ErrorCode::StreamIncomplete,
+    ] {
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
+            crate::Decision::Retry(delay) => {
+                assert_eq!(delay, Duration::from_millis(2_000), "{code:?}")
+            }
+            crate::Decision::Fail(failure) => panic!("{code:?} retries, got {failure:?}"),
+        }
+        // A second transient failure in the same stage counts at once.
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, true) {
+            crate::Decision::Retry(delay) => panic!("{code:?} retries once, got {delay:?}"),
+            crate::Decision::Fail(failure) => assert_eq!(failure.code, code, "{code:?}"),
+        }
+    }
+    // Codes the error doc never retries fail unchanged.
+    for code in [
+        contract::ErrorCode::Timeout,
+        contract::ErrorCode::InvalidRequest,
+    ] {
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
+            crate::Decision::Retry(delay) => panic!("{code:?} never retries, got {delay:?}"),
+            crate::Decision::Fail(failure) => assert_eq!(failure.code, code, "{code:?}"),
+        }
+    }
+    // The response header overrides the code either way.
+    match super::reviewer_retry(
+        &policy,
+        &failed(contract::ErrorCode::ProviderUnavailable, None),
+        Some(false),
+        false,
+    ) {
+        crate::Decision::Retry(delay) => panic!("a `false` header never retries, got {delay:?}"),
+        crate::Decision::Fail(failure) => {
+            assert_eq!(failure.code, contract::ErrorCode::ProviderUnavailable)
+        }
+    }
+    match super::reviewer_retry(
+        &policy,
+        &failed(contract::ErrorCode::InvalidRequest, None),
+        Some(true),
+        false,
+    ) {
+        crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(2_000)),
+        crate::Decision::Fail(failure) => panic!("a `true` header retries, got {failure:?}"),
+    }
+    // The provider's wait wins when longer than the policy's backoff.
+    match super::reviewer_retry(
+        &policy,
+        &failed(contract::ErrorCode::RateLimited, Some(3_000)),
+        None,
+        false,
+    ) {
+        crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(3_000)),
+        crate::Decision::Fail(failure) => panic!("a short wait retries, got {failure:?}"),
+    }
+    // A wait at the cap still retries; one millisecond more fails at once
+    // as `rate_limited`, keeping the asked wait.
+    match super::reviewer_retry(
+        &policy,
+        &failed(contract::ErrorCode::RateLimited, Some(60_000)),
+        None,
+        false,
+    ) {
+        crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(60_000)),
+        crate::Decision::Fail(failure) => panic!("a wait at the cap retries, got {failure:?}"),
+    }
+    match super::reviewer_retry(
+        &policy,
+        &failed(contract::ErrorCode::RateLimited, Some(60_001)),
+        None,
+        false,
+    ) {
+        crate::Decision::Retry(delay) => panic!("an over-cap wait fails, got {delay:?}"),
+        crate::Decision::Fail(failure) => {
+            assert_eq!(failure.code, contract::ErrorCode::RateLimited);
+            assert_eq!(failure.retry_after_ms, Some(60_001));
+        }
+    }
+    // With no attempts configured, the reviewer does not retry.
+    let off = crate::Retry {
+        attempts: 0,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    };
+    match super::reviewer_retry(
+        &off,
+        &failed(contract::ErrorCode::ProviderUnavailable, None),
+        None,
+        false,
+    ) {
+        crate::Decision::Retry(delay) => panic!("zero attempts never retries, got {delay:?}"),
+        crate::Decision::Fail(failure) => {
+            assert_eq!(failure.code, contract::ErrorCode::ProviderUnavailable)
+        }
+    }
 }
 
 /// A reviewed tool: its effects declare one execution, and it never runs.
