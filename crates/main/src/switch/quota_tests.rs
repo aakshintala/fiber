@@ -1197,7 +1197,7 @@ fn a_failed_fetch_without_a_last_value_answers_unreachable() {
                     "work",
                     QuotaEntry::UnreachableWithReason {
                         last: None,
-                        reason: "quota fetch failed".to_owned(),
+                        reason: "providers/qp.lua:3: denied 500".to_owned(),
                     },
                 )
                 .unwrap()
@@ -1236,7 +1236,7 @@ fn a_failed_fetch_with_a_last_value_answers_unreachable_with_it() {
                     "work",
                     QuotaEntry::UnreachableWithReason {
                         last: Some((quota_value(), Duration::from_secs(0))),
-                        reason: "quota fetch failed".to_owned(),
+                        reason: "providers/qp.lua:3: denied 500".to_owned(),
                     },
                 )
                 .unwrap()
