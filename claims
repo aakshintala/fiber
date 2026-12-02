@@ -629,3 +629,4 @@ crates/hub/src/start_tests.rs:460-460	fiber-5168	plan	2026-12-02T21:19:37Z	round
 crates/hub/src/start_tests.rs:492-492	fiber-5168	plan	2026-12-02T21:19:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
 crates/hub/src/start_tests.rs:493-494	fiber-5168	plan	2026-12-02T21:19:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
 crates/hub/src/start_tests.rs:495-496	fiber-5168	plan	2026-12-02T21:19:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
+docs/invocation.md	fiber-5341	plan	2026-12-02T21:30:11Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
