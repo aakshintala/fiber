@@ -3038,6 +3038,7 @@ fn a_reviewer_allow_cancelled_before_its_start_keeps_the_effects() {
             "usage_recorded",
             "assistant_message_completed",
             "permission_requested",
+            "usage_recorded",
             "permission_resolved",
             "tool_call_completed",
             "tool_call_completed",
@@ -3046,9 +3047,18 @@ fn a_reviewer_allow_cancelled_before_its_start_keeps_the_effects() {
         .map(EventKind::from_name)
     );
     // The cancel landed before write-back, so the fanned-out allow is
-    // discarded: no resolution and no usage for the approved call. The
-    // standing ask's round-trip ran inline, so its deny-by-cancel stays.
-    // The approved call never started.
+    // discarded: no resolution for the approved call. Its cancelled send
+    // still records its `stage_1` usage, as every reviewer request does
+    // however it ended. The standing ask's round-trip ran inline, so its
+    // deny-by-cancel stays. The approved call never started.
+    // The fanned-out request went out before the cancel landed, so its
+    // cancelled send records exactly one `stage_1` usage.
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert_eq!(review.len(), 1);
+    assert_eq!(review[0].payload["reviewer"]["purpose"], json!("stage_1"));
     let resolved: Vec<_> = lines
         .iter()
         .filter(|l| l.kind() == EventKind::PermissionResolved)
@@ -3838,6 +3848,64 @@ fn a_cancel_during_a_batch_retry_wait_sends_no_stage_2() {
         .collect();
     assert_eq!(requested.len(), 2);
     assert_eq!(review.len(), 2, "one stage_1 line per failed send");
+    for (n, (usage, requested)) in review.iter().zip(requested.iter()).enumerate() {
+        let id = requested.action_id.as_ref().unwrap().0.clone();
+        assert_eq!(
+            usage.payload["reviewer"],
+            json!({"purpose": "stage_1", "action_id": id}),
+            "send {n}"
+        );
+    }
+    assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
+}
+
+/// A cancel that lands while a fanned-out stage-1 request is in flight
+/// records every send's usage with no retry wait: each in-flight send
+/// returns `CallError::Cancelled`, so the retry-wait flag never sets, and
+/// write-back decides every call cancelled without applying.
+#[test]
+fn a_cancel_during_a_batch_stage_1_request_records_every_send() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer(vec![Scripted::text("allow"), Scripted::text("allow")]);
+    // Cancel as the first reviewer request is made: both fanned-out runs
+    // then see the cancel and return `Cancelled` with no retry wait.
+    let cancel = Arc::clone(&session.cancel);
+    reviewer.on_before_call_at(1, move |_| {
+        cancel.cancel();
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
+    let lines = session.lines();
+    assert_eq!(reviewer.requests().len(), 2);
+    assert!(tool.ran().is_empty());
+    assert!(
+        lines
+            .iter()
+            .all(|l| l.kind() != EventKind::PermissionResolved),
+        "a cancelled batch resolves nothing"
+    );
+    assert!(
+        lines.iter().all(|l| l.kind() != EventKind::ToolCallStarted),
+        "a cancelled batch starts nothing"
+    );
+    let requested: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::ToolCallRequested)
+        .collect();
+    assert_eq!(requested.len(), 2);
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert_eq!(review.len(), 2, "one stage_1 line per cancelled send");
     for (n, (usage, requested)) in review.iter().zip(requested.iter()).enumerate() {
         let id = requested.action_id.as_ref().unwrap().0.clone();
         assert_eq!(

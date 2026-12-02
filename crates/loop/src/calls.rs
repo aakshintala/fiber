@@ -1237,16 +1237,18 @@ impl Loop {
             }
             staged.second = Some(second);
         }
-        // A cancel that ended a retry wait records every send's usage in
-        // request order before write-back decides every call cancelled:
-        // each send went out, so each writes its `usage_recorded`
-        // (`docs/events.md`, "Usage and notices"). Later slots never
-        // pre-send after the break, so their fanned-out sends are final,
-        // and write-back records nothing more for a cancelled turn.
-        if staged
-            .iter()
-            .any(|slot| slot.as_ref().is_some_and(|staged| staged.cancelled))
-        {
+        // A cancelled turn records every send's usage in request order
+        // before write-back decides every call cancelled: each send went
+        // out, so each writes its `usage_recorded` (`docs/events.md`,
+        // "Usage and notices"). The turn signal — not a retry-wait flag —
+        // decides: a cancel that lands while a fanned-out stage-1 or a
+        // pre-sent stage-2 request is in flight returns
+        // `CallError::Cancelled` with no retry wait and never sets the
+        // flag, and the serial path records every reply, cancelled or
+        // not. Later slots never pre-send after the break, so their
+        // fanned-out sends are final, and write-back records nothing more
+        // for a cancelled turn.
+        if self.turn_cancelled() {
             for (entry, slot) in pending.iter().zip(staged.iter()) {
                 let Some(staged) = slot.as_ref() else {
                     continue;
