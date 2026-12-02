@@ -962,7 +962,7 @@ fn the_search_results_rows_match_the_doc() {
     assert_top_row(&grid, "Search", "⌕ lock");
     run.click_where("the search Esc close footer", footer_close_at);
     run.wait_screen(
-        "the conversation after clicking the item's Esc close footer returns",
+        "the conversation after clicking the search Esc close footer returns",
         |grid| {
             grid.contents.contains("lock two") && !grid.contents.contains("Enter jump · Esc close")
         },
@@ -1221,7 +1221,12 @@ fn the_item_views_footer_closes_them() {
         });
         assert!(grid.rows[0].contains(&crumb));
         assert!(!grid.rows[0].contains('✕'));
-        run.click_where("the item view's Esc close footer", footer_close_at);
+        run.click_where("the item view's Esc close footer", |grid| {
+            grid.rows
+                .first()
+                .filter(|row| row.contains(crumb.as_str()))
+                .and_then(|_| footer_close_at(grid))
+        });
         run.wait_screen(
             "the conversation after clicking the item's Esc close footer",
             |grid| grid.contents.contains(REPLY) && !grid.rows[0].contains(&crumb),

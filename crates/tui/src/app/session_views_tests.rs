@@ -1724,10 +1724,19 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
     assert!(before.contains("task j_1"), "{before}");
     assert!(before.contains("a row opens that item's view"), "{before}");
     assert!(
-        !targets
+        targets
             .iter()
-            .any(|target| { matches!(target.id, TargetId::View(ViewSpot::Row(_))) })
+            .any(|target| matches!(target.id, TargetId::View(ViewSpot::Row(1)))),
+        "the job row keeps its click target"
     );
+    for row in [0, 2, 3] {
+        assert!(
+            !targets
+                .iter()
+                .any(|target| matches!(target.id, TargetId::View(ViewSpot::Row(at)) if at == row)),
+            "the heading, blank tail and hint are not click targets: row {row}"
+        );
+    }
     assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
     assert!(app.item_open());
     assert!(!app.session_view_open());

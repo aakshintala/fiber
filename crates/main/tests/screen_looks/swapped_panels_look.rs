@@ -1268,12 +1268,22 @@ fn the_skills_view_matches_the_doc() {
         "{loser_text}"
     );
     assert!(!loser_text.contains("shadows"), "{loser_text}");
-    // The last row is the doc's hint line, dim.
-    assert!(!grid.contents.contains("↑↓ move"), "{}", grid.contents);
-    assert!(!grid.contents.contains("choose a switch"));
+    // The body has no separate switch hint; navigation and switch keys
+    // belong in the footer, which names them independently below.
     let footer = row_with(
         &grid,
         "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close",
+    );
+    let body = grid.rows.iter().take(usize::from(footer));
+    assert!(
+        body.clone().all(|row| !row.contains("↑↓ move")),
+        "navigation belongs in the footer, not the body\n{}",
+        grid.contents
+    );
+    assert!(
+        body.clone().all(|row| !row.contains("choose a switch")),
+        "no separate switch hint in the body\n{}",
+        grid.contents
     );
     assert!(footer_styles(
         &grid,

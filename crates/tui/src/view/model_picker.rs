@@ -931,22 +931,102 @@ fn compact_model_rows(view: &PickerView, priced: bool, fit: usize) -> Option<Vec
 
 /// The picker footer, which yields when its rows are needed for a model.
 fn picker_footer(view: &PickerView, height: u16) -> Option<Row> {
-    short_model_fit(view, height).is_none().then(|| {
-        let mut footer = overlay::legend(&view.footer);
-        let text = footer
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<String>();
-        if let Some(at) = text.find("Esc") {
-            let start = u16::try_from(cells(&text[..at])).unwrap_or(u16::MAX);
-            let end = start.saturating_add(u16::try_from(cells("Esc")).unwrap_or(u16::MAX));
-            footer
-                .targets
-                .push((start, end, TargetId::View(Spot::Close)));
+    short_model_fit(view, height)
+        .is_none()
+        .then(|| overlay::legend(&view.footer))
+}
+
+/// The footer legend wrapped at entry boundaries to the picker's slab
+/// width, with the close target attached to the visible `Esc` run.
+fn picker_footer_rows(view: &PickerView, width: u16, height: u16, body: &[Row]) -> Vec<Row> {
+    if picker_footer(view, height).is_none() {
+        return Vec::new();
+    }
+
+    let mut content = view
+        .footer
+        .iter()
+        .map(|(key, label)| cells(key) + 1 + cells(label))
+        .sum::<usize>()
+        .saturating_add(view.footer.len().saturating_sub(1) * cells(" · "));
+    for row in body {
+        let mut row_width = spans_width(&row.spans);
+        if !row.right.is_empty() {
+            row_width = row_width.saturating_add(spans_width(&row.right).saturating_add(1));
         }
-        footer
-    })
+        content = content.max(row_width);
+    }
+    let inner = usize::from(overlay::inner(overlay::width(
+        crate::text::to_u16(content),
+        PREFER,
+        width,
+    )));
+
+    let mut lines: Vec<Vec<(&str, &str)>> = Vec::new();
+    let mut line: Vec<(&str, &str)> = Vec::new();
+    let mut line_width: usize = 0;
+    for &(key, label) in &view.footer {
+        let entry_width = cells(key) + 1 + cells(label);
+        let separator = if !line.is_empty() { cells(" · ") } else { 0 };
+        if !line.is_empty()
+            && line_width
+                .saturating_add(separator)
+                .saturating_add(entry_width)
+                > inner
+        {
+            lines.push(line);
+            line = Vec::new();
+            line_width = 0;
+        }
+        if !line.is_empty() {
+            line_width += cells(" · ");
+        }
+        line.push((key, label));
+        line_width += entry_width;
+    }
+    lines.push(line);
+
+    lines
+        .into_iter()
+        .map(|line| {
+            let mut row = overlay::legend(&line);
+            let mut start = 0;
+            for (at, (key, label)) in line.iter().enumerate() {
+                if *key == "Esc" {
+                    row.targets.push((
+                        crate::text::to_u16(start),
+                        crate::text::to_u16(start.saturating_add(cells(key))),
+                        TargetId::View(Spot::Close),
+                    ));
+                }
+                start += cells(key) + 1 + cells(label);
+                if at + 1 < line.len() {
+                    start += cells(" · ");
+                }
+            }
+            row
+        })
+        .collect()
+}
+
+/// The complete picker overlay, with any wrapped legend rows preceding
+/// the last row reserved as its footer.
+fn picker_overlay(view: &PickerView, area: Rect) -> (overlay::Overlay, usize) {
+    let mut body = body(view, area.width, area.height);
+    let body_rows = body.len();
+    let mut footer_rows = picker_footer_rows(view, area.width, area.height, &body);
+    let footer = footer_rows.pop();
+    body.extend(footer_rows);
+    (
+        overlay::Overlay {
+            title: None,
+            close: None,
+            body,
+            footer,
+            prefer: PREFER,
+        },
+        body_rows,
+    )
 }
 
 /// The focus-derived list start, using the same item window as the
@@ -1160,19 +1240,16 @@ pub(crate) fn note_selection(
     area: Rect,
     slab: Rect,
 ) -> Vec<crate::app::SpanRow> {
-    let framed = overlay::Overlay {
-        title: None,
-        close: None,
-        body: body(view, area.width, area.height),
-        footer: picker_footer(view, area.height),
-        prefer: PREFER,
-    };
+    let (framed, body_rows) = picker_overlay(view, area);
     let (_, placed) = overlay::body_rows(&framed, area, Place::Under { top: area.y });
     let (text_x, inner) = overlay::inner_width(slab);
     let room = usize::from(inner);
     placed
         .into_iter()
         .filter_map(|(y, at)| {
+            if at >= body_rows {
+                return None;
+            }
             let row = framed.body.get(at)?;
             if row.spans.is_empty() {
                 return None;
@@ -1211,13 +1288,7 @@ pub(crate) fn draw(
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
 ) -> Rect {
-    let framed = overlay::Overlay {
-        title: None,
-        close: None,
-        body: body(view, area.width, area.height),
-        footer: picker_footer(view, area.height),
-        prefer: PREFER,
-    };
+    let framed = picker_overlay(view, area).0;
     overlay::draw(buf, area, &framed, Place::Under { top: area.y }, targets)
 }
 

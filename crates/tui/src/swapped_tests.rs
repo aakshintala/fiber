@@ -375,6 +375,48 @@ fn the_close_target_is_on_the_footer_label() {
 }
 
 #[test]
+fn jobs_rows_target_only_action_rows_and_keep_the_blank_tail_clickable() {
+    let area = Rect::new(0, 0, 40, 9);
+    let mut buf = Buffer::empty(area);
+    let mut shown = frame(0);
+    shown.command = "/jobs".to_owned();
+    shown.rows = vec![
+        vec![("Jobs · 1 running".to_owned(), None, Ink::Heading)],
+        vec![("◆ echo hi".to_owned(), Some(Spot::Item(7)), Ink::Plain)],
+        Vec::new(),
+        vec![("a row opens that item's view".to_owned(), None, Ink::Muted)],
+    ];
+    shown.below.clear();
+    shown.footer = "↑↓/PgUp/PgDn move · Enter/Space open · Esc close".to_owned();
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+
+    let row = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Row(1)))
+        .expect("the job row's empty space selects the actionable row");
+    assert_eq!(row.rect, Rect::new(0, 2, 40, 1));
+    assert_eq!(
+        crate::mouse::hit(&targets, 39, 2),
+        Some(TargetId::View(Spot::Row(1)))
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|target| { target.id == TargetId::View(Spot::Item(7)) })
+    );
+    for (at, y) in [(0, 1), (2, 3), (3, 4)] {
+        assert!(
+            targets
+                .iter()
+                .all(|target| { target.id != TargetId::View(Spot::Row(at)) }),
+            "non-action row {at} has no row target: {targets:?}"
+        );
+        assert_eq!(crate::mouse::hit(&targets, 39, y), None);
+    }
+}
+
+#[test]
 fn the_frame_draws_the_header_rows_below_and_footer() {
     let area = Rect::new(0, 0, 40, 6);
     let mut buf = Buffer::empty(area);

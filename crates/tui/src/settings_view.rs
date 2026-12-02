@@ -3359,8 +3359,8 @@ impl Settings {
     /// unticked, as on `/scoped-models`. A name that is neither a
     /// built-in card nor an installed widget shows ticked in its place,
     /// dim with "(not installed)" after it. The top row is the key's
-    /// label with `Esc back` at its right; Esc goes back to `/settings`
-    /// with the key's row focused.
+    /// label and `/settings`; `Esc back` is in the footer and returns to
+    /// `/settings` with the key's row focused.
     fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
         let rows_data = card_rows(&cards.saved, &cards.widgets);
         let rows = rows_data
@@ -3385,7 +3385,11 @@ impl Settings {
             .collect();
         let room = height.saturating_sub(2 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
-        let (plain, spans) = footer(&[("Enter/Space", " tick · "), ("⌥↑⌥↓", " move")]);
+        let (plain, spans) = footer(&[
+            ("Enter/Space", " tick · "),
+            ("⌥↑⌥↓", " move · "),
+            ("Esc", " back"),
+        ]);
         let mut list = cards.list;
         list.select(
             cards.list.selected(),

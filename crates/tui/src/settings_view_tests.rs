@@ -3166,7 +3166,7 @@ fn panel_cards_checklist_screen_names_esc_back_in_its_footer() {
 |
 |
 |
-|Enter/Space tick · ⌥↑⌥↓ move
+|Enter/Space tick · ⌥↑⌥↓ move · Esc back
 "#,
     );
 }

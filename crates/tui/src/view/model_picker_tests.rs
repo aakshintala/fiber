@@ -923,6 +923,72 @@ fn clicks_cover_the_buttons_chips_and_marks() {
 }
 
 #[test]
+fn a_narrow_picker_keeps_esc_visible_and_closes_from_its_footer_target() {
+    use crate::keys::Button;
+
+    let mut app = choosing(40, 24);
+    let area = Rect::new(0, 0, 40, 24);
+    let mut buf = Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buf, None);
+    let text = crate::view::text(&buf);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Close))
+        .unwrap_or_else(|| panic!("the narrow picker draws its Esc footer target:\n{text}"));
+    let rect = close.rect;
+    assert_eq!(rect.width, 3, "the target covers the visible Esc label");
+    assert_eq!(rect.height, 1);
+    assert_eq!(buf[(rect.x, rect.y)].symbol(), "E");
+    assert_eq!(buf[(rect.x + 1, rect.y)].symbol(), "s");
+    assert_eq!(buf[(rect.x + 2, rect.y)].symbol(), "c");
+
+    let picker = app.model_picker_view().expect("the model picker is open");
+    let screen = Rect::new(0, 0, 40, 24);
+    let under_title = Rect::new(0, 1, 40, 23);
+    let mut selection_buf = Buffer::empty(screen);
+    let mut selection_targets = Vec::new();
+    let slab = super::draw(
+        &picker,
+        under_title,
+        &mut selection_buf,
+        &mut selection_targets,
+    );
+    let noted = super::note_selection(&picker, under_title, slab);
+    assert!(
+        noted.iter().all(|row| !row.text.contains("Enter choose")),
+        "wrapped footer rows are not selectable body text: {noted:?}"
+    );
+
+    let mut pointer = crate::mouse::Pointer::default();
+    let now = fakes::clock::FakeClock::new().now();
+    let col = rect.x + 1;
+    let row = rect.y;
+    let _ = app.on_mouse(
+        &Mouse {
+            kind: MouseKind::Press(Button::Left),
+            col,
+            row,
+        },
+        &targets,
+        &mut pointer,
+        true,
+        now,
+    );
+    let _ = app.on_mouse(
+        &Mouse {
+            kind: MouseKind::Release,
+            col,
+            row,
+        },
+        &targets,
+        &mut pointer,
+        true,
+        now,
+    );
+    assert!(!app.model_picker_open(), "clicking Esc closes the picker");
+}
+
+#[test]
 fn choice_rows_open_with_a_gutter() {
     let app = choosing(80, 24);
     let buf = buffer(&app, 80, 24);

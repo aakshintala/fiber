@@ -668,9 +668,9 @@ design:
   as it opens, so a space meant for the input box would otherwise approve
   the call or install the extension. Delete removes or resets the row; Backspace is a synonym only where no
   text field is open.
-- **A footer** names every key the view takes, keys bold and words dim,
-  joined by " · ", on the last row. A view whose doc names no footer gets
-  one holding only its Esc action.
+- **A footer** names every key the view takes, including navigation and page
+  keys; keys are bold and words dim, joined by " · ", on the last row. Every
+  swapped view has a footer; there is no footerless exception.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
   rules yet. Rules appear when you allow a call always.").
@@ -736,16 +736,21 @@ instead.
 - **The running delegates or jobs,** from "N delegates running" or "N jobs
   running" in the narrow layout: two rows for each delegate, or one row for
   each job, in the order they started. `/jobs` (`/tasks` and `/ps` run the
-  same command) opens the jobs list. A row opens that item's view.
-  "Delegates · N running" bold heads the delegates. A delegate's first row is
+  same command) opens the jobs list, whose top row is "Running jobs  /jobs".
+  Its bold "Jobs · N running" heading is on the page colour, not a focused
+  row, and the first job starts focused. The heading, blank row and hint row
+  have no focus or click target. Clicking a job's label opens that item's
+  view; clicking empty space on its row focuses it. The footer is
+  "↑↓/PgUp/PgDn move · Enter/Space open · Esc close". "Delegates · N running"
+  bold heads the delegates. A delegate's first row is
   "◆ <description> · <elapsed>"; its second, indented two columns, is dim:
   the model, the thinking level, the calls and the session, then its spend,
   a 10-cell bar of how full its context is and the percentage. The bar is ▆
   in `accent` for the share used and in `rule` for the rest, the fill turning
   the warning colour from 60% and the error colour from 85%, as a rail
-  card's does. "Jobs · N running" bold heads the jobs, one row each: "◆
-  <command> · <elapsed> · <id>". The last row is "a row opens that item's
-  view", dim.
+  card's does. In the narrow layout, "Jobs · N running" bold heads the
+  one-row-per-job card: "◆ <command> · <elapsed> · <id>". Its last row is
+  "a row opens that item's view", dim.
 - **Every delegate,** from `/delegates` (`/agents` runs the same
   command): running delegates in the order they started first, then
   finished ones in the order they started, two rows for each delegate
@@ -890,9 +895,9 @@ remote terminal, `/settings` and the other config views are refused with "a
 provider is installing; try again when it finishes" (a local terminal gets
 no such refusal), and on either terminal Esc closes the picker with the
 install still running.
-- The credential picker, `/credential`: the header reads "Credentials" bold,
-  "  /credential" dim and "Esc returns" dim, right-aligned. The provider's
-  labels follow the header in the answer's order,
+- The credential picker, `/credential`: the top row reads "Credentials"
+  bold and "  /credential" dim. The provider's labels follow the header in
+  the answer's order,
   one per row. Only the current label has "  ● current" in `accent` after
   it and starts selected in reverse. With no current label, the first row
   starts selected. The plain line above the bottom footer reads the provider's name, such as
@@ -903,28 +908,30 @@ install still running.
   ↑ and ↓ move between rows. Enter or a click chooses a label and saves
   it; Ctrl+S, `session_only`'s key, chooses it for this session only.
   Esc closes. Typing does nothing: there is no filter. Choosing from an
-  empty list does nothing. A session-only choice adds no extra row.
+  empty list does nothing. A session-only choice adds no extra row; clicking
+  the footer's "Esc close" closes the picker.
 - **The usage view,** `/usage`: the session's `usage` (`docs/events.md`) broken
   down by turn, by model and by delegate, each with tokens by kind, cost billed
   and cost on subscription, and the budget left when `budget.usd` is set.
   "By turn", "By model" and "By delegate" are bold headings, then one row
   each: "turn 3 · 120k in · 15k out · $1.35 billed · $0.00 subscription".
-  The last row is "budget left $17.90 of $20.00", dim.
+  The last row is "budget left $17.90 of $20.00", dim. The top row reads
+  "Usage" bold and "  /usage" dim. The footer is "↑↓ move · PgUp/PgDn page ·
+  Esc close".
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order, with the same name, figure and bar as
-  the panel card. The top row reads "Quota" bold, "  /quota" dim and
-  "Esc returns" dim, right-aligned. Each window's reset time follows its
-  bar, dim ("resets in 3h12m"). An unreachable entry shows its last value
+  the panel card. The top row reads "Quota" bold and "  /quota" dim. Each
+  window's reset time follows its bar, dim ("resets in 3h12m"). An unreachable entry shows its last value
   and "unreachable" in `error`, or "unreachable" alone when it has no
   last value. With no entries, one dim line reads "No provider reports
   quota". While the fetch is in flight, the top row shows "fetching" dim.
   Opening the view sends `quota` with `fetch: true`.
   The view draws the cached answer at once and redraws on the fetch's
-  answer, which also updates the panel card.
+  answer, which also updates the panel card. The footer is "↑↓ move ·
+  PgUp/PgDn page · Esc close".
 - **The status view,** `/status`: what the terminal already holds about the
-  session on screen, asking nothing. The top row reads "Status" bold, "  /status"
-  dim and "Esc returns" dim, right-aligned. Each row is a name dim, padded to
-  one column, then the value:
+  session on screen, asking nothing. The top row reads "Status" bold,
+  "  /status" dim. Each row is a name dim, padded to one column, then the value:
   - "session": the session's id, then " · " and its name;
   - "workspace": its workspace, then " · branch " and the branch in a git
     repository, or " · detached" when HEAD is detached;
@@ -944,15 +951,15 @@ install still running.
   The session's rows come from its latest `session_status`, and "credential"
   from its latest `preamble_built` or `model_changed` (`docs/events.md`); a
   value not received yet reads "not known yet", dim. The view redraws as
-  they change.
+  they change. The footer is "↑↓ move · PgUp/PgDn page · Esc close".
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
   opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold,
-  "  /doctor" dim and "Esc returns" dim, right-aligned. ↑ ↓ and
-  PageUp/PageDown scroll; Esc or a click on the top row returns to the
-  conversation. The report is captured in the terminal's own process, so
-  on a remote terminal it describes the client machine, not the hub.
+  it, so the two never differ. The top row reads "Doctor" bold and
+  "  /doctor" dim. ↑ ↓ and PageUp/PageDown scroll; the footer is "↑↓ move ·
+  PgUp/PgDn page · Esc close", and pressing Esc or clicking that footer
+  action returns to the conversation. The report is captured in the terminal's own process,
+  so on a remote terminal it describes the client machine, not the hub.
   When the capture fails, a notice says so and no view opens.
 - **The context breakdown:** one bar of context by category against the
   compaction point, with the largest tool results. The categories are the
@@ -977,7 +984,8 @@ install still running.
   the size and its share dim; then "Largest tool results" bold, one row
   each, what it was dim and its size; and the note that sizes are
   approximate, dim. Each category has its own colour; tool results are
-  `error`.
+  `error`. The top row is "Context" bold and "  /context" dim. The footer
+  is "↑↓ move · PgUp/PgDn page · Esc close".
 - **Changed files:** the files Fiber changed, grouped by folder, with the
   chosen file's hunks. The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
@@ -1010,6 +1018,9 @@ install still running.
     editor ›" in `secondary`, right-aligned, then its hunks in the diff
     format an opened edit uses ("Tool groups and the ledger"), with git's
     three lines of context.
+  - **The diff view:** its top row names the file and "diff against HEAD";
+    its footer is "↑↓/PgUp/PgDn scroll · Ctrl+G edit · ← files · Esc close".
+    ← returns to the file list; Esc closes the view.
   - **Open in editor:** a click on "Open in editor ›", or Ctrl+G, opens the
     chosen file in the editor ("The editor") at `+N`, where N is the first
     line of its first hunk, or 1 when there is no hunk. The editor gets the
@@ -1020,10 +1031,11 @@ install still running.
     still has the fetched version. A hub-side edit in between leaves the
     file unwritten with the changed-file notice, and the view still reads
     the diff and numstat again.
-  - **Footer:** "↑↓ file · Ctrl+G open in editor", with the keys bold.
+  - **Footer:** "↑↓/PgUp/PgDn move · Enter diff · Ctrl+G open editor · Esc
+    close", with the keys bold.
 
   ```
-  Changed files  /diff                                         Esc returns
+  Changed files  diff against HEAD
   4 files · diff against HEAD
 
   delegate/src/session/
@@ -1042,9 +1054,9 @@ install still running.
   nothing and opens with no session on screen. The section is the one
   headed by exactly `## <version>`; a version with no section shows "No
   notes for this version." with the releases page instead. The top row
-  reads "Release notes" bold, "  /release-notes" dim and "Esc returns"
-  dim, right-aligned. A bullet is "• " in `accent`, its wrapped lines
-  hanging two columns in; other long lines wrap at the width.
+  reads "Release notes" bold and "  /release-notes" dim. A bullet is "• "
+  in `accent`, its wrapped lines hanging two columns in; other long lines
+  wrap at the width. The footer is "↑↓/PgUp/PgDn scroll · Esc close".
 - **A call's view,** from an opened call: the whole call, drawn as it is
   inline ("Tool groups and the ledger") with no 20-line cap. The top row is
   the call's kind capitalised, bold, then its target dim ("Shell  cargo test
@@ -1085,8 +1097,9 @@ install still running.
   shows on the focused row only. The last row is "a change rebuilds the
   cache (~84k tokens · $0.31) on reload", dim. With no switch-taking rows,
   this row is replaced by the dim sentence "Built-in tools are always on.
-  Tools from MCP servers and extensions get switches here." The footer omits
-  ←→ in that state and names the remaining controls.
+  Tools from MCP servers and extensions get switches here." The footer is
+  "↑↓ move · ←→ switch · Space toggle · Esc close" with switches and
+  "↑↓ move · Esc close" without them.
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
   registered, hooks first in hook-point table order and run order, then
   watchers in registration order. One row per hook: its source (the declared
@@ -1265,11 +1278,10 @@ install still running.
       nothing inside the checklist. A key set by `-c` for this run is
       read-only, so the checklist does not open on it; a `tui.*` key
       offers only the client's global layer, so the checklist saves
-      there. Esc goes back to `/settings` with the key's row focused.
-      The page has no search. The top row is the key's label with
-      "Esc back" at its right; the footer
-      is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
-      starts again.
+      there. Esc goes back to `/settings` with the key's row focused. The
+      page has no search. The top row is the key's label and `/settings`;
+      the footer is "Enter/Space tick · ⌥↑⌥↓ move · Esc back". Applies when
+      the terminal starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
       `sandbox.deny_read`, `repository_extensions`, `hub.allowed_origins`)
       ends in " ›" and opens a sub-page of its own, one list per screen,
@@ -1331,7 +1343,7 @@ install still running.
     remote terminal it opens the hub's file instead ("Swapped views").
 
   ```
-  Settings  /settings                                         Esc returns
+  Settings  /settings
   Changes save automatically
 
    Appearance   Notifications   Models   Permissions   Sessions   Advanced

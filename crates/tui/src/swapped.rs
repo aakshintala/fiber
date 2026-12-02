@@ -1,8 +1,8 @@
-/// The frame every configuration view draws in (`docs/tui.md`, "Swapped
-/// views"): a top row with the view's name and command, the rows with
-/// one selected, the lines below them, an edit field when one is open,
-/// and a footer naming the view's keys. Attached, a view takes the
-/// conversation area; on home it takes the whole screen.
+//! The frame every configuration view draws in (`docs/tui.md`, "Swapped
+//! views"): a top row with the view's name and command, the rows with
+//! one selected, the lines below them, an edit field when one is open,
+//! and a footer naming the view's keys. Attached, a view takes the
+//! conversation area; on home it takes the whole screen.
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -25,7 +25,7 @@ const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
 /// A click target in a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spot {
-    /// The top row: closes the view.
+    /// The footer's Esc label: closes the view.
     Close,
     /// A row, by its index: selects it, or chooses it in a choice list.
     Row(usize),
@@ -803,7 +803,11 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         .take(shown)
     {
         let line = Rect::new(area.x, y, area.width, 1);
-        if frame.command != "/jobs" {
+        let action_row = frame.command != "/jobs"
+            || cells
+                .iter()
+                .any(|(_, spot, _)| matches!(spot, Some(Spot::Item(_))));
+        if action_row {
             targets.push(Target {
                 id: TargetId::View(Spot::Row(at)),
                 rect: line,

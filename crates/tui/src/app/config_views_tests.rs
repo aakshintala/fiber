@@ -3494,7 +3494,7 @@ fn panel_cards_opens_checklist() {
     // The page kind first: today's generic string-list page stands in
     // here, with its own footer.
     assert_eq!(
-        frame.footer, "Enter/Space tick · ⌥↑⌥↓ move",
+        frame.footer, "Enter/Space tick · ⌥↑⌥↓ move · Esc back",
         "generic entries page stands in for the checklist",
     );
     // Every built-in card is listed, the ticked entries first in the
@@ -3816,7 +3816,7 @@ fn panel_cards_checklist_esc_returns_with_the_key_row_focused() {
     // checklist again.
     app.on_key(Key::Enter, now());
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move · Esc back");
 }
 
 #[test]
@@ -3825,7 +3825,7 @@ fn panel_cards_checklist_footer_names_every_key_bold() {
     let mut app = connected(Arc::clone(&seam));
     open_panel_cards(&mut app);
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move · Esc back");
     let bold = ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::BOLD);
     let chrome = frame.chrome.as_ref().expect("checklist chrome");
     assert!(
@@ -3840,6 +3840,21 @@ fn panel_cards_checklist_footer_names_every_key_bold() {
             .footer
             .iter()
             .any(|(text, style)| text == "⌥↑⌥↓" && *style == bold),
+        "{chrome:?}"
+    );
+    assert!(
+        chrome
+            .footer
+            .iter()
+            .any(|(text, style)| text == "Esc" && *style == bold),
+        "{chrome:?}"
+    );
+    let dim = crate::swapped::Ink::Muted.style();
+    assert!(
+        chrome
+            .footer
+            .iter()
+            .any(|(text, style)| text == " back" && *style == dim),
         "{chrome:?}"
     );
 }
@@ -3895,7 +3910,7 @@ fn panel_cards_checklist_tab_and_delete_do_nothing() {
             .unwrap_or_default()
     );
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move · Esc back");
 }
 
 #[test]

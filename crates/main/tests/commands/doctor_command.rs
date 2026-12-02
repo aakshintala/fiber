@@ -39,7 +39,7 @@ fn shows(grid: &support::pty::Grid, needle: &str) -> bool {
 /// The Doctor view's top row: its title and command, drawn once the
 /// swapped view takes the screen.
 fn doctor_open(grid: &support::pty::Grid) -> bool {
-    shows(grid, "  /doctor")
+    shows(grid, "  /doctor") && shows(grid, "Esc close")
 }
 
 /// Esc as the kitty keyboard protocol encodes it.

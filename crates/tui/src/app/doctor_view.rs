@@ -69,7 +69,7 @@ impl Doctor {
             gutter_mark: ratatui::style::Style::default(),
             below: Vec::new(),
             field: None,
-            footer: "Esc close".to_owned(),
+            footer: "↑↓ move · PgUp/PgDn page · Esc close".to_owned(),
         }
     }
 }

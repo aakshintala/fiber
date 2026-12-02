@@ -109,14 +109,21 @@ struct ToolRow {
     size: String,
 }
 
+/// The `/tools` command's state.
+#[derive(Debug)]
+enum Answer {
+    /// The command's id until its answer or rejection arrives.
+    Awaiting(String),
+    /// A complete answer arrived, including an empty answer.
+    Answered,
+    /// The command was rejected.
+    Rejected,
+}
+
 /// The `/tools` view's state.
 #[derive(Debug)]
 pub(crate) struct Tools {
-    /// The `tools` command's id until its answer arrives.
-    awaiting: Option<String>,
-    /// Whether a complete `tools` answer has arrived, including an empty
-    /// answer rather than a rejection.
-    received_answer: bool,
+    answer: Answer,
     /// The answer's tools.
     infos: Vec<ToolInfo>,
     /// Every group's lists, re-read after each switch.
@@ -142,8 +149,7 @@ impl Tools {
             Err(error) => (Vec::new(), vec![error.message]),
         };
         let mut tools = Self {
-            awaiting: Some(id),
-            received_answer: false,
+            answer: Answer::Awaiting(id),
             infos: Vec::new(),
             switches,
             unlisted: Vec::new(),
@@ -285,21 +291,20 @@ impl Tools {
     /// The answer to the sent command: any other answer, and an answer to
     /// an older id, is ignored.
     pub(crate) fn answered(&mut self, id: &str, tools: &[ToolInfo], ctx: &Ctx<'_>) {
-        if self.awaiting.as_deref() != Some(id) {
+        if !matches!(&self.answer, Answer::Awaiting(awaiting) if awaiting == id) {
             return;
         }
         self.infos = tools.to_vec();
-        self.received_answer = true;
-        self.awaiting = None;
+        self.answer = Answer::Answered;
         self.rebuild(ctx);
     }
 
     /// The sent command's rejection: only for its id.
     pub(crate) fn rejected(&mut self, id: &str, message: &str) {
-        if self.awaiting.as_deref() != Some(id) {
+        if !matches!(&self.answer, Answer::Awaiting(awaiting) if awaiting == id) {
             return;
         }
-        self.awaiting = None;
+        self.answer = Answer::Rejected;
         self.said = vec![message.to_owned()];
     }
 
@@ -320,7 +325,7 @@ impl Tools {
             .collect();
         // Off rows join only once the answer is in: before it every
         // name is lacking, and the view shows no rows while it waits.
-        if self.awaiting.is_none() {
+        if !matches!(&self.answer, Answer::Awaiting(_)) {
             for switches in &self.switches {
                 for name in switches
                     .project
@@ -384,7 +389,8 @@ impl Tools {
             })
             .collect();
         let has_switches = !self.takes().is_empty();
-        let mut below = if self.awaiting.is_some() {
+        let awaiting = matches!(&self.answer, Answer::Awaiting(_));
+        let mut below = if awaiting {
             let mut below = vec!["Reading the tools…".to_owned()];
             below.extend(self.said.clone());
             below
@@ -397,13 +403,13 @@ impl Tools {
                 None => "a change rebuilds the cache on reload".to_owned(),
             });
             "↑↓ move · ←→ switch · Space toggle · Esc close".to_owned()
-        } else if self.received_answer {
+        } else if matches!(&self.answer, Answer::Answered) {
             below.push("Built-in tools are always on. Tools from MCP servers and extensions get switches here.".to_owned());
             "↑↓ move · Esc close".to_owned()
         } else {
             "↑↓ move · Esc close".to_owned()
         };
-        let list = if self.takes().is_empty() {
+        let list = if !has_switches {
             self.list.blur()
         } else {
             self.list
