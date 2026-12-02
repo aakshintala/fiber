@@ -1383,6 +1383,23 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
+    // The scripted "Started." response ends the serving turn, and therefore
+    // its event-log writes, before the snapshot used to bound the takeover.
+    fakes::wait_until(
+        "the serving scripted turn to end",
+        setup.deadline.start_wait(),
+        {
+            let dir = dir.clone();
+            move || {
+                fs::read_to_string(dir.join("events.jsonl")).is_ok_and(|text| {
+                    text.lines().any(|line| {
+                        serde_json::from_str::<Value>(line)
+                            .is_ok_and(|event| event["kind"] == "turn_completed")
+                    })
+                })
+            }
+        },
+    );
     // Take the snapshot while the serving process is still alive: the only
     // post-snapshot `keeper_bound` can then come from the takeover after crash.
     // Waiting below for that marker proves the append completed before reading
