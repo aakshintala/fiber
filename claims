@@ -577,3 +577,7 @@ providers/gemini/providers/gemini.json	fiber-5211	plan	2026-12-02T10:41:35Z	roun
 providers/openai/providers/openai.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/model-routing.md	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 scripts/measure-process-tree.sh	fiber-5129	grant	2026-12-02T11:04:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
+.github/workflows/release.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+.github/workflows/bench.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+.github/actions/linux-arm64-bench/action.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+docs/ci.md	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
