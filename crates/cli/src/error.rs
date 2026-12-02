@@ -223,9 +223,12 @@ pub enum CliError {
     },
     /// `--device` was given for a provider that logs in with a key.
     #[error(
-        "--device applies only to a provider that logs in by browser. Run `fiber --help` for usage."
+        "`{name}` logs in with a key: `--device` applies only to a provider that logs in by browser. Run `fiber --help` for usage."
     )]
-    DeviceNeedsBrowserProvider,
+    DeviceNeedsBrowserProvider {
+        /// The provider that does not support device login.
+        name: String,
+    },
     /// The provider has several stored credentials and none was named.
     #[error("`{name}` has several stored credentials: {}; name one with --as <label>, or use --all. Run `fiber --help` for usage.", labels.join(", "))]
     LogoutSeveral {
@@ -917,7 +920,7 @@ impl CliError {
             | Self::NothingToLogInTo
             | Self::NothingChosen
             | Self::ChoiceUnknown { .. }
-            | Self::DeviceNeedsBrowserProvider
+            | Self::DeviceNeedsBrowserProvider { .. }
             | Self::HostNotHost { .. }
             | Self::LogoutSeveral { .. }
             | Self::LabelNotStorable { .. }

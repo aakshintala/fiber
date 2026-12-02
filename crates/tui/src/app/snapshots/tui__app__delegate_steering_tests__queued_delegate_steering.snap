@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/app/delegate_steering_tests.rs
-assertion_line: 83
 expression: shown
 ---
   Delegate  ◆ task j_1                                               Esc returns
@@ -21,7 +20,7 @@ expression: shown
  ▌ ⌥↑ edit · ⌥↓ next · ⌥X drop · click a row to edit, ✕ to drop
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
- ▌ › █                                               steering goes to ◆ task j_1
+ ▌ ›                                                 steering goes to ◆ task j_1
  ▌─────────────────────────────────────────────────────────────────────────────
  ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
  ▌0 waiting

@@ -123,8 +123,8 @@ pub use oauth::{Browser, SystemBrowser};
 pub use package::{Package, PackageOptions};
 pub use prepare::{Observe, platform};
 pub use providers::{
-    Model, Providers, START_ONLY, StartedRefresh, Unconfigured, UnconfiguredModel,
-    leave_out_invalid, leave_out_omitted, refresh_lists,
+    Model, ProviderDiscoveryNotice, Providers, START_ONLY, StartedRefresh, Unconfigured,
+    UnconfiguredModel, leave_out_invalid, leave_out_omitted, refresh_lists,
 };
 pub use providers::{closest_refs, distance, roles_line};
 pub use release::fetch_nightly_tag;
@@ -147,7 +147,7 @@ pub use tui_vm::{
     Span, TuiCommand, TuiVm,
 };
 pub use update::release_triple;
-pub use update::{StagedUpdate, Target, stage_update, stage_update_observed};
+pub use update::{BinaryDestinations, StagedUpdate, Target, stage_update, stage_update_observed};
 
 /// The extension API's major version this Fiber speaks
 /// (`docs/extensions.md`, "The extension API version").

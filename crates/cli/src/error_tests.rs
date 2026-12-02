@@ -457,9 +457,11 @@ fn choice_unknown_names_the_answer() {
 #[test]
 fn device_needs_browser_provider_is_usage() {
     check(
-        CliError::DeviceNeedsBrowserProvider,
+        CliError::DeviceNeedsBrowserProvider {
+            name: "acme".to_owned(),
+        },
         ErrorCode::Usage,
-        "--device applies only to a provider that logs in by browser. Run `fiber --help` for usage.",
+        "`acme` logs in with a key: `--device` applies only to a provider that logs in by browser. Run `fiber --help` for usage.",
     );
 }
 

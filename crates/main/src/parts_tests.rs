@@ -11,6 +11,76 @@ use contract::ErrorCode;
 use contract::commands::ModelArgs;
 
 #[test]
+fn protected_path_notice_distinguishes_empty_and_restored_reports() {
+    let empty = contract::shapes::ProtectedPaths {
+        restored: Vec::new(),
+        failed: Vec::new(),
+    };
+    assert!(super::protected_paths_notice(Some(empty)).is_none());
+
+    let restored = contract::shapes::ProtectedPaths {
+        restored: vec![".fiber".to_owned()],
+        failed: Vec::new(),
+    };
+    let notice = super::protected_paths_notice(Some(restored)).expect("restoration is announced");
+    assert_eq!(notice.code, ErrorCode::ProtectedPathsRestored);
+    assert!(notice.message.contains(".fiber"));
+}
+
+#[test]
+fn session_composition_defers_protected_git_discovery() {
+    let temp = fakes::TempDir::new("fiber-session-deferred-protection");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(workspace.join(".git")).unwrap();
+    std::fs::write(workspace.join(".git/config"), b"malformed config\n").unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"openai/test"}).to_string(),
+    )
+    .unwrap();
+    let models = json!([{"id":"test", "protocol":"openai-responses", "base_url":"http://127.0.0.1:1/v1", "context_window":1000}]);
+    let data = json!({"name":"openai", "models":models});
+    install_extension(
+        &home,
+        "extensions/openai-ext",
+        json!({"name":"openai-ext", "version":"v1.0.0", "fiber":"0.1.0", "api":extensions::API}),
+        &[("openai", data)],
+    );
+    config::store_credential(
+        &home,
+        "openai",
+        "default",
+        &config::Secret::new("test".into()),
+    )
+    .unwrap();
+
+    let parts = parts_in(
+        home.clone(),
+        workspace,
+        Vec::new(),
+        None,
+        Labels::default(),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    )
+    .expect("session composition does not resolve protected identity");
+
+    assert_eq!(parts.model.reference, "openai/test");
+    assert!(
+        !home.join("projects").exists(),
+        "protected state waits for a confined call"
+    );
+}
+
+#[test]
 fn a_session_can_start_by_deprecated_id_and_gets_one_named_notice() {
     let temp = fakes::TempDir::new("fiber-session-deprecated-model");
     let home = temp.path().join("home");

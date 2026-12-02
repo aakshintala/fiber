@@ -1,8 +1,9 @@
 //! One-time import of another harness's configuration
 //! (`docs/configuration.md`, "Importing"): reads `~/.claude` (Claude Code)
-//! or `~/.codex` (Codex), copies what maps into Fiber home, names the rest
-//! in a left-behind list, and writes a receipt so the next run for the same
-//! source succeeds without reading the source again.
+//! or `~/.codex` (Codex), copies mapped settings into Fiber home and skills
+//! into `~/.agents/skills/`, names the rest in a left-behind list, and writes
+//! a receipt so the next run for the same source succeeds without reading the
+//! source again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -89,7 +90,7 @@ pub struct Imported {
     /// MCP servers written under `mcp.servers`, by name.
     #[serde(default)]
     pub mcp_servers: Vec<String>,
-    /// Skills written under `skills/`, by directory name.
+    /// Skills written under the person's `~/.agents/skills/` directory, by name.
     #[serde(default)]
     pub skills: Vec<String>,
     /// Flat commands and prompts wrapped as prompt templates, by skill
@@ -153,6 +154,7 @@ pub fn import_pending(home: &Path) -> bool {
 pub fn import_source(
     home: &Path,
     source_home: &Path,
+    skills_dir: &Path,
     source: ImportSource,
     check: &dyn PersonalSourceCheck,
     clock: &dyn Clock,
@@ -162,7 +164,7 @@ pub fn import_source(
         return Ok(report);
     }
     let mut planned = classify(home, source_home, source, check)?;
-    write_all(home, &mut planned)?;
+    write_all(skills_dir, home, &mut planned)?;
     let report = planned.report();
     write_receipt(&receipt_file, source, clock, &report)?;
     Ok(report)
@@ -198,12 +200,13 @@ struct Planned {
     left_behind: Vec<LeftBehind>,
 }
 
-/// One file to write under `skills/`: a copied skill or a wrapped flat
-/// command or prompt.
+/// One imported file with its final directory name, source path and bytes.
 struct PlannedFile {
-    /// The directory name under `skills/`.
+    /// The directory name under the import's skills directory, or the target file name.
     name: String,
-    /// The `SKILL.md` bytes.
+    /// The source item named if its destination is already occupied.
+    source_item: String,
+    /// The `SKILL.md` or instruction bytes.
     bytes: Vec<u8>,
 }
 
@@ -283,7 +286,7 @@ fn classify(
     for raw in raw_servers {
         classify_server(raw, &mut servers, &mut left_behind);
     }
-    allocate_names(home, &mut skills, &mut commands, &mut servers)?;
+    allocate_names(home, &mut servers)?;
     Ok(Planned {
         skills,
         commands,
@@ -331,6 +334,7 @@ fn read_skills(
         match read_source(&entry.join("SKILL.md"), &item, budget, left_behind)? {
             SourceFile::Read(bytes) => skills.push(PlannedFile {
                 name: name.clone(),
+                source_item: item,
                 bytes,
             }),
             SourceFile::Missing => left_behind.push(LeftBehind {
@@ -396,6 +400,7 @@ fn read_flat(
         wrapped.push_str(&String::from_utf8_lossy(&bytes));
         commands.push(PlannedFile {
             name: stem,
+            source_item: item,
             bytes: wrapped.into_bytes(),
         });
     }
@@ -455,10 +460,12 @@ fn read_instruction(
     match read_bytes(&home.join(name))? {
         None => instructions.push(PlannedFile {
             name: name.to_owned(),
+            source_item: name.to_owned(),
             bytes,
         }),
         Some(current) if current == bytes => instructions.push(PlannedFile {
             name: name.to_owned(),
+            source_item: name.to_owned(),
             bytes,
         }),
         Some(_) => left_behind.push(LeftBehind {
@@ -510,35 +517,6 @@ fn unmapped_reason(name: &str) -> &'static str {
         return "permissions are not imported";
     }
     "is not configuration Fiber imports"
-}
-
-/// One directory's entry names. A missing directory holds nothing, never
-/// an error. An entry whose name is not one file name joins no plan: the
-/// caller names it left behind under its lossy spelling.
-fn read_dir_names(dir: &Path) -> Result<Vec<String>, ConfigError> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => {
-            return Err(ConfigError::Io {
-                file: dir.to_path_buf(),
-                source,
-            });
-        }
-    };
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|source| ConfigError::Io {
-            file: dir.to_path_buf(),
-            source,
-        })?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if crate::home::one_file_name(&name) {
-            names.push(name);
-        }
-    }
-    names.sort();
-    Ok(names)
 }
 
 /// A source directory read keeps this many entries: the next one proves
@@ -1391,24 +1369,9 @@ fn parse_toml_string(text: &str) -> Option<String> {
     None
 }
 
-/// Gives colliding skill, command and server names a `-2`, `-3` suffix,
-/// and reports the instruction targets a suffix cannot save: an occupied
-/// instruction file joins left-behind, since a suffixed fixed name is
-/// never read. Entries identical to what Fiber home already holds are
-/// kept under their names and skipped at write time.
-fn allocate_names(
-    home: &Path,
-    skills: &mut [PlannedFile],
-    commands: &mut [PlannedFile],
-    servers: &mut [PlannedServer],
-) -> Result<(), ConfigError> {
-    let mut taken: BTreeSet<String> = read_dir_names(&home.join("skills"))?.into_iter().collect();
-    for skill in skills.iter_mut().chain(commands.iter_mut()) {
-        if skill_taken(home, &skill.name, &skill.bytes, &taken) {
-            skill.name = suffixed(&taken, &skill.name);
-        }
-        taken.insert(skill.name.clone());
-    }
+/// Gives colliding server names a `-2`, `-3` suffix. Identical server
+/// entries keep their existing names and are skipped at write time.
+fn allocate_names(home: &Path, servers: &mut [PlannedServer]) -> Result<(), ConfigError> {
     let existing: BTreeMap<String, Value> = match get_global(home, "mcp.servers")? {
         Some(Value::Object(map)) => map.into_iter().collect(),
         Some(_) => {
@@ -1438,18 +1401,6 @@ fn allocate_names(
     Ok(())
 }
 
-/// Whether the skill directory `name` is taken by anything but identical
-/// bytes: an occupied directory, or a name the same run already planned.
-fn skill_taken(home: &Path, name: &str, bytes: &[u8], taken: &BTreeSet<String>) -> bool {
-    if !taken.contains(name) {
-        return false;
-    }
-    read_bytes(&home.join("skills").join(name).join("SKILL.md"))
-        .ok()
-        .flatten()
-        .is_none_or(|current| current != bytes)
-}
-
 /// Appends `-2`, `-3` until the name is free. At most `taken.len()`
 /// candidates can be occupied, so the first `taken.len() + 1` suffixes
 /// hold a free name and the walk is finite: a flipped exit returns a
@@ -1467,38 +1418,54 @@ fn suffixed(taken: &BTreeSet<String>, name: &str) -> String {
 }
 
 /// Writes every planned item one file at a time through the locked atomic
-/// path, then returns. Any failure aborts with an error and no receipt,
-/// so a retry completes what is missing.
-fn write_all(home: &Path, planned: &mut Planned) -> Result<(), ConfigError> {
-    for skill in &mut planned.skills {
-        write_skill(home, skill)?;
+/// path, then returns. Existing skill names join left-behind; any failure
+/// aborts with an error and no receipt, so a retry completes what is missing.
+fn write_all(skills_dir: &Path, home: &Path, planned: &mut Planned) -> Result<(), ConfigError> {
+    let skill_count = planned.skills.len();
+    let skills = std::mem::take(&mut planned.skills);
+    let commands = std::mem::take(&mut planned.commands);
+    let mut written_skills = Vec::with_capacity(skill_count);
+    let mut written_commands = Vec::with_capacity(commands.len());
+    for (index, file) in skills.into_iter().chain(commands).enumerate() {
+        let destination = skills_dir.join(&file.name);
+        fs::create_dir_all(skills_dir).map_err(|source| ConfigError::Io {
+            file: skills_dir.to_path_buf(),
+            source,
+        })?;
+        match fs::create_dir(&destination) {
+            Ok(()) => {
+                if let Err(error) = write_atomic(&destination.join("SKILL.md"), &file.bytes, 0o666)
+                {
+                    drop(fs::remove_dir(&destination));
+                    return Err(error);
+                }
+                if index < skill_count {
+                    written_skills.push(file);
+                } else {
+                    written_commands.push(file);
+                }
+            }
+            Err(source) if source.kind() == ErrorKind::AlreadyExists => {
+                planned.left_behind.push(LeftBehind {
+                    item: file.source_item,
+                    reason: format!("{} already exists", destination.display()),
+                });
+            }
+            Err(source) => {
+                return Err(ConfigError::Io {
+                    file: destination,
+                    source,
+                });
+            }
+        }
     }
-    for command in &mut planned.commands {
-        write_skill(home, command)?;
-    }
+    planned.skills = written_skills;
+    planned.commands = written_commands;
+
     for instruction in &planned.instructions {
         write_instruction(home, instruction)?;
     }
     write_servers(home, &mut planned.servers)?;
-    Ok(())
-}
-
-/// Writes one skill or wrapped template: an identical `SKILL.md` is
-/// skipped, a changed one under a planned name takes a further suffix on
-/// the spot, and the plan's name follows it.
-fn write_skill(home: &Path, skill: &mut PlannedFile) -> Result<(), ConfigError> {
-    let file = home.join("skills").join(&skill.name).join("SKILL.md");
-    if let Some(current) = read_bytes(&file)? {
-        if current == skill.bytes {
-            return Ok(());
-        }
-        let taken: BTreeSet<String> = read_dir_names(&home.join("skills"))?.into_iter().collect();
-        skill.name = suffixed(&taken, &skill.name);
-        let file = home.join("skills").join(&skill.name).join("SKILL.md");
-        write_atomic(&file, &skill.bytes, 0o666)?;
-        return Ok(());
-    }
-    write_atomic(&file, &skill.bytes, 0o666)?;
     Ok(())
 }
 
@@ -1626,6 +1593,12 @@ pub fn source_home(home_env: &Path, source: ImportSource) -> PathBuf {
     home_env.join(dir_name(source))
 }
 
+/// Resolves the Personal skill directory (`docs/system-prompt.md`, "Skills")
+/// under the person's home.
+pub fn agents_skills_dir(home_env: &Path) -> PathBuf {
+    home_env.join(".agents").join("skills")
+}
+
 #[cfg(test)]
 mod tests {
     //! Tests for the one-time import: mapping rows, the narrow reader, the
@@ -1675,11 +1648,16 @@ mod tests {
             self.tmp.path().join("source")
         }
 
+        fn skills_dir(&self) -> PathBuf {
+            self.tmp.path().join("person/.agents/skills")
+        }
+
         /// Runs the import for `source` against this fixture.
         fn run(&self, source: ImportSource) -> Result<ImportReport, ConfigError> {
             import_source(
                 &self.home(),
                 &self.source(),
+                &self.skills_dir(),
                 source,
                 &no_personal_sources,
                 self.clock.as_ref(),
@@ -1693,6 +1671,39 @@ mod tests {
             found.sort();
             found
         }
+    }
+
+    /// One directory's entry names. A missing directory holds nothing, never
+    /// an error. An entry whose name is not one file name joins no plan: the
+    /// caller names it left behind under its lossy spelling.
+    fn read_dir_names(dir: &Path) -> Result<Vec<String>, ConfigError> {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => {
+                return Err(ConfigError::Io {
+                    file: dir.to_path_buf(),
+                    source,
+                });
+            }
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|source| ConfigError::Io {
+                file: dir.to_path_buf(),
+                source,
+            })?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if crate::home::one_file_name(&name) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    fn occupied_skill_reason(destination: &Path) -> String {
+        format!("{} already exists", destination.display())
     }
 
     fn collect_holding(dir: &Path, needle: &str, found: &mut Vec<PathBuf>) {
@@ -1799,7 +1810,7 @@ mod tests {
         assert_eq!(report.imported.instructions, ["CLAUDE.md"]);
         assert_eq!(report.imported.mcp_servers, ["notes", "remote"]);
         assert_eq!(
-            fs::read(fixture.home().join("skills/review/SKILL.md")).unwrap(),
+            fs::read(fixture.skills_dir().join("review/SKILL.md")).unwrap(),
             b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n"
         );
         assert_eq!(
@@ -1843,7 +1854,7 @@ mod tests {
         // The name comes from the file stem, the description from the first
         // non-empty line, and model invocation is disabled.
         assert_eq!(
-        fs::read(fixture.home().join("skills/greet/SKILL.md")).unwrap(),
+        fs::read(fixture.skills_dir().join("greet/SKILL.md")).unwrap(),
         b"---\nname: greet\ndescription: \"Hello there.\"\ndisable-model-invocation: true\n---\n\n\nHello there.\n\nUsage: greet.\n"
     );
     }
@@ -1864,15 +1875,15 @@ mod tests {
         // Unquoted, `# Hello.` would read as a comment: an empty
         // description, and the skill left out (`loop::skill_header`).
         assert_eq!(
-            fs::read(fixture.home().join("skills/hash/SKILL.md")).unwrap(),
+            fs::read(fixture.skills_dir().join("hash/SKILL.md")).unwrap(),
             b"---\nname: hash\ndescription: \"# Hello.\"\ndisable-model-invocation: true\n---\n\n# Hello.\n"
         );
         assert_eq!(
-            fs::read(fixture.home().join("skills/quote/SKILL.md")).unwrap(),
+            fs::read(fixture.skills_dir().join("quote/SKILL.md")).unwrap(),
             b"---\nname: quote\ndescription: \"Say \\\"hi\\\" loudly.\"\ndisable-model-invocation: true\n---\n\nSay \"hi\" loudly.\n"
         );
         assert_eq!(
-            fs::read(fixture.home().join("skills/slash/SKILL.md")).unwrap(),
+            fs::read(fixture.skills_dir().join("slash/SKILL.md")).unwrap(),
             b"---\nname: slash\ndescription: \"A \\\\ path.\"\ndisable-model-invocation: true\n---\n\nA \\ path.\n"
         );
     }
@@ -1885,7 +1896,7 @@ mod tests {
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
         assert!(report.imported.commands.is_empty());
         assert!(!reason_for(&report, "commands/empty.md").is_empty());
-        assert!(!fixture.home().join("skills/empty").exists());
+        assert!(!fixture.skills_dir().join("empty").exists());
     }
 
     #[test]
@@ -1898,7 +1909,7 @@ mod tests {
         assert_eq!(report.imported.instructions, ["AGENTS.md"]);
         assert_eq!(report.imported.mcp_servers, ["alpha", "beta"]);
         assert_eq!(
-        fs::read(fixture.home().join("skills/plan/SKILL.md")).unwrap(),
+        fs::read(fixture.skills_dir().join("plan/SKILL.md")).unwrap(),
         b"---\nname: plan\ndescription: \"Plan it.\"\ndisable-model-invocation: true\n---\n\nPlan it.\n"
     );
         let servers: Value =
@@ -1971,12 +1982,13 @@ mod tests {
     }
 
     #[test]
-    fn colliding_names_take_a_suffix_and_occupied_instructions_stay() {
+    fn colliding_names_are_left_behind_and_occupied_instructions_stay() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
-        fs::create_dir_all(fixture.home().join("skills/review")).unwrap();
+        fs::create_dir_all(fixture.home()).unwrap();
+        fs::create_dir_all(fixture.skills_dir().join("review")).unwrap();
         fs::write(
-            fixture.home().join("skills/review/SKILL.md"),
+            fixture.skills_dir().join("review/SKILL.md"),
             "someone else's skill\n",
         )
         .unwrap();
@@ -1987,20 +1999,19 @@ mod tests {
         .unwrap();
         fs::write(fixture.home().join("CLAUDE.md"), "mine\n").unwrap();
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
-        assert_eq!(report.imported.skills, ["review-2"]);
+        assert!(report.imported.skills.is_empty());
         assert!(report.imported.mcp_servers.contains(&"notes-2".to_owned()));
         assert!(report.imported.instructions.is_empty());
+        assert_eq!(
+            reason_for(&report, "skills/review/SKILL.md"),
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
+        );
         assert_eq!(
             reason_for(&report, "CLAUDE.md"),
             "CLAUDE.md already exists in Fiber home"
         );
         assert_eq!(
-            fs::read(fixture.home().join("skills/review-2/SKILL.md")).unwrap(),
-            b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n"
-        );
-        // The occupied files stand as they were.
-        assert_eq!(
-            fs::read(fixture.home().join("skills/review/SKILL.md")).unwrap(),
+            fs::read(fixture.skills_dir().join("review/SKILL.md")).unwrap(),
             b"someone else's skill\n"
         );
         assert_eq!(
@@ -2010,28 +2021,30 @@ mod tests {
     }
 
     #[test]
-    fn suffixes_count_past_two() {
+    fn existing_skill_names_are_left_behind_without_suffixes() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
         for taken in ["review", "review-2"] {
-            fs::create_dir_all(fixture.home().join(format!("skills/{taken}"))).unwrap();
-            fs::write(
-                fixture.home().join(format!("skills/{taken}/SKILL.md")),
-                "other\n",
-            )
-            .unwrap();
+            fs::create_dir_all(fixture.skills_dir().join(taken)).unwrap();
+            fs::write(fixture.skills_dir().join(taken).join("SKILL.md"), "other\n").unwrap();
         }
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
-        assert_eq!(report.imported.skills, ["review-3"]);
+        assert!(report.imported.skills.is_empty());
+        assert_eq!(
+            reason_for(&report, "skills/review/SKILL.md"),
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
+        );
+        assert!(!fixture.skills_dir().join("review-3").exists());
     }
 
     #[test]
-    fn identical_bytes_are_skipped_without_error() {
+    fn identical_skill_bytes_are_left_behind_but_other_items_import() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
-        fs::create_dir_all(fixture.home().join("skills/review")).unwrap();
+        fs::create_dir_all(fixture.home()).unwrap();
+        fs::create_dir_all(fixture.skills_dir().join("review")).unwrap();
         fs::write(
-            fixture.home().join("skills/review/SKILL.md"),
+            fixture.skills_dir().join("review/SKILL.md"),
             "---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n",
         )
         .unwrap();
@@ -2051,10 +2064,14 @@ mod tests {
         )
         .unwrap();
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
-        assert_eq!(report.imported.skills, ["review"]);
+        assert!(report.imported.skills.is_empty());
         assert_eq!(report.imported.instructions, ["CLAUDE.md"]);
         assert_eq!(report.imported.mcp_servers, ["notes", "remote"]);
-        assert!(!fixture.home().join("skills/review-2").exists());
+        assert_eq!(
+            reason_for(&report, "skills/review/SKILL.md"),
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
+        );
+        assert!(!fixture.skills_dir().join("review-2").exists());
     }
 
     #[test]
@@ -2080,6 +2097,25 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_skill_write_removes_its_directory_so_retry_completes() {
+        let fixture = Fixture::new();
+        claude_source(&fixture.source());
+        fail_nth(1, Stage::BeforeRename);
+        let failed = fixture.run(ImportSource::ClaudeCode);
+        fail_at(None);
+
+        assert!(failed.is_err());
+        assert!(!fixture.skills_dir().join("review").exists());
+        assert!(!fixture.home().join("import-claude-code.json").exists());
+
+        let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+        // `docs/configuration.md`, "Importing": kept entries are imported in name order.
+        assert_eq!(report.imported.skills, ["review"]);
+        assert!(fixture.skills_dir().join("review/SKILL.md").exists());
+        assert!(fixture.home().join("import-claude-code.json").exists());
+    }
+
+    #[test]
     fn a_failed_run_writes_no_receipt_and_its_retry_completes() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
@@ -2089,10 +2125,14 @@ mod tests {
         fail_at(None);
         assert!(failed.is_err());
         assert!(!fixture.home().join("import-claude-code.json").exists());
-        assert!(fixture.home().join("skills/review/SKILL.md").exists());
+        assert!(fixture.skills_dir().join("review/SKILL.md").exists());
         assert!(!fixture.home().join("CLAUDE.md").exists());
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
-        assert_eq!(report.imported.skills, ["review"]);
+        assert!(report.imported.skills.is_empty());
+        assert_eq!(
+            reason_for(&report, "skills/review/SKILL.md"),
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
+        );
         assert_eq!(report.imported.instructions, ["CLAUDE.md"]);
         assert!(fixture.home().join("CLAUDE.md").exists());
         assert!(fixture.home().join("import-claude-code.json").exists());
@@ -2461,14 +2501,54 @@ mod tests {
     }
 
     #[test]
-    fn an_occupied_skill_directory_is_taken() {
+    fn an_occupied_skill_name_is_left_behind_at_write_time() {
         let fixture = Fixture::new();
-        fs::create_dir_all(fixture.home().join("skills/review")).unwrap();
-        fs::write(fixture.home().join("skills/review/SKILL.md"), "other\n").unwrap();
-        let taken: BTreeSet<String> = ["review".to_owned()].into_iter().collect();
-        assert!(skill_taken(&fixture.home(), "review", b"new\n", &taken));
-        assert!(!skill_taken(&fixture.home(), "review", b"other\n", &taken));
-        assert!(!skill_taken(&fixture.home(), "fresh", b"new\n", &taken));
+        let occupied = fixture.skills_dir().join("review");
+        fs::create_dir_all(&occupied).unwrap();
+        fs::write(occupied.join("SKILL.md"), "other\n").unwrap();
+        let mut planned = Planned {
+            skills: vec![
+                PlannedFile {
+                    name: "review".to_owned(),
+                    source_item: "skills/review/SKILL.md".to_owned(),
+                    bytes: b"new\n".to_vec(),
+                },
+                PlannedFile {
+                    name: "fresh".to_owned(),
+                    source_item: "skills/fresh/SKILL.md".to_owned(),
+                    bytes: b"new\n".to_vec(),
+                },
+            ],
+            commands: Vec::new(),
+            instructions: Vec::new(),
+            servers: Vec::new(),
+            left_behind: Vec::new(),
+        };
+
+        write_all(&fixture.skills_dir(), &fixture.home(), &mut planned).unwrap();
+
+        // `docs/configuration.md`, "Importing": occupied skill names go to left-behind,
+        // and kept entries are imported in name order.
+        assert_eq!(
+            planned
+                .skills
+                .iter()
+                .map(|file| file.name.as_str())
+                .collect::<Vec<_>>(),
+            ["fresh"]
+        );
+        assert_eq!(
+            planned.left_behind,
+            [LeftBehind {
+                item: "skills/review/SKILL.md".into(),
+                reason: occupied_skill_reason(&occupied),
+            }]
+        );
+        assert_eq!(fs::read(occupied.join("SKILL.md")).unwrap(), b"other\n");
+        assert_eq!(
+            fs::read(fixture.skills_dir().join("fresh/SKILL.md")).unwrap(),
+            b"new\n"
+        );
     }
 
     #[test]
@@ -2491,7 +2571,7 @@ mod tests {
             name: "notes".to_owned(),
             value: json!({"command": "a"}),
         }];
-        allocate_names(&fixture.home(), &mut [], &mut [], &mut servers).unwrap();
+        allocate_names(&fixture.home(), &mut servers).unwrap();
         assert_eq!(servers[0].name, "notes-2");
     }
 
@@ -2552,6 +2632,7 @@ mod tests {
             commands: Vec::new(),
             instructions: vec![PlannedFile {
                 name: "CLAUDE.md".to_owned(),
+                source_item: "CLAUDE.md".to_owned(),
                 bytes: b"new\n".to_vec(),
             }],
             servers: Vec::new(),
@@ -2560,11 +2641,43 @@ mod tests {
         fs::create_dir_all(fixture.home()).unwrap();
         fs::write(fixture.home().join("CLAUDE.md"), "changed\n").unwrap();
         let mut planned = planned;
-        assert!(write_all(&fixture.home(), &mut planned).is_err());
+        assert!(write_all(&fixture.skills_dir(), &fixture.home(), &mut planned).is_err());
         assert_eq!(
             fs::read(fixture.home().join("CLAUDE.md")).unwrap(),
             b"changed\n"
         );
+    }
+
+    #[test]
+    fn agents_skills_dir_is_under_the_personal_home() {
+        let home = Path::new("/home/person");
+        assert_eq!(agents_skills_dir(home), home.join(".agents/skills"));
+    }
+
+    #[test]
+    fn write_all_propagates_skill_directory_creation_errors() {
+        let tmp = TempDir::new("fiber-import-write-skill-error");
+        let skills_dir = tmp.path().join("skills");
+        let destination = skills_dir.join("review\0");
+        let mut planned = Planned {
+            skills: vec![PlannedFile {
+                name: "review\0".to_owned(),
+                source_item: "skills/review/SKILL.md".to_owned(),
+                bytes: b"skill\n".to_vec(),
+            }],
+            commands: Vec::new(),
+            instructions: Vec::new(),
+            servers: Vec::new(),
+            left_behind: Vec::new(),
+        };
+
+        let error = write_all(&skills_dir, tmp.path(), &mut planned).unwrap_err();
+        let ConfigError::Io { file, source } = error else {
+            panic!("expected an I/O error");
+        };
+        assert_eq!(file, destination);
+        assert_eq!(source.kind(), ErrorKind::InvalidInput);
+        assert!(!destination.join("SKILL.md").exists());
     }
 
     #[test]

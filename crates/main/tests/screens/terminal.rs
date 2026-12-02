@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use fakes::{ProviderServer, Response, fingerprint};
 use serde_json::{Value, json};
@@ -644,7 +645,7 @@ fn resize_redraws_the_grid_at_the_new_size() {
             && grid
                 .rows
                 .get(5)
-                .is_some_and(|row| row.trim() == "› █? for shortcuts")
+                .is_some_and(|row| row.trim() == "›  ? for shortcuts")
             && grid
                 .rows
                 .get(9)
@@ -2177,6 +2178,78 @@ fn resume_with_a_credential_after_the_recorded_key_was_deleted() {
     quit_live(run);
 }
 
+fn socket_refusal_session(setup: &support::Setup, server: &ProviderServer) -> String {
+    provider(setup, server);
+    let asked = ask(setup, &["ask", "say hi"]);
+    assert_eq!(asked.status.code(), Some(0));
+    let id = only_session(setup);
+    let events = events_bytes(setup, &id);
+    assert!(
+        kinds_of_bytes(&events).contains(&"fiber_exited".to_owned()),
+        "the seeded session exited before the socket refusal"
+    );
+    assert_eq!(
+        ask(setup, &["stop"]).status.code(),
+        Some(0),
+        "stop the seeding hub before placing the socket-path directory"
+    );
+    let socket = setup.home().join("run").join(&id);
+    fs::create_dir_all(&socket).unwrap();
+    assert!(socket.is_dir(), "the session socket path is a directory");
+    id
+}
+
+// RULING-5175-8: helper extraction reached 27 grid reads, over the ratchet
+// maximum of 24, so keep this predicate duplicated rather than add the helper.
+#[test]
+fn resume_refusal_is_shown_on_screen() {
+    // No product change is needed for this Bind::Exited refusal shape: it
+    // already renders. The red-before-fix bind-timeout route is #5235; the
+    // deleted-workspace selector failure is #5228.
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume", &id], &[]);
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
+    });
+    quit_clean(run);
+}
+
+#[test]
+fn home_row_resume_refusal_is_shown_on_screen() {
+    let setup = setup_within(Deadline::after(Duration::from_secs(45)));
+    let server = ProviderServer::start([hello()]).unwrap();
+    let id = socket_refusal_session(&setup, &server);
+    let mut run = terminal(&setup, 120, 32, &["resume"], &[]);
+    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    run.wait_screen("the seeded session row", |grid| {
+        grid.contents.contains("say hi")
+    });
+    run.write(b"\r");
+    run.wait_screen("the io_failed refusal notice", |grid| {
+        let notice = grid.rows.iter().position(|row| row.contains("io_failed"));
+        let input = grid
+            .rows
+            .iter()
+            .position(|row| !row.is_empty() && row.chars().all(|ch| ch == '▄'));
+        grid.contents.contains(&id)
+            && notice
+                .zip(input)
+                .is_some_and(|(notice, input)| notice < input)
+    });
+    quit_clean(run);
+}
+
 #[test]
 fn resume_with_an_unknown_credential_on_an_exited_session_stays_home() {
     let setup = support::Setup::new();
@@ -2307,7 +2380,17 @@ fn resume_with_an_unknown_credential_on_a_running_session_stays_attached() {
         !grid.contents.contains("`nope`. The labels for `fake` are:")
     });
     second.write(b"\x1b[27u");
-    second.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    second.wait_screen("the input box back", |grid| {
+        let mut inverse = reversed_cells(grid).into_iter();
+        let Some((x, y)) = inverse.next() else {
+            return false;
+        };
+        inverse.next().is_none()
+            && x >= 2
+            && grid.cell(x - 2, y).symbol == "›"
+            && grid.cell(x - 1, y).symbol == " "
+            && grid.cell(x, y).symbol == " "
+    });
     // Nothing ran on its own: no new request, no turn, no change event.
     assert_eq!(
         server.requests().len(),
@@ -3639,7 +3722,17 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
         !grid.contents.contains("skills are shadowed")
     });
     run.write(b"\x1b[27u");
-    run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+    run.wait_screen("the input box back", |grid| {
+        let mut inverse = reversed_cells(grid).into_iter();
+        let Some((x, y)) = inverse.next() else {
+            return false;
+        };
+        inverse.next().is_none()
+            && x >= 2
+            && grid.cell(x - 2, y).symbol == "›"
+            && grid.cell(x - 1, y).symbol == " "
+            && grid.cell(x, y).symbol == " "
+    });
     // `/new` goes home with the cursor in the input box; the next prompt
     // starts the second session beside the first. Its identical opening
     // notice shows no row again, since the run already showed it

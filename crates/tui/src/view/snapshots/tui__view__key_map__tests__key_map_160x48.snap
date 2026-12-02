@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/view/key_map_tests.rs
-assertion_line: 79
 expression: "whole_screen(&app, 160, 48)"
 ---
                       ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
@@ -11,7 +10,7 @@ expression: "whole_screen(&app, 160, 48)"
                         41 actions, 29 with other paths
 
                         All  Sessions  The input box  The conversation  Steering  Requests, models and help
-                        Type to search shortcuts› █
+                        Type to search shortcuts›
                         › Sessions                   Send a prompt, or a steering message     Enter
                                                      during a turn
                           Sessions                   Insert a line break                      Shift+Enter · Ctrl+J
@@ -43,11 +42,11 @@ expression: "whole_screen(&app, 160, 48)"
                           The input box              Start or end of the line (where the      Ctrl+A Ctrl+E; ⌘← ⌘→
                         ↓                            terminal passes them)
 
-                        ↑↓ move · ←→ tabs · Esc closes
+                        ↑↓ move · ←→ tabs · Esc close
 
                       ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
                       ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-                      ▌ › █
+                      ▌ ›
                       ▌──────────────────────────────────────────────────────────────────────────────────────────────────────────
                       ▌auto                                                                                    ctx ▆▆▆▆▆▆▆▆ — · —
                       ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
