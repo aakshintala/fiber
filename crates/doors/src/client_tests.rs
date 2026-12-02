@@ -191,6 +191,7 @@ mod import_tests {
             "failed" => failed(),
             "missing" => missing(),
             "nohome" => nohome(),
+            "relative-home" => relative_home(),
             other => panic!("unknown import case {other}"),
         }
     }
@@ -368,6 +369,47 @@ mod import_tests {
             assert!(result["left_behind"].as_array().unwrap().is_empty());
             assert!(home.join("import-codex.json").exists());
         });
+    }
+
+    #[track_caller]
+    fn relative_home() {
+        assert_eq!(
+            std::env::var_os("HOME").as_deref(),
+            Some(std::ffi::OsStr::new("relative-home"))
+        );
+        with_session(|client, _| {
+            send(client, r#"{"id":"imp","command":"import"}"#);
+            assert_eq!(
+                rejection(&response(client, "imp")),
+                (
+                    "io_failed",
+                    "HOME must be an absolute path, so the source home cannot be found.",
+                )
+            );
+        });
+    }
+
+    #[test]
+    fn relative_home_is_refused_io_failed() {
+        if std::env::var_os(CHILD).is_some() {
+            relative_home();
+            return;
+        }
+        let output = fakes::rerun_prepared(
+            &format!("{}::relative_home_is_refused_io_failed", child_name()),
+            &[(CHILD, "relative-home")],
+            Deadline::after(CHILD_WITHIN),
+            |command| {
+                command.env("HOME", "relative-home");
+            },
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "child relative-home failed: stdout: {}\\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
     }
 
     /// Without `HOME` the dispatch refuses `io_failed`, as `fiber import`
