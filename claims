@@ -1011,3 +1011,13 @@ crates/loop/src/delegated_tests.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhou
 docs/releasing.md:116-117	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 crates/hub/src/connection_tests.rs	fiber-5214	plan	2026-12-02T03:35:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 xtask/src/rules.rs	fiber-5214	plan	2026-12-02T03:35:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/cli/src/sessions_tests.rs	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+crates/extensions/src/update_tests.rs	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+docs/workflow.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+docs/testing.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+docs/code-quality.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+docs/dependencies.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+docs/performance.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+docs/ci.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+docs/architecture.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
+GLOSSARY.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
