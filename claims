@@ -851,11 +851,6 @@ crates/tui/src/app/home/prompt/hooks_offer.rs	fiber-5146	plan	2026-12-02T04:27:0
 crates/tui/src/app/keyboard.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/model_picker.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/event_loop.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/main/tests/hub_daemon/keeper.rs:543-543	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
-crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
-crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
-crates/main/tests/hub_daemon/keeper.rs:1386-1387	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
-crates/main/tests/hub_daemon/keeper.rs:2344-2345	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/tui/src/app/config_views_tests.rs	fiber-5146	grant	2026-12-02T04:36:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5146-recording-fake-out	
 crates/tui/src/event_loop/attach_tests.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
 crates/hub/src/resume_tests.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
@@ -904,3 +899,8 @@ xtask/src/select/test_filter.rs:67-67	fiber-5268	plan	2026-12-02T04:39:31Z	Amogh
 xtask/src/select/test_filter.rs:98-99	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 xtask/src/select/test_filter.rs:103-103	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 xtask/src/select_tests.rs:1494-1495	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
+crates/main/tests/hub_daemon/keeper.rs:543-543	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:1386-1387	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/hub_daemon/keeper.rs:2344-2345	fiber-4351	plan	2026-12-02T05:00:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
