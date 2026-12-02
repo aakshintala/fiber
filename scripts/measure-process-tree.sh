@@ -74,13 +74,13 @@ def prepare_home(home):
     (home / 'rules').write_text('{"decision":"allow","tool":"shell","prefix":"sleep 90"}\n')
 
 
-def prepare_scripted_reviewer(home, workspace):
+def prepare_scripted_reviewer(home, workspace, count):
     (home / 'config.json').write_text(json.dumps({
         'reviewer': {'model': 'scripted/reviewer.json'},
         'roles': {'measurement_child': 'fiber:scripted/child.json',
                   'measurement_nested': 'fiber:scripted/nested.json'},
     }, separators=(',', ':')) + '\n')
-    write_fixture(workspace / 'reviewer.json', [{'text': 'allow'}])
+    write_fixture(workspace / 'reviewer.json', [{'text': 'allow'} for _ in range(count)])
 
 
 def write_fixture(path, steps):
@@ -93,7 +93,7 @@ def scripted_tool(name, args):
 
 def driver_steps(kind, count, workspace):
     if kind == 'delegates':
-        # Keep each delegate alive until the measurement ends; never cap the count.
+        # A session can run at most 10 delegates at once (`docs/delegates.md`, "Permissions", line 232).
         calls = [scripted_tool('delegate_spawn', {
             'description': f'measurement child {i}', 'prompt': 'Stay alive until the second fragment; then reply done.',
             'model': 'measurement_child', 'isolation': 'none',
@@ -177,7 +177,7 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
         home, workspace = base / 'home', base / 'workspace'
         prepare_home(home); workspace.mkdir()
         if scenario == 'delegates':
-            prepare_scripted_reviewer(home, workspace)
+            prepare_scripted_reviewer(home, workspace, count)
         write_fixture(workspace / 'child.json', [
             {'text': ['holding', 'done'], 'every_ms': FINAL_WAIT_MS},
         ])
@@ -195,13 +195,9 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
             wait_ready(proc)
             time.sleep(5)
             before = procfs_snapshot(home)
-            if scenario == 'delegates' and diagnostic_dir is None:
-                validate_delegate_topology(before, count)
             load = [float(v) for v in Path('/proc/loadavg').read_text().split()[:3]]
             time.sleep(SAMPLE_SECONDS)
             after = procfs_snapshot(home)
-            if scenario == 'delegates' and diagnostic_dir is None:
-                validate_delegate_topology(after, count)
             status = proc.poll()
             if diagnostic_dir is not None:
                 time.sleep(3)
@@ -209,20 +205,21 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
                 if session_logs:
                     import shutil
                     shutil.copy2(session_logs[0], diagnostic_dir / 'session.events.jsonl')
-            if ask_failed(status):
                 if proc.diagnostic_output is not None:
                     proc.diagnostic_output.close()
                     proc.diagnostic_output = None
+            if ask_failed(status):
+                if diagnostic_dir is not None:
                     detail = (diagnostic_dir / 'ask.stdout').read_text(errors='replace')
                 else:
                     out, err = proc.communicate(timeout=5)
                     detail = err or out
                 raise RuntimeError(f'fiber ask failed ({status}): {detail[-2000:]}')
+            if scenario == 'delegates':
+                validate_delegate_topology(before, count)
+                validate_delegate_topology(after, count)
             if status == 0:
                 proc.communicate(timeout=5)
-            if proc.diagnostic_output is not None:
-                proc.diagnostic_output.close()
-                proc.diagnostic_output = None
             return aggregate(scenario, count, repetition, before, after, load)
         finally:
             stop_group(proc)
@@ -408,9 +405,8 @@ def self_test():
     calls = driver_steps('delegates', 2, Path('/tmp'))[0]['tool_calls']
     assert len(calls) == 2 and all(c['name'] == 'delegate_spawn' for c in calls)
     assert len(driver_steps('delegates', 10, Path('/tmp'))[0]['tool_calls']) == 10
-    calls = driver_steps('delegates', 20, Path('/tmp'))
-    assert len(calls[0]['tool_calls']) == 20
-    assert calls[1]['text'] == ['measuring', 'done'] and calls[1]['every_ms'] == FINAL_WAIT_MS
+    assert 20 not in [n for name, n in measurement_matrix() if name == 'delegates']
+    assert [n for name, n in measurement_matrix() if name == 'delegates'] == [1, 5, 10]
     delegate_tree = [
         {'pid': 10, 'cmdline': 'fiber ask --model scripted/run.json'},
         {'pid': 11, 'cmdline': 'fiber session --delegate-id d1'},
@@ -475,13 +471,15 @@ def self_test():
                 'model': 'fiber:scripted/child.json', 'isolation': 'none',
             }) for i in range(3)]},
         ])
-        prepare_scripted_reviewer(rule_home, rule_workspace)
+        prepare_scripted_reviewer(rule_home, rule_workspace, 5)
         assert json.loads((rule_home / 'config.json').read_text()) == {
             'reviewer': {'model': 'scripted/reviewer.json'},
             'roles': {'measurement_child': 'fiber:scripted/child.json',
                       'measurement_nested': 'fiber:scripted/nested.json'},
         }
-        assert json.loads((rule_workspace / 'reviewer.json').read_text()) == {'steps': [{'text': 'allow'}]}
+        assert json.loads((rule_workspace / 'reviewer.json').read_text()) == {
+            'steps': [{'text': 'allow'} for _ in range(5)]
+        }
         assert all(call['arguments']['model'] == 'measurement_child'
                    for call in driver_steps('delegates', 1, rule_workspace)[0]['tool_calls'])
         assert all(call['arguments']['model'] == 'measurement_nested'
@@ -495,6 +493,12 @@ def self_test():
         import shutil
         shutil.rmtree(rule_root)
     print('self-test: fixture generation, rule, topology and procfs discovery passed')
+
+
+def measurement_matrix():
+    return [('delegates', count) for count in (1, 5, 10)] + \
+        [('nested', 3)] + [('background', count) for count in (0, 1, 5, 10, 20)] + \
+        [('terminals', count) for count in (1, 5, 10)]
 
 
 def validate_external_path(path, repo):
@@ -514,12 +518,12 @@ def main():
     parser.add_argument('--scenario', choices=('delegates', 'nested', 'background', 'terminals'),
                         help='run only this scenario family')
     parser.add_argument('--count', type=int, help='run one size within --scenario')
-    parser.add_argument('--diagnostic-dir', type=Path, help='retain one delegates=1 ask event stream and session log')
+    parser.add_argument('--diagnostic-dir', type=Path, help='retain a delegates=5 ask event stream and session log')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
     if args.self_test:
         self_test(); return
-    diagnostic_mode = args.diagnostic_dir is not None and (args.scenario, args.count, args.repetitions, args.first_repetition) == ('delegates', 1, 1, 1)
+    diagnostic_mode = args.diagnostic_dir is not None and (args.scenario, args.count, args.repetitions, args.first_repetition) == ('delegates', 5, 1, 1)
     selected = args.scenario is not None and args.count is not None
     try:
         validate_repetitions(args.repetitions, diagnostic_mode, args.first_repetition, selected)
@@ -533,18 +537,15 @@ def main():
         parser.error(f'musl Fiber binary is missing or not executable: {binary}')
     commit = args.measured_commit or subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True,
                             capture_output=True, check=True).stdout.strip()
-    scenarios = [('delegates', n) for n in (1, 5, 10, 20)]
-    scenarios += [('nested', 3)]
-    scenarios += [('background', n) for n in (0, 1, 5, 10, 20)]
-    scenarios += [('terminals', n) for n in (1, 5, 10)]
+    scenarios = measurement_matrix()
     if args.scenario:
         scenarios = [(name, count) for name, count in scenarios if name == args.scenario]
     if args.count is not None:
         scenarios = [(name, count) for name, count in scenarios if count == args.count]
     if not scenarios:
         parser.error('--scenario and --count select no workload from the measurement matrix')
-    if args.diagnostic_dir and (args.scenario, args.count, args.repetitions, args.first_repetition) != ('delegates', 1, 1, 1):
-        parser.error('--diagnostic-dir requires --scenario delegates --count 1 --repetitions 1')
+    if args.diagnostic_dir and (args.scenario, args.count, args.repetitions, args.first_repetition) != ('delegates', 5, 1, 1):
+        parser.error('--diagnostic-dir requires --scenario delegates --count 5 --repetitions 1')
     if args.diagnostic_dir and args.diagnostic_dir.exists():
         parser.error('--diagnostic-dir must be a new path')
     if args.diagnostic_dir and validate_external_path(args.diagnostic_dir, repo) != args.diagnostic_dir.resolve():
