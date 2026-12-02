@@ -1009,3 +1009,5 @@ crates/loop/src/delegated_tests.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhou
 .github/workflows/release.yml:218-219	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 .github/workflows/release.yml:342-343	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 docs/releasing.md:116-117	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
+crates/hub/src/connection_tests.rs	fiber-5214	plan	2026-12-02T03:35:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+xtask/src/rules.rs	fiber-5214	plan	2026-12-02T03:35:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
