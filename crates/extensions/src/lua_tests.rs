@@ -539,6 +539,64 @@ fn a_queued_call_abandons_only_after_the_vm_has_collected_for_grace() {
 }
 
 #[test]
+fn an_expired_provider_load_removal_preserves_a_distinct_queued_provider() {
+    let at = now();
+    let elapsed = u64::try_from(LOAD_TIMEOUT.as_millis()).unwrap_or(u64::MAX) + 1;
+    let asked = ago(at, elapsed);
+    let mut shared = ready(&[]);
+    shared
+        .loads
+        .insert("expired".to_owned(), hub::ProviderLoad::Queued { asked });
+    shared.loads.insert(
+        "still-queued".to_owned(),
+        hub::ProviderLoad::Queued { asked: at },
+    );
+    shared
+        .pending_loads
+        .extend(["expired".to_owned(), "still-queued".to_owned()]);
+
+    let (next, unsent) = shared.judge_load("ext", "expired", asked, at);
+    drop(unsent);
+    assert!(matches!(next, Next::Return(Err(Error::Timeout { .. }))));
+    assert_eq!(
+        shared.pending_loads,
+        std::collections::VecDeque::from(["still-queued".to_owned()])
+    );
+}
+
+#[test]
+fn buffering_an_event_without_an_emitter_does_not_enter_the_emitting_window() {
+    use hub::Window;
+    let hub = Hub::new(FakeClock::new());
+    let entered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let observed = Arc::clone(&entered);
+    hub.pause_at_windows(Arc::new(move |_, at| {
+        if at == Window::Emitting {
+            observed.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }));
+    let event = contract::events::Event::ExtensionUi(contract::events::ExtensionUi {
+        extension: "ext".to_owned(),
+        ui: contract::events::Ui::Status {
+            status: "buffered".to_owned(),
+        },
+    });
+
+    hub.emit(event.clone());
+
+    assert!(!entered.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(
+        hub.lock()
+            .router
+            .emitted_events()
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![event]
+    );
+}
+
+#[test]
 fn a_queued_provider_load_abandons_only_after_the_vm_has_collected_for_grace() {
     let at = now();
     let callback = "`__gc` after `boom`";

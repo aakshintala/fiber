@@ -260,7 +260,11 @@ fn abandoned_session_command_notice_is_visible() {
     setup.install_path(&dir, "0.0.0", None);
 
     let mut run = turn(&setup);
-    run.write(b"/spin\r");
+    run.write(b"/spin");
+    run.wait_screen("the extension command draft", |grid| {
+        grid.rows.iter().any(|row| row.contains("/spin"))
+    });
+    run.write(b"\r");
     run.wait_screen("abandoned session extension notice", |grid| {
         grid.contents.contains("extension_abandoned") && grid.contents.contains("spin")
     });
