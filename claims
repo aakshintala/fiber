@@ -624,3 +624,8 @@ crates/main/src/keeper_tests.rs	fiber-5281	grant	2026-12-02T14:54:29Z	roundhouse
 .cargo/config.toml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 .github/workflows/ci.yml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 .github/workflows/release.yml	fiber-5343	grant	2026-12-02T15:04:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
+crates/hub/src/resume.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/hub/src/resume_tests.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/hub/src/spawn.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/hub/src/spawn_tests.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/main/tests/commands/resume.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
