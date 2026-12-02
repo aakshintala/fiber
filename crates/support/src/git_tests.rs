@@ -449,6 +449,21 @@ fn common_dir_walk_declines_stat_error_without_looping() {
     assert_eq!(result, None);
 }
 
+/// A Git child starts outside the caller's process group, taking its descendants with it.
+#[test]
+fn git_commands_start_in_an_isolated_process_group() {
+    let mut child = Command::new("sh");
+    super::isolate_process_group(&mut child);
+    let status = child
+        .args([
+            "-c",
+            "[ \"$(ps -o pgid= -p $$ | tr -d '[:space:]')\" = \"$$\" ]",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success(), "Git child remained in the caller's group");
+}
+
 /// A nested bare repository stops the upward walk instead of spinning.
 #[test]
 fn common_dir_walk_declines_nested_bare_repository() {
