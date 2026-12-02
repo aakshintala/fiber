@@ -3019,6 +3019,8 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
         )
         .unwrap(),
     );
+    let worker_tid = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let read_worker_tid = Arc::clone(&worker_tid);
     let status = super::start(
         &log,
         Fold::new(
@@ -3027,7 +3029,15 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             "fake/m".to_owned(),
             None,
             Box::new(Vec::new),
-            Box::new(|| {
+            Box::new(move || {
+                let tid = std::fs::read_link("/proc/thread-self")
+                    .expect("read worker thread id")
+                    .file_name()
+                    .expect("thread id component")
+                    .to_string_lossy()
+                    .parse::<u32>()
+                    .expect("numeric thread id");
+                read_worker_tid.store(tid, std::sync::atomic::Ordering::SeqCst);
                 Some(Git {
                     branch: Some("trunk".into()),
                 })
@@ -3047,17 +3057,12 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             })
         },
     );
-    // `docs/events.md`, "`session_status`": the updated git appears on the first status line after the read returns.
-    // `docs/architecture.md`, "The threads": status-git is joined before the result is folded.
+    // The result is folded only after the reader returns and its handle is joined.
+    let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
+    assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
     assert!(
-        std::fs::read_dir("/proc/self/task")
-            .ok()
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .filter_map(|entry| std::fs::read_to_string(entry.path().join("comm")).ok())
-            .all(|name| name.trim() != "status-git"),
-        "the branch-reader worker has exited before its folded result is emitted"
+        !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
+        "the branch-reader worker {tid} has exited before its folded result is emitted"
     );
     status.stop();
 }
