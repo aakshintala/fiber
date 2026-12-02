@@ -391,24 +391,10 @@ mod import_tests {
 
     #[test]
     fn relative_home_is_refused_io_failed() {
-        if std::env::var_os(CHILD).is_some() {
-            relative_home();
-            return;
-        }
-        let output = fakes::rerun_prepared(
-            &format!("{}::relative_home_is_refused_io_failed", child_name()),
-            &[(CHILD, "relative-home")],
-            Deadline::after(Duration::from_secs(30)),
-            |command| {
-                command.env("HOME", "relative-home");
-            },
-        );
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "child relative-home failed: stdout: {}\nstderr: {}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
+        parent(
+            "relative_home_is_refused_io_failed",
+            "relative-home",
+            Some(Path::new("relative-home")),
         );
     }
 
