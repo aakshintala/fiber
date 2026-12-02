@@ -820,7 +820,6 @@ crates/main/tests/screen_looks/item_views_look.rs	fiber-5186	plan	2026-12-01T23:
 crates/loop/src/status.rs	fiber-3705	plan	2026-12-01T23:51:13Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/loop/src/status_tests.rs	fiber-3705	plan	2026-12-01T23:51:13Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
 crates/main/tests/screen_looks/link_look.rs	fiber-5186	plan	2026-12-02T00:22:56Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
-crates/loop/tests/reviewer_eval.rs	fiber-5259	plan	2026-12-02T00:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/loop/tests/support/review.rs	fiber-5259	plan	2026-12-02T00:23:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/main/tests/screens/pty_sync_output.rs	fiber-5186	plan	2026-12-02T00:28:46Z	Amoghs-MacBook-Pro.local:/Users/aakshintala/work/fiber-worktrees/fix/5186-dark-cursor	
 crates/cli/src/import.rs:2-4	fiber-5116	plan	2026-12-02T00:56:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
