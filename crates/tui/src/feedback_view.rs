@@ -138,6 +138,15 @@ impl App {
     }
 }
 
+/// Draws the feedback surface through the shared frame.
+pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) -> Rect {
+    let Some(feedback) = app.feedback_overlay.as_ref() else {
+        return Rect::default();
+    };
+    let inner = overlay::question_inner(area.width);
+    overlay::draw(buf, area, &feedback.frame(inner), Place::Centre, targets)
+}
+
 #[cfg(test)]
 mod tests {
     use super::written_rows;
@@ -159,13 +168,4 @@ mod tests {
         assert_eq!(raw_rows("abc def", 10), ["Wrote abc", " def."]);
         assert_eq!(raw_rows("abcdefghi", 10), ["Wrote abc", "def", "ghi."]);
     }
-}
-
-/// Draws the feedback surface through the shared frame.
-pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) -> Rect {
-    let Some(feedback) = app.feedback_overlay.as_ref() else {
-        return Rect::default();
-    };
-    let inner = overlay::question_inner(area.width);
-    overlay::draw(buf, area, &feedback.frame(inner), Place::Centre, targets)
 }
