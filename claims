@@ -597,3 +597,4 @@ crates/main/tests/hub_daemon/keeper.rs:866-866	fiber-5147	plan	2026-12-02T12:04:
 crates/main/tests/screens/call_view.rs	fiber-5279	grant	2026-12-02T12:16:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5279-call-view-wheel-flake	
 docs/tui.md	fiber-5279	grant	2026-12-02T12:16:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5279-call-view-wheel-flake	
 docs/testing/running.md	fiber-5279	grant	2026-12-02T12:16:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5279-call-view-wheel-flake	
+crates/main/src/open.rs	fiber-5308	plan	2026-12-02T12:23:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
