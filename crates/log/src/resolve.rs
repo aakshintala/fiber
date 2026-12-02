@@ -214,6 +214,32 @@ mod tests {
     }
 
     #[test]
+    fn most_recent_in_selects_latest_activity_across_candidates() {
+        let home = fakes::TempDir::new("log-most-recent-candidates");
+        let candidates = crate::candidate_sessions_dirs(home.path(), Path::new("/w"));
+        for sessions in &candidates {
+            fs::create_dir_all(sessions).unwrap();
+        }
+        let write = |sessions: &Path, id: &str, last_ts: u64| {
+            let dir = sessions.join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join(EVENTS),
+                format!("{}{}", started_line(1), other_line(last_ts)),
+            )
+            .unwrap();
+        };
+        write(&candidates[0], "s_legacy", 10);
+        write(&candidates[1], "s_hashed", 20);
+        let predicate = |_: &str| true;
+
+        assert_eq!(
+            most_recent_in(&candidates, &predicate),
+            Some(SessionId("s_hashed".into()))
+        );
+    }
+
+    #[test]
     fn opening_ts_reads_the_first_lines_ts_when_it_opens_a_session() {
         let home = fakes::TempDir::new("log-opening-ts");
         let dir = home.path().join("session");
