@@ -901,6 +901,124 @@ fn a_resumed_process_that_never_binds_fails_at_the_start_deadline() {
     assert!(!log.contains(SECRET), "no workspace path in the log");
 }
 
+/// Waits until the hub has admitted `count` bind attempts. In the queued
+/// resume test, the second admission proves its request has reached the
+/// resume path while the first still owns `resume_gate`.
+#[track_caller]
+fn await_inflight_binds(hub: &Hub, count: usize) {
+    let wait = Deadline::after(DEADLINE);
+    while hub.inflight_binds.load(Ordering::SeqCst) != count {
+        assert!(
+            !wait.left().is_zero(),
+            "waited {DEADLINE:?} for {count} admitted bind attempts"
+        );
+        thread::yield_now();
+    }
+}
+
+/// Drives the one bind worker from its first observed `START_POLL` park
+/// through the existing bind deadline. No other task in these tests uses
+/// this fake clock.
+fn advance_bind_deadline(temp: &Temp, started: std::time::Instant) {
+    let until = started + START_DEADLINE;
+    let mut expected = started + crate::start::START_POLL;
+    while expected <= until {
+        temp.clock.advance_when_parked(
+            Some(expected),
+            None,
+            crate::start::START_POLL,
+            &Deadline::after(DEADLINE),
+        );
+        expected += crate::start::START_POLL;
+    }
+}
+
+fn assert_bind_refusal(refusal: &Value, command_id: &str) {
+    assert_eq!(refusal["kind"], "command_rejected", "{refusal}");
+    assert_eq!(refusal["payload"]["command_id"], command_id, "{refusal}");
+    assert_eq!(refusal["payload"]["code"], "io_failed", "{refusal}");
+    assert_eq!(
+        refusal["payload"]["message"],
+        format!("Session {SID} could not resume: it did not bind its socket."),
+        "the requester receives the bind-timeout detail"
+    );
+}
+
+/// A bind-timeout refusal is returned on the connection that sent the
+/// opening subscribe, with that command's identity.
+#[test]
+fn bind_timeout_refusal_reaches_requester() {
+    let mut temp = Temp::new();
+    temp.clock = fakes::clock::FakeClock::with_sleep(support::clock::Sleep::Waits);
+    temp.recorded();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let mut client = Client::connect(&hub);
+    let command_id = "c_aaaaaaaaaaaaaaaa";
+    client.subscribe(command_id, "full");
+
+    let first_poll = temp.clock.origin() + crate::start::START_POLL;
+    assert!(
+        temp.clock
+            .await_parked(first_poll, Deadline::after(DEADLINE)),
+        "the subscribe's resume worker parks at its first bind poll"
+    );
+    advance_bind_deadline(&temp, temp.clock.origin());
+
+    let refusal = client.next("the bind-timeout refusal for the subscribe");
+    assert_bind_refusal(&refusal, command_id);
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
+    client.assert_no_more("the bind-timeout subscribe");
+}
+
+/// A resume queued behind the first bind wait receives its own refusal
+/// after acquiring the gate and timing out its own bind attempt.
+#[test]
+fn queued_resume_gets_its_own_bind_timeout_refusal() {
+    let mut temp = Temp::new();
+    temp.clock = fakes::clock::FakeClock::with_sleep(support::clock::Sleep::Waits);
+    temp.recorded();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let mut first = Client::connect(&hub);
+    let mut second = Client::connect(&hub);
+    let first_id = "c_aaaaaaaaaaaaaaaa";
+    let second_id = "c_bbbbbbbbbbbbbbbb";
+    first.subscribe(first_id, "full");
+    let first_poll = temp.clock.origin() + crate::start::START_POLL;
+    assert!(
+        temp.clock
+            .await_parked(first_poll, Deadline::after(DEADLINE)),
+        "the first resume parks at its bind poll"
+    );
+
+    second.subscribe(second_id, "full");
+    await_inflight_binds(&hub, 2);
+    advance_bind_deadline(&temp, temp.clock.origin());
+
+    let first_refusal = first.next("the first request's bind-timeout refusal");
+    assert_bind_refusal(&first_refusal, first_id);
+
+    // Reading the first answer proves its worker returned and released
+    // resume_gate. Only then can the queued worker enter its own bind wait.
+    let second_started = temp.clock.now();
+    let second_poll = second_started + crate::start::START_POLL;
+    assert!(
+        temp.clock
+            .await_parked(second_poll, Deadline::after(DEADLINE)),
+        "the queued resume parks at its own bind poll"
+    );
+    advance_bind_deadline(&temp, second_started);
+
+    let second_refusal = second.next("the queued request's bind-timeout refusal");
+    assert_bind_refusal(&second_refusal, second_id);
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
+    first.assert_no_more("the first bind-timeout subscribe");
+    // Exactly one response is required (`docs/invocation.md`, line 380); the
+    // count assertion cites its contract (`docs/testing.md`, lines 117-119).
+    second.assert_no_more("the queued bind-timeout subscribe");
+}
+
 #[test]
 fn a_resume_in_flight_is_refused_within_one_pass_of_the_store() {
     // No socket bound: the attempt reaches the starter, which holds the
