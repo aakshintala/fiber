@@ -417,6 +417,36 @@ fn output_for<'a>(outputs: &'a [Output], file: &str) -> &'a Output {
 }
 
 #[test]
+fn opencode_go_beam_contributor_uses_its_catalog_thinking_levels() {
+    let package = PACKAGES
+        .iter()
+        .find(|package| package.path.ends_with("opencode-go.json"))
+        .unwrap();
+    let input = catalog(
+        "opencode-go",
+        &[("beam-contributor", tool_model(json!({})))],
+    );
+    let (output, _) = generate(&input, std::slice::from_ref(package)).unwrap();
+    let model = generated_model(&output[0], "beam-contributor").unwrap();
+    assert_eq!(
+        model["thinking_levels"],
+        json!(["low", "medium", "high", "xhigh", "max"])
+    );
+}
+
+#[test]
+fn opencode_go_hy4_flash_uses_its_catalog_thinking_levels() {
+    let package = PACKAGES
+        .iter()
+        .find(|package| package.path.ends_with("opencode-go.json"))
+        .unwrap();
+    let input = catalog("opencode-go", &[("hy4-flash", tool_model(json!({})))]);
+    let (output, _) = generate(&input, std::slice::from_ref(package)).unwrap();
+    let model = generated_model(&output[0], "hy4-flash").unwrap();
+    assert_eq!(model["thinking_levels"], json!(["off", "high"]));
+}
+
+#[test]
 fn a_gateway_model_with_no_row_at_all_is_an_error_naming_both() {
     let gateway = gateway_package("g");
     let input = catalog("g", &[("m", tool_model(json!({})))]);
