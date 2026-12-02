@@ -57,11 +57,16 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
     // one close target, with no ✕ drawn.
     let delegate = view.kind_glyph == "◆";
     let name = if delegate { "Delegate" } else { "Job" };
+    let command = if delegate {
+        format!("◆ {}", view.description)
+    } else {
+        "/jobs".to_owned()
+    };
     swapped::draw_top_row(
         buf,
         Rect::new(area.x, area.y, area.width, 1),
         name,
-        &format!("◆ {}", view.description),
+        &command,
         TargetId::Item(Spot::Close),
         targets,
     );
@@ -202,11 +207,9 @@ fn draw_delegate_card(
     });
 }
 
-/// The job's status rows on the `surface` tint: the job, its command,
-/// the elapsed running time and the stop target while it runs, else the
-/// outcome where the stop would be; under it the live-screen line for a
-/// `tty` job only (`docs/tui.md`, "Swapped views": a job running under
-/// a pseudo-terminal).
+/// The job's `surface` card: the job id, then dim status and the running
+/// stop target or finished outcome. A `tty` job adds its live-screen line
+/// below them and a blank row before the screen slab.
 fn draw_job_rows(
     view: &ItemView,
     area: Rect,
@@ -216,43 +219,49 @@ fn draw_job_rows(
 ) {
     let y = area.y.saturating_add(2);
     let wide = usize::from(area.width);
-    let mut status = format!(
-        "job {} · {} · {} {}",
-        view.job_id.0,
-        view.description,
-        view.word,
-        format::duration(elapsed),
-    );
+    let job = format!("job {}", view.job_id.0);
+    let mut status = view.word.clone();
+    if view.running {
+        status.push_str(&format!(" {}", format::duration(elapsed)));
+    }
     if view.running
         && let Some(message) = &view.message
     {
         status.push_str(&format!(" · {message}"));
     }
+    card_row(
+        buf,
+        area.x,
+        y,
+        wide,
+        &[(&job, style(Role::Text).bg(Role::Surface.color()))],
+    );
+    let metadata_y = y.saturating_add(1);
     if view.running {
-        // The message is cut to fit the stop, so the stop label always
-        // starts inside the row: its target covers the drawn cells.
-        let stop = format!("■ stop {}", view.job_id.0);
-        let status_cut = format::cut(&status, wide.saturating_sub(format::width(&stop) + 3));
-        let start =
-            u16::try_from(format::width(&status_cut) + format::width(" · ")).unwrap_or(u16::MAX);
-        let stop_at = area.x.saturating_add(start);
-        let stop_width = u16::try_from(format::width(&stop)).unwrap_or(u16::MAX);
+        // The metadata is cut to fit the stop, which keeps its target on the
+        // visible label at every width.
+        let stop = "■ stop";
+        let status_cut = format::cut(&status, wide.saturating_sub(format::width(stop) + 3));
+        let stop_at = area.x.saturating_add(
+            u16::try_from(format::width(&status_cut) + format::width(" · ")).unwrap_or(u16::MAX),
+        );
+        let stop_width = u16::try_from(format::width(stop)).unwrap_or(u16::MAX);
         card_row(
             buf,
             area.x,
-            y,
+            metadata_y,
             wide,
             &[
-                (&status_cut, style(Role::Text).bg(Role::Surface.color())),
+                (&status_cut, style(Role::Muted).bg(Role::Surface.color())),
                 (" · ", style(Role::Muted).bg(Role::Surface.color())),
-                (&stop, style(Role::Error).bg(Role::Surface.color())),
+                (stop, style(Role::Error).bg(Role::Surface.color())),
             ],
         );
         targets.push(Target {
             id: TargetId::Item(Spot::Stop),
             rect: Rect::new(
                 stop_at,
-                y,
+                metadata_y,
                 stop_width.min(area.right().saturating_sub(stop_at)),
                 1,
             ),
@@ -261,18 +270,18 @@ fn draw_job_rows(
         card_row(
             buf,
             area.x,
-            y,
+            metadata_y,
             wide,
-            &[(&status, style(Role::Text).bg(Role::Surface.color()))],
+            &[(&status, style(Role::Muted).bg(Role::Surface.color()))],
         );
     }
-    if !view.tty || area.height < 4 {
+    if !view.tty || area.height < 5 {
         return;
     }
     card_row(
         buf,
         area.x,
-        y.saturating_add(1),
+        y.saturating_add(2),
         wide,
         &[(
             "live screen · 80 columns × 24 rows from attach",
@@ -281,11 +290,9 @@ fn draw_job_rows(
     );
 }
 
-/// Draws the item view's body for a view with no transcript: a `tty`
-/// job's screen on its own `turn` slab, else the output line and the
-/// job's tail (`docs/tui.md`, "Swapped views": the screen sits on a
-/// `turn` slab 80 columns wide; any other body keeps "Output since this
-/// terminal attached · {path}").
+/// Draws the item view's body for a view with no transcript: a `tty` job's
+/// screen on its own `turn` slab, else the output line and the job's tail
+/// under the dim "Output" heading (`docs/tui.md`, "Swapped views").
 ///
 /// `job_delta` is ephemeral, so output written before the terminal
 /// attached is not shown (`docs/events.md`, `job_delta`).
@@ -297,19 +304,26 @@ pub(crate) fn draw_body(app: &App, area: Rect, buf: &mut Buffer) {
         return;
     }
     if view.tty {
+        // Keep one blank row between the status card and the live screen.
+        let body = Rect::new(
+            area.x,
+            area.y.saturating_add(1),
+            area.width,
+            area.height.saturating_sub(1),
+        );
         // The screen keeps its own 80 columns: the slab clips at the
         // area's edge below 80, with no reflow of its rows.
-        let wide = area.width.min(80);
+        let wide = body.width.min(80);
         buf.set_style(
-            Rect::new(area.x, area.y, wide, area.height),
+            Rect::new(body.x, body.y, wide, body.height),
             Style::new().bg(Role::Turn.color()),
         );
-        let rows = app.item_output_rows(wide, area.height);
+        let rows = app.item_output_rows(wide, body.height);
         let tint = style(Role::Text).bg(Role::Turn.color());
         for (index, row) in rows.iter().enumerate() {
-            let y = area.y.saturating_add(to_u16(index));
+            let y = body.y.saturating_add(to_u16(index));
             buf.set_stringn(
-                area.x,
+                body.x,
                 y,
                 format::cut(row, usize::from(wide)),
                 usize::from(wide),

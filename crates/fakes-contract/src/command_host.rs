@@ -31,6 +31,7 @@ pub struct CommandHost {
     actions: Option<Arc<Mutex<Vec<&'static str>>>>,
     fail_adopt: Option<Arc<AtomicBool>>,
     piped_stdin: bool,
+    wait_before_return: bool,
 }
 
 impl CommandHost {
@@ -42,6 +43,7 @@ impl CommandHost {
             actions: None,
             fail_adopt: None,
             piped_stdin: false,
+            wait_before_return: false,
         }
     }
 
@@ -60,6 +62,12 @@ impl CommandHost {
     /// Keeps child stdin piped so stop can close it, matching the jobs rig.
     pub fn with_piped_stdin(mut self) -> Self {
         self.piped_stdin = true;
+        self
+    }
+
+    /// Waits for the child to exit and be reaped before returning from `start`.
+    pub fn with_wait_before_return(mut self) -> Self {
+        self.wait_before_return = true;
         self
     }
 
@@ -102,6 +110,9 @@ impl contract::keeper::CommandHost for CommandHost {
                 io: error.to_string(),
             })?;
         let pgid = child.id();
+        let Some(start_time) = support::group::start_time(pgid) else {
+            return Err(stop_child(id, child));
+        };
         lock(&self.pgids).insert(id.clone(), pgid);
         if let Some(stdin) = child.stdin.take() {
             lock(&self.stdin).insert(id.clone(), stdin);
@@ -135,26 +146,54 @@ impl contract::keeper::CommandHost for CommandHost {
                 }
             }
         });
-        let actions = self.actions.clone();
-        std::thread::spawn(move || {
-            if let Ok(status) = child.wait() {
-                if reader.join().is_err() {
-                    return;
-                }
-                if let Some(actions) = actions {
-                    lock(&actions).push("exit");
-                }
-                let _sent =
-                    events.send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
-                        code: status.code(),
-                        signal: status.signal(),
-                        timed_out: false,
-                        output_cap: false,
-                        output_write_failure: None,
-                    }));
+        if self.wait_before_return {
+            let status = child.wait().map_err(|error| contract::keeper::HostError {
+                id: id.clone(),
+                io: error.to_string(),
+            })?;
+            if reader.join().is_err() {
+                return Err(contract::keeper::HostError {
+                    id,
+                    io: "stdout reader panicked".into(),
+                });
             }
-        });
-        Ok(contract::keeper::Started { pgid })
+            if let Some(actions) = self.actions.clone() {
+                lock(&actions).push("exit");
+            }
+            events
+                .send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
+                    code: status.code(),
+                    signal: status.signal(),
+                    timed_out: false,
+                    output_cap: false,
+                    output_write_failure: None,
+                }))
+                .map_err(|_| contract::keeper::HostError {
+                    id: id.clone(),
+                    io: "exit receiver closed".into(),
+                })?;
+        } else {
+            let actions = self.actions.clone();
+            std::thread::spawn(move || {
+                if let Ok(status) = child.wait() {
+                    if reader.join().is_err() {
+                        return;
+                    }
+                    if let Some(actions) = actions {
+                        lock(&actions).push("exit");
+                    }
+                    let _sent =
+                        events.send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
+                            code: status.code(),
+                            signal: status.signal(),
+                            timed_out: false,
+                            output_cap: false,
+                            output_write_failure: None,
+                        }));
+                }
+            });
+        }
+        Ok(contract::keeper::Started { pgid, start_time })
     }
 
     fn stop(&self, id: &str) -> bool {
@@ -226,6 +265,36 @@ mod tests {
 
         assert_eq!(error.id, "c_command_host");
         assert_eq!(error.io, "test host has no terminal");
+    }
+
+    #[test]
+    fn configured_wait_reaps_child_before_start_returns() {
+        let actions = Arc::new(Mutex::new(Vec::new()));
+        let host = CommandHost::new()
+            .with_actions(Arc::clone(&actions))
+            .with_wait_before_return();
+        let (events_tx, events_rx) = std::sync::mpsc::sync_channel(1);
+        host.start(
+            contract::keeper::Spawn {
+                id: "c_wait_before_return".into(),
+                program: "/bin/true".into(),
+                args: Vec::new(),
+                cwd: std::env::current_dir().unwrap(),
+                env: Vec::new(),
+                stdin: contract::keeper::HostStdin::Null,
+                timeout_ms: None,
+                output_cap: 0,
+                sandbox: None,
+            },
+            events_tx,
+        )
+        .unwrap();
+
+        assert_eq!(*actions.lock().unwrap(), ["start", "exit"]);
+        assert!(matches!(
+            events_rx.try_recv().unwrap(),
+            contract::keeper::HostEvent::Exit(_)
+        ));
     }
 
     #[test]

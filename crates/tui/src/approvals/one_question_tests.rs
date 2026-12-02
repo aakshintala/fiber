@@ -996,15 +996,17 @@ fn submit_and_chat_rows_mark_the_buttons() {
 const S_A: &str = "s_aaaaaaaaaaaaaaaa";
 
 fn envelope(kind: &str, payload: Value) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(S_A.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     }
 }
 

@@ -479,6 +479,39 @@ impl Starter for FailRewind {
 }
 
 #[test]
+fn a_rewind_lookup_failure_logs_lookup_cause() {
+    const DETAIL: &str = "private lookup detail";
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let refused = reach(&hub, &SessionId(id(1)), &SessionId(id(2))).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    assert_eq!(refused.message, "The new session could not start.");
+    let log = temp.hub_log();
+    assert!(log.contains("cause=lookup."), "{log}");
+    assert!(!log.contains(DETAIL), "no lookup detail in the log: {log}");
+}
+
+#[test]
+fn a_rewind_spawn_failure_logs_spawn_cause() {
+    const DETAIL: &str = "private starter detail";
+    let temp = Temp::new();
+    let workspace = temp.workspace();
+    let from = id(1);
+    let next = id(2);
+    write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
+    let _held = hold_old_lock(&temp, &from);
+    let hub = temp.hub(FailRewind {
+        message: DETAIL.to_owned(),
+    });
+    let refused = reach(&hub, &SessionId(from), &SessionId(next)).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    assert_eq!(refused.message, "The new session could not start.");
+    let log = temp.hub_log();
+    assert!(log.contains("cause=spawn."), "{log}");
+    assert!(!log.contains(DETAIL), "no starter detail in the log: {log}");
+}
+
+#[test]
 fn a_failed_start_writes_a_diagnostic_without_the_detail() {
     const SECRET: &str = "the-volume-of-the-meeting-room";
     let temp = Temp::new();
@@ -598,6 +631,25 @@ fn a_start_that_exits_io_failed_is_refused_with_the_fixed_sentence() {
     let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
+    assert!(temp.hub_log().contains("cause=child_io_failed."));
+}
+
+#[test]
+fn a_rewind_that_exits_without_a_report_logs_ack_cause() {
+    const DETAIL: &str = "private starter detail";
+    let temp = Temp::new();
+    let workspace = temp.workspace();
+    let from = id(1);
+    let next = id(2);
+    write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
+    let _held = hold_old_lock(&temp, &from);
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let refused = reach(&hub, &SessionId(from), &SessionId(next)).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    assert_eq!(refused.message, "The new session could not start.");
+    let log = temp.hub_log();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(DETAIL), "no starter detail in the log: {log}");
 }
 
 #[test]
@@ -612,6 +664,12 @@ fn a_start_that_never_binds_is_refused_io_failed() {
     let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
+    assert!(
+        temp.hub_log()
+            .contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{}",
+        temp.hub_log()
+    );
     assert!(
         temp.clock.now() >= temp.clock.origin() + START_DEADLINE,
         "the wait lasts the whole deadline"
@@ -631,6 +689,7 @@ fn an_unreachable_run_directory_is_refused_io_failed() {
     let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
+    assert!(temp.hub_log().contains("cause=bind_failed."));
 }
 
 #[test]
