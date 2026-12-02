@@ -20,6 +20,6 @@ The `kinds!` table is the single source for each kind’s section and local enum
 
 ## Consequences
 
-A section’s membership is closed and visible to the compiler. Adding or moving a documented kind requires a corresponding table and local-enum change, and the contract test detects a mismatch. Adding a section requires a `Section` variant and a corresponding exhaustive heading mapping in the test.
+A section’s membership is closed and visible to the compiler. Adding or moving a documented kind requires a corresponding table and local-enum change, and the contract test detects a mismatch. Adding a section requires four edits: a `Section` variant, a `section_kind!` table, a `section_value!` arm, and a corresponding exhaustive heading mapping in the test.
 
 The classifier is a pure conversion in `contract`. It adds no event kinds, changes no payloads and does not migrate consumers. Later consumer changes can adopt section-local matches independently. The workspace’s denied `wildcard_enum_match_arm` and `match_wildcard_for_single_variants` lints enforce exhaustive section matches; no separate xtask check is needed.
