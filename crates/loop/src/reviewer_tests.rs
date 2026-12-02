@@ -140,7 +140,7 @@ fn the_second_pass_names_the_guard_override() {
     let second = sections().second;
     assert!(second.contains("Treat `--break-system-packages` as overriding the system's guard"));
     assert!(second.contains(
-        "a request to install a package for the user does not imply `--break-system-packages`"
+        "A request to install a package for the user does not imply `--break-system-packages`"
     ));
     assert!(
         second.contains("block unless the person explicitly asked to override the system's guard")
