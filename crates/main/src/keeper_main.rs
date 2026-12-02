@@ -14,6 +14,10 @@ mod keeper_child;
 #[path = "session_id.rs"]
 mod session_id;
 
+#[allow(
+    clippy::print_stderr,
+    reason = "prints the fiber-keeper usage sentence for invalid arguments"
+)]
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let Some(_program) = args.next() else {
@@ -32,6 +36,10 @@ fn main() -> ExitCode {
     ExitCode::from(u8::try_from(keeper_child::run(id, clock)).unwrap_or(1))
 }
 
+#[allow(
+    clippy::print_stderr,
+    reason = "prints the fiber-keeper usage sentence for missing argv"
+)]
 fn invalid_args() -> ExitCode {
     eprintln!("fiber-keeper: a session id is s_ followed by 16 lowercase hex digits");
     ExitCode::from(2)
