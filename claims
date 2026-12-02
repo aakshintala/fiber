@@ -1021,3 +1021,7 @@ crates/tui/src/app/delegates_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roun
 crates/tui/src/app/exit_alias_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/app/find/scan_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/app/find/state_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/contract/src/events.rs	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4970-p1-eventkind-sections	
+crates/contract/src/events_tests.rs	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4970-p1-eventkind-sections	
+docs/adr/0011-event-kind-sections.md	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4970-p1-eventkind-sections	
+Cargo.toml	fiber-4970	plan	2026-12-02T03:54:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4970-p1-eventkind-sections	
