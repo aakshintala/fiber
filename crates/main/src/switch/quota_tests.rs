@@ -637,7 +637,7 @@ fn a_label_whose_first_fetch_is_held_open_is_pending() {
         read_to_end(Arc::clone(&lua), pair_of("work")),
         QuotaEntry::UnreachableWithReason {
             last: None,
-            reason: "quota fetch failed".to_owned(),
+            reason: "providers/qp.lua:3: denied 500".to_owned(),
         }
     );
     let QuotaView::Loaded(failed) = store.entries() else {
@@ -650,7 +650,7 @@ fn a_label_whose_first_fetch_is_held_open_is_pending() {
             credential: "work".to_owned(),
             entry: QuotaEntry::UnreachableWithReason {
                 last: None,
-                reason: "quota fetch failed".to_owned(),
+                reason: "providers/qp.lua:3: denied 500".to_owned(),
             },
             pending: false,
         }]
