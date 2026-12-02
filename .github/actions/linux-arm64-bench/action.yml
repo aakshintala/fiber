@@ -31,7 +31,7 @@ runs:
         mkdir -p "$out"
         cargo build -p bench --example bench
         # The jig ships in the release profile for the target that ships (`docs/performance.md`, "Measuring").
-        cargo build --locked --release --target aarch64-unknown-linux-musl -p tui --example paging
+        cargo build --release --target aarch64-unknown-linux-musl -p tui --example paging
         status=0
         target/debug/examples/bench --fiber "${{ inputs.fiber-path }}" --out "$out/head.json" \
           --only all --idle-secs 60 \
