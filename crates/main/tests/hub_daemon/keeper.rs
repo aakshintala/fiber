@@ -13,7 +13,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::process::Child;
+use std::process::{Child, Command, Stdio};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -41,6 +41,53 @@ fn configured() -> Setup {
     );
     setup
 }
+
+#[test]
+fn keeper_binary_entrypoint() {
+    let setup = Setup::new();
+    let binary = env!("CARGO_BIN_EXE_fiber-keeper");
+    let mut command = Command::new(binary);
+    command
+        .arg("s_0123456789abcdef")
+        .env("FIBER_HOME", setup.home())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = run_to_exit(
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        "fiber-keeper entrypoint",
+        command,
+    );
+    // With no session log, the existing runtime returns its ordinary I/O
+    // failure; Fiber's CLI would instead reject this positional argument.
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "fiber-keeper did not reach its runtime: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn keeper_binary_rejects_a_session_id_that_could_escape_the_home() {
+    let binary = env!("CARGO_BIN_EXE_fiber-keeper");
+    let mut command = Command::new(binary);
+    command
+        .arg("../outside")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = run_to_exit(
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        "fiber-keeper rejects an invalid session id",
+        command,
+    );
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+}
+
 fn probe(
     connect: impl FnOnce() -> std::io::Result<UnixStream>,
     last: &Mutex<Option<String>>,
@@ -371,7 +418,7 @@ pub(super) fn wait_for_refuse_only_socket(
                 .clone(),
             &path,
             &keeper_state_at_expiry(
-                &format!("keeper --id {id}"),
+                &format!("fiber-keeper {id}"),
                 setup,
                 id,
                 kill_marker.as_deref(),
@@ -461,7 +508,7 @@ fn fixture_for(
     );
     let seed = complete_lines(&String::from_utf8(seed.stdout).unwrap());
     let id = seed[0]["session_id"].as_str().unwrap().to_owned();
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let marker = format!(
         "keeper-job-{}",
@@ -2596,6 +2643,739 @@ fn keeper_handover_flood_exact_output_and_rss() {
 }
 
 #[test]
+fn refuse_only_socket_timeout_reports_connect_error_and_path_state() {
+    let setup = Setup::new();
+    let path = setup.workspace().join("missing-socket");
+    let last = Mutex::new(None);
+    assert!(!probe(
+        || Err(std::io::Error::other("probe failure")),
+        &last,
+    ));
+    assert_eq!(last.lock().unwrap().as_deref(), Some("probe failure"));
+    let alive =
+        "keeper alive (pids: [4242]); not yet bound\nsession log tail:\n{\"kind\":\"job_started\"}";
+    let diagnostic = timeout_diagnostic(last.into_inner().unwrap(), &path, alive);
+    assert!(diagnostic.contains("socket path "), "{diagnostic}");
+    assert!(diagnostic.contains(": absent"), "{diagnostic}");
+    assert!(
+        diagnostic.contains("last connect error: probe failure"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("not yet bound"), "{diagnostic}");
+    assert!(
+        diagnostic.contains("session log tail:\n{\"kind\":\"job_started\"}"),
+        "{diagnostic}"
+    );
+    let dead = "keeper dead (no process under the keeper pattern); bind history unobservable\nsession log tail: unknown";
+    let last = Mutex::new(None);
+    let no_observation = timeout_diagnostic(last.into_inner().unwrap(), &path, dead);
+    assert!(
+        no_observation.contains("last connect error: no connect error was observed"),
+        "{no_observation}"
+    );
+    assert!(
+        no_observation.contains("bind history unobservable"),
+        "{no_observation}"
+    );
+    assert!(
+        no_observation.contains("session log tail: unknown"),
+        "{no_observation}"
+    );
+    // The sample renderer maps the listing to the honest reading: pids mean
+    // still pre-bind, no match means the bind history is unobservable, and a
+    // failed listing names itself and claims nothing about the keeper.
+    assert_eq!(
+        keeper_sample_line(&Ok(vec![7])),
+        "keeper alive (pids: [7]); not yet bound"
+    );
+    assert!(
+        keeper_sample_line(&Ok(Vec::new())).contains(
+            "keeper dead (no process under the keeper pattern); bind history unobservable"
+        ),
+    );
+    let listing_failed = keeper_sample_line(&Err(std::io::Error::other("pgrep hung")));
+    assert!(
+        listing_failed.contains("keeper listing failed: pgrep hung"),
+        "{listing_failed}"
+    );
+    // The tail window keeps at most 64 KiB from the end: below the cap the
+    // whole log renders, just above it the cut leading fragment drops.
+    let line = "{\"kind\":\"job_started\"}\n";
+    assert_eq!(
+        session_log_tail(&Ok(line.repeat(3).into_bytes())),
+        format!("session log tail:\n{}", line.repeat(3).trim_end())
+    );
+    let unit = format!("{{\"seq\":0,\"pad\":\"{pad}\"}}\n", pad = "x".repeat(45));
+    assert_eq!(unit.len(), 64);
+    let at_cap = unit.repeat(SESSION_LOG_TAIL_CAP / 64);
+    assert_eq!(at_cap.len(), SESSION_LOG_TAIL_CAP);
+    // At exactly the cap the whole log renders: nothing dropped and nothing
+    // read past the cap. Assert the cap by length and the content by its
+    // edges, without pinning all 1,024 generated lines to a count no doc
+    // promises. Failures report lengths and the first differing offset,
+    // never the whole ~64 KiB tail (`docs/testing.md`, "What a test asserts").
+    let rendered = session_log_tail(&Ok(at_cap.into_bytes()));
+    let header = "session log tail:\n";
+    let first_line = unit.trim_end();
+    assert_eq!(
+        rendered.len(),
+        header.len() + SESSION_LOG_TAIL_CAP - 1,
+        "at the cap the tail holds the whole log: lengths",
+    );
+    assert!(
+        rendered.contains("\"pad\":\""),
+        "at the cap the tail keeps JSON lines: rendered len {}",
+        rendered.len(),
+    );
+    {
+        let head = format!("{header}{first_line}");
+        let offset = rendered
+            .bytes()
+            .take(head.len())
+            .zip(head.bytes())
+            .position(|(got, want)| got != want)
+            .or_else(|| (rendered.len() < head.len()).then_some(rendered.len()));
+        assert!(
+            rendered.starts_with(head.as_str()),
+            "at the cap the tail keeps the first line: rendered len {}, head len {}, first diff at {offset:?}",
+            rendered.len(),
+            head.len(),
+        );
+    }
+    {
+        let last = first_line;
+        let start = rendered.len().saturating_sub(last.len());
+        let offset = rendered
+            .bytes()
+            .skip(start)
+            .zip(last.bytes())
+            .position(|(got, want)| got != want)
+            .or_else(|| (rendered.len() < last.len()).then_some(rendered.len()))
+            .map(|pos| start + pos);
+        assert!(
+            rendered.ends_with(last),
+            "at the cap the tail keeps the last line: rendered len {}, last len {}, first diff at {offset:?}",
+            rendered.len(),
+            last.len(),
+        );
+    }
+    let filler = "x".repeat(SESSION_LOG_TAIL_CAP + 1);
+    let cut = format!("{filler}\n{line}");
+    let rendered = session_log_tail(&Ok(cut.into_bytes()));
+    assert_eq!(rendered, format!("session log tail:\n{}", line.trim_end()));
+    // A trailing fragment still being written drops; a malformed line, a
+    // missing log, or non-UTF-8 bytes report unknown, never panic.
+    assert_eq!(
+        session_log_tail(&Ok(b"{\"a\":1}\n{\"b\":2".to_vec())),
+        "session log tail:\n{\"a\":1}"
+    );
+    assert_eq!(
+        session_log_tail(&Ok(b"{\"a\":1}\nnot json\n".to_vec())),
+        "session log tail: unknown"
+    );
+    assert_eq!(
+        session_log_tail(&Err(std::io::Error::from(std::io::ErrorKind::NotFound))),
+        "session log tail: unknown"
+    );
+    assert_eq!(
+        session_log_tail(&Ok(vec![0xff, b'\n'])),
+        "session log tail: unknown"
+    );
+    assert_eq!(
+        session_log_tail(&Ok(Vec::new())),
+        "session log tail: (no complete lines)"
+    );
+    assert_eq!(
+        session_log_tail(&Ok(vec![b'x'; SESSION_LOG_TAIL_CAP + 1])),
+        "session log tail: (no complete lines)"
+    );
+    // The expiry read itself is bounded: a short log reads whole, a log
+    // past the cap reads only its tail, and a missing log is the error
+    // the tail renders as unknown.
+    let dir = setup.workspace();
+    let short = dir.join("short.jsonl");
+    fs::write(&short, b"{\"a\":1}\n").unwrap();
+    assert_eq!(read_bounded_tail(&short).unwrap(), b"{\"a\":1}\n");
+    assert!(read_bounded_tail(&dir.join("missing.jsonl")).is_err());
+    let big = dir.join("big.jsonl");
+    let filler = "z".repeat(SESSION_LOG_TAIL_CAP + 4096);
+    fs::write(&big, format!("{filler}\n{line}")).unwrap();
+    let tail = read_bounded_tail(&big).unwrap();
+    assert!(
+        tail.len() <= SESSION_LOG_TAIL_CAP,
+        "the expiry read stays within the cap: {}",
+        tail.len()
+    );
+    assert_eq!(
+        session_log_tail(&Ok(tail)),
+        format!("session log tail:\n{}", line.trim_end())
+    );
+    // Past the cap with no complete line at all, the read normalizes to
+    // empty, which renders as no complete lines rather than unknown.
+    let noeol = dir.join("noeol.jsonl");
+    fs::write(&noeol, vec![b'x'; SESSION_LOG_TAIL_CAP + 16]).unwrap();
+    assert_eq!(read_bounded_tail(&noeol).unwrap(), b"");
+}
+
+/// One fabricated takeover record line: `kind` with `seq` and a `ts` in
+/// milliseconds since the epoch, the shape the expiry scan reads.
+fn takeover_record(kind: &str, seq: u64, ts: u64) -> String {
+    format!("{{\"kind\":\"{kind}\",\"seq\":{seq},\"ts\":{ts}}}\n")
+}
+
+/// A fabricated `SystemTime`: the tests drive the expiry scan with fixed
+/// timestamps, never the real clock.
+fn at_ms(millis: u64) -> SystemTime {
+    UNIX_EPOCH
+        .checked_add(Duration::from_millis(millis))
+        .unwrap()
+}
+
+/// A fabricated expiry for a dead keeper: `body` is the whole events log,
+/// `cutoff` the kill marker contents (written when `Some`), and `socket`
+/// plants a present socket file. The keeper pattern matches nothing, so the
+/// sample is dead and the one-shot `pgrep` returns fast.
+fn fabricated_expiry(body: &str, cutoff: Option<&str>, socket: bool) -> String {
+    let setup = Setup::new();
+    let id = "s_0123456789abcdef";
+    let dir = session_dir(&setup, id);
+    std::fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("events.jsonl"), body).unwrap();
+    let marker = cutoff.map(|cut| {
+        let path = setup.home().join("kill_probe");
+        fs::write(&path, cut).unwrap();
+        path
+    });
+    if socket {
+        let path = setup.session_socket(id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"socket").unwrap();
+        // Backdate the marker past any filesystem timestamp tick: the kill
+        // marker predates the socket by construction, and same-tick mtimes
+        // would read as unanchored instead of exercising the mtime split.
+        if let Some(marker) = marker.as_ref() {
+            let socket_mtime = fs::metadata(&path).unwrap().modified().unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(marker)
+                .unwrap()
+                .set_modified(socket_mtime - Duration::from_secs(3600))
+                .unwrap();
+        }
+    }
+    keeper_state_at_expiry(&format!("fiber-keeper {id}"), &setup, id, marker.as_deref())
+}
+
+#[test]
+fn bind_window_unknown_without_marker() {
+    // With no kill marker the window is unknown; with no records either the
+    // case is the never-spawned disjunction, never a picked cause.
+    let line = bind_window_line(None, None, None);
+    assert!(
+        line.contains("never spawned, died before opening the log"),
+        "{line}"
+    );
+    assert!(line.contains("or failed to record its start"), "{line}");
+    assert!(
+        line.contains("bind window: unknown (no kill marker)"),
+        "{line}"
+    );
+}
+
+#[test]
+fn bind_window_no_start_with_marker() {
+    // A complete window with no current-generation start names the
+    // disjunction and no unknown window: the marker anchors the generation.
+    let line = bind_window_line(Some(at_ms(500)), None, None);
+    assert!(
+        line.contains("never spawned, died before opening the log"),
+        "{line}"
+    );
+    assert!(line.contains("or failed to record its start"), "{line}");
+    assert!(!line.contains("unknown"), "{line}");
+}
+
+#[test]
+fn bind_window_newer_names_bound_per_mtime() {
+    // A socket mtime at least a second newer than the start record
+    // contradicts died before bind, with the failed-append disjunct; a gap
+    // of exactly one second counts as decided.
+    for (socket, start) in [(2000, 1000), (11000, 10000)] {
+        let line = bind_window_line(Some(at_ms(500)), Some(at_ms(start)), Some(at_ms(socket)));
+        assert!(line.contains("bound per mtime"), "{line}");
+        assert!(line.contains("died before the bound record"), "{line}");
+        assert!(line.contains("or failed to record its bind"), "{line}");
+        assert!(!line.contains("died before bind,"), "{line}");
+        assert!(!line.contains("indeterminate"), "{line}");
+    }
+}
+
+#[test]
+fn bind_window_older_names_died_before_bind() {
+    // An older mtime keeps the default reading, with the failed-append
+    // disjunct; a gap of exactly one second counts as decided.
+    for (socket, start) in [(1000, 2000), (10000, 11000)] {
+        let line = bind_window_line(Some(at_ms(500)), Some(at_ms(start)), Some(at_ms(socket)));
+        assert!(
+            line.contains("died before bind, or failed to record its bind"),
+            "{line}"
+        );
+        assert!(!line.contains("bound per mtime"), "{line}");
+        assert!(!line.contains("indeterminate"), "{line}");
+    }
+}
+
+#[test]
+fn bind_window_absent_names_died_before_bind() {
+    // An absent mtime keeps the default reading, and there is nothing to
+    // compare the kill mtime against.
+    let line = bind_window_line(Some(at_ms(500)), Some(at_ms(1000)), None);
+    assert!(
+        line.contains("died before bind, or failed to record its bind"),
+        "{line}"
+    );
+    assert!(!line.contains("bound per mtime"), "{line}");
+    assert!(!line.contains("indeterminate"), "{line}");
+}
+
+#[test]
+fn bind_window_subsecond_gap_reads_indeterminate() {
+    // A sub-second gap either way cannot separate this keeper's bind from
+    // its start record: the state is indeterminate, never died before bind
+    // and never bound per mtime. Equal mtimes count: a zero gap is the
+    // closest of all.
+    for (socket, start) in [
+        (10900, 10000),
+        (1001, 1000),
+        (1000, 1001),
+        (1000, 1000),
+        (10999, 10000),
+        (10000, 10999),
+    ] {
+        let line = bind_window_line(Some(at_ms(500)), Some(at_ms(start)), Some(at_ms(socket)));
+        assert!(
+            line.contains("indeterminate whether this keeper bound"),
+            "{line}"
+        );
+        assert!(!line.contains("died before bind,"), "{line}");
+        assert!(!line.contains("died before the bound record"), "{line}");
+        assert!(!line.contains("bound per mtime"), "{line}");
+        assert!(!line.contains("never spawned"), "{line}");
+    }
+}
+
+#[test]
+fn bind_window_kill_mtime_equality_reads_indeterminate() {
+    // A socket mtime equal to the kill mtime cannot anchor the generation:
+    // indeterminate, even though the mtime is far newer than the start and
+    // would otherwise read bound per mtime.
+    let line = bind_window_line(Some(at_ms(5000)), Some(at_ms(1000)), Some(at_ms(5000)));
+    assert!(
+        line.contains("indeterminate whether this keeper bound"),
+        "{line}"
+    );
+    assert!(!line.contains("died before bind,"), "{line}");
+    assert!(!line.contains("bound per mtime"), "{line}");
+}
+
+#[test]
+fn keeper_case_kill_marker_file_captures_max_seq() {
+    let setup = Setup::new();
+    let id = "s_0123456789abcdef";
+    let dir = session_dir(&setup, id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let body = takeover_record("session_started", 0, 1)
+        + &takeover_record("job_completed", 5, 2)
+        + &takeover_record("job_completed", 3, 3);
+    fs::write(dir.join("events.jsonl"), &body).unwrap();
+    let marker = kill_marker_file(&setup, id);
+    // The ceiling is the max `seq`, not the last line's.
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "5");
+    assert!(fs::metadata(&marker).unwrap().modified().is_ok());
+}
+
+#[test]
+fn record_scan_stale_generation_reads_disjunction() {
+    // The recency gate: the pre-kill pair belongs to the earlier generation
+    // and is ignored, so with no post-kill records the complete window names
+    // the never-spawned disjunction.
+    let body = takeover_record("session_started", 0, 1)
+        + &takeover_record("keeper_started", 1, 1000)
+        + &takeover_record("keeper_bound", 2, 1000);
+    let state = fabricated_expiry(&body, Some("2"), false);
+    assert!(
+        state.contains("never spawned, died before opening the log, or failed to record its start"),
+        "{state}"
+    );
+    assert!(!state.contains("bound, then died"), "{state}");
+}
+
+#[test]
+fn keeper_case_latest_takeover_wins_across_generations() {
+    // Pre-kill pairs are ignored; of the two post-kill takeovers the latest
+    // start has no later bound, so bound means a bound after that start: the
+    // earlier bound belongs to the earlier start, and the case is
+    // died-before-bind, never bound-then-died. The cutoff sits at the
+    // pre-kill pair, with seqs at, below and above it all sorting correctly.
+    let body = takeover_record("session_started", 0, 1)
+        + &takeover_record("keeper_started", 1, 1000)
+        + &takeover_record("keeper_bound", 2, 1000)
+        + &takeover_record("keeper_started", 3, 1000)
+        + &takeover_record("keeper_bound", 4, 1000)
+        + &takeover_record("keeper_started", 5, 1000);
+    let state = fabricated_expiry(&body, Some("2"), false);
+    assert!(
+        state.contains("died before bind, or failed to record its bind"),
+        "{state}"
+    );
+    assert!(!state.contains("bound, then died"), "{state}");
+    assert!(!state.contains("bound per mtime"), "{state}");
+}
+
+#[test]
+fn keeper_case_truncated_no_start_falls_back() {
+    // A truncated window without a current-generation start never names the
+    // no-start case: the start may sit outside the window.
+    let setup = Setup::new();
+    let id = "s_0123456789abcdef";
+    let dir = session_dir(&setup, id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut body = takeover_record("session_started", 0, 1);
+    fs::write(dir.join("events.jsonl"), &body).unwrap();
+    let marker = kill_marker_file(&setup, id);
+    for seq in 1..=2000u64 {
+        body.push_str(&takeover_record("job_line", seq, 1));
+    }
+    fs::write(dir.join("events.jsonl"), &body).unwrap();
+    assert!(body.len() > SESSION_LOG_TAIL_CAP, "the window is truncated");
+    let state = keeper_state_at_expiry(
+        &format!("fiber-keeper {id}"),
+        &setup,
+        id,
+        Some(marker.as_path()),
+    );
+    assert!(
+        state.contains(
+            "keeper dead (no process under the keeper pattern); bind history unobservable"
+        ),
+        "{state}"
+    );
+    assert!(!state.contains("never spawned"), "{state}");
+}
+
+#[test]
+fn record_scan_socket_newer_than_start() {
+    // The socket mtime is newer than the current-generation start record, so
+    // the message says the socket was bound per its mtime and the keeper died
+    // before the bound record, never died before bind. The start record is
+    // ancient; the planted socket's real mtime is newer by construction.
+    let body =
+        takeover_record("session_started", 0, 1) + &takeover_record("keeper_started", 1, 1000);
+    let state = fabricated_expiry(&body, Some("0"), true);
+    assert!(state.contains("bound per mtime"), "{state}");
+    assert!(state.contains("died before the bound record"), "{state}");
+    assert!(state.contains("or failed to record its bind"), "{state}");
+    assert!(!state.contains("died before bind,"), "{state}");
+    assert!(!state.contains("never spawned"), "{state}");
+}
+
+#[test]
+fn record_scan_socket_older_than_start() {
+    // The socket mtime is older than the current-generation start record, so
+    // the message keeps the died-before-bind reading with the failed-append
+    // disjunct. The start record is far in the future; the planted socket's
+    // real mtime is older by construction.
+    let body = takeover_record("session_started", 0, 1)
+        + &takeover_record("keeper_started", 1, 4102444800000);
+    let state = fabricated_expiry(&body, Some("0"), true);
+    assert!(
+        state.contains("died before bind, or failed to record its bind"),
+        "{state}"
+    );
+    assert!(!state.contains("bound per mtime"), "{state}");
+    assert!(!state.contains("never spawned"), "{state}");
+}
+
+#[test]
+fn record_scan_subsecond_gap_reads_indeterminate() {
+    // A start record stamped at the socket's own mtime sits within a second
+    // of it by construction: the mtime cannot tell bind from died-before, so
+    // the expiry names the indeterminacy instead of a case. The start's
+    // millisecond stamp is the mtime truncated, so the gap stays sub-second
+    // on any filesystem granularity.
+    let setup = Setup::new();
+    let id = "s_0123456789abcdef";
+    let dir = session_dir(&setup, id);
+    std::fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("events.jsonl"),
+        takeover_record("session_started", 0, 1),
+    )
+    .unwrap();
+    let marker = kill_marker_file(&setup, id);
+    let socket = setup.session_socket(id);
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    fs::write(&socket, b"socket").unwrap();
+    let socket_mtime = fs::metadata(&socket).unwrap().modified().unwrap();
+    // Backdate the marker past any filesystem timestamp tick so the
+    // sub-second gap, not a same-tick kill equality, drives the verdict.
+    std::fs::File::options()
+        .write(true)
+        .open(&marker)
+        .unwrap()
+        .set_modified(socket_mtime - Duration::from_secs(3600))
+        .unwrap();
+    let ts = u64::try_from(socket_mtime.duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap();
+    let body = takeover_record("session_started", 0, 1) + &takeover_record("keeper_started", 1, ts);
+    fs::write(dir.join("events.jsonl"), &body).unwrap();
+    let state = keeper_state_at_expiry(
+        &format!("fiber-keeper {id}"),
+        &setup,
+        id,
+        Some(marker.as_path()),
+    );
+    assert!(
+        state.contains("indeterminate whether this keeper bound"),
+        "{state}"
+    );
+    assert!(!state.contains("died before bind,"), "{state}");
+    assert!(!state.contains("bound per mtime"), "{state}");
+}
+
+#[test]
+fn record_scan_truncated_tail_lone_bound() {
+    // The bounded tail drops the earlier start line at the cap boundary: a
+    // current-generation bound record whose start fell outside the tail reads
+    // bound-then-died. A stale-generation bound record is ignored and falls
+    // back, naming nothing.
+    let setup = Setup::new();
+    let id = "s_0123456789abcdef";
+    let dir = session_dir(&setup, id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut body = takeover_record("session_started", 0, 1);
+    fs::write(dir.join("events.jsonl"), &body).unwrap();
+    let marker = kill_marker_file(&setup, id);
+    body.push_str(&takeover_record("keeper_started", 1, 1000));
+    for seq in 2..=2000u64 {
+        body.push_str(&takeover_record("job_line", seq, 1));
+    }
+    body.push_str(&takeover_record("keeper_bound", 2001, 1000));
+    fs::write(dir.join("events.jsonl"), &body).unwrap();
+    assert!(
+        body.len() > SESSION_LOG_TAIL_CAP,
+        "the start falls outside the window"
+    );
+    let state = keeper_state_at_expiry(
+        &format!("fiber-keeper {id}"),
+        &setup,
+        id,
+        Some(marker.as_path()),
+    );
+    assert!(state.contains("bound, then died"), "{state}");
+    assert!(!state.contains("never spawned"), "{state}");
+    // The same bound record under a stale generation counts for nothing: the
+    // truncated window names nothing.
+    let stale = setup.home().join("stale_probe");
+    fs::write(&stale, "2001").unwrap();
+    let state = keeper_state_at_expiry(
+        &format!("fiber-keeper {id}"),
+        &setup,
+        id,
+        Some(stale.as_path()),
+    );
+    assert!(
+        state.contains(
+            "keeper dead (no process under the keeper pattern); bind history unobservable"
+        ),
+        "{state}"
+    );
+    assert!(!state.contains("bound, then died"), "{state}");
+    assert!(!state.contains("never spawned"), "{state}");
+}
+
+/// One filler line of exactly `total` bytes: valid JSON the scan ignores by
+/// kind, so the cap matrix below pins the truncation flag, not the content.
+fn sized_filler(kind: &str, seq: u64, total: usize) -> String {
+    let fixed = format!("{{\"kind\":\"{kind}\",\"seq\":{seq},\"ts\":1,\"pad\":\"");
+    let pad = "x".repeat(total - fixed.len() - 3);
+    format!("{fixed}{pad}\"}}\n")
+}
+
+#[test]
+fn keeper_case_cap_truncation_matrix() {
+    // At one byte below the cap and exactly at it the window is complete, so
+    // with no current-generation records either names the disjunction; one
+    // byte past it the window is truncated and names nothing. The reader
+    // itself moves by `saturating_sub` and `take`: the test pins outcomes at
+    // the three sizes, never a size of its own.
+    for (extra, names_case) in [(63, true), (64, true), (65, false)] {
+        let setup = Setup::new();
+        let id = "s_0123456789abcdef";
+        let dir = session_dir(&setup, id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut body = String::new();
+        for seq in 0..1023u64 {
+            body.push_str(&sized_filler("session_started", seq, 64));
+        }
+        body.push_str(&sized_filler("job_line", 1023, extra));
+        fs::write(dir.join("events.jsonl"), &body).unwrap();
+        assert_eq!(body.len(), 1023 * 64 + extra);
+        let marker = kill_marker_file(&setup, id);
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "1023");
+        let state = keeper_state_at_expiry(
+            &format!("fiber-keeper {id}"),
+            &setup,
+            id,
+            Some(marker.as_path()),
+        );
+        if names_case {
+            assert!(
+                state.contains(
+                    "never spawned, died before opening the log, or failed to record its start"
+                ),
+                "size {extra}: {state}"
+            );
+        } else {
+            assert!(
+                state.contains(
+                    "keeper dead (no process under the keeper pattern); bind history unobservable"
+                ),
+                "size {extra}: {state}"
+            );
+            assert!(!state.contains("never spawned"), "size {extra}: {state}");
+        }
+    }
+}
+
+#[test]
+fn record_scan_malformed_tail_falls_back() {
+    // A malformed complete line is corrupt evidence: the scan names nothing,
+    // and the tail renders unknown.
+    let body = takeover_record("session_started", 0, 1) + "not json\n";
+    let state = fabricated_expiry(&body, Some("0"), false);
+    assert!(
+        state.contains(
+            "keeper dead (no process under the keeper pattern); bind history unobservable"
+        ),
+        "{state}"
+    );
+    assert!(!state.contains("never spawned"), "{state}");
+    assert!(state.contains("session log tail: unknown"), "{state}");
+}
+
+#[test]
+fn record_scan_empty_tail_reads_disjunction() {
+    // An empty log holds no records in a complete window: the uniform rule
+    // names the disjunction. No real log is empty; this pins the rule.
+    let state = fabricated_expiry("", Some("0"), false);
+    assert!(
+        state.contains("never spawned, died before opening the log, or failed to record its start"),
+        "{state}"
+    );
+}
+
+#[test]
+fn record_scan_trailing_fragment_drops() {
+    // A trailing fragment still being written drops like the tail render
+    // drops it, leaving no complete records in a complete window.
+    let state = fabricated_expiry(
+        "{\"kind\":\"session_started\",\"seq\":0,\"ts\":1",
+        Some("0"),
+        false,
+    );
+    assert!(
+        state.contains("never spawned, died before opening the log, or failed to record its start"),
+        "{state}"
+    );
+}
+
+#[test]
+fn keeper_dead_at_expiry_with_no_takeover_names_never_spawned_died_before_opening_or_failed_to_record()
+ {
+    // A text-only scripted session runs to clean exit: no command ever runs,
+    // so per `docs/tools.md`, "The keeper" no keeper ever
+    // spawns. The re-created leftover socket (bound path, no listener) is the
+    // exact filesystem state a SIGKILLed keeperless session leaves, so expiry
+    // is certain, not raced.
+    let setup = configured();
+    let id = "s_0123456789abcdef";
+    let keeper_pattern = format!("fiber-keeper {id}");
+    let keeper_watchdog = Watchdog::matching(&keeper_pattern);
+    let workspace = setup.workspace();
+    let mut command = setup.fiber(&[
+        "session",
+        "--id",
+        id,
+        "--workspace",
+        workspace.to_str().unwrap(),
+    ]);
+    command.current_dir(&workspace);
+    let (mut child, session_watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let guard = KillGroup(group);
+    let lines = stdout(&mut child);
+    event(&lines, "fiber_started", setup.deadline);
+    let client = Socket::connect(setup.deadline, &setup.session_socket(id));
+    let sub = subscribe_direct(&client);
+    // A text-only turn: the scripted model answers with no shell command, so
+    // no keeper ever spawns for this session.
+    client.send(r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"hello"}]}}"#);
+    assert_eq!(
+        recv_answer(&client, "c_prompt", "prompt accepted")["kind"],
+        "command_accepted"
+    );
+    let live = until_after(&client, &sub, "text-only turn completion", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(live.iter().any(|line| line["kind"] == "turn_completed"));
+    client.send(r#"{"id":"c_close","command":"close"}"#);
+    assert_eq!(
+        recv_answer(&client, "c_close", "close accepted")["kind"],
+        "command_accepted"
+    );
+    assert!(reap(child, setup.deadline).success());
+    assert!(fakes::group_empties(group, setup.deadline.start_wait()));
+    std::mem::forget(guard);
+    session_watchdog.stand_down(setup.deadline.cleanup_phase());
+    keeper_watchdog.stand_down(setup.deadline.cleanup_phase());
+    // The leftover refusing socket: bound path, no listener.
+    let socket = setup.session_socket(id);
+    // The session may have unlinked its socket on exit; a stale one goes too.
+    drop(fs::remove_file(&socket));
+    let listener = UnixListener::bind(&socket).unwrap();
+    drop(listener);
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        wait_for_refuse_only_socket(
+            setup.deadline.start_wait().within(Duration::from_millis(1)),
+            socket,
+            None,
+            &setup,
+            id,
+        );
+    }));
+    let message = outcome
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_else(|| panic!("expiry must panic with a diagnostic message"));
+    assert!(
+        message
+            .contains("never spawned, died before opening the log, or failed to record its start"),
+        "{message}"
+    );
+    assert!(
+        message.contains(
+            "keeper dead (no process under the keeper pattern); bind history unobservable"
+        ),
+        "{message}"
+    );
+    assert!(
+        message.contains("bind window: unknown (no kill marker)"),
+        "{message}"
+    );
+}
+
+#[test]
 fn keeper_takeover_records_started_then_bound_in_the_resumed_log() {
     // The presence branch: after a crash takeover the resumed log shows
     // `keeper_started` before `keeper_bound`. Without the fix no such kinds
@@ -2895,7 +3675,7 @@ fn keeper_bound_holds_job_in_bound_without_resume() {
 fn a_session_with_no_command_starts_no_keeper() {
     let setup = configured();
     let id = "s_0123456789abcdef";
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let workspace = setup.workspace();
     let mut command = setup.fiber(&[

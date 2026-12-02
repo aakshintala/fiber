@@ -16,21 +16,12 @@ use super::{
 };
 
 #[test]
-fn keeper_is_hidden_and_requires_a_minted_session_id() {
-    assert!(
-        matches!(parse_from(["fiber", "keeper", "--id", "s_0123456789abcdef"]),
-        Invocation::Run(Some(Commands::Keeper { id }), _) if id == "s_0123456789abcdef")
-    );
+fn keeper_is_not_a_fiber_subcommand() {
     assert!(matches!(
-        parse_from(["fiber", "keeper", "--id", "../bad"]),
+        parse_from(["fiber", "keeper", "--id", "s_0123456789abcdef"]),
         Invocation::Usage { .. }
     ));
-    assert!(
-        command()
-            .find_subcommand("keeper")
-            .expect("keeper")
-            .is_hide_set()
-    );
+    assert!(command().find_subcommand("keeper").is_none());
 }
 
 #[test]
