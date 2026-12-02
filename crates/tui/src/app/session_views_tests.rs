@@ -1573,6 +1573,25 @@ fn selected(app: &App) -> usize {
 }
 
 #[test]
+fn jobs_command_and_focus_start_on_the_first_job_row() {
+    let mut app = attached(80, 24);
+    start_job(&mut app, "j_1");
+    open_jobs(&mut app);
+
+    let frame = app.session_view_screen(0).expect("the jobs frame");
+    assert_eq!(frame.command, "/jobs");
+    assert_eq!(frame.rows[0][0].2, crate::swapped::Ink::Heading);
+    assert_eq!(frame.list.selected(), 1);
+
+    app.on_key(Key::Up, now());
+    assert_eq!(
+        selected(&app),
+        1,
+        "the only job remains focused when Up wraps"
+    );
+}
+
+#[test]
 fn delegates_list_draws_two_rows_per_delegate() {
     let mut app = attached(80, 24);
     start_delegate(&mut app, "j_1", "s_dddddddddddddddd");

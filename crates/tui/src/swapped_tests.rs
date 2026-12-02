@@ -421,6 +421,34 @@ fn the_top_row_names_the_view_with_its_command_dim() {
 }
 
 #[test]
+fn swapped_title_contains_only_the_name_and_command() {
+    assert_eq!(
+        text(&top_row("Context", "/context", 40), 0),
+        " Context  /context"
+    );
+}
+
+#[test]
+fn the_close_target_covers_the_footer_label_not_the_title() {
+    let area = Rect::new(0, 0, 40, 4);
+    let mut shown = frame(0);
+    shown.footer = "↑↓ move · Esc close".to_owned();
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Close))
+        .expect("the Esc footer label closes the view");
+    assert_eq!(close.rect.y, area.bottom() - 1);
+    assert!(
+        close.rect.x > area.x,
+        "the target covers the Esc label, not the row"
+    );
+}
+
+#[test]
 fn the_whole_top_row_is_the_close_target() {
     for width in [21, 22, 40] {
         let area = Rect::new(0, 0, width, 3);

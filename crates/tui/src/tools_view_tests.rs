@@ -622,6 +622,21 @@ fn a_declared_tool_is_not_doubled_by_its_list() {
 }
 
 #[test]
+fn built_in_only_tools_explain_why_there_are_no_switches() {
+    let fake = Fake::new(Vec::new());
+    let tools = opened(&fake, &[builtin("read"), builtin("write")], None);
+    let frame = tools.frame(80, None);
+
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some(
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+        )
+    );
+    assert_eq!(frame.footer, "↑↓ move · Esc close");
+}
+
+#[test]
 fn the_last_row_is_the_reload_cost_in_every_state() {
     let fake = fake_with(vec![group_switches(
         ToolGroup::Mcp("gh".to_owned()),
