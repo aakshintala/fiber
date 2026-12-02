@@ -648,3 +648,7 @@ crates/log/src/read.rs	fiber-5310	grant	2026-12-02T13:12:01Z	Amoghs-MacBook-Pro:
 crates/log/src/read_tests.rs	fiber-5310	grant	2026-12-02T13:12:01Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5310-drop-resolve-in	
 crates/log/src/lib.rs	fiber-5310	grant	2026-12-02T13:12:01Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5310-drop-resolve-in	
 crates/jobs/src/timing_tests.rs	fiber-5281	grant	2026-12-02T13:12:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+crates/hub/src/start.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
+crates/hub/src/resume.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
+crates/hub/src/start_tests.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
+crates/hub/src/resume_tests.rs	fiber-5168	grant	2026-12-02T13:19:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
