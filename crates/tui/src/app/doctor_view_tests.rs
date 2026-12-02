@@ -15,7 +15,6 @@ use crate::Configure;
 use crate::app::testkit::{FailingHub, SESSION, now};
 use crate::configure::{Shown, WriteScope};
 use crate::configure_fake::{Fake, row};
-use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::mouse::TargetId;
 use crate::swapped::Spot;
@@ -43,13 +42,20 @@ fn fake() -> Arc<Fake> {
 /// An app on home at 80x24 in `/w`, with `seam`.
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
@@ -304,11 +310,18 @@ fn slash_doctor_capture_failure_keeps_a_notice_and_opens_nothing() {
 /// attached and no directory is chosen.
 fn remote_home(remote: Arc<crate::remote::Remote>, report: &str) -> App {
     let mut app = App::new(PathBuf::from("/client"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_remote(remote);
     // A seam is present so the test would reach the hub-global read
