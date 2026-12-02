@@ -1365,6 +1365,15 @@ jobs:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
           shared-key: release
           save-if: false
+      - name: Install the musl target, GNU time and strace
+        # A mirror that stops answering must fail the step, not hold the job to its bound.
+        timeout-minutes: 5
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS update
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools time strace
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-aarch64-unknown-linux-musl

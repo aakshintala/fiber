@@ -248,6 +248,36 @@ fn timeout_compaction_never_reuses_the_disabled_winners_cached_row() {
     quit(run);
 }
 #[test]
+fn abandoned_session_command_notice_is_visible() {
+    let setup = Setup::new();
+    configure(&setup, None);
+    let dir = fixture_dir(&setup, "spinner", "", None);
+    std::fs::write(
+        dir.join("init.lua"),
+        "fiber.command('spin', { timeout = 50, run = function() setmetatable({}, { __gc = function() while true do end end }); collectgarbage() end })",
+    )
+    .unwrap();
+    setup.install_path(&dir, "0.0.0", None);
+
+    let mut run = Run::spawn(&setup, 160, 48, &[], &[]);
+    run.ready(); // Existing mode/first-frame signal, not a grid match.
+    let from = run.output().len();
+    run.write(b"run the tool\r");
+    run.turn_finished(from);
+    run.write(b"/spin");
+    run.wait_screen("the extension command draft", |grid| {
+        grid.rows.iter().any(|row| row.contains("/spin"))
+    });
+    run.write(b"\r");
+    run.wait_screen("abandoned session extension notice", |grid| {
+        grid.contents.contains("extension_abandoned") && grid.contents.contains("spin")
+    });
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows the
+    // person an `extension_abandoned` notice.
+    quit(run);
+}
+
+#[test]
 fn load_failure_is_already_visible_in_the_first_frame() {
     let setup = Setup::new();
     configure(&setup, None);

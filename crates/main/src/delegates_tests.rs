@@ -2115,6 +2115,7 @@ fn quota_row(provider: &str, credential: &str, entry: QuotaEntry, pending: bool)
 fn window(name: &str, used: f64, resets_at: Option<u64>) -> Window {
     Window {
         name: name.to_owned(),
+        window_ms: None,
         used: WindowUse::Percent {
             used,
             resets_at: resets_at.map(|secs| UNIX_EPOCH + Duration::from_secs(secs)),
@@ -2145,6 +2146,7 @@ fn a_windows_row_prints_percent_used_and_a_reset_window_prints_reset() {
                 window("alpha", 42.4, None),
                 Window {
                     name: "beta".to_owned(),
+                    window_ms: None,
                     used: WindowUse::Reset,
                 },
             ])),
@@ -2261,6 +2263,50 @@ fn an_unreachable_row_prints_last_value_and_age_or_nothing() {
          p/f: unreachable (last: primary 80% used, 1d ago)\n\
          p/g: unreachable"
     );
+}
+
+#[test]
+fn an_unreachable_reason_does_not_change_the_delegate_quota_view() {
+    let view = QuotaView::Loaded(vec![quota_row(
+        "p",
+        "a",
+        QuotaEntry::UnreachableWithReason {
+            last: Some((
+                Quota::Windows(vec![Window {
+                    name: "primary".into(),
+                    window_ms: Some(604_800_000),
+                    used: WindowUse::Percent {
+                        used: 80.0,
+                        resets_at: None,
+                    },
+                }]),
+                Duration::from_secs(60),
+            )),
+            reason: "quota fetch failed".into(),
+        },
+        false,
+    )]);
+    assert_eq!(
+        quota_text(&view),
+        "Quota:\np/a: unreachable (last: primary 80% used, 1m ago)"
+    );
+}
+
+#[test]
+fn a_pending_reason_bearing_label_prints_no_value_yet_and_then_unreachable() {
+    let view = |pending| {
+        QuotaView::Loaded(vec![quota_row(
+            "p",
+            "a",
+            QuotaEntry::UnreachableWithReason {
+                last: None,
+                reason: "quota fetch failed".into(),
+            },
+            pending,
+        )])
+    };
+    assert_eq!(quota_text(&view(true)), "Quota:\np/a: no value yet");
+    assert_eq!(quota_text(&view(false)), "Quota:\np/a: unreachable");
 }
 
 #[test]
