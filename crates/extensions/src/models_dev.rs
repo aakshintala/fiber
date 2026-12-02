@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -283,7 +283,7 @@ fn refresh_to_cache(home: &Path, fetcher: &Fetch) {
         fetcher(URL, file).map_err(std::io::Error::other)?;
         file.flush()?;
         file.seek(SeekFrom::Start(0))?;
-        if valid_catalog(file) {
+        if valid_catalog(BufReader::new(&mut *file)) {
             Ok(())
         } else {
             Err(std::io::Error::new(
@@ -380,8 +380,16 @@ fn load_catalog(home: &Path, enabled: bool, models: &[ModelData], meta: &Catalog
     config::open_models_dev(home)
         .ok()
         .flatten()
-        .and_then(|file| retained_rows(file, models, meta).ok())
+        .and_then(|file| load_catalog_reader(file, models, meta).ok())
         .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
+fn load_catalog_reader(
+    reader: impl Read,
+    models: &[ModelData],
+    meta: &CatalogMeta,
+) -> Result<Value, serde_json::Error> {
+    retained_rows(BufReader::new(reader), models, meta)
 }
 
 fn cautious(models: Vec<ModelData>) -> Vec<ModelData> {

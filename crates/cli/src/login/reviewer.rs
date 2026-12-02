@@ -109,20 +109,11 @@ fn run_command(
     }
 }
 
-/// The discovery diagnostic with its secret-bearing text replaced: the
-/// typed code stays, so a caller can still tell a failed callback from a
-/// rejected model, but no callback text, path or value reaches a notice,
-/// an error or a log. Only the requested provider and its admitted
-/// extension are named.
-fn redacted(code: contract::ErrorCode, provider: &str, owner: &str) -> String {
-    if code == contract::ErrorCode::ModelInvalid {
-        format!(
-            "`{provider}` left out a model from `{owner}` that failed validation; \
-             keeping the listed ones."
-        )
-    } else {
-        format!("`{provider}`'s model list from `{owner}` is unavailable; keeping the stored list.")
-    }
+/// A provider error with its secret-bearing text replaced: no callback
+/// text, path or value reaches a notice, an error or a log. Only the
+/// requested provider and its admitted extension are named.
+fn redacted(provider: &str, owner: &str) -> String {
+    format!("`{provider}`'s model list from `{owner}` is unavailable; keeping the stored list.")
 }
 
 /// Reads the reviewer choice for the installed provider `name`: its models
@@ -174,11 +165,11 @@ pub fn reviewer_models(
         Arc::clone(&clock),
     ) {
         Ok(lua) => lua,
-        Err(e) => {
+        Err(_) => {
             return Ok(ReviewerModels {
                 models: fallback,
                 selected,
-                notices: vec![redacted(e.code(), name, &owner)],
+                notices: vec![redacted(name, &owner)],
             });
         }
     };
@@ -186,17 +177,51 @@ pub fn reviewer_models(
     // stay as loaded, and the VM drops with this return.
     let mut temp = providers.clone();
     let run = |command: &mut Command, timeout: Duration| run_command(command, timeout, &clock);
-    let mut notices: Vec<String> = temp
-        .add_lua(&owner, &lua, &config, &run, &|name| {
-            std::env::var(name).ok()
-        })
+    let discovery_notices = temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
+        std::env::var(name).ok()
+    });
+    let rejected_ids: Vec<String> = discovery_notices
+        .iter()
+        .filter_map(|discovery| discovery.rejected_model_id.as_deref())
+        .map(str::to_owned)
+        .fold(Vec::new(), |mut ids, id| {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+            ids
+        });
+    let had_invalid_models = discovery_notices
+        .iter()
+        .any(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid);
+    let mut notices: Vec<String> = discovery_notices
         .into_iter()
-        .map(|notice| redacted(notice.code, name, &owner))
+        .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
+        .map(|_| redacted(name, &owner))
         .collect();
     let models: Vec<String> = temp
         .get(name)
         .map(|data| data.models.iter().map(|model| model.id.clone()).collect())
         .unwrap_or(fallback);
+    if had_invalid_models {
+        let names = rejected_ids
+            .iter()
+            .map(|id| format!("`{id}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let suffix = if names.is_empty() {
+            String::new()
+        } else {
+            format!(": {names}")
+        };
+        let status = if models.is_empty() {
+            "none are left."
+        } else {
+            "keeping the listed ones."
+        };
+        notices.push(format!(
+            "`{name}` left out models that failed validation{suffix}; {status}"
+        ));
+    }
     if models.is_empty() {
         notices.push(format!(
             "`{name}` lists no models; the credential stays, with no reviewer set."

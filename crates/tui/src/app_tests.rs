@@ -1960,7 +1960,7 @@ fn shell_row_running_chrome_settles_into_the_noted_row() {
     let (edge, draft) = shell_box_rows(&shell_screen(&app));
     assert!(edge.ends_with("shell"), "running label, got {edge:?}");
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt while running, got {draft:?}"
     );
     // The answer settles the run before its event draws the row.
@@ -2792,6 +2792,7 @@ fn first_run_import_offer_waits_until_login_and_model_picker_close() {
     // `docs/tui.md`, "First run": the import offer shows on home once, and
     // only after the login overlay and the model picker have closed.
     let mut app = home_app();
+    app.set_configure(Arc::new(Fake::new(Vec::new())));
     app.set_import_offer(true);
     app.open_first_run_login();
     assert!(shell_screen(&app).contains("Log in"));

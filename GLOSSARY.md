@@ -369,7 +369,7 @@ A named place the terminal draws, such as a ledger row, a panel card, the input
 box or the root layout. Each has a built-in renderer, and a TUI extension may
 replace it or add slots of its own. See `docs/tui.md`, "Extension seams".
 Distinct from a seam, which is how a participant is reached in a session.
-_Avoid_: component, widget
+_Avoid_: component
 
 ### Extension state
 

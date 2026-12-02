@@ -1,6 +1,6 @@
 //! Tests for the panel's card order and widget cards.
 
-use super::{cards, rows};
+use super::{cards, hide_entry, hide_target, hides_pair, is_hide_entry, rows};
 use crate::app::App;
 use crate::home::Launch;
 use crate::link::Line;
@@ -1474,6 +1474,38 @@ fn a_name_listed_twice_places_one_card() {
     );
 }
 
+#[test]
+fn hide_target_strips_the_dash_from_hide_entries() {
+    assert_eq!(hide_target("-plan/tasks"), Some("plan/tasks"));
+    assert_eq!(hide_target("plan/tasks"), None);
+    assert_eq!(hide_target("-"), Some(""));
+}
+
+#[test]
+fn hide_entries_round_trip_through_their_target() {
+    assert_eq!(hide_entry("plan/tasks"), "-plan/tasks");
+    assert!(is_hide_entry("-plan/tasks"));
+    assert!(!is_hide_entry("plan/tasks"));
+    assert_eq!(hide_target(&hide_entry("plan/tasks")), Some("plan/tasks"));
+    let widgets = [("plan", "tasks")];
+    assert!(hides_pair("-plan/tasks", &widgets));
+    assert!(!hides_pair("plan/tasks", &widgets));
+    assert!(!hides_pair("-other/list", &widgets));
+}
+
+#[test]
+fn a_hide_entry_keeps_its_widget_off_the_panel() {
+    let widgets = [("plan", "tasks"), ("other", "list")];
+    assert_eq!(
+        cards(&list(&["-plan/tasks"]), &widgets),
+        vec![super::Card::Widget(1)]
+    );
+    assert_eq!(
+        cards(&list(&["session", "-other/list"]), &widgets),
+        vec![super::Card::Session, super::Card::Widget(0)]
+    );
+}
+
 /// Renders `app` on a `width` by `height` screen as text: the whole
 /// in-memory screen, trailing spaces trimmed.
 fn screen(app: &App, width: u16, height: u16) -> String {
@@ -1645,6 +1677,25 @@ fn the_top_five_by_lines_changed_ties_by_path() {
     assert_eq!(
         *last,
         "\u{2026} 1 more".to_owned() + &" ".repeat(21) + "+33 \u{2212}13"
+    );
+}
+
+/// At a 30-column card width, a changed-file path is cut at a slash and
+/// the counts stay right-aligned (`docs/tui.md`, "The panel",
+/// Changed files).
+#[test]
+fn changed_files_card_cuts_paths_at_slashes_at_30_columns() {
+    let mut app = attached_cards(160, 40, &["changed_files"]);
+    fold_changes(&mut app, &[("crates/tui/src/view/panel.rs", 1, 0)]);
+
+    let file = texts(&app, 30)
+        .into_iter()
+        .find(|row| row.starts_with("…/src/"))
+        .unwrap_or_else(|| panic!("a slash-cut file row in {:?}", texts(&app, 30)));
+    assert!(file.starts_with("…/src/view/panel.rs"), "{file:?}");
+    assert!(
+        file.ends_with("+1 \u{2212}0"),
+        "counts stay at the right: {file:?}"
     );
 }
 

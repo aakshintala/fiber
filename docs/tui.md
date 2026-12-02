@@ -69,9 +69,9 @@ its own. From the top:
    the new worktree switch, the model and thinking chips and "Enter starts a
    session".
 
-At widths of at least 80 columns, the F1 key-map part stays visible when that action is bound. The Ctrl+C quit part always stays visible. If F1 is unbound, only the quit part is mandatory. The other parts appear in this droppable order: open, move, project, back, delete, archive. If they do not all fit, Fiber drops them from the end of that order, removing whole parts only. At widths of at least 80 columns, it never cuts a part mid-word or adds an ellipsis.
+Fiber keeps the bound F1 key-map hint and the Ctrl+C quit hint visible whenever both fit in 21 cells. If F1 is unbound, only the quit hint is required. Optional parts appear in this order: open, move, back, project, delete, archive. Fiber drops whole optional parts from the right to preserve required hints. When they do not fit, it cuts the last visible part at a word boundary and appends `…`; the footer never wraps. With F1 bound, the fixed footer bands are `F1 keys · Ctrl+C…` at 17 to 20 cells, `F1 keys…` at 8 to 16, `F1…` at 3 to 7, and `…` at 1 to 2. At 0 cells it draws no footer.
 
-A key hint sits at the foot: "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit". Each key shows bold and the rest dim; Enter, Delete, Backspace and Esc name their action's first bound key, leaving an unbound action's part out, while Ctrl+C cannot be rebound so its hint stays fixed. "→ or Esc back to the session" joins it after "↑↓ move", only when home was entered from a session whose row is still live. The key goes back to that session when the box is empty, nothing is open and no notice is up; Esc also goes back with a chip focused, while → then moves between the chips. A session that exited or closed hides the hint and leaves both keys untaken; with the link down or a `start` in flight the keys are taken as a no-op and the hint stays. Until the first prompt, the input box's
+The footer names only actions supported by the focused row: Delete stop for a live row; Delete delete and Backspace archive for an exited or crashed row; and Delete delete for an archived row. An unreadable row or no focused row shows neither action. "→ or Esc back" joins it after "↑↓ move", only when home was entered from a session whose row is still live. The key goes back to that session when the box is empty, nothing is open and no notice is up; Esc also goes back with a chip focused, while → then moves between the chips. A session that exited or closed hides the hint and leaves both keys untaken; with the link down or a `start` in flight the keys are taken as a no-op and the hint stays. Until the first prompt, the input box's
 placeholder says "/? for shortcuts". Typing a prompt and pressing Enter asks
 the hub to start a session in the chosen workspace, and the screen switches to
 it. No session exists before Enter, so opening the terminal, glancing at home
@@ -265,19 +265,22 @@ the others in the order their first session started. Each project is a
 section, and the sections scroll when they outgrow the screen. When the
 list is one row tall, it shows the focused row's first line.
 
-- **The section's header** is the project's name, bold in the accent colour,
-  and a "+" that starts a session in that project, as on the rail; then, dim,
-  "N live · $spend", the count and summed spend of its live sessions; then
-  "N waiting on you" in `attention` when any wait.
+- **The section's header** is the project's name, bold in the accent color,
+  and a "+" that starts a session in that project, as on the rail; then,
+  dim, "N live · $spend", the count and summed spend of its live sessions;
+  then "N waiting on you" in `attention` when any wait. When project names
+  share a basename, Fiber adds parent directory names, nearest first, until
+  they differ. Identical full paths show dim on each header.
 - **Each live session is two rows,** in the order the sessions started, as
   the rail's cards are. The first row: "⌥N", the card's number, dim; the state
   glyph ("State glyphs"); and the name, or the first prompt when it has none;
   then, at the right end, the state's word in its colour and how long the
-  session has been in that state, dim, in the rail's units. The second row,
-  indented and dim: the id, the turns, a ⎇ and the branch, the spend and the
-  context percentage, joined by " · "; then, in `attention`, what it waits
-  on, in full: "approval: shell cargo publish --dry-run", "question: 2 of 3
-  answered".
+  session has been in that state, dim, in the rail's units. The second row
+  leaves at least two columns between the title and the id; the id is never
+  cut. That row is indented and dim: the id, turns, a ⎇ and the branch, the
+  spend and context percentage, joined by " · "; then, in `attention`, what
+  it waits on, in full: "approval: shell cargo publish --dry-run", "question: 2 of 3
+  answered". Titles follow the rail's shared cutting rule.
 - **A session closing after `/clear`** stays a live row, its word "CLOSING",
   dim, until it exits ("Slash commands"). The row gets that state from
   `session_status.closing`.
@@ -312,9 +315,7 @@ one-row bar replaces the input box: "<path> no longer exists. Read only.",
 dim, with the path in `attention`. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
-focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a
-selected exited or archived row deletes that session through the hub, after asking, and
-the question names any session `--cascade` would add (`docs/invocation.md`,
+focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row deletes that session through the hub, after asking, and the question names any session `--cascade` would add (`docs/invocation.md`,
 "Deleting and pruning"). `/delete` deletes the session on screen instead:
 it asks the hub for the exact sessions the delete would remove, asks the
 person with those sessions named, stops every running one first, then
@@ -385,10 +386,16 @@ gives focus back to the input box. Delete on a focused live card asks "Stop <nam
 the rail is hidden, by the person or for width ("Shedding"), one ← from an
 empty input box opens home.
 
-A project header holds the project's name, bold in the accent colour, a "+"
-that starts a session in that project, and, right-aligned and dim, the summed
-spend of its live sessions and "N ✓", the count of its exited sessions, which
-widens to home with focus on that project's first exited row.
+The rail is capped at 48 columns. A project header holds the project's name,
+a "+" that starts a session in that project, and, right-aligned and dim, the
+summed spend of its live sessions and "N ✓", the count of its exited
+sessions, which widens to home with focus on that project's first exited
+row. Unique basenames stay unchanged. Colliding basenames gain parent
+directory names, nearest first; identical full paths show dim on each header.
+Rail labels and status text use one cutting rule: paths are cut from the left
+at a `/`, keeping the last component whole when it fits; an oversized last
+component is cut at its end with `…`. All other text is cut at a word
+boundary with `…`, except that an oversized first word may be cut mid-word.
 
 Each card is four rows on its state's tint (the theme's `card_*` roles), inside ▄ and ▀ edges, with a ▌ stripe
 on the left in the state's colour:
@@ -545,9 +552,10 @@ cut with "…". The cards draw:
   request and "expired" in `attention` once the lifetime has passed. It
   counts in minutes, and in seconds under the last minute.
 - **Changed files.** The title's figure is the count of files, dim. Each row
-  is a path, cut from the left to keep its file name ("…/tests/x.rs"), with
-  "+N" in `added` and "−N" in `removed` right-aligned. The last row is
-  "… N more" dim, when there are more, and the totals.
+  is a path, cut from the left at `/` under the rail's cutting rule, with the
+  last component kept whole when it fits; "+N" in `added` and "−N" in
+  `removed` stay right-aligned. The last row is "… N more" dim, when there
+  are more, and the totals.
 - **Delegates.** The title's figure is "N running", in `attention` while one
   runs and dim otherwise. Running delegates come first. A dim `N finished ▸`
   row folds every finished delegate by default; click or Enter opens it with
@@ -1219,8 +1227,43 @@ install still running.
       to the nearest listed value in that direction.
     - `tui.panel.cards` ends in " ›" and opens a checklist of the panel's
       cards and the installed extensions' widgets, in the panel's order,
-      the ticked ones first. Space ticks or unticks; ⌥↑ and ⌥↓ move a card
-      one place. Each change saves the list.
+      the ticked ones first. Each row is marked `[x]` when ticked and
+      `[ ]` when not, bold on the focused row and dim when unticked.
+      First come the ticked entries in the saved list's order, then the
+      built-in cards the list does not name in the default order
+      (`session`, `changed_files`, `delegates`, `jobs`, `quota`), then
+      every installed extension's widget in the order widgets arrived. A
+      widget the list does not name shows ticked; unticking it hides it
+      by writing a `-<extension>/<widget>` entry, and ticking a hidden
+      widget removes its `-` entry. A name that is neither a built-in
+      card nor an installed widget is kept, ticked in its place, dim with
+      "(not installed)" after it, so it can be unticked to remove it; a
+      name listed twice shows once, at its first place, and the next save
+      writes it once; an empty list saves `[]`, and the panel shows no
+      built-in cards. One entry names every pair its
+      `"<extension>/<widget>"` form equals, so when a `/` sits inside
+      an id one entry can name two pairs. Each row's label is the entry
+      as the list writes it. Enter and Space both tick or untick the
+      focused row; ⌥↑ and ⌥↓ move a ticked row one place within the
+      ticked rows, and do nothing on an unticked row. On a widget the
+      list does not name, the move writes its name into the list at the
+      target row's own slot: past a listed ticked row, before it going
+      up and after it going down; past another unnamed widget, both
+      names enter the list swapped, so the two change order by one
+      ticked place; past an unticked row going up, before the nearest
+      ticked row above it; past the end of the ticked run, nothing moves
+      and nothing saves.
+      A newly ticked
+      entry joins the end of the ticked rows. Each change saves the list
+      at once, to the layer the value comes from. Tab and Delete do
+      nothing inside the checklist. A key set by `-c` for this run is
+      read-only, so the checklist does not open on it; a `tui.*` key
+      offers only the client's global layer, so the checklist saves
+      there. Esc goes back to `/settings` with the key's row focused.
+      The page has no search. The top row is the key's label with
+      "Esc back" at its right; the footer
+      is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
+      starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
       `sandbox.deny_read`, `repository_extensions`, `hub.allowed_origins`)
       ends in " ›" and opens a sub-page of its own, one list per screen,
@@ -1366,7 +1409,8 @@ The status line is two rows at the bottom of the input box, under its
 status row ("The input box"). It shows whenever the panel does not: in the
 narrow layout, and on a wide screen with the panel hidden by ⌥P, `/panel` or
 the rail. Each card contributes its segments to the status line in the configured order,
-and each row is cut at the terminal's right edge. The
+and each row follows the rail's cutting rule, ending at the terminal's
+right edge. The
 second row opens with "N delegates running" and "N jobs running", so they are
 never cut; each opens a list of delegate or job cards in the conversation
 area. Clicking any other segment opens its card's view, the Quota segment the quota view.
@@ -1830,6 +1874,7 @@ and an expiry wakes the loop even with no input.
 | `no_jobs_running` | event | Fades 10 s after it shows. |
 | `no_model` | event | Fades 10 s after it shows. |
 | `repository_code_skipped` | event | Fades 10 s after it shows. |
+| `reviewer_prompt_dropped` | event | Fades 10 s after it shows. |
 | `reviewer_selection_failed` | event | Fades 10 s after it shows. |
 | `reviewer_setup` | event | Fades 10 s after it shows. |
 | `session_held` | event | Fades 10 s after it shows. |
@@ -2326,10 +2371,7 @@ of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each
 joined by a dim "  │  ", as in the status line ("The narrow layout"), and
 the two sides keep at least two columns between them. The row says nothing
 about compaction: the compaction point is in the Session status card and the
-context breakdown. When the row is too wide, the working directory is cut
-from the left to keep its last part ("…/fiber"), then the left side is cut
-at its right end; the right side is cut only when the slab is narrower than
-it, at the slab's right edge. Clicking the model or the thinking level
+context breakdown. When the row is too wide, Fiber cuts the working directory from the left at a `/`, keeping its last component whole when it fits. If that component is too wide, Fiber cuts its end with `…`. Other text is cut at its end at a word boundary with `…`; only a first word wider than the available room is cut mid-word. The same rule applies to rail labels and status text. The right side is cut at its right edge only when the slab is narrower than its contents. Clicking the model or the thinking level
 opens the model picker, as Ctrl+L does; clicking the ctx segment opens the
 context breakdown; clicking the working directory or the permission mode
 opens the Session status card's view. An extension redraws the row
@@ -2453,7 +2495,10 @@ The key map docks at the bottom, full width, in the overlay frame ("Look",
 binding by area, with its other paths." and the counts ("40 actions, 28 with
 other paths"). After a blank row comes a row of tabs, "All" and then each
 area, two columns apart: the chosen tab bold, drawn dark on white, the rest
-dim; ← and → move between them. Under the tabs, the search line reads "Type
+dim; ← and → move between them. When the tabs are wider than the overlay, the
+row wraps onto further rows, breaking only between tabs, so no tab is cut
+across its width. On a screen too short for every tab row, the overlay keeps
+its rows from the top, so the first tab row stays. Under the tabs, the search line reads "Type
 to search shortcuts" dim, then "› " dim and the typed query bold with the
 cursor ("The input box"). Typing narrows the rows to bindings whose action, key or other paths
 contain the query, ignoring case, across every area when the tab is All.

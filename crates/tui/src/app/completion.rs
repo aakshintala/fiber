@@ -291,8 +291,10 @@ impl App {
             .iter()
             .map(|name| (*name).to_owned())
             .collect();
-        if let Some(workspace) = self.workspace() {
-            names.extend(self.configure_seam().themes(&workspace));
+        if let Some(workspace) = self.workspace()
+            && let Some(seam) = self.configure_seam()
+        {
+            names.extend(seam.themes(&workspace));
         }
         let query = self.theme_query().to_lowercase();
         names

@@ -78,11 +78,21 @@ pub struct Target {
     pub triple: String,
 }
 
+/// The installed binary destinations beside which release binaries stage.
+#[derive(Clone, Copy)]
+pub struct BinaryDestinations<'a> {
+    /// The installed `fiber` path; absent when the update keeps it in place.
+    pub fiber: Option<&'a Path>,
+    /// The installed `fiber-keeper` path, including on an already-newest run.
+    pub keeper: Option<&'a Path>,
+}
+
 /// The staged update: every installed extension resolved, the release's
-/// archives unpacked and checked, the docs fresh beside `docs/`, the
-/// staged binary in the scratch directory. Commit puts the extensions in
-/// place and swaps the docs, then the caller renames the staged binary
-/// last. Dropping it installs nothing and removes what was staged.
+/// archives unpacked and checked, the docs fresh beside `docs/`, and any
+/// staged binaries beside their installed counterparts. Commit puts the
+/// extensions in place and swaps the docs, then the caller renames the
+/// staged keeper and `fiber` last. Dropping it installs nothing and removes
+/// what was staged.
 pub struct StagedUpdate<'c> {
     plan: Plan<'c>,
     _scratch: Scratch,
@@ -93,7 +103,27 @@ pub struct StagedUpdate<'c> {
     adopted: Vec<(String, String)>,
     docs_fresh: Option<PathBuf>,
     binary: PathBuf,
-    binary_dir: Option<PathBuf>,
+    keeper: Option<PathBuf>,
+    stage_fiber: bool,
+    fiber_dir: Option<PathBuf>,
+    keeper_dir: Option<PathBuf>,
+    staged_binaries: Vec<PathBuf>,
+}
+
+fn stage_binary(source: &Path, directory: &Path) -> Result<PathBuf, Error> {
+    let staged = directory.join(format!("{}.new", unique_name(".fiber-update")));
+    // Scratch can sit on another filesystem, so a rename falls back to a copy.
+    if let Err(rename) = fs::rename(source, &staged) {
+        if rename.kind() == std::io::ErrorKind::CrossesDevices {
+            if let Err(copy) = fs::copy(source, &staged) {
+                fs::remove_file(&staged).unwrap_or(());
+                return Err(io(&staged)(copy));
+            }
+        } else {
+            return Err(io(&staged)(rename));
+        }
+    }
+    Ok(staged)
 }
 
 impl<'c> StagedUpdate<'c> {
@@ -102,13 +132,33 @@ impl<'c> StagedUpdate<'c> {
         &self.plan
     }
 
-    /// Puts every staged extension in place with no download inside, swaps
-    /// the staged docs in, and returns the staged `fiber` binary's path:
-    /// the caller renames it into place last. The staged binary sits
-    /// beside the installed one when its path was given, so that rename
-    /// is same-filesystem and atomic; otherwise it sits in the home as
-    /// before. The lock is released before the docs swap.
-    pub fn commit(mut self) -> Result<PathBuf, Error> {
+    /// Stages the optional binaries before changing installed state, puts
+    /// every staged extension in place with no download inside, swaps the
+    /// staged docs in, and returns the optional staged `fiber` and
+    /// `fiber-keeper` paths for the caller to rename last. The binaries sit
+    /// beside their installed counterparts when paths were given, so those
+    /// renames are same-filesystem and atomic.
+    pub fn commit(mut self) -> Result<(Option<PathBuf>, Option<PathBuf>), Error> {
+        let staged_keeper = self
+            .keeper
+            .as_ref()
+            .map(|keeper| stage_binary(keeper, self.keeper_dir.as_deref().unwrap_or(&self.home)))
+            .transpose()?;
+        if let Some(staged) = &staged_keeper {
+            self.staged_binaries.push(staged.clone());
+        }
+        let staged_binary = self
+            .stage_fiber
+            .then(|| {
+                stage_binary(
+                    &self.binary,
+                    self.fiber_dir.as_deref().unwrap_or(&self.home),
+                )
+            })
+            .transpose()?;
+        if let Some(staged) = &staged_binary {
+            self.staged_binaries.push(staged.clone());
+        }
         self.plan.commit_prepared()?;
         // A newly named member commits under its short, so the slugged
         // directory an older install used is stale. A stale directory
@@ -119,21 +169,8 @@ impl<'c> StagedUpdate<'c> {
         if let Some(fresh) = &self.docs_fresh {
             swap_docs_in(&self.home, fresh)?;
         }
-        let staged = self
-            .binary_dir
-            .as_deref()
-            .unwrap_or(&self.home)
-            .join(format!("{}.new", unique_name(".fiber-update")));
-        // The scratch directory can sit on another filesystem than the
-        // staged path, so a rename across devices falls back to a copy.
-        if let Err(rename) = fs::rename(&self.binary, &staged) {
-            if rename.kind() == std::io::ErrorKind::CrossesDevices {
-                fs::copy(&self.binary, &staged).map_err(io(&staged))?;
-            } else {
-                return Err(io(&staged)(rename));
-            }
-        }
-        Ok(staged)
+        self.staged_binaries.clear();
+        Ok((staged_binary, staged_keeper))
     }
 }
 
@@ -143,6 +180,9 @@ impl Drop for StagedUpdate<'_> {
         // scratch guard removes the archives and unpack directories.
         if let Some(fresh) = &self.docs_fresh {
             remove(fresh).unwrap_or(());
+        }
+        for staged in &self.staged_binaries {
+            fs::remove_file(staged).unwrap_or(());
         }
     }
 }
@@ -170,7 +210,10 @@ pub fn stage_update<'c>(
         origin,
         clock,
         stage_docs,
-        installed_binary,
+        BinaryDestinations {
+            fiber: installed_binary,
+            keeper: None,
+        },
         &Observe {
             debug: None,
             clock: &support::clock::System,
@@ -185,7 +228,7 @@ pub fn stage_update_observed<'c>(
     origin: &Origin,
     clock: &'c dyn Clock,
     stage_docs: bool,
-    installed_binary: Option<&Path>,
+    binaries: BinaryDestinations<'_>,
     observe: &Observe<'_>,
 ) -> Result<StagedUpdate<'c>, Error> {
     // Both entries map the same way: a Linux build stages its
@@ -208,10 +251,33 @@ pub fn stage_update_observed<'c>(
     let binary = binary_dir.join("fiber");
     if !binary.is_file() {
         return Err(Error::BadArchive {
-            archive: binary_file,
+            archive: binary_file.clone(),
             why: "holds no `fiber` binary".into(),
         });
     }
+    let keeper = fs::read_dir(&binary_dir)
+        .map_err(io(&binary_dir))?
+        .map(|entry| entry.map_err(io(&binary_dir)))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .find(|entry| entry.file_name() == "fiber-keeper");
+    let keeper = match keeper {
+        None => None,
+        Some(entry)
+            if entry
+                .file_type()
+                .map_err(|error| io(&entry.path())(error))?
+                .is_file() =>
+        {
+            Some(entry.path())
+        }
+        Some(_) => {
+            return Err(Error::BadArchive {
+                archive: binary_file.clone(),
+                why: "`fiber-keeper` is not a plain file".into(),
+            });
+        }
+    };
     let extensions_archive = fetch_verified_observed(&archives, EXTENSIONS, observe)?;
     let extensions_dir = scratch.path().join("extensions");
     fs::create_dir(&extensions_dir).map_err(io(&extensions_dir))?;
@@ -259,9 +325,14 @@ pub fn stage_update_observed<'c>(
         adopted,
         docs_fresh,
         binary,
-        binary_dir: installed_binary
+        keeper,
+        stage_fiber: binaries.fiber.is_some() || binaries.keeper.is_none(),
+        fiber_dir: binaries.fiber.and_then(Path::parent).map(Path::to_path_buf),
+        keeper_dir: binaries
+            .keeper
             .and_then(Path::parent)
             .map(Path::to_path_buf),
+        staged_binaries: Vec::new(),
     })
 }
 

@@ -216,6 +216,15 @@ jobs:
         env:
           FIBER_RELEASE_BUILD: "1"
         run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber
+      - name: Verify Linux arm64 release binary is static PIE and starts
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          binary="target/${{ matrix.target }}/release/fiber"
+          description=$(file "$binary")
+          printf '%s\n' "$description"
+          printf '%s\n' "$description" | grep -Fq 'pie executable'
+          printf '%s\n' "$description" | grep -Fq 'static-pie linked'
+          "$binary" --version
       - name: Generate THIRD-PARTY-NOTICES
         run: |
           # The notices template lives at the repository root (about.hbs):
@@ -340,6 +349,15 @@ jobs:
         env:
           FIBER_RELEASE_BUILD: "1"
         run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber
+      - name: Verify Linux arm64 release binary is static PIE and starts
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          binary="target/${{ matrix.target }}/release/fiber"
+          description=$(file "$binary")
+          printf '%s\n' "$description"
+          printf '%s\n' "$description" | grep -Fq 'pie executable'
+          printf '%s\n' "$description" | grep -Fq 'static-pie linked'
+          "$binary" --version
       - name: Generate THIRD-PARTY-NOTICES
         run: |
           # The notices template lives at the repository root (about.hbs):
@@ -815,8 +833,9 @@ jobs:
     if: needs.nightly-preflight.outputs.nightly-needed == 'publish'
     runs-on: ubuntu-24.04
     # A new job gets a generous bound: the previous-nightly install, the
-    # update, the session and the probe (docs/ci.md, "Job time limits").
-    timeout-minutes: 30
+    # update, the session and the probe, plus the 65-minute rate-limit wait
+    # and 30-second buffer (docs/ci.md, "Job time limits").
+    timeout-minutes: 96
     permissions:
       contents: read
       issues: write
@@ -918,15 +937,43 @@ jobs:
         run: |
           set -o pipefail
           logs="$RUNNER_TEMP/nightly-logs"
+          export FIBER_HOME="$RUNNER_TEMP/nightly-home"
           if ! (
-            export FIBER_HOME="$RUNNER_TEMP/nightly-home"
-            # No terminal, so the update goes ahead without approval. On the
-            # cause this step exits non-zero with NoVersion.
-            "$RUNNER_TEMP/nightly-prev/fiber" update --channel nightly < /dev/null
+            bin="$RUNNER_TEMP/nightly-prev/fiber"
+            "$bin" update --channel nightly < /dev/null
           ) 2>&1 | tee "$logs/update.log"; then
             rc=${PIPESTATUS[0]}
-            echo "update" > "$logs/failed"
-            exit "$rc"
+            # Retry only an unauthenticated release-list rate limit. The
+            # rate-limit endpoint is deliberately read without a token.
+            if grep -qF 'https://api.github.com/repos/aakshintala/fiber/releases' "$logs/update.log" \
+              && grep -qE 'http status: (403|429)' "$logs/update.log"; then
+              rate=$(curl -fsS https://api.github.com/rate_limit) || rate=
+              remaining=$(printf '%s' "$rate" | jq -r '.resources.core.remaining // empty' 2>/dev/null || true)
+              reset=$(printf '%s' "$rate" | jq -r '.resources.core.reset // empty' 2>/dev/null || true)
+              now=$(date +%s)
+              if [[ "$remaining" =~ ^[0-9]+$ && "$reset" =~ ^[0-9]+$ ]] \
+                && [ "$remaining" -eq 0 ]; then
+                until_reset=$((reset - now))
+                if [ "$until_reset" -ge 0 ] && [ "$until_reset" -le 3900 ]; then
+                  wait_seconds=$((until_reset + 30))
+                  printf 'wait_seconds=%s reset_epoch=%s\n' "$wait_seconds" "$reset"
+                  sleep "$wait_seconds"
+                  if ! (
+                    bin="$RUNNER_TEMP/nightly-prev/fiber"
+                    "$bin" update --channel nightly < /dev/null
+                  ) 2>&1 | tee -a "$logs/update.log"; then
+                    rc=${PIPESTATUS[0]}
+                    echo "update" > "$logs/failed"
+                    exit "$rc"
+                  fi
+                  rc=0
+                fi
+              fi
+            fi
+            if [ "$rc" -ne 0 ]; then
+              echo "update" > "$logs/failed"
+              exit "$rc"
+            fi
           fi
           if ! (
             # The target is the installation state the update produced, never

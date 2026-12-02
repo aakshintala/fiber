@@ -1,9 +1,7 @@
 ---
 source: crates/tui/src/view_tests.rs
-assertion_line: 2126
 expression: "sized(&mut app, 80, 24)"
 ---
-
 
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
@@ -12,18 +10,19 @@ expression: "sized(&mut app, 80, 24)"
    Every binding by area, with its other paths.
    41 actions, 29 with other paths
 
-   All  Sessions  The input box  The conversation  Steering  Requests, models
-   Type to search shortcuts› █
+   All  Sessions  The input box  The conversation  Steering
+   Requests, models and help
+   Type to search shortcuts›
 ⋮  › Sessions                   Send a prompt, or a       Enter
 ⋮                               steering message during
 ⋮                               a turn
    ↓ Sessions                   Insert a line break       Shift+Enter · Ctrl+J
 
-   ↑↓ move · ←→ tabs · Esc closes
+   ↑↓ move · ←→ tabs · Esc close
 
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
- ▌ › █
+ ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────
  ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

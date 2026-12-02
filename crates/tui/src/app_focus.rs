@@ -427,6 +427,7 @@ impl App {
             | TargetId::Panel(_)
             | TargetId::Rail(_)
             | TargetId::Form(_)
+            | TargetId::KeymapTab(_)
             | TargetId::Item(_)
             | TargetId::View(_) => None,
         }

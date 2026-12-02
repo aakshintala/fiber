@@ -182,8 +182,6 @@ pub struct LifelineQuery {
     pending: Arc<Mutex<Option<PendingReply>>>,
 
     clock: Arc<dyn Clock>,
-    #[cfg(test)]
-    scripted_reply: Arc<Mutex<Option<[u8; LIFELINE_REPLY_LEN]>>>,
 }
 
 struct PendingReply {
@@ -191,20 +189,18 @@ struct PendingReply {
     wake: Arc<support::clock::Parker>,
 }
 
-impl LifelineQuery {
-    #[cfg(test)]
-    pub(crate) fn scripted_for_test(
-        reply: [u8; LIFELINE_REPLY_LEN],
-        clock: Arc<dyn Clock>,
-    ) -> Self {
-        Self {
-            writer: Arc::new(Mutex::new(Some(Box::new(io::sink())))),
-            pending: Arc::new(Mutex::new(None)),
-            clock,
-            scripted_reply: Arc::new(Mutex::new(Some(reply))),
-        }
-    }
+#[cfg(test)]
+type QueryEmptyReceivePause = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
+// A race test pauses here to force a reply between the empty receive and park.
+#[cfg(test)]
+thread_local! {
+    static QUERY_EMPTY_RECEIVE_PAUSE: std::cell::RefCell<Option<QueryEmptyReceivePause>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
+impl LifelineQuery {
     /// Queries the keeper and returns its pid only for a complete valid reply.
     pub fn query(&self) -> Option<u32> {
         self.query_with_parent(current_parent_pid)
@@ -246,23 +242,23 @@ impl LifelineQuery {
             *lock(&self.pending) = None;
             return None;
         }
-        #[cfg(test)]
-        if let Some(reply) = lock(&self.scripted_reply).take()
-            && let Some(pending) = lock(&self.pending).take()
-        {
-            let _sent = pending.send.send(reply);
-            pending.wake.bump();
-        }
         let reply = loop {
+            let seen = wake.generation();
             match receive.try_recv() {
                 Ok(reply) => break Some(reply),
                 Err(mpsc::TryRecvError::Disconnected) => break None,
                 Err(mpsc::TryRecvError::Empty) => {}
             }
+            #[cfg(test)]
+            QUERY_EMPTY_RECEIVE_PAUSE.with(|pause| {
+                if let Some((entered, release)) = pause.borrow_mut().take() {
+                    let _sent = entered.send(());
+                    let _released = release.recv();
+                }
+            });
             if self.clock.now() >= until {
                 break None;
             }
-            let seen = wake.generation();
             wake.park(self.clock.as_ref(), Some(until), seen);
         };
         *lock(&self.pending) = None;
@@ -306,7 +302,7 @@ impl Signals {
         Ok(handling)
     }
 
-    fn new(
+    pub(crate) fn new(
         clock: Arc<dyn Clock>,
         exit: Box<dyn Fn(i32) + Send + Sync>,
         diag: Option<Arc<Diag>>,
@@ -484,8 +480,6 @@ impl Signals {
             writer: Arc::new(Mutex::new(writer)),
             pending: Arc::clone(&pending),
             clock: Arc::clone(&self.clock),
-            #[cfg(test)]
-            scripted_reply: Arc::new(Mutex::new(None)),
         };
         let signals = Arc::clone(self);
         let watched = thread::Builder::new()

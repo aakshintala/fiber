@@ -152,6 +152,12 @@ failure on a push run, files as usual. A flake issue closes when the cause its t
 rerunning. A failure on a
 commit that does not contain the fix (`git merge-base --is-ancestor <fix> <commit>` is false) neither
 reopens the closed issue nor counts against the fix.
+A flake issue also closes when its file has gone quiet: no sighting, in CI
+or a local gate, for 14 days and for at least 500 runs of the `CI`
+workflow since the last one, both counted from that sighting's date. Both
+bounds must hold, so a stretch with little CI doesn't count as quiet. Triage closes
+it as not planned, without a fix commit, so any later failure reopens it
+under the rule below.
 
 A test file has one flake issue for its whole life. When no issue with its title
 is open, the report looks for a closed one. A failure on a commit that
@@ -183,6 +189,10 @@ nextest cannot check the load between its own attempts. Each run first prints
 its `cargo xtask threads` line, and a run counts only when the load it reports
 is at least the CPU count; an unloaded run is inconclusive and reruns, and a
 failure under any load is a failure. The pull request says how the load was made.
+A pull request that only adds failure context to a flaky file's tests, such as
+a log tail in a panic message, is not that pull request: it closes nothing, names
+no cause, changes no wait, timeout, retry, fixture or test step, and so needs no
+30 runs.
 
 Crate-level and cross-crate tests never retry: they are deterministic, so a
 failure there is signal.

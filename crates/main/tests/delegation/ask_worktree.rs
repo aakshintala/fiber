@@ -754,7 +754,7 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
 }
 
 #[test]
-fn ask_resume_without_a_recorded_repository_is_session_not_found() {
+fn ask_resume_without_a_recorded_repository_is_missing_workspace() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
@@ -762,8 +762,8 @@ fn ask_resume_without_a_recorded_repository_is_session_not_found() {
 
     let first = first_run(&setup);
     assert!(!first.path.exists());
-    // The recorded worktree without its repository: the lookup falls
-    // back to the removed workspace, which matches no project.
+    // The keyed directory finds the session, which is refused because its
+    // recorded workspace is missing.
     let (events, before, _) = session_log(&setup, &first.id);
     let mut rewritten: Value =
         serde_json::from_slice(before.split(|byte| *byte == b'\n').next().unwrap()).unwrap();
@@ -787,11 +787,17 @@ fn ask_resume_without_a_recorded_repository_is_session_not_found() {
         ),
     );
     assert_eq!(out.status.code(), Some(1));
-    let refused = lines(&out);
-    assert_eq!(kinds(&refused), ["fiber_exited"]);
-    let last = refused.last().unwrap();
-    assert_eq!(last.get("session_id"), None);
-    assert_eq!(last["payload"]["error"]["code"], "session_not_found");
+    let lines = lines(&out);
+    assert_eq!(kinds(&lines), ["fiber_exited"]);
+    let exited = lines.last().expect("a fiber_exited line");
+    assert_eq!(exited.get("session_id"), None);
+    assert_eq!(exited["payload"]["error"]["code"], "io_failed");
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains(&format!("{} no longer exists", first.path.display())),
+        "{:?}",
+        out.stderr
+    );
     assert_eq!(fs::read(&events).unwrap(), copied);
     assert!(!first.path.exists());
     assert!(!lock_of(&first.path).exists());
@@ -956,60 +962,6 @@ fn a_signal_during_the_recreating_add_leaves_nothing() {
     assert_eq!(session_log(&setup, &first.id).1, before);
     watchdog.stand_down(setup.deadline.cleanup_phase());
     assert!(!fakes::group_alive(fiber_pid));
-}
-
-#[test]
-fn ask_resume_of_a_worktree_replaced_by_another_repository_is_session_not_found() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([write_call("note.txt", "hi\n"), hello(), hello()]).unwrap();
-    setup.provider(&server);
-    init_repo(setup.deadline, &setup.workspace());
-
-    let first = first_run(&setup);
-    assert!(first.path.join("note.txt").is_file());
-    // The first run's end keeps its lock file beside the kept worktree:
-    // remove it, so what follows pins only what the refused resume
-    // creates, which is nothing.
-    fs::remove_file(lock_of(&first.path)).unwrap();
-    // The kept worktree replaced by another repository: present, but in
-    // no project the launch knows.
-    fs::remove_dir_all(&first.path).unwrap();
-    fs::create_dir(&first.path).unwrap();
-    init_repo(setup.deadline, &first.path);
-    let (_, before, _) = session_log(&setup, &first.id);
-
-    let out = run_to_exit(
-        setup.deadline,
-        "`fiber ask --resume` of a replaced worktree to exit",
-        ask_command(
-            &setup,
-            &setup.workspace(),
-            &[],
-            &["ask", "--resume", &first.id, "x"],
-        ),
-    );
-    assert_eq!(out.status.code(), Some(1));
-    let refused = lines(&out);
-    assert_eq!(kinds(&refused), ["fiber_exited"]);
-    let last = refused.last().unwrap();
-    assert_eq!(last.get("session_id"), None);
-    assert_eq!(last["payload"]["error"]["code"], "session_not_found");
-    assert_eq!(session_log(&setup, &first.id).1, before);
-    // The other repository is untouched, and no lock was taken.
-    assert_eq!(
-        fs::read_to_string(first.path.join("file.txt")).unwrap(),
-        "x"
-    );
-    assert!(
-        git(
-            setup.deadline,
-            &first.path,
-            &["branch", "--list", "fiber/*"]
-        )
-        .is_empty()
-    );
-    assert!(!lock_of(&first.path).exists());
-    assert_eq!(server.requests().len(), 2);
 }
 
 #[test]

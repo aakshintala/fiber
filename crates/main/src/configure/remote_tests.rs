@@ -67,7 +67,8 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
         "{result}"
     );
     assert!(home.join("import-claude-code.json").is_file());
-    assert!(home.join("skills/review/SKILL.md").is_file());
+    assert!(person.join(".agents/skills/review/SKILL.md").is_file());
+    assert!(!home.join("skills").exists());
     // A named source imports that source only.
     let result = import(&seam, &person, Some(config::ImportSource::ClaudeCode))
         .unwrap()

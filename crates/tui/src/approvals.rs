@@ -184,8 +184,8 @@ pub(crate) struct Queue {
     shown: Option<(String, String)>,
     /// Each call's tool and arguments by session and action, until a
     /// request about it arrives. debt: a call never asked about stays until
-    /// the terminal exits, bounded by the sessions' calls; upgrade when tool
-    /// groups (see #670) fold calls for display.
+    /// the terminal exits, bounded by the sessions' calls; fold calls into
+    /// tool groups when the approval panel groups calls for display.
     calls: HashMap<(String, String), (String, String)>,
     /// Declines sent and not yet answered, by `reply` command id: the
     /// session whose turn a `cancel` ends once the decline is accepted.

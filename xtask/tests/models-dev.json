@@ -4,7 +4,7 @@
       "amazon.nova-2-lite-v1:0": {
         "cost": {
           "cache_read": 0.0825,
-          "cache_write": 0.33,
+          "cache_write": 0,
           "input": 0.33,
           "output": 2.75
         },
@@ -29,7 +29,7 @@
       "amazon.nova-lite-v1:0": {
         "cost": {
           "cache_read": 0.015,
-          "cache_write": 0.06,
+          "cache_write": 0,
           "input": 0.06,
           "output": 0.24
         },
@@ -54,7 +54,7 @@
       "amazon.nova-micro-v1:0": {
         "cost": {
           "cache_read": 0.00875,
-          "cache_write": 0.035,
+          "cache_write": 0,
           "input": 0.035,
           "output": 0.14
         },
@@ -76,7 +76,7 @@
       "amazon.nova-pro-v1:0": {
         "cost": {
           "cache_read": 0.2,
-          "cache_write": 0.8,
+          "cache_write": 0,
           "input": 0.8,
           "output": 3.2
         },
@@ -100,10 +100,10 @@
       },
       "anthropic.claude-fable-5": {
         "cost": {
-          "cache_read": 1,
-          "cache_write": 12.5,
-          "input": 10,
-          "output": 50
+          "cache_read": 1.1,
+          "cache_write": 13.75,
+          "input": 11,
+          "output": 55
         },
         "limit": {
           "context": 1000000,
@@ -124,10 +124,10 @@
       },
       "anthropic.claude-fable-5-1": {
         "cost": {
-          "cache_read": 0.25,
-          "cache_write": 12.5,
-          "input": 10,
-          "output": 50
+          "cache_read": 0.275,
+          "cache_write": 13.75,
+          "input": 11,
+          "output": 55
         },
         "limit": {
           "context": 1000000,
@@ -148,10 +148,10 @@
       },
       "anthropic.claude-fable-5-2": {
         "cost": {
-          "cache_read": 0.2,
-          "cache_write": 10,
-          "input": 8,
-          "output": 40
+          "cache_read": 0.22,
+          "cache_write": 11,
+          "input": 8.8,
+          "output": 44
         },
         "limit": {
           "context": 1000000,
@@ -172,10 +172,10 @@
       },
       "anthropic.claude-haiku-4-5-20251001-v1:0": {
         "cost": {
-          "cache_read": 0.1,
-          "cache_write": 1.25,
-          "input": 1,
-          "output": 5
+          "cache_read": 0.11,
+          "cache_write": 1.375,
+          "input": 1.1,
+          "output": 5.5
         },
         "limit": {
           "context": 200000,
@@ -196,16 +196,16 @@
       },
       "anthropic.claude-haiku-5-5": {
         "cost": {
-          "cache_read": 0.01,
-          "cache_write": 0.125,
-          "input": 0.1,
-          "output": 0.5,
+          "cache_read": 0.011,
+          "cache_write": 0.1375,
+          "input": 0.11,
+          "output": 0.55,
           "tiers": [
             {
-              "cache_read": 0.05,
-              "cache_write": 0.625,
-              "input": 0.5,
-              "output": 2.5,
+              "cache_read": 0.055,
+              "cache_write": 0.6875,
+              "input": 0.55,
+              "output": 2.75,
               "tier": {
                 "size": 100000,
                 "type": "context"
@@ -257,10 +257,10 @@
       },
       "anthropic.claude-opus-4-5-20251101-v1:0": {
         "cost": {
-          "cache_read": 0.5,
-          "cache_write": 6.25,
-          "input": 5,
-          "output": 25
+          "cache_read": 0.55,
+          "cache_write": 6.875,
+          "input": 5.5,
+          "output": 27.5
         },
         "limit": {
           "context": 200000,
@@ -277,6 +277,7 @@
           ]
         },
         "name": "Claude Opus 4.5",
+        "status": "deprecated",
         "tool_call": true
       },
       "anthropic.claude-opus-4-6-v1": {
@@ -305,10 +306,10 @@
       },
       "anthropic.claude-opus-4-7": {
         "cost": {
-          "cache_read": 0.5,
-          "cache_write": 6.25,
-          "input": 5,
-          "output": 25
+          "cache_read": 0.55,
+          "cache_write": 6.875,
+          "input": 5.5,
+          "output": 27.5
         },
         "limit": {
           "context": 1000000,
@@ -329,10 +330,10 @@
       },
       "anthropic.claude-opus-4-8": {
         "cost": {
-          "cache_read": 0.5,
-          "cache_write": 6.25,
-          "input": 5,
-          "output": 25
+          "cache_read": 0.55,
+          "cache_write": 6.875,
+          "input": 5.5,
+          "output": 27.5
         },
         "limit": {
           "context": 1000000,
@@ -353,10 +354,10 @@
       },
       "anthropic.claude-opus-5": {
         "cost": {
-          "cache_read": 0.5,
-          "cache_write": 6.25,
-          "input": 5,
-          "output": 25
+          "cache_read": 0.55,
+          "cache_write": 6.875,
+          "input": 5.5,
+          "output": 27.5
         },
         "limit": {
           "context": 1000000,
@@ -377,10 +378,10 @@
       },
       "anthropic.claude-opus-5-5": {
         "cost": {
-          "cache_read": 0.2,
-          "cache_write": 5,
-          "input": 4,
-          "output": 20
+          "cache_read": 0.22,
+          "cache_write": 5.5,
+          "input": 4.4,
+          "output": 22
         },
         "limit": {
           "context": 1000000,
@@ -401,10 +402,10 @@
       },
       "anthropic.claude-sonnet-4-5-20250929-v1:0": {
         "cost": {
-          "cache_read": 0.3,
-          "cache_write": 3.75,
-          "input": 3,
-          "output": 15
+          "cache_read": 0.33,
+          "cache_write": 4.125,
+          "input": 3.3,
+          "output": 16.5
         },
         "limit": {
           "context": 200000,
@@ -450,10 +451,10 @@
       },
       "anthropic.claude-sonnet-5": {
         "cost": {
-          "cache_read": 0.2,
-          "cache_write": 2.5,
-          "input": 2,
-          "output": 10
+          "cache_read": 0.22,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11
         },
         "limit": {
           "context": 1000000,
@@ -474,10 +475,10 @@
       },
       "anthropic.claude-sonnet-5-5": {
         "cost": {
-          "cache_read": 0.1,
-          "cache_write": 2.5,
-          "input": 2,
-          "output": 10
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11
         },
         "limit": {
           "context": 1000000,
@@ -566,31 +567,6 @@
           ]
         },
         "name": "Nova Pro (APAC)",
-        "tool_call": true
-      },
-      "apac.anthropic.claude-sonnet-4-20250514-v1:0": {
-        "cost": {
-          "cache_read": 0.3,
-          "cache_write": 3.75,
-          "input": 3,
-          "output": 15
-        },
-        "limit": {
-          "context": 200000,
-          "output": 64000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Claude Sonnet 4 (APAC)",
-        "status": "deprecated",
         "tool_call": true
       },
       "au.anthropic.claude-haiku-4-5-20251001-v1:0": {
@@ -895,6 +871,66 @@
         "name": "Nova Lite (CA)",
         "tool_call": true
       },
+      "ca.anthropic.claude-haiku-5-5": {
+        "cost": {
+          "cache_read": 0.011,
+          "cache_write": 0.1375,
+          "input": 0.11,
+          "output": 0.55,
+          "tiers": [
+            {
+              "cache_read": 0.055,
+              "cache_write": 0.6875,
+              "input": 0.55,
+              "output": 2.75,
+              "tier": {
+                "size": 100000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Haiku 5.5 (Canada)",
+        "tool_call": true
+      },
+      "ca.anthropic.claude-sonnet-5-5": {
+        "cost": {
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Sonnet 5.5 (Canada)",
+        "tool_call": true
+      },
       "deepseek.r1-v1:0": {
         "cost": {
           "input": 1.35,
@@ -1054,30 +1090,6 @@
         "name": "Nova Pro (EU)",
         "tool_call": true
       },
-      "eu.anthropic.claude-fable-5": {
-        "cost": {
-          "cache_read": 1.1,
-          "cache_write": 13.75,
-          "input": 11,
-          "output": 55
-        },
-        "limit": {
-          "context": 1000000,
-          "output": 128000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Claude Fable 5 (EU)",
-        "tool_call": true
-      },
       "eu.anthropic.claude-haiku-4-5-20251001-v1:0": {
         "cost": {
           "cache_read": 0.11,
@@ -1160,6 +1172,7 @@
           ]
         },
         "name": "Claude Opus 4.5 (EU)",
+        "status": "deprecated",
         "tool_call": true
       },
       "eu.anthropic.claude-opus-4-6-v1": {
@@ -1280,31 +1293,6 @@
           ]
         },
         "name": "Claude Opus 5.5 (EU)",
-        "tool_call": true
-      },
-      "eu.anthropic.claude-sonnet-4-20250514-v1:0": {
-        "cost": {
-          "cache_read": 0.3,
-          "cache_write": 3.75,
-          "input": 3,
-          "output": 15
-        },
-        "limit": {
-          "context": 200000,
-          "output": 64000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Claude Sonnet 4 (EU)",
-        "status": "deprecated",
         "tool_call": true
       },
       "eu.anthropic.claude-sonnet-4-5-20250929-v1:0": {
@@ -1428,7 +1416,7 @@
       "global.amazon.nova-2-lite-v1:0": {
         "cost": {
           "cache_read": 0.075,
-          "cache_write": 0.3,
+          "cache_write": 0,
           "input": 0.3,
           "output": 2.5
         },
@@ -1604,6 +1592,7 @@
           ]
         },
         "name": "Claude Opus 4.5 (Global)",
+        "status": "deprecated",
         "tool_call": true
       },
       "global.anthropic.claude-opus-4-6-v1": {
@@ -1724,31 +1713,6 @@
           ]
         },
         "name": "Claude Opus 5.5 (Global)",
-        "tool_call": true
-      },
-      "global.anthropic.claude-sonnet-4-20250514-v1:0": {
-        "cost": {
-          "cache_read": 0.3,
-          "cache_write": 3.75,
-          "input": 3,
-          "output": 15
-        },
-        "limit": {
-          "context": 200000,
-          "output": 64000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Claude Sonnet 4 (Global)",
-        "status": "deprecated",
         "tool_call": true
       },
       "global.anthropic.claude-sonnet-4-5-20250929-v1:0": {
@@ -2174,6 +2138,76 @@
         "name": "GPT-6.1 Terra (Global)",
         "tool_call": true
       },
+      "global.openai.gpt-6.2-astra": {
+        "cost": {
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input": 8,
+          "output": 40,
+          "tiers": [
+            {
+              "cache_read": 0.8,
+              "cache_write": 20,
+              "input": 16,
+              "output": 60,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Astra (Global)",
+        "tool_call": true
+      },
+      "global.openai.gpt-6.2-sol": {
+        "cost": {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 10,
+          "tiers": [
+            {
+              "cache_read": 0.2,
+              "cache_write": 5,
+              "input": 4,
+              "output": 15,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Sol (Global)",
+        "tool_call": true
+      },
       "global.xai.grok-4.6": {
         "cost": {
           "cache_read": 0.5,
@@ -2209,8 +2243,7 @@
         "modalities": {
           "input": [
             "text",
-            "image",
-            "pdf"
+            "image"
           ],
           "output": [
             "text"
@@ -2455,6 +2488,52 @@
         "name": "Claude Sonnet 5 (India)",
         "tool_call": true
       },
+      "in.moonshotai.kimi-k3": {
+        "cost": {
+          "cache_read": 0.33,
+          "cache_write": 4.125,
+          "input": 3.3,
+          "output": 16.5
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Kimi K3 (India)",
+        "tool_call": true
+      },
+      "in.moonshotai.kimi-k3.1": {
+        "cost": {
+          "cache_read": 0.22,
+          "cache_write": 5.5,
+          "input": 4.4,
+          "output": 22
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 1048576
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Kimi K3.1 Pro Highspeed (India)",
+        "tool_call": true
+      },
       "in.openai.gpt-5.6-luna": {
         "cost": {
           "cache_read": 0.022,
@@ -2658,30 +2737,6 @@
         "name": "Claude Opus 4.8 (JP)",
         "tool_call": true
       },
-      "jp.anthropic.claude-opus-5": {
-        "cost": {
-          "cache_read": 0.55,
-          "cache_write": 6.875,
-          "input": 5.5,
-          "output": 27.5
-        },
-        "limit": {
-          "context": 1000000,
-          "output": 128000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Claude Opus 5 (JP)",
-        "tool_call": true
-      },
       "jp.anthropic.claude-opus-5-5": {
         "cost": {
           "cache_read": 0.22,
@@ -2753,30 +2808,6 @@
           ]
         },
         "name": "Claude Sonnet 4.6 (JP)",
-        "tool_call": true
-      },
-      "jp.anthropic.claude-sonnet-5": {
-        "cost": {
-          "cache_read": 0.22,
-          "cache_write": 2.75,
-          "input": 2.2,
-          "output": 11
-        },
-        "limit": {
-          "context": 1000000,
-          "output": 128000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Claude Sonnet 5 (JP)",
         "tool_call": true
       },
       "meta.llama3-1-70b-instruct-v1:0": {
@@ -3271,7 +3302,7 @@
           "output": 16.5
         },
         "limit": {
-          "context": 1000000,
+          "context": 1050000,
           "output": 128000
         },
         "modalities": {
@@ -3297,7 +3328,7 @@
           "output": 33
         },
         "limit": {
-          "context": 1000000,
+          "context": 1050000,
           "output": 128000
         },
         "modalities": {
@@ -3628,6 +3659,82 @@
         },
         "tool_call": true
       },
+      "openai.gpt-6.2-astra": {
+        "cost": {
+          "cache_read": 0.44,
+          "cache_write": 11,
+          "input": 8.8,
+          "output": 44,
+          "tiers": [
+            {
+              "cache_read": 0.88,
+              "cache_write": 22,
+              "input": 17.6,
+              "output": 66,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Astra",
+        "provider": {
+          "npm": "@ai-sdk/amazon-bedrock/mantle"
+        },
+        "tool_call": true
+      },
+      "openai.gpt-6.2-sol": {
+        "cost": {
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11,
+          "tiers": [
+            {
+              "cache_read": 0.22,
+              "cache_write": 5.5,
+              "input": 4.4,
+              "output": 16.5,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Sol",
+        "provider": {
+          "npm": "@ai-sdk/amazon-bedrock/mantle"
+        },
+        "tool_call": true
+      },
       "openai.gpt-oss-120b": {
         "cost": {
           "input": 0.15,
@@ -3940,7 +4047,7 @@
       "us.amazon.nova-2-lite-v1:0": {
         "cost": {
           "cache_read": 0.0825,
-          "cache_write": 0.33,
+          "cache_write": 0,
           "input": 0.33,
           "output": 2.75
         },
@@ -3965,7 +4072,7 @@
       "us.amazon.nova-lite-v1:0": {
         "cost": {
           "cache_read": 0.015,
-          "cache_write": 0.06,
+          "cache_write": 0,
           "input": 0.06,
           "output": 0.24
         },
@@ -3990,7 +4097,7 @@
       "us.amazon.nova-micro-v1:0": {
         "cost": {
           "cache_read": 0.00875,
-          "cache_write": 0.035,
+          "cache_write": 0,
           "input": 0.035,
           "output": 0.14
         },
@@ -4009,36 +4116,10 @@
         "name": "Nova Micro (US)",
         "tool_call": true
       },
-      "us.amazon.nova-premier-v1:0": {
-        "cost": {
-          "cache_read": 0.625,
-          "cache_write": 2.5,
-          "input": 2.5,
-          "output": 12.5
-        },
-        "limit": {
-          "context": 1000000,
-          "output": 10000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "video",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Nova Premier (US)",
-        "status": "deprecated",
-        "tool_call": true
-      },
       "us.amazon.nova-pro-v1:0": {
         "cost": {
           "cache_read": 0.2,
-          "cache_write": 0.8,
+          "cache_write": 0,
           "input": 0.8,
           "output": 3.2
         },
@@ -4239,6 +4320,7 @@
           ]
         },
         "name": "Claude Opus 4.5 (US)",
+        "status": "deprecated",
         "tool_call": true
       },
       "us.anthropic.claude-opus-4-6-v1": {
@@ -4359,31 +4441,6 @@
           ]
         },
         "name": "Claude Opus 5.5 (US)",
-        "tool_call": true
-      },
-      "us.anthropic.claude-sonnet-4-20250514-v1:0": {
-        "cost": {
-          "cache_read": 0.3,
-          "cache_write": 3.75,
-          "input": 3,
-          "output": 15
-        },
-        "limit": {
-          "context": 200000,
-          "output": 64000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Claude Sonnet 4 (US)",
-        "status": "deprecated",
         "tool_call": true
       },
       "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
@@ -4958,6 +5015,76 @@
         "name": "GPT-6.1 Terra (US)",
         "tool_call": true
       },
+      "us.openai.gpt-6.2-astra": {
+        "cost": {
+          "cache_read": 0.44,
+          "cache_write": 11,
+          "input": 8.8,
+          "output": 44,
+          "tiers": [
+            {
+              "cache_read": 0.88,
+              "cache_write": 22,
+              "input": 17.6,
+              "output": 66,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Astra (US)",
+        "tool_call": true
+      },
+      "us.openai.gpt-6.2-sol": {
+        "cost": {
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11,
+          "tiers": [
+            {
+              "cache_read": 0.22,
+              "cache_write": 5.5,
+              "input": 4.4,
+              "output": 16.5,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Sol (US)",
+        "tool_call": true
+      },
       "us.writer.palmyra-x4-v1:0": {
         "cost": {
           "input": 2.5,
@@ -5035,8 +5162,7 @@
         "modalities": {
           "input": [
             "text",
-            "image",
-            "pdf"
+            "image"
           ],
           "output": [
             "text"
@@ -5066,6 +5192,27 @@
         },
         "name": "GLM-5.3 (US)",
         "tool_call": true
+      },
+      "writer.palmyra-vision-7b": {
+        "cost": {
+          "input": 0.15,
+          "output": 0.6
+        },
+        "limit": {
+          "context": 4096,
+          "output": 4096
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Palmyra Vision 7B",
+        "tool_call": false
       },
       "writer.palmyra-x4-v1:0": {
         "cost": {
@@ -5403,6 +5550,7 @@
           ]
         },
         "name": "Claude Opus 4.5 (latest)",
+        "status": "deprecated",
         "tool_call": true
       },
       "claude-opus-4-5-20251101": {
@@ -5427,6 +5575,7 @@
           ]
         },
         "name": "Claude Opus 4.5",
+        "status": "deprecated",
         "tool_call": true
       },
       "claude-opus-4-6": {
@@ -5749,27 +5898,6 @@
         "name": "Deep Research Preview (Apr-21-2026)",
         "tool_call": true
       },
-      "gemini-2.5-computer-use-preview-10-2025": {
-        "cost": {
-          "input": 1.25,
-          "output": 10
-        },
-        "limit": {
-          "context": 128000,
-          "output": 64000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Gemini 2.5 Computer Use Preview 10-2025",
-        "tool_call": true
-      },
       "gemini-2.5-flash": {
         "cost": {
           "cache_read": 0.03,
@@ -5793,16 +5921,16 @@
           ]
         },
         "name": "Gemini 2.5 Flash",
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-2.5-flash-image": {
         "cost": {
-          "cache_read": 0.075,
           "input": 0.3,
-          "output": 30
+          "output": 2.5
         },
         "limit": {
-          "context": 32768,
+          "context": 65536,
           "output": 32768
         },
         "modalities": {
@@ -5862,6 +5990,7 @@
           ]
         },
         "name": "Gemini 2.5 Flash Preview TTS",
+        "status": "deprecated",
         "tool_call": false
       },
       "gemini-2.5-pro": {
@@ -5898,6 +6027,7 @@
           ]
         },
         "name": "Gemini 2.5 Pro",
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-2.5-pro-preview-tts": {
@@ -5918,6 +6048,7 @@
           ]
         },
         "name": "Gemini 2.5 Pro Preview TTS",
+        "status": "deprecated",
         "tool_call": false
       },
       "gemini-3-flash-preview": {
@@ -5948,7 +6079,7 @@
       "gemini-3-pro-image": {
         "cost": {
           "input": 2,
-          "output": 120
+          "output": 12
         },
         "limit": {
           "context": 65536,
@@ -5970,7 +6101,7 @@
       "gemini-3.1-flash-image": {
         "cost": {
           "input": 0.5,
-          "output": 60
+          "output": 3
         },
         "limit": {
           "context": 131072,
@@ -5989,6 +6120,7 @@
           ]
         },
         "name": "Nano Banana 2",
+        "status": "deprecated",
         "tool_call": false
       },
       "gemini-3.1-flash-lite": {
@@ -6014,12 +6146,13 @@
           ]
         },
         "name": "Gemini 3.1 Flash Lite",
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-3.1-flash-lite-image": {
         "cost": {
           "input": 0.25,
-          "output": 30
+          "output": 1.5
         },
         "limit": {
           "context": 65536,
@@ -6028,7 +6161,9 @@
         "modalities": {
           "input": [
             "text",
-            "image"
+            "image",
+            "video",
+            "pdf"
           ],
           "output": [
             "text",
@@ -6036,32 +6171,6 @@
           ]
         },
         "name": "Nano Banana 2 Lite",
-        "tool_call": true
-      },
-      "gemini-3.1-flash-lite-preview": {
-        "cost": {
-          "cache_read": 0.025,
-          "input": 0.25,
-          "output": 1.5
-        },
-        "limit": {
-          "context": 1048576,
-          "output": 65536
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "video",
-            "audio",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Gemini 3.1 Flash Lite Preview",
-        "status": "deprecated",
         "tool_call": true
       },
       "gemini-3.1-flash-live-preview": {
@@ -6106,6 +6215,7 @@
           ]
         },
         "name": "Gemini 3.1 Flash TTS Preview",
+        "status": "deprecated",
         "tool_call": false
       },
       "gemini-3.1-pro-preview": {
@@ -6203,6 +6313,7 @@
           ]
         },
         "name": "Gemini 3.5 Flash",
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-3.5-flash-lite": {
@@ -6299,6 +6410,7 @@
           ]
         },
         "name": "Gemini 3.7 Flash",
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-3.8-flash": {
@@ -6401,6 +6513,31 @@
         "name": "Gemini 4 Hydrogen",
         "tool_call": true
       },
+      "gemini-4-neon": {
+        "cost": {
+          "cache_read": 0.15,
+          "input": 3,
+          "output": 15
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Gemini 4 Neon",
+        "tool_call": true
+      },
       "gemini-embedding-001": {
         "cost": {
           "input": 0.15,
@@ -6419,6 +6556,7 @@
           ]
         },
         "name": "Gemini Embedding 001",
+        "status": "deprecated",
         "tool_call": false
       },
       "gemini-embedding-2": {
@@ -6494,28 +6632,6 @@
         },
         "name": "Gemini Flash-Lite Latest",
         "tool_call": true
-      },
-      "gemini-omni-flash-preview": {
-        "cost": {
-          "input": 1.5,
-          "output": 17.5
-        },
-        "limit": {
-          "context": 131072,
-          "output": 65536
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "video"
-          ],
-          "output": [
-            "video"
-          ]
-        },
-        "name": "Gemini Omni Flash Preview",
-        "tool_call": false
       },
       "gemini-pro-latest": {
         "cost": {
@@ -6596,12 +6712,8 @@
         "tool_call": true
       },
       "lyria-3-clip-preview": {
-        "cost": {
-          "input": 0,
-          "output": 0
-        },
         "limit": {
-          "context": 1048576,
+          "context": 131072,
           "output": 65536
         },
         "modalities": {
@@ -6618,12 +6730,8 @@
         "tool_call": false
       },
       "lyria-3-pro-preview": {
-        "cost": {
-          "input": 0,
-          "output": 0
-        },
         "limit": {
-          "context": 1048576,
+          "context": 131072,
           "output": 65536
         },
         "modalities": {
@@ -6843,6 +6951,7 @@
         "provider": {
           "npm": "@ai-sdk/google-vertex/anthropic"
         },
+        "status": "deprecated",
         "tool_call": true
       },
       "claude-opus-4-6@default": {
@@ -7168,54 +7277,30 @@
         },
         "tool_call": true
       },
-      "deepseek-ai/deepseek-v3.1-maas": {
+      "deepseek-ai/deepseek-v4.1-flash-1017-maas": {
         "cost": {
-          "cache_read": 0.06,
-          "input": 0.6,
-          "output": 1.7
+          "cache_read": 0.006,
+          "input": 0.3,
+          "output": 1.2
         },
         "limit": {
-          "context": 163840,
-          "output": 32768
+          "context": 1000000,
+          "output": 384000
         },
         "modalities": {
           "input": [
-            "text"
+            "text",
+            "image"
           ],
           "output": [
             "text"
           ]
         },
-        "name": "DeepSeek V3.1",
+        "name": "DeepSeek V4.1 Flash 1017",
         "provider": {
           "npm": "@ai-sdk/openai-compatible"
         },
-        "status": "deprecated",
-        "tool_call": true
-      },
-      "deepseek-ai/deepseek-v3.2-maas": {
-        "cost": {
-          "cache_read": 0.056,
-          "input": 0.56,
-          "output": 1.68
-        },
-        "limit": {
-          "context": 163840,
-          "output": 65536
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "DeepSeek V3.2",
-        "provider": {
-          "npm": "@ai-sdk/openai-compatible"
-        },
-        "status": "deprecated",
+        "status": "beta",
         "tool_call": true
       },
       "gemini-2.5-flash": {
@@ -7247,10 +7332,10 @@
       "gemini-2.5-flash-image": {
         "cost": {
           "input": 0.3,
-          "output": 30
+          "output": 2.5
         },
         "limit": {
-          "context": 32768,
+          "context": 65536,
           "output": 32768
         },
         "modalities": {
@@ -7265,6 +7350,7 @@
           ]
         },
         "name": "Nano Banana",
+        "status": "deprecated",
         "tool_call": false
       },
       "gemini-2.5-flash-lite": {
@@ -7400,7 +7486,7 @@
         "cost": {
           "cache_read": 0.2,
           "input": 2,
-          "output": 120
+          "output": 12
         },
         "limit": {
           "context": 65536,
@@ -7424,7 +7510,7 @@
         "cost": {
           "cache_read": 0.05,
           "input": 0.5,
-          "output": 60
+          "output": 3
         },
         "limit": {
           "context": 131072,
@@ -7474,7 +7560,7 @@
         "cost": {
           "cache_read": 0.025,
           "input": 0.25,
-          "output": 30
+          "output": 1.5
         },
         "limit": {
           "context": 65536,
@@ -7668,6 +7754,7 @@
           ]
         },
         "name": "Gemini 3.7 Flash",
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-3.8-flash": {
@@ -7770,6 +7857,31 @@
         "name": "Gemini 4 Hydrogen",
         "tool_call": true
       },
+      "gemini-4-neon": {
+        "cost": {
+          "cache_read": 0.15,
+          "input": 3,
+          "output": 15
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Gemini 4 Neon",
+        "tool_call": true
+      },
       "gemini-embedding-001": {
         "cost": {
           "input": 0.15,
@@ -7794,7 +7906,7 @@
         "cost": {
           "cache_read": 0.15,
           "input": 1.5,
-          "output": 30
+          "output": 7.5
         },
         "limit": {
           "context": 131072,
@@ -7839,30 +7951,6 @@
           "npm": "@ai-sdk/openai-compatible"
         },
         "status": "alpha",
-        "tool_call": true
-      },
-      "meta/llama-3.3-70b-instruct-maas": {
-        "cost": {
-          "input": 0.72,
-          "output": 0.72
-        },
-        "limit": {
-          "context": 128000,
-          "output": 8192
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Llama 3.3 70B Instruct",
-        "provider": {
-          "npm": "@ai-sdk/openai-compatible"
-        },
-        "status": "deprecated",
         "tool_call": true
       },
       "meta/llama-4-maverick-17b-128e-instruct-maas": {
@@ -7961,31 +8049,6 @@
         },
         "tool_call": true
       },
-      "moonshotai/kimi-k2-thinking-maas": {
-        "cost": {
-          "cache_read": 0.06,
-          "input": 0.6,
-          "output": 2.5
-        },
-        "limit": {
-          "context": 262144,
-          "output": 262144
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Kimi K2 Thinking",
-        "provider": {
-          "npm": "@ai-sdk/openai-compatible"
-        },
-        "status": "deprecated",
-        "tool_call": true
-      },
       "openai/gpt-oss-120b-maas": {
         "cost": {
           "input": 0.09,
@@ -8007,55 +8070,6 @@
         "provider": {
           "npm": "@ai-sdk/openai-compatible"
         },
-        "tool_call": true
-      },
-      "openai/gpt-oss-20b-maas": {
-        "cost": {
-          "cache_read": 0.007,
-          "input": 0.07,
-          "output": 0.25
-        },
-        "limit": {
-          "context": 131072,
-          "output": 32768
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GPT OSS 20B",
-        "provider": {
-          "npm": "@ai-sdk/openai-compatible"
-        },
-        "status": "deprecated",
-        "tool_call": true
-      },
-      "qwen/qwen3-235b-a22b-instruct-2507-maas": {
-        "cost": {
-          "input": 0.22,
-          "output": 0.88
-        },
-        "limit": {
-          "context": 262144,
-          "output": 16384
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "Qwen3 235B A22B Instruct",
-        "provider": {
-          "npm": "@ai-sdk/openai-compatible"
-        },
-        "status": "deprecated",
         "tool_call": true
       },
       "xai/grok-4.1-fast-non-reasoning": {
@@ -8281,56 +8295,6 @@
         "status": "beta",
         "tool_call": true
       },
-      "zai-org/glm-4.7-maas": {
-        "cost": {
-          "cache_read": 0.06,
-          "input": 0.6,
-          "output": 2.2
-        },
-        "limit": {
-          "context": 200000,
-          "output": 128000
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GLM-4.7",
-        "provider": {
-          "npm": "@ai-sdk/openai-compatible"
-        },
-        "status": "deprecated",
-        "tool_call": true
-      },
-      "zai-org/glm-5-maas": {
-        "cost": {
-          "cache_read": 0.1,
-          "input": 1,
-          "output": 3.2
-        },
-        "limit": {
-          "context": 200000,
-          "output": 128000
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GLM-5",
-        "provider": {
-          "npm": "@ai-sdk/openai-compatible"
-        },
-        "status": "deprecated",
-        "tool_call": true
-      },
       "zai-org/glm-5.2-maas": {
         "cost": {
           "cache_read": 0.14,
@@ -8411,7 +8375,8 @@
             "text",
             "image",
             "pdf",
-            "video"
+            "video",
+            "audio"
           ],
           "output": [
             "text"
@@ -8543,6 +8508,7 @@
           ]
         },
         "name": "Muse Wonder",
+        "status": "beta",
         "tool_call": true
       }
     }
@@ -8573,71 +8539,6 @@
         "status": "deprecated",
         "tool_call": false
       },
-      "gpt-3.5-turbo": {
-        "cost": {
-          "cache_read": 0,
-          "input": 0.5,
-          "output": 1.5
-        },
-        "limit": {
-          "context": 16385,
-          "output": 4096
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GPT-3.5-turbo",
-        "status": "deprecated",
-        "tool_call": false
-      },
-      "gpt-4": {
-        "cost": {
-          "input": 30,
-          "output": 60
-        },
-        "limit": {
-          "context": 8192,
-          "output": 8192
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GPT-4",
-        "status": "deprecated",
-        "tool_call": true
-      },
-      "gpt-4-turbo": {
-        "cost": {
-          "input": 10,
-          "output": 30
-        },
-        "limit": {
-          "context": 128000,
-          "output": 4096
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GPT-4 Turbo",
-        "status": "deprecated",
-        "tool_call": true
-      },
       "gpt-4.1": {
         "cost": {
           "cache_read": 0.5,
@@ -8659,6 +8560,7 @@
           ]
         },
         "name": "GPT-4.1",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-4.1-mini": {
@@ -8682,28 +8584,6 @@
           ]
         },
         "name": "GPT-4.1 mini",
-        "tool_call": true
-      },
-      "gpt-4.1-nano": {
-        "cost": {
-          "cache_read": 0.025,
-          "input": 0.1,
-          "output": 0.4
-        },
-        "limit": {
-          "context": 1047576,
-          "output": 32768
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GPT-4.1 nano",
         "status": "deprecated",
         "tool_call": true
       },
@@ -8728,27 +8608,6 @@
           ]
         },
         "name": "GPT-4o",
-        "tool_call": true
-      },
-      "gpt-4o-2024-05-13": {
-        "cost": {
-          "input": 5,
-          "output": 15
-        },
-        "limit": {
-          "context": 128000,
-          "output": 4096
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GPT-4o (2024-05-13)",
         "status": "deprecated",
         "tool_call": true
       },
@@ -8772,6 +8631,7 @@
           ]
         },
         "name": "GPT-4o (2024-08-06)",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-4o-2024-11-20": {
@@ -8794,6 +8654,7 @@
           ]
         },
         "name": "GPT-4o (2024-11-20)",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-4o-mini": {
@@ -8817,6 +8678,7 @@
           ]
         },
         "name": "GPT-4o mini",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5": {
@@ -8839,6 +8701,7 @@
           ]
         },
         "name": "GPT-5",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5-mini": {
@@ -8861,6 +8724,7 @@
           ]
         },
         "name": "GPT-5 Mini",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5-nano": {
@@ -8883,6 +8747,7 @@
           ]
         },
         "name": "GPT-5 Nano",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5-pro": {
@@ -8904,6 +8769,7 @@
           ]
         },
         "name": "GPT-5 Pro",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5.1": {
@@ -8926,6 +8792,7 @@
           ]
         },
         "name": "GPT-5.1",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5.2": {
@@ -8992,29 +8859,7 @@
           ]
         },
         "name": "GPT-5.3 Codex",
-        "tool_call": true
-      },
-      "gpt-5.3-codex-spark": {
-        "cost": {
-          "cache_read": 0.175,
-          "input": 1.75,
-          "output": 14
-        },
-        "limit": {
-          "context": 128000,
-          "output": 32000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "GPT-5.3 Codex Spark",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5.4": {
@@ -9093,6 +8938,7 @@
           ]
         },
         "name": "GPT-5.4 nano",
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5.4-pro": {
@@ -9372,6 +9218,40 @@
         "name": "GPT-6 Astra",
         "tool_call": true
       },
+      "gpt-6-astra-healthcare": {
+        "cost": {
+          "cache_read": 1,
+          "input": 10,
+          "output": 50,
+          "tiers": [
+            {
+              "cache_read": 2,
+              "input": 20,
+              "output": 75,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6 Astra Healthcare",
+        "tool_call": true
+      },
       "gpt-6-luna": {
         "cost": {
           "cache_read": 0.01,
@@ -9480,6 +9360,40 @@
         "name": "GPT-6.1 Sol",
         "tool_call": true
       },
+      "gpt-6.1-sol-healthcare": {
+        "cost": {
+          "cache_read": 0.1,
+          "input": 2,
+          "output": 10,
+          "tiers": [
+            {
+              "cache_read": 0.2,
+              "input": 4,
+              "output": 15,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.1 Sol Healthcare",
+        "tool_call": true
+      },
       "gpt-6.1-terra": {
         "cost": {
           "cache_read": 0.05,
@@ -9514,6 +9428,150 @@
           ]
         },
         "name": "GPT-6.1 Terra",
+        "tool_call": true
+      },
+      "gpt-6.2-astra": {
+        "cost": {
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input": 8,
+          "output": 40,
+          "tiers": [
+            {
+              "cache_read": 0.8,
+              "cache_write": 20,
+              "input": 16,
+              "output": 60,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Astra",
+        "tool_call": true
+      },
+      "gpt-6.2-astra-healthcare": {
+        "cost": {
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input": 8,
+          "output": 40,
+          "tiers": [
+            {
+              "cache_read": 0.8,
+              "cache_write": 20,
+              "input": 16,
+              "output": 60,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Astra Healthcare",
+        "tool_call": true
+      },
+      "gpt-6.2-sol": {
+        "cost": {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 10,
+          "tiers": [
+            {
+              "cache_read": 0.2,
+              "cache_write": 5,
+              "input": 4,
+              "output": 15,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Sol",
+        "tool_call": true
+      },
+      "gpt-6.2-sol-healthcare": {
+        "cost": {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 10,
+          "tiers": [
+            {
+              "cache_read": 0.2,
+              "cache_write": 5,
+              "input": 4,
+              "output": 15,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Sol Healthcare",
         "tool_call": true
       },
       "gpt-daybreak-blue-latest": {
@@ -9619,11 +9677,6 @@
         "tool_call": false
       },
       "gpt-image-2": {
-        "cost": {
-          "cache_read": 1.25,
-          "input": 5,
-          "output": 30
-        },
         "limit": {
           "context": 0,
           "output": 0
@@ -9638,77 +9691,8 @@
           ]
         },
         "name": "gpt-image-2",
+        "status": "deprecated",
         "tool_call": false
-      },
-      "gpt-realtime-2.1": {
-        "cost": {
-          "cache_read": 0.4,
-          "input": 4,
-          "output": 24
-        },
-        "limit": {
-          "context": 128000,
-          "output": 32000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "audio",
-            "image"
-          ],
-          "output": [
-            "text",
-            "audio"
-          ]
-        },
-        "name": "GPT-Realtime-2.1",
-        "tool_call": true
-      },
-      "o1": {
-        "cost": {
-          "cache_read": 7.5,
-          "input": 15,
-          "output": 60
-        },
-        "limit": {
-          "context": 200000,
-          "output": 100000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image",
-            "pdf"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "o1",
-        "status": "deprecated",
-        "tool_call": true
-      },
-      "o1-pro": {
-        "cost": {
-          "input": 150,
-          "output": 600
-        },
-        "limit": {
-          "context": 200000,
-          "output": 100000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "o1-pro",
-        "status": "deprecated",
-        "tool_call": true
       },
       "o3": {
         "cost": {
@@ -9731,27 +9715,6 @@
           ]
         },
         "name": "o3",
-        "tool_call": true
-      },
-      "o3-mini": {
-        "cost": {
-          "cache_read": 0.55,
-          "input": 1.1,
-          "output": 4.4
-        },
-        "limit": {
-          "context": 200000,
-          "output": 100000
-        },
-        "modalities": {
-          "input": [
-            "text"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "o3-mini",
         "status": "deprecated",
         "tool_call": true
       },
@@ -9774,28 +9737,6 @@
           ]
         },
         "name": "o3-pro",
-        "tool_call": true
-      },
-      "o4-mini": {
-        "cost": {
-          "cache_read": 0.275,
-          "input": 1.1,
-          "output": 4.4
-        },
-        "limit": {
-          "context": 200000,
-          "output": 100000
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ],
-          "output": [
-            "text"
-          ]
-        },
-        "name": "o4-mini",
         "status": "deprecated",
         "tool_call": true
       },
@@ -10384,7 +10325,7 @@
         },
         "limit": {
           "context": 1000000,
-          "output": 64000
+          "output": 128000
         },
         "modalities": {
           "input": [
@@ -10578,9 +10519,9 @@
       },
       "deepseek-v4.1-flash": {
         "cost": {
-          "cache_read": 0.006,
-          "input": 0.3,
-          "output": 1.2
+          "cache_read": 0.0024,
+          "input": 0.12,
+          "output": 0.48
         },
         "limit": {
           "context": 1000000,
@@ -10716,6 +10657,7 @@
         "provider": {
           "npm": "@ai-sdk/google"
         },
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-3-pro": {
@@ -10795,6 +10737,7 @@
         "provider": {
           "npm": "@ai-sdk/google"
         },
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-3.5-flash": {
@@ -10939,9 +10882,9 @@
       },
       "gemini-4-argon": {
         "cost": {
-          "cache_read": 0.1,
-          "input": 2,
-          "output": 10
+          "cache_read": 0.2,
+          "input": 4,
+          "output": 20
         },
         "limit": {
           "context": 1048576,
@@ -10967,9 +10910,9 @@
       },
       "gemini-4-carbon": {
         "cost": {
-          "cache_read": 0.1,
-          "input": 2,
-          "output": 10
+          "cache_read": 0.2,
+          "input": 4,
+          "output": 20
         },
         "limit": {
           "context": 1048576,
@@ -11016,6 +10959,34 @@
           ]
         },
         "name": "Gemini 4 Hydrogen",
+        "provider": {
+          "npm": "@ai-sdk/google"
+        },
+        "tool_call": true
+      },
+      "gemini-4-neon": {
+        "cost": {
+          "cache_read": 0.15,
+          "input": 3,
+          "output": 15
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Gemini 4 Neon",
         "provider": {
           "npm": "@ai-sdk/google"
         },
@@ -11110,6 +11081,7 @@
         },
         "name": "GLM-5",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "glm-5-free": {
@@ -11155,6 +11127,7 @@
         },
         "name": "GLM-5.1",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "glm-5.2": {
@@ -11177,13 +11150,14 @@
         },
         "name": "GLM-5.2",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "glm-5.3": {
         "cost": {
-          "cache_read": 0.26,
-          "input": 1.4,
-          "output": 4.4
+          "cache_read": 0.104,
+          "input": 0.56,
+          "output": 1.76
         },
         "limit": {
           "context": 1000000,
@@ -11247,6 +11221,7 @@
         },
         "name": "GLM-5.3-Flash Free",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "gpt-5": {
@@ -11976,6 +11951,84 @@
         },
         "tool_call": true
       },
+      "gpt-6.2-astra": {
+        "cost": {
+          "cache_read": 0.4,
+          "cache_write": 10,
+          "input": 8,
+          "output": 40,
+          "tiers": [
+            {
+              "cache_read": 0.8,
+              "cache_write": 20,
+              "input": 16,
+              "output": 60,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Astra",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "tool_call": true
+      },
+      "gpt-6.2-sol": {
+        "cost": {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 10,
+          "tiers": [
+            {
+              "cache_read": 0.2,
+              "cache_write": 5,
+              "input": 4,
+              "output": 15,
+              "tier": {
+                "size": 272000,
+                "type": "context"
+              }
+            }
+          ]
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-6.2 Sol",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "tool_call": true
+      },
       "grok-4.5": {
         "cost": {
           "cache_read": 0.3,
@@ -12072,8 +12125,7 @@
         "modalities": {
           "input": [
             "text",
-            "image",
-            "pdf"
+            "image"
           ],
           "output": [
             "text"
@@ -12181,6 +12233,29 @@
         "status": "deprecated",
         "tool_call": true
       },
+      "hy4-flash-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Hy4 flash Free",
+        "provider": {},
+        "tool_call": true
+      },
       "iceman-free": {
         "cost": {
           "cache_read": 0,
@@ -12225,6 +12300,7 @@
         },
         "name": "Inkling 2 Small Free",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "kimi-k2": {
@@ -12295,6 +12371,7 @@
         },
         "name": "Kimi K2.5",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "kimi-k2.5-free": {
@@ -12344,6 +12421,7 @@
         },
         "name": "Kimi K2.6",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "kimi-k2.7-code": {
@@ -12392,6 +12470,31 @@
           ]
         },
         "name": "Kimi K3",
+        "provider": {},
+        "tool_call": true
+      },
+      "kimi-k3.1-pro": {
+        "cost": {
+          "cache_read": 0.2,
+          "cache_write": 2,
+          "input": 2,
+          "output": 10
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 1048576
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Kimi K3.1 Pro",
         "provider": {},
         "tool_call": true
       },
@@ -12598,6 +12701,7 @@
         },
         "name": "LongCat 2.5 Free",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "longcat-2.5-preview-free": {
@@ -12937,6 +13041,7 @@
         },
         "name": "MiniMax M3.1 Flash Free",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "mistral-large-4": {
@@ -13437,6 +13542,34 @@
         "provider": {},
         "tool_call": true
       },
+      "qwen4-max-free": {
+        "cost": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 262144
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Qwen4 Max Free",
+        "provider": {
+          "npm": "@ai-sdk/anthropic"
+        },
+        "status": "deprecated",
+        "tool_call": true
+      },
       "ring-2.6-1t-free": {
         "cost": {
           "input": 0,
@@ -13457,6 +13590,28 @@
         "name": "Ring 2.6 1T Free",
         "provider": {},
         "status": "deprecated",
+        "tool_call": true
+      },
+      "seaglass-alpha-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Seaglass Alpha Free",
+        "provider": {},
         "tool_call": true
       },
       "space-bunny-free": {
@@ -13508,6 +13663,28 @@
         "name": "Step 5 Preview Free",
         "provider": {},
         "status": "deprecated",
+        "tool_call": true
+      },
+      "tidepool-alpha-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Tidepool Alpha Free",
+        "provider": {},
         "tool_call": true
       },
       "trinity-large-preview-free": {
@@ -13720,9 +13897,9 @@
       },
       "gemini-4-argon": {
         "cost": {
-          "cache_read": 0.1,
-          "input": 2,
-          "output": 10
+          "cache_read": 0.2,
+          "input": 4,
+          "output": 20
         },
         "limit": {
           "context": 1048576,
@@ -13795,6 +13972,7 @@
         },
         "name": "GLM-5.2",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "glm-5.3": {
@@ -13945,8 +14123,7 @@
         "modalities": {
           "input": [
             "text",
-            "image",
-            "pdf"
+            "image"
           ],
           "output": [
             "text"
@@ -13956,6 +14133,30 @@
         "provider": {
           "npm": "@ai-sdk/openai"
         },
+        "tool_call": true
+      },
+      "hungerg-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "HungerG Free",
+        "provider": {},
         "tool_call": true
       },
       "hy3": {
@@ -14003,6 +14204,29 @@
         "provider": {},
         "tool_call": true
       },
+      "hy4-flash-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 65536
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Hy4 flash Free",
+        "provider": {},
+        "tool_call": true
+      },
       "hy4-preview": {
         "cost": {
           "cache_read": 0.042,
@@ -14010,8 +14234,8 @@
           "output": 2.501
         },
         "limit": {
-          "context": 1024000,
-          "output": 64000
+          "context": 1048576,
+          "output": 65536
         },
         "modalities": {
           "input": [
@@ -14141,6 +14365,31 @@
         },
         "name": "LongCat-2.0",
         "provider": {},
+        "status": "deprecated",
+        "tool_call": true
+      },
+      "longcat-2.5": {
+        "cost": {
+          "cache_read": 0.006,
+          "cache_write": 0,
+          "input": 0.3,
+          "output": 1.2
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 262144
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "LongCat-2.5",
+        "provider": {},
         "tool_call": true
       },
       "longcat-2.5-free": {
@@ -14164,6 +14413,7 @@
         },
         "name": "LongCat 2.5 Free",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "longcat-2.5-preview-free": {
@@ -14213,6 +14463,7 @@
         },
         "name": "MiMo V2.5",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "mimo-v2.5-pro": {
@@ -14235,6 +14486,7 @@
         },
         "name": "MiMo V2.5 Pro",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "mimo-v2.6-flash": {
@@ -14543,6 +14795,33 @@
           ]
         },
         "name": "Qwen3.8 Max",
+        "provider": {
+          "npm": "@ai-sdk/anthropic"
+        },
+        "tool_call": true
+      },
+      "qwen4-max": {
+        "cost": {
+          "cache_read": 0.075,
+          "cache_write": 1.875,
+          "input": 1.5,
+          "output": 4.5
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 262144
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Qwen4 Max",
         "provider": {
           "npm": "@ai-sdk/anthropic"
         },
