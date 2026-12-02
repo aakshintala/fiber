@@ -563,12 +563,6 @@ providers/gemini/providers/gemini.json	fiber-5211	plan	2026-12-02T10:41:35Z	roun
 providers/openai/providers/openai.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/model-routing.md	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 scripts/measure-process-tree.sh	fiber-5129	grant	2026-12-02T11:04:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
-docs/user/cost-and-quota.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
-docs/user/first-task.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
-docs/user/getting-help.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
-docs/user/install.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
-docs/user/login.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
-docs/user/permissions.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
 .config/nextest.toml:31-32	fiber-5147	plan	2026-12-02T11:16:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/src/session_command.rs:694-695	fiber-5147	plan	2026-12-02T11:16:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/src/session_command.rs:696-697	fiber-5147	plan	2026-12-02T11:16:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
