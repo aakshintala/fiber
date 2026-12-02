@@ -261,6 +261,9 @@ fn abandoned_session_command_notice_is_visible() {
 
     let mut run = Run::spawn(&setup, 160, 48, &[], &[]);
     run.ready(); // Existing mode/first-frame signal, not a grid match.
+    let from = run.output().len();
+    run.write(b"run the tool\r");
+    run.turn_finished(from);
     run.write(b"/spin");
     run.wait_screen("the extension command draft", |grid| {
         grid.rows.iter().any(|row| row.contains("/spin"))
