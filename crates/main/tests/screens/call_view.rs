@@ -733,6 +733,7 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     };
     // Dismiss the reviewer notice first: while it is up, the click on the
     // more row below misses, so the view never opens.
+    // settled: the turn finished (turn_finished); the loop appends the no_model notice before the escalation it explains (reviewer.rs no_model_notice), so it is drawn by now or never
     let grid = if find_row(&grid.rows, "no_model").is_some() {
         run.click_where("the reviewer notice dismiss cross", |frame| {
             let notice_row = find_row(&frame.rows, "no_model")?;
