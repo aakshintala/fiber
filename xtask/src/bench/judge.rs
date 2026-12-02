@@ -89,21 +89,19 @@ fn model_info(cpu: Option<&str>) -> ModelInfo {
     let Some(model) = cpu.map(str::trim).filter(|m| !m.is_empty()) else {
         return ModelInfo::Advisory { stored: None };
     };
-    let evidence = if model.eq_ignore_ascii_case(FAST_CPU) {
-        (Some(SpeedClass::Fast), Some(FAST_STORED))
-    } else if model.eq_ignore_ascii_case(MIDDLE_CPU) {
-        (Some(SpeedClass::Middle), Some(MIDDLE_STORED))
-    } else if model.eq_ignore_ascii_case(SLOW_7763_CPU) {
-        (Some(SpeedClass::Slow), Some(SLOW_7763_STORED))
-    } else if model.eq_ignore_ascii_case(SLOW_6975P_CPU) {
-        (Some(SpeedClass::Slow), Some(SLOW_6975P_STORED))
-    } else if model.eq_ignore_ascii_case(SLOW_9V74_CPU) {
-        (Some(SpeedClass::Slow), Some(SLOW_9V74_STORED))
-    } else if model.eq_ignore_ascii_case(UNCLASSIFIED_8573C_CPU) {
-        (None, Some(UNCLASSIFIED_8573C_STORED))
-    } else {
-        (None, None)
-    };
+    const MODELS: &[(&str, Option<SpeedClass>, usize)] = &[
+        (FAST_CPU, Some(SpeedClass::Fast), FAST_STORED),
+        (MIDDLE_CPU, Some(SpeedClass::Middle), MIDDLE_STORED),
+        (SLOW_7763_CPU, Some(SpeedClass::Slow), SLOW_7763_STORED),
+        (SLOW_6975P_CPU, Some(SpeedClass::Slow), SLOW_6975P_STORED),
+        (SLOW_9V74_CPU, Some(SpeedClass::Slow), SLOW_9V74_STORED),
+        (UNCLASSIFIED_8573C_CPU, None, UNCLASSIFIED_8573C_STORED),
+    ];
+    let evidence = MODELS
+        .iter()
+        .find(|(cpu, _, _)| model.eq_ignore_ascii_case(cpu))
+        .map(|(_, class, stored)| (*class, Some(*stored)))
+        .unwrap_or((None, None));
     match evidence {
         (Some(class), Some(stored)) if stored >= MIN_STORED_RUNS => ModelInfo::Eligible { class },
         (Some(class), Some(stored)) => ModelInfo::FewRuns { class, stored },
@@ -143,7 +141,8 @@ fn is_6975p_cpu(cpu: Option<&str>) -> bool {
 }
 
 /// Why an otherwise eligible or unknown model's attach rows stay advisory.
-// This exemption is removed when middle has five stored runs (`MIN_STORED_RUNS`).
+// Middle is never eligible while its stored count is below `MIN_STORED_RUNS`, so the middle arm is unreachable.
+// Remove this exemption when middle has five stored runs (`MIN_STORED_RUNS`).
 #[cfg_attr(false, mutants::skip)]
 fn attach_advisory_reason(is_6975p: bool, cpu: Option<&str>, info: &ModelInfo) -> String {
     match info {

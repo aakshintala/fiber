@@ -5741,6 +5741,13 @@ const PERFORMANCE_DOC: &str = include_str!("../../docs/performance.md");
 fn generalized_class_data_matches_old_output_for_offline_fixture() {
     use std::fs;
     use std::process::Command;
+
+    fn timeout_command() -> Command {
+        let mut command = Command::new("timeout");
+        command.arg("30s");
+        command
+    }
+
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
@@ -5837,9 +5844,8 @@ fn generalized_class_data_matches_old_output_for_offline_fixture() {
         ),
     ];
     for (class, row, expected) in cases {
-        let output = Command::new("timeout")
+        let output = timeout_command()
             .args([
-                "30s",
                 "bash",
                 "-c",
                 script,
@@ -5867,9 +5873,8 @@ fn generalized_class_data_matches_old_output_for_offline_fixture() {
 
     fs::write(root.join("docs/performance.md"), PERFORMANCE_DOC).unwrap();
     let model_row = "`session_list`, waiting for every running session's status";
-    let output = Command::new("timeout")
+    let output = timeout_command()
         .args([
-            "30s",
             "bash",
             "-c",
             script,
@@ -5892,9 +5897,8 @@ fn generalized_class_data_matches_old_output_for_offline_fixture() {
         )
     );
 
-    let output = Command::new("timeout")
+    let output = timeout_command()
         .args([
-            "30s",
             "bash",
             "-c",
             script,
