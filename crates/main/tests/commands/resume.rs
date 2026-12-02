@@ -7,8 +7,14 @@ fn session_id(stdout: &[u8]) -> String {
         .unwrap()
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|line| line["kind"] == "session_started")
-        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
+        .find(|line| {
+            line.get("kind").and_then(serde_json::Value::as_str) == Some("session_started")
+        })
+        .and_then(|line| {
+            line.get("session_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
         .unwrap_or_default();
     assert!(!session.is_empty(), "fiber ask emitted its session id");
     session
@@ -188,7 +194,7 @@ fn continue_finds_session_in_deleted_external_worktree() {
         &setup.home().join("config.json"),
         &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
     );
-    let (repository, workspace, scratch) = external_worktree(&setup);
+    let (_, workspace, scratch) = external_worktree(&setup);
     let mut ask = setup.fiber(&["ask", "one"]);
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
@@ -256,7 +262,7 @@ fn resume_finds_session_in_deleted_external_worktree() {
         &setup.home().join("config.json"),
         &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
     );
-    let (repository, workspace, scratch) = external_worktree(&setup);
+    let (_, workspace, scratch) = external_worktree(&setup);
     let mut ask = setup.fiber(&["ask", "one"]);
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
