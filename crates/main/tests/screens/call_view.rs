@@ -733,10 +733,13 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     };
     // Dismiss the reviewer notice first: while it is up, the click on the
     // more row below misses, so the view never opens.
-    let grid = if let Some(notice_row) = find_row(&grid.rows, "no_model") {
-        let notice_text = row_text(&grid, notice_row);
-        let dismiss_x = notice_text.find('✕').unwrap_or(159) as u16 + 1;
-        click(&mut run, dismiss_x, notice_row);
+    let grid = if find_row(&grid.rows, "no_model").is_some() {
+        run.click_where("the reviewer notice dismiss cross", |frame| {
+            let notice_row = find_row(&frame.rows, "no_model")?;
+            let notice_text = row_text(frame, notice_row);
+            let dismiss_x = notice_text.find('✕')? as u16;
+            Some((dismiss_x, notice_row))
+        });
         run.wait_screen("the dismissed notice", |grid| {
             grid.rows.iter().all(|row| !row.contains("no_model"))
         })
