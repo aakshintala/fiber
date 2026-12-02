@@ -4,8 +4,8 @@
 use crate::app::{App, Effect};
 use crate::keys::Key;
 use crate::link::Line;
+use contract::HubEventKind;
 use contract::clock::Clock;
-use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -112,16 +112,7 @@ pub(crate) fn sent(effect: Effect) -> Vec<Value> {
 
 /// One session envelope from [`SESSION`].
 pub(crate) fn session_line(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::envelope(SESSION, kind, payload))
 }
 
 /// A `reloaded` line from `session`.

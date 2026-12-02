@@ -18,7 +18,7 @@ use serde_json::json;
 use super::{App, Effect};
 use crate::configure::ConfigureError;
 use crate::configure_fake::Fake;
-use crate::home::Launch;
+use crate::home::{Launch, LaunchLocation};
 use crate::link::Line;
 use crate::remote::{Remote, Router};
 use fakes::Deadline;
@@ -39,6 +39,89 @@ pub(crate) fn hello() -> Line {
 /// The injected clock's now.
 pub(crate) fn now() -> Instant {
     fakes::clock::FakeClock::new().now()
+}
+
+/// A canonical local launch at `/w` for tests.
+pub(crate) fn launch() -> Launch {
+    Launch {
+        location: LaunchLocation::Local {
+            workspace: PathBuf::from("/w"),
+            project: "-w".to_owned(),
+            git: false,
+        },
+        hover: true,
+        version: "0.0.1".to_owned(),
+        model: Some("test/model".to_owned()),
+        thinking: None,
+        logo_glyph: "⌇".to_owned(),
+        keys: crate::KeysSetup::default(),
+        rail_share: 15.0,
+        panel_share: 21.0,
+        panel_cards: Vec::new(),
+        ..Default::default()
+    }
+}
+
+/// The canonical launch at a listed remote hub.
+pub(crate) fn launch_remote(hub: &str) -> Launch {
+    let mut launch = launch();
+    launch.location = LaunchLocation::Remote {
+        hub: hub.to_owned(),
+    };
+    launch
+}
+
+/// A session envelope with the common test metadata.
+pub(crate) fn envelope(
+    session: &str,
+    kind: &str,
+    payload: serde_json::Value,
+) -> contract::Envelope {
+    contract::Envelope {
+        kind: EventKind::from_name(kind),
+        session_id: contract::SessionId(session.to_owned()),
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        turn_id: None,
+        action_id: None,
+        seq: None,
+        payload: payload.as_object().cloned().unwrap_or_default(),
+    }
+}
+
+/// An idle `session_status` for `session`.
+pub(crate) fn status(session: &str) -> Line {
+    Line::Session(envelope(
+        session,
+        "session_status",
+        json!({
+            "name": "fix the parser", "workspace": "/w", "project": "-w",
+            "state": "idle", "started": 0, "calls": 0, "since": 0,
+            "spend": {"tokens": {"input": 1, "cache_read": 0,
+                "cache_write": {}, "output": 2},
+                "cost": 0.0, "subscription_cost": 0.0},
+            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+        }),
+    ))
+}
+
+/// An idle named `session_status` for `session`.
+pub(crate) fn named_status(session: &str, name: &str) -> Line {
+    let mut line = status(session);
+    if let Line::Session(envelope) = &mut line {
+        envelope.payload.insert("name".to_owned(), json!(name));
+        envelope.payload.insert("named".to_owned(), json!(true));
+    }
+    line
+}
+
+/// An idle `session_status` marked as closing.
+pub(crate) fn closing_status(session: &str) -> Line {
+    let mut line = status(session);
+    if let Line::Session(envelope) = &mut line {
+        envelope.payload.insert("closing".to_owned(), json!(true));
+    }
+    line
 }
 
 /// An app on home at `w` by `h`, launched with `launch`: home first, then
@@ -203,7 +286,7 @@ impl Drop for FailingHub {
 }
 
 /// One session envelope, in `turn` when one is given.
-fn envelope(
+fn session_envelope(
     session: &str,
     kind: &str,
     turn: Option<&str>,
@@ -229,7 +312,7 @@ pub(crate) fn session_line(
     payload: serde_json::Value,
     action: Option<&str>,
 ) -> Line {
-    envelope(session, kind, None, payload, action)
+    session_envelope(session, kind, None, payload, action)
 }
 
 /// One session envelope in `turn`, such as a usage or turn-started line.
@@ -240,7 +323,7 @@ pub(crate) fn session_line_in_turn(
     payload: serde_json::Value,
     action: Option<&str>,
 ) -> Line {
-    envelope(session, kind, Some(turn), payload, action)
+    session_envelope(session, kind, Some(turn), payload, action)
 }
 
 /// Seeds the attached screen's pages with `seed` after the launch
