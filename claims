@@ -563,10 +563,6 @@ providers/gemini/providers/gemini.json	fiber-5211	plan	2026-12-02T10:41:35Z	roun
 providers/openai/providers/openai.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 docs/model-routing.md	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 scripts/measure-process-tree.sh	fiber-5129	grant	2026-12-02T11:04:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
-.github/workflows/release.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-.github/workflows/bench.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-.github/actions/linux-arm64-bench/action.yml	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
-docs/ci.md	fiber-5326	plan	2026-12-02T11:10:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
 docs/user/cost-and-quota.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
 docs/user/first-task.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
 docs/user/getting-help.md	fiber-2842	grant	2026-12-02T11:13:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/docs/2842-user-pages	
@@ -614,3 +610,11 @@ crates/doors/src/client_tests.rs:193-194	fiber-5278	plan	2026-12-02T11:26:51Z	Am
 crates/doors/src/client_tests.rs:372-373	fiber-5278	plan	2026-12-02T11:26:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 docs/configuration.md:784-786	fiber-5278	plan	2026-12-02T11:26:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 docs/errors.md:104-104	fiber-5278	plan	2026-12-02T11:26:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+.github/actions/linux-arm64-bench/action.yml	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+.github/workflows/bench.yml	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+.github/workflows/release.yml:1368-1376	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+.github/workflows/release.yml:1381-1381	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+.github/workflows/release.yml:1386-1418	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+.github/workflows/release.yml:1420-1422	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+docs/ci.md:834-834	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
+docs/ci.md:837-838	fiber-5326	plan	2026-12-02T11:40:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5326-bench-dispatch	
