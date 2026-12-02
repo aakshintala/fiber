@@ -857,8 +857,6 @@ crates/tui/src/event_loop.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-701
 docs/ci.md:754-755	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 docs/releasing.md:116-117	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
 docs/releasing.md:156-161	fiber-5173	plan	2026-12-02T04:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
-crates/tui/src/app/call_view_tests.rs	fiber-5158	grant	2026-12-02T04:37:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/overlay_tests.rs	fiber-5158	grant	2026-12-02T04:37:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/main/tests/hub_daemon/keeper.rs:543-543	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
@@ -875,7 +873,6 @@ crates/tui/src/event_loop/hub.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhous
 crates/hub/src/resume.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
 crates/hub/src/connection.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
 crates/hub/src/relay.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/tui/src/app/find/scan_tests.rs	fiber-5158	grant	2026-12-02T04:41:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 scripts/check:108-114	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 scripts/check:122-123	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 scripts/check:128-152	fiber-5268	plan	2026-12-02T04:39:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
