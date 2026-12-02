@@ -2575,10 +2575,9 @@ fn add_lua_leaves_out_an_invalid_model_with_a_notice() {
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme-ext"));
-    assert_eq!(
-        notices[0].message,
-        "The model `acme/bad` names `tools` in its `extra_body`, a field Fiber builds itself."
-    );
+    assert!(notices[0].message.contains("1 invalid model"));
+    assert!(notices[0].message.contains("acme/bad"));
+    assert!(notices[0].message.contains("`tools`"));
 }
 
 #[test]
