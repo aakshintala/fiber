@@ -288,7 +288,7 @@ pub(crate) fn ask_resume(
     else {
         return ask_failed(failed(
             ErrorCode::SessionNotFound,
-            format!("No session `{}`.", id.0),
+            format!("No session matches `{}`.", resuming.selector),
         ));
     };
     // A resume that attaches to a live session names the crash file by the
@@ -446,35 +446,29 @@ fn resume_session(
     let recorded = recorded_worktree(dir.path());
     let recorded_workspace = recorded
         .as_ref()
-        .map(|worktree| {
-            (
-                std::path::PathBuf::from(&worktree.path),
-                worktree.repository.is_some(),
-            )
-        })
+        .map(|worktree| std::path::PathBuf::from(&worktree.path))
         .or_else(|| {
             log::started_first(dir.path())
                 .ok()
                 .and_then(|started| started.workspace)
-                .map(|workspace| (std::path::PathBuf::from(workspace), false))
+                .map(std::path::PathBuf::from)
         });
-    if let Some((workspace, has_repository)) = recorded_workspace {
-        if !has_repository
-            && matches!(
-                std::fs::symlink_metadata(&workspace),
-                Err(ref source) if source.kind() == io::ErrorKind::NotFound
-            )
-        {
-            drop(log);
-            let error = doors::RecreateError {
-                failure: doors::SessionError::Forwarded(failed(
-                    ErrorCode::IoFailed,
-                    format!("{} no longer exists", workspace.display()),
-                )),
-                isolation: None,
-            };
-            return ask_failed(Failure::from(error.failure));
-        }
+    if let Some(workspace) = recorded_workspace
+        && matches!(
+            std::fs::symlink_metadata(&workspace),
+            Err(ref source) if source.kind() == io::ErrorKind::NotFound
+        )
+        && !recreatable(recorded.as_ref())
+    {
+        drop(log);
+        let error = doors::RecreateError {
+            failure: doors::SessionError::Forwarded(failed(
+                ErrorCode::IoFailed,
+                format!("{} no longer exists", workspace.display()),
+            )),
+            isolation: None,
+        };
+        return ask_failed(Failure::from(error.failure));
     }
     let mut held =
         match enter_worktree(recorded, &home, &id, &clock, signals, &reads, enter_present) {
@@ -652,6 +646,21 @@ fn recorded_worktree(dir: &Path) -> Option<Worktree> {
     match Event::from_envelope(&line) {
         Ok(Some(Event::SessionStarted(started))) => started.worktree,
         Ok(_) | Err(_) => None,
+    }
+}
+
+/// Whether the recorded worktree is recreated: its repository is recorded
+/// and its path is gone. Anything else, a present path, another lookup
+/// error or no recorded repository, resumes where the worktree is, with
+/// no recreation. A dangling symlink at the path exists.
+fn recreatable(recorded: Option<&Worktree>) -> bool {
+    match recorded {
+        Some(worktree) => {
+            worktree.repository.is_some()
+                && std::fs::symlink_metadata(Path::new(&worktree.path))
+                    .is_err_and(|source| source.kind() == std::io::ErrorKind::NotFound)
+        }
+        None => false,
     }
 }
 

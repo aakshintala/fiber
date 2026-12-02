@@ -25,7 +25,7 @@ use contract::{ErrorCode, JobId, Seq, clock::Clock, shapes::Failure};
 use log::Log;
 use serde_json::{Value, json};
 
-use super::{chain_seed, enter, enter_worktree, finish, fork_seed, recorded_worktree};
+use super::{chain_seed, enter, enter_worktree, finish, fork_seed, recorded_worktree, recreatable};
 use crate::failed;
 use crate::session_command::ResumeStart;
 
@@ -469,6 +469,7 @@ fn finish_ends_before_it_reports() {
     );
     assert_eq!(code, 3);
     assert_eq!(*order.borrow(), vec!["end", "report"]);
+    // Success ends and returns the code, reporting nothing.
     let order = RefCell::new(Vec::new());
     let code = finish(
         || order.borrow_mut().push("end"),
@@ -477,6 +478,49 @@ fn finish_ends_before_it_reports() {
     );
     assert_eq!(code, 7);
     assert_eq!(*order.borrow(), vec!["end"]);
+}
+
+#[test]
+fn recreatable_needs_a_repository_and_a_missing_path() {
+    let home = fakes::TempDir::new("main-resume-recreatable");
+    let missing = home.path().join("wt");
+    assert!(
+        recreatable(Some(&Worktree {
+            path: missing.to_string_lossy().into_owned(),
+            branch: "fiber/x".to_owned(),
+            repository: Some("/repo/.git".to_owned()),
+        })),
+        "a recorded repository with a missing path recreates"
+    );
+    let present = home.path().join("present");
+    std::fs::create_dir(&present).unwrap();
+    assert!(
+        !recreatable(Some(&Worktree {
+            path: present.to_string_lossy().into_owned(),
+            branch: "fiber/x".to_owned(),
+            repository: Some("/repo/.git".to_owned()),
+        })),
+        "a present path resumes where it is"
+    );
+    let dangling = home.path().join("dangling");
+    std::os::unix::fs::symlink(home.path().join("no-such-target"), &dangling).unwrap();
+    assert!(
+        !recreatable(Some(&Worktree {
+            path: dangling.to_string_lossy().into_owned(),
+            branch: "fiber/x".to_owned(),
+            repository: Some("/repo/.git".to_owned()),
+        })),
+        "a dangling symlink exists"
+    );
+    assert!(
+        !recreatable(Some(&Worktree {
+            path: missing.to_string_lossy().into_owned(),
+            branch: "fiber/x".to_owned(),
+            repository: None,
+        })),
+        "no recorded repository recreates nothing"
+    );
+    assert!(!recreatable(None), "no recorded worktree recreates nothing");
 }
 
 #[test]

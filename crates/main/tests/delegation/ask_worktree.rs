@@ -787,6 +787,11 @@ fn ask_resume_without_a_recorded_repository_is_missing_workspace() {
         ),
     );
     assert_eq!(out.status.code(), Some(1));
+    let lines = lines(&out);
+    assert_eq!(kinds(&lines), ["fiber_exited"]);
+    let exited = lines.last().expect("a fiber_exited line");
+    assert_eq!(exited.get("session_id"), None);
+    assert_eq!(exited["payload"]["error"]["code"], "io_failed");
     assert!(
         String::from_utf8_lossy(&out.stderr)
             .contains(&format!("{} no longer exists", first.path.display())),
