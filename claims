@@ -972,3 +972,5 @@ crates/main/tests/main_journeys.rs:1272-1275	fiber-5256	plan	2026-12-02T10:04:13
 crates/main/tests/main_journeys.rs:1318-1318	fiber-5256	plan	2026-12-02T10:04:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
 crates/main/tests/main_journeys.rs:1323-1324	fiber-5256	plan	2026-12-02T10:04:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
 docs/model-routing.md:931-932	fiber-5256	plan	2026-12-02T10:04:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
+crates/tui/src/	fiber-5197	plan	2026-12-02T10:16:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
+docs/tui.md	fiber-5197	plan	2026-12-02T10:16:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
