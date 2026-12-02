@@ -33,6 +33,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-ext-step"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         setup.extension_step_source("one\n", "v1.0.0");

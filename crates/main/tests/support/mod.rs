@@ -256,6 +256,7 @@ pub(crate) fn expired<T>(
 pub(crate) struct Setup {
     pub(crate) root: fakes::TempDir,
     pub(crate) deadline: Deadline,
+    pub(crate) hub_slots: Mutex<Vec<Arc<Mutex<Option<HubProc>>>>>,
 }
 
 /// Keeper argv has no workspace: reap only ids recorded in this test's home.
@@ -274,6 +275,23 @@ impl Drop for Keepers {
 impl Drop for Setup {
     fn drop(&mut self) {
         drop(Keepers(self.home()));
+        let slots = self
+            .hub_slots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for slot in slots.iter() {
+            let hub = slot
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            if let Some(hub) = hub {
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    hub.kill_and_wait();
+                })) {
+                    Ok(()) | Err(_) => {}
+                }
+            }
+        }
     }
 }
 
@@ -310,7 +328,18 @@ impl Setup {
         let root = fakes::TempDir::under(parent, "fh");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { root, deadline }
+        Self {
+            root,
+            deadline,
+            hub_slots: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn track_hub(&self, hub: &Arc<Mutex<Option<HubProc>>>) {
+        self.hub_slots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(Arc::clone(hub));
     }
 
     fn install_test_provider(&self) {
@@ -1996,6 +2025,7 @@ pub(crate) fn detached_hub_start_report(
 /// caller to kill and wait. Returns the client and the `hub_hello`.
 #[track_caller]
 pub(crate) fn connect_hub(setup: &Setup, hub: &Arc<Mutex<Option<HubProc>>>) -> (Socket, Value) {
+    setup.track_hub(hub);
     connect_hub_within(setup, hub, setup.deadline.left())
 }
 
@@ -2163,6 +2193,7 @@ pub(crate) fn connect_hub_within(
     hub: &Arc<Mutex<Option<HubProc>>>,
     wait: Duration,
 ) -> (Socket, Value) {
+    setup.track_hub(hub);
     let serve = setup.fiber(&["hub", "serve"]);
     connect_hub_started(
         setup,
