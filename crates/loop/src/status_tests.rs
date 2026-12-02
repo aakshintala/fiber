@@ -2777,6 +2777,8 @@ fn observer_with_git_reader() -> super::Observer {
 
 #[test]
 fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
+    // `docs/events.md`, "`session_status`": the initial git field is absent until the first branch read completes.
+    // `docs/architecture.md`, "The threads": status-git lives only while a read is in flight.
     let mut observer = observer_with_git_reader();
     let historical = envelope(
         "turn_started",
@@ -2794,6 +2796,8 @@ fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
 
 #[test]
 fn a_live_non_turn_started_line_does_not_request_a_git_refresh() {
+    // `docs/events.md`, "`session_status`": the initial git field is absent until the first branch read completes.
+    // `docs/architecture.md`, "The threads": status-git lives only while a read is in flight.
     let mut observer = observer_with_git_reader();
     let live = envelope("status_live", 1001, None, None, None, &json!({}));
 
@@ -3043,6 +3047,8 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             })
         },
     );
+    // `docs/events.md`, "`session_status`": the updated git appears on the first status line after the read returns.
+    // `docs/architecture.md`, "The threads": status-git is joined before the result is folded.
     assert!(
         std::fs::read_dir("/proc/self/task")
             .ok()

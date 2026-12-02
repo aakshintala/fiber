@@ -1280,6 +1280,7 @@ impl Observer {
                 handle,
                 refresh_pending: false,
             })
+            // debt: keep spawn failure non-fatal; upgrade when status can report worker-start errors.
             .unwrap_or(GitRead::Idle);
     }
 
