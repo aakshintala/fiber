@@ -2272,7 +2272,14 @@ fn an_unreachable_reason_does_not_change_the_delegate_quota_view() {
         "a",
         QuotaEntry::UnreachableWithReason {
             last: Some((
-                Quota::Windows(vec![window("primary", 80.0, None)]),
+                Quota::Windows(vec![Window {
+                    name: "primary".into(),
+                    window_ms: Some(604_800_000),
+                    used: WindowUse::Percent {
+                        used: 80.0,
+                        resets_at: None,
+                    },
+                }]),
                 Duration::from_secs(60),
             )),
             reason: "quota fetch failed".into(),

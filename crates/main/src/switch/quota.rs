@@ -708,26 +708,29 @@ fn fetch_row(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo
 }
 
 fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
+    let unreachable_fields = |last: Option<(Quota, Duration)>, reason| {
+        (last.map(|(value, _)| value), Some(True), reason)
+    };
     let (value, unreachable, reason) = match entry {
         QuotaEntry::Reported(value) => (Some(value), None, None),
-        QuotaEntry::UnreachableWithReason {
-            last: Some((value, _)),
-            reason,
-        } => (Some(value), Some(True), Some(reason)),
-        QuotaEntry::UnreachableWithReason { last: None, reason } => {
-            return Some(QuotaInfo {
-                provider: provider.into(),
-                credential: label.into(),
-                windows: None,
-                credit: None,
-                unreachable: Some(True),
-                reason: Some(reason),
-            });
+        QuotaEntry::Unreachable { last } => unreachable_fields(last, None),
+        QuotaEntry::UnreachableWithReason { last, reason } => {
+            unreachable_fields(last, Some(reason))
         }
-        QuotaEntry::Unreachable {
-            last: Some((value, _)),
-        } => (Some(value), Some(True), None),
-        QuotaEntry::NoQuota | QuotaEntry::Unreachable { last: None } => return None,
+        QuotaEntry::NoQuota => return None,
+    };
+    let Some(value) = value else {
+        let Some(reason) = reason else {
+            return None;
+        };
+        return Some(QuotaInfo {
+            provider: provider.into(),
+            credential: label.into(),
+            windows: None,
+            credit: None,
+            unreachable,
+            reason: Some(reason),
+        });
     };
     let mut info = QuotaInfo {
         provider: provider.into(),
@@ -737,7 +740,6 @@ fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
         unreachable,
         reason,
     };
-    let value = value?;
     match value {
         Quota::Windows(windows) => {
             if windows.is_empty() {

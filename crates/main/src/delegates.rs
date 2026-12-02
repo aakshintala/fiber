@@ -616,27 +616,17 @@ fn quota_entry(entry: &QuotaEntry, pending: bool) -> String {
     match entry {
         QuotaEntry::Reported(quota) => quota_value(quota),
         QuotaEntry::NoQuota => String::from("no quota reported"),
-        QuotaEntry::UnreachableWithReason {
-            last: Some((quota, age)),
-            ..
-        } => format!(
-            "unreachable (last: {}, {} ago)",
-            quota_value(quota),
-            quota_age(*age)
-        ),
-        QuotaEntry::UnreachableWithReason { last: None, .. } if pending => {
-            String::from("no value yet")
+        QuotaEntry::Unreachable { last } | QuotaEntry::UnreachableWithReason { last, .. } => {
+            match last {
+                Some((quota, age)) => format!(
+                    "unreachable (last: {}, {} ago)",
+                    quota_value(quota),
+                    quota_age(*age)
+                ),
+                None if pending => String::from("no value yet"),
+                None => String::from("unreachable"),
+            }
         }
-        QuotaEntry::UnreachableWithReason { last: None, .. } => String::from("unreachable"),
-        QuotaEntry::Unreachable {
-            last: Some((quota, age)),
-        } => format!(
-            "unreachable (last: {}, {} ago)",
-            quota_value(quota),
-            quota_age(*age)
-        ),
-        QuotaEntry::Unreachable { last: None } if pending => String::from("no value yet"),
-        QuotaEntry::Unreachable { last: None } => String::from("unreachable"),
     }
 }
 
