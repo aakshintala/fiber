@@ -462,10 +462,8 @@ fn settings_has_no_screen_reader_row() {
 }
 
 #[test]
-fn the_default_seam_opens_settings_with_no_configure_call() {
-    // `App::new` installs a seam of its own: opening `/settings`
-    // without any `set_configure` call reads through that default,
-    // with no `Option` guard on the path.
+fn an_explicitly_injected_fake_opens_settings() {
+    // Product defaults have no configure seam; this path needs the test fake.
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home(Launch {
         location: crate::LaunchLocation::Local {
@@ -475,6 +473,7 @@ fn the_default_seam_opens_settings_with_no_configure_call() {
         },
         ..Default::default()
     });
+    app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     app.set_size(80, 24);
     assert_eq!(slash_settings(&mut app), Effect::None);
     assert!(app.config_view_open());
