@@ -10,8 +10,8 @@
 
 mod support;
 
+use contract::events::{Clients, Empty, Event};
 use fakes::MUST_SUCCEED_WITHIN;
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, mpsc};
@@ -20,43 +20,12 @@ use support::*;
 
 use contract::emit::Emit;
 use contract::events::EventKind;
-use contract::events::{Clients, Empty, Event, FiberExited};
-use contract::shapes::{Tokens, Usage};
+
 use contract::{Envelope, SCHEMA_VERSION, SessionId};
 use doors::{Watched, mint};
+
 use fakes::Deadline;
-use log::Log;
 use serde_json::Value;
-
-/// Appends one durable step to the session's log.
-fn step(log: &Log) {
-    log.append(&Event::StepStarted(Empty {}), None, None)
-        .unwrap();
-}
-
-fn usage() -> Usage {
-    Usage {
-        tokens: Tokens {
-            input: 0,
-            cache_read: 0,
-            cache_write: BTreeMap::new(),
-            output: 0,
-        },
-        cost: Some(0.0),
-        subscription_cost: 0.0,
-    }
-}
-
-fn exited() -> FiberExited {
-    FiberExited {
-        exit_code: 0,
-        usage: usage(),
-        final_message: None,
-        error: None,
-        suspended_on: None,
-        questions: None,
-    }
-}
 
 /// The durable `seq`s of `lines`, in order.
 fn envelope_seqs(lines: &[Envelope]) -> Vec<u64> {

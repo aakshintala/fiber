@@ -16,7 +16,6 @@
 
 mod support;
 
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -30,7 +29,7 @@ use contract::events::{
     Clients, Empty, Event, FiberExited, InputItem, TurnCompleted, TurnOutcome, TurnStarted,
 };
 use contract::inbox::{Ack, Delivery, Rejection};
-use contract::shapes::{ContentPart, Failure, Origin, Sender, Tokens, Usage};
+use contract::shapes::{ContentPart, Failure, Origin, Sender};
 use contract::{CommandId, ErrorCode, SCHEMA_VERSION, SessionId, TurnId};
 use doors::{Session, SessionError, attach, failure, mint};
 use fakes::Deadline;
@@ -119,19 +118,6 @@ fn refused(id: &SessionId) -> Failure {
             id.0
         ),
     )
-}
-
-fn usage() -> Usage {
-    Usage {
-        tokens: Tokens {
-            input: 0,
-            cache_read: 0,
-            cache_write: BTreeMap::new(),
-            output: 0,
-        },
-        cost: Some(0.0),
-        subscription_cost: 0.0,
-    }
 }
 
 fn turn_input(text: &str, command: &CommandId) -> Vec<InputItem> {
@@ -244,7 +230,7 @@ fn attach_prints_only_its_turn_and_leaves_the_session_up() {
         .append(
             &Event::FiberExited(FiberExited {
                 exit_code: 0,
-                usage: usage(),
+                usage: default_usage(),
                 final_message: None,
                 error: None,
                 suspended_on: None,
@@ -461,7 +447,7 @@ fn the_session_ending_before_the_turn_completes_is_a_failure_not_a_hang() {
         log.append(
             &Event::FiberExited(FiberExited {
                 exit_code: 0,
-                usage: usage(),
+                usage: default_usage(),
                 final_message: None,
                 error: None,
                 suspended_on: None,
