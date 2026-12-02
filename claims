@@ -65,9 +65,6 @@ crates/hub/src/spawn.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro
 crates/hub/src/spawn_tests.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 crates/main/tests/commands/resume.rs	fiber-5341	grant	2026-12-02T15:13:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 crates/tui/src/view/snapshots	fiber-5191	grant	2026-12-02T15:44:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
-crates/main/tests/support/mod.rs	fiber-5341	grant	2026-12-02T15:51:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
-crates/support/src/git.rs	fiber-5341	grant	2026-12-02T16:02:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
-crates/support/src/git_tests.rs	fiber-5341	grant	2026-12-02T16:17:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 docs/tui.md	fiber-5185	plan	2026-12-02T19:43:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
 docs/mockups/settings.html	fiber-5185	plan	2026-12-02T19:43:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
 crates/tui/src/view.rs	fiber-5185	plan	2026-12-02T19:43:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
@@ -504,7 +501,6 @@ crates/hub/src/start_tests.rs:460-460	fiber-5168	plan	2026-12-02T21:19:37Z	round
 crates/hub/src/start_tests.rs:492-492	fiber-5168	plan	2026-12-02T21:19:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
 crates/hub/src/start_tests.rs:493-494	fiber-5168	plan	2026-12-02T21:19:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
 crates/hub/src/start_tests.rs:495-496	fiber-5168	plan	2026-12-02T21:19:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5168-hub-start-cause-word	
-docs/invocation.md	fiber-5341	plan	2026-12-02T21:30:11Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/main/tests/screen_looks/item_views_look.rs:539-540	fiber-5191	plan	2026-12-02T21:28:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text-r2	
 crates/main/tests/screen_looks/item_views_look.rs:549-550	fiber-5191	plan	2026-12-02T21:28:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text-r2	
 crates/main/tests/screen_looks/item_views_look.rs:561-562	fiber-5191	plan	2026-12-02T21:28:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text-r2	
@@ -683,3 +679,8 @@ crates/loop/src/status_tests.rs:2826-2827	fiber-5340	plan	2026-12-02T21:39:07Z	r
 crates/loop/src/status_tests.rs:2835-2835	fiber-5340	plan	2026-12-02T21:39:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
 crates/loop/src/status_tests.rs:2987-2988	fiber-5340	plan	2026-12-02T21:39:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
 docs/architecture.md:271-271	fiber-5340	plan	2026-12-02T21:39:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5340-session-threads	
+crates/main/tests/support/mod.rs:2398-2398	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/support/src/git.rs:4-5	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/support/src/git.rs:125-126	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+crates/support/src/git_tests.rs:451-452	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+docs/invocation.md:972-973	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
