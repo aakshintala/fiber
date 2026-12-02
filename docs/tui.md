@@ -685,29 +685,37 @@ bold, its command dim ("  /context"), and "Esc returns" dim, right-aligned;
 a click on it returns too. The mouse wheel over a view moves its visible rows 3 a step and never the conversation under it. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
-  ("main › ◆ review: …"). A status card gives harness, model, calls, elapsed
-  time and session, with a stop target. The transcript uses the same turn
-  cards as the conversation, and the input box sends steering messages to
-  that delegate. The breadcrumb is bold. The status card is a `surface`
-  slab: "harness <name>", then " · model <model> · <level>" dim; under it,
-  dim, the calls, "elapsed <time>" and "session <id>"; then "■ stop <session id>" in
-  `error`. While the delegate's turn runs, "⏸ interrupt" in `attention`
-  comes before the stop target, and the working line shows in the view as it
-  does in the conversation, ending " · ⌥I or click to interrupt" (the first
-  key bound to `interrupt_turn`, or " · click to interrupt" with none): a
-  click on either interrupts the delegate's turn, not the delegate. Both
-  disappear while the delegate is idle or finished. Esc still closes the view.
-  The input box's hint reads "steering goes to ◆ <description>",
-  dim. A delegate that has not bound its socket yet answers
-  `session_not_found`; while its parent lists it running, the terminal asks
-  again every 500 ms. A delegate or job that has finished opens the same
-  view read-only: its status row shows the outcome (`completed`, `failed`
-  or `cancelled`) where the stop target would be, the transcript is the
-  replay of its log, and Enter keeps the finished notice instead of
-  steering. A delegate on another harness, with no fiber log to replay,
-  shows one dim line under the path line instead: "No transcript for
-  <harness> delegates". A finished delegate whose log is missing or
-  unreadable shows "No transcript: <reason>", dim.
+  ("main › ◆ review: …"). A delegate's status card gives harness, model,
+  calls, elapsed time and session. The transcript uses the same turn cards
+  as the conversation, and the input box sends steering messages to that
+  delegate. The breadcrumb is bold. The status card is a `surface` slab.
+  For a delegate it reads "harness <name>", then " · model <model> ·
+  <level>" dim; under it, dim, the calls, "elapsed <time>" and "session
+  <id>"; then "■ stop <session id>" in `error`. While the delegate's turn
+  runs, "⏸ interrupt" in `attention` comes before the stop target, and the
+  working line shows in the view as it does in the conversation, ending
+  " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
+  or " · click to interrupt" with none): a click on either interrupts the
+  delegate's turn, not the delegate. Both disappear while the delegate is
+  idle or finished. Esc still closes the view. The input box's hint reads
+  "steering goes to ◆ <description>", dim. A delegate that has not bound its
+  socket yet answers `session_not_found`; while its parent lists it running,
+  the terminal asks again every 500 ms.
+
+  For a job, the breadcrumb is the parent session's name and the job
+  description, bold. Its `surface` slab has the command on the first row;
+  the second row is dim: "job <id> · running <time>" or "job <id> ·
+  <outcome>". While it runs, " · " is dim and "■ stop" is in `error`, with
+  the id appearing only in the metadata. A finished job has no stop target.
+  After the card is a blank row, then the dim heading "Output since this
+  terminal attached · <path>" and the job's output tail. The job command appears once in the card. A delegate or job
+  that has finished opens the same view read-only: its status shows the
+  outcome (`completed`, `failed` or `cancelled`) and the transcript is the
+  replay of its log; Enter keeps the finished notice instead of steering.
+  A delegate on another harness, with no fiber log to replay, shows one dim
+  line under the path line instead: "No transcript for <harness> delegates".
+  A finished delegate whose log is missing or unreadable shows "No
+  transcript: <reason>", dim.
 
 While a Fiber delegate's view is open, the Session status card, the
 input box's status row and the status line's cost and cache segments

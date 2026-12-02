@@ -4,8 +4,8 @@ expression: "rows.join(\"\\n\")"
 ---
   Job  ◆ build the workspace                                                   Esc returns
  fix the parser › ▸ build the workspace                                                    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
- job j_2 · build the workspace · completed 0s                                                Session status        auto
-
+ ◆ build the workspace                                                                       Session status        auto
+ job j_2 · completed
 
  Output since this terminal attached · /tmp/out
                                                                                              ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆        —

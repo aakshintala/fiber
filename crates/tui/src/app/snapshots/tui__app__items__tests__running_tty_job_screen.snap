@@ -4,9 +4,9 @@ expression: "rows.join(\"\\n\")"
 ---
   Job  ◆ run the editor                                              Esc returns
  fix the parser › ▸ run the editor
- job j_9 · run the editor · running 11s · ■ stop j_9
+ ◆ run the editor
+ job j_9 · running 11s · ■ stop
  live screen · 80 columns × 24 rows from attach
-
  $ edit file.txt
 
 

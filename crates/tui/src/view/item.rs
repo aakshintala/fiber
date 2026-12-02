@@ -202,11 +202,9 @@ fn draw_delegate_card(
     });
 }
 
-/// The job's status rows on the `surface` tint: the job, its command,
-/// the elapsed running time and the stop target while it runs, else the
-/// outcome where the stop would be; under it the live-screen line for a
-/// `tty` job only (`docs/tui.md`, "Swapped views": a job running under
-/// a pseudo-terminal).
+/// The job's `surface` card: the command, dim job metadata and running
+/// stop target or finished outcome. A `tty` job adds its live-screen line
+/// below them.
 fn draw_job_rows(
     view: &ItemView,
     area: Rect,
@@ -216,43 +214,49 @@ fn draw_job_rows(
 ) {
     let y = area.y.saturating_add(2);
     let wide = usize::from(area.width);
-    let mut status = format!(
-        "job {} · {} · {} {}",
-        view.job_id.0,
-        view.description,
-        view.word,
-        format::duration(elapsed),
-    );
+    let command = format!("◆ {}", view.description);
+    let mut status = format!("job {} · {}", view.job_id.0, view.word);
+    if view.running {
+        status.push_str(&format!(" {}", format::duration(elapsed)));
+    }
     if view.running
         && let Some(message) = &view.message
     {
         status.push_str(&format!(" · {message}"));
     }
+    card_row(
+        buf,
+        area.x,
+        y,
+        wide,
+        &[(&command, style(Role::Text).bg(Role::Surface.color()))],
+    );
+    let metadata_y = y.saturating_add(1);
     if view.running {
-        // The message is cut to fit the stop, so the stop label always
-        // starts inside the row: its target covers the drawn cells.
-        let stop = format!("■ stop {}", view.job_id.0);
-        let status_cut = format::cut(&status, wide.saturating_sub(format::width(&stop) + 3));
-        let start =
-            u16::try_from(format::width(&status_cut) + format::width(" · ")).unwrap_or(u16::MAX);
-        let stop_at = area.x.saturating_add(start);
-        let stop_width = u16::try_from(format::width(&stop)).unwrap_or(u16::MAX);
+        // The metadata is cut to fit the stop, which keeps its target on the
+        // visible label at every width.
+        let stop = "■ stop";
+        let status_cut = format::cut(&status, wide.saturating_sub(format::width(stop) + 3));
+        let stop_at = area.x.saturating_add(
+            u16::try_from(format::width(&status_cut) + format::width(" · ")).unwrap_or(u16::MAX),
+        );
+        let stop_width = u16::try_from(format::width(stop)).unwrap_or(u16::MAX);
         card_row(
             buf,
             area.x,
-            y,
+            metadata_y,
             wide,
             &[
-                (&status_cut, style(Role::Text).bg(Role::Surface.color())),
+                (&status_cut, style(Role::Muted).bg(Role::Surface.color())),
                 (" · ", style(Role::Muted).bg(Role::Surface.color())),
-                (&stop, style(Role::Error).bg(Role::Surface.color())),
+                (stop, style(Role::Error).bg(Role::Surface.color())),
             ],
         );
         targets.push(Target {
             id: TargetId::Item(Spot::Stop),
             rect: Rect::new(
                 stop_at,
-                y,
+                metadata_y,
                 stop_width.min(area.right().saturating_sub(stop_at)),
                 1,
             ),
@@ -261,18 +265,18 @@ fn draw_job_rows(
         card_row(
             buf,
             area.x,
-            y,
+            metadata_y,
             wide,
-            &[(&status, style(Role::Text).bg(Role::Surface.color()))],
+            &[(&status, style(Role::Muted).bg(Role::Surface.color()))],
         );
     }
-    if !view.tty || area.height < 4 {
+    if !view.tty || area.height < 5 {
         return;
     }
     card_row(
         buf,
         area.x,
-        y.saturating_add(1),
+        y.saturating_add(2),
         wide,
         &[(
             "live screen · 80 columns × 24 rows from attach",
@@ -281,11 +285,9 @@ fn draw_job_rows(
     );
 }
 
-/// Draws the item view's body for a view with no transcript: a `tty`
-/// job's screen on its own `turn` slab, else the output line and the
-/// job's tail (`docs/tui.md`, "Swapped views": the screen sits on a
-/// `turn` slab 80 columns wide; any other body keeps "Output since this
-/// terminal attached · {path}").
+/// Draws the item view's body for a view with no transcript: a `tty` job's
+/// screen on its own `turn` slab, else the output line and the job's tail
+/// under the dim "Output" heading (`docs/tui.md`, "Swapped views").
 ///
 /// `job_delta` is ephemeral, so output written before the terminal
 /// attached is not shown (`docs/events.md`, `job_delta`).

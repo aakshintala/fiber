@@ -1159,7 +1159,15 @@ fn completed_job_keeps_its_output_and_loses_its_stop() {
     }));
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("completed")));
-    assert!(rows.iter().any(|row| row.contains("5s")));
+    let status = rows
+        .iter()
+        .find(|row| row.contains("job j_2 ·"))
+        .expect("job metadata row");
+    assert!(status.contains("job j_2 · completed"), "{status}");
+    assert!(
+        !status.contains("5s"),
+        "finished status has no running duration: {status}"
+    );
     assert!(rows.iter().any(|row| row.contains("done")));
     assert!(
         targets

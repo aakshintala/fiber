@@ -738,8 +738,8 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
         [
             "  Job  ◆ kept work                                                   Esc returns",
             " main › ▸ kept work",
-            " job j_keep · kept work · completed 4s",
-            "",
+            " ◆ kept work",
+            " job j_keep · completed",
             "",
             " Output since this terminal attached · /tmp/out",
             "",
@@ -775,8 +775,8 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
         [
             "  Job  ◆ slow work                                                   Esc returns",
             " main › ▸ slow work",
-            " job j_slow · slow work · failed 4s",
-            "",
+            " ◆ slow work",
+            " job j_slow · failed",
             "",
             " Output since this terminal attached · /tmp/out",
             "",
