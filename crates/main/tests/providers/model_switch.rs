@@ -998,7 +998,7 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
         .unwrap();
     let built_at = stream
         .iter()
-        .position(|line| line["kind"] == "preamble_built")
+        .position(|line| line["kind"] == "preamble_built" && line["payload"]["reason"] == "switch")
         .unwrap();
     assert!(
         changed_at < built_at,
