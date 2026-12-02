@@ -684,3 +684,5 @@ crates/support/src/git.rs:4-5	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBoo
 crates/support/src/git.rs:125-126	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 crates/support/src/git_tests.rs:451-452	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
 docs/invocation.md:972-973	fiber-5341	plan	2026-12-02T21:45:36Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
+scripts/check	fiber-5372	grant	2026-12-02T21:48:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5372-scripts-check-selected-test-fi	
+scripts/test-check-rules-by-path	fiber-5372	grant	2026-12-02T21:48:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5372-scripts-check-selected-test-fi	
