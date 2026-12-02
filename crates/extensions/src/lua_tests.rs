@@ -397,6 +397,200 @@ fn assert_abandoned_notice(shared: &Shared, name: &str, callback: &str) {
     );
 }
 
+struct HeldModule {
+    entered: mpsc::Receiver<String>,
+    opened: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+    done: mpsc::Receiver<()>,
+    writer: thread::JoinHandle<()>,
+}
+
+impl HeldModule {
+    fn release(self) {
+        match self.release.send(()) {
+            Ok(()) | Err(mpsc::SendError(())) => {}
+        }
+        Deadline::after(WAIT_UNTIL)
+            .recv(&self.done)
+            .expect("the held module writer did not finish");
+        self.writer.join().unwrap();
+    }
+}
+
+/// A required Lua module whose FIFO read stays in C until the test releases
+/// its writer. The load observer signals before the read starts.
+fn held_module(dir: &Path, name: &str) -> HeldModule {
+    let path = dir.join(format!("go_{name}.lua"));
+    fakes::fifo(&path);
+    let (entered_tx, entered) = mpsc::channel();
+    crate::lua::observe_load(
+        path.canonicalize().unwrap(),
+        Box::new(move || {
+            let thread = thread::current().name().unwrap_or("<unnamed>").to_owned();
+            match entered_tx.send(thread) {
+                Ok(()) | Err(mpsc::SendError(_)) => {}
+            }
+        }),
+    );
+    let (release, release_rx) = mpsc::channel();
+    let (opened_tx, opened) = mpsc::channel();
+    let (done_tx, done) = mpsc::channel();
+    let writer = thread::spawn(move || {
+        let held = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        opened_tx.send(()).unwrap();
+        match release_rx.recv() {
+            Ok(()) | Err(mpsc::RecvError) => {}
+        }
+        drop(held);
+        match done_tx.send(()) {
+            Ok(()) | Err(mpsc::SendError(())) => {}
+        }
+    });
+    HeldModule {
+        entered,
+        opened,
+        release,
+        done,
+        writer,
+    }
+}
+
+struct StuckCommand {
+    _dir: fakes::TempDir,
+    extension: Arc<LuaExtension>,
+    clock: Arc<FakeClock>,
+    emitter: Arc<fakes::Recorder>,
+    module: HeldModule,
+    result: mpsc::Receiver<Result<String, Error>>,
+    caller: thread::JoinHandle<()>,
+    asked: Instant,
+}
+
+fn stuck_command(tag: &str) -> StuckCommand {
+    let dir = extension(
+        tag,
+        r#"
+        fiber.command("spin", { timeout = 50, run = function()
+            setmetatable({}, { __gc = function() require("go_spin") end })
+            collectgarbage()
+        end })
+        fiber.command("later", { timeout = 1000, run = function() return "later" end })
+        "#,
+    );
+    let module = held_module(dir.path(), "spin");
+    let clock = FakeClock::new();
+    let extension = Arc::new(LuaExtension::new(
+        "ext",
+        dir.path(),
+        dir.path(),
+        clock.clone(),
+    ));
+    let emitter = Arc::new(fakes::Recorder::default());
+    extension.set_emit(Arc::clone(&emitter) as Arc<dyn contract::emit::Emit>);
+    let asked = clock.now();
+    let (result_tx, result) = mpsc::channel();
+    let caller_extension = Arc::clone(&extension);
+    let caller =
+        thread::spawn(
+            move || match result_tx.send(caller_extension.command("spin", "")) {
+                Ok(()) | Err(mpsc::SendError(_)) => {}
+            },
+        );
+    assert_eq!(
+        Deadline::after(WAIT_UNTIL)
+            .recv(&module.entered)
+            .expect("the finalizer never entered the held module"),
+        "lua ext"
+    );
+    Deadline::after(WAIT_UNTIL)
+        .recv(&module.opened)
+        .expect("the finalizer never blocked in the module read");
+    StuckCommand {
+        _dir: dir,
+        extension,
+        clock,
+        emitter,
+        module,
+        result,
+        caller,
+        asked,
+    }
+}
+
+fn abandon_stuck_command(stuck: StuckCommand) -> StuckCommand {
+    let timeout = stuck.asked.checked_add(Duration::from_millis(50)).unwrap();
+    assert!(
+        stuck
+            .clock
+            .await_parked(timeout, Deadline::after(WAIT_UNTIL))
+    );
+    stuck.clock.advance_when_parked(
+        Some(timeout),
+        Some(stuck.caller.thread().id()),
+        Duration::from_millis(50),
+        &Deadline::after(WAIT_UNTIL),
+    );
+    let error = Deadline::after(WAIT_UNTIL)
+        .recv(&stuck.result)
+        .expect("the callback caller did not return at its timeout")
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::Timeout { callback, timeout_ms: 50, .. } if callback == "spin"),
+        "{error:?}"
+    );
+
+    let abandon_at = timeout.checked_add(GRACE).unwrap();
+    assert!(
+        stuck
+            .clock
+            .await_parked(abandon_at, Deadline::after(WAIT_UNTIL)),
+        "the independent abandon watch did not park at its grace deadline"
+    );
+    stuck
+        .clock
+        .advance_when_parked(Some(abandon_at), None, GRACE, &Deadline::after(WAIT_UNTIL));
+    assert!(until(&stuck.extension.hub, |shared| matches!(
+        &shared.phase,
+        Phase::Stopped(hub::StopReason::Abandoned { callback, .. }) if callback == "spin"
+    )));
+    stuck
+}
+
+/// An abandoned callback emits its notice at grace without another hub call.
+#[test]
+fn a_stuck_callback_without_a_later_call_emits_one_abandoned_notice() {
+    let stuck = abandon_stuck_command(stuck_command("stuck-callback-no-later-call"));
+    let events = stuck.emitter.events();
+    let notices = abandoned_notices(events.iter());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        "Extension `ext` was abandoned: `spin` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+    );
+    stuck.module.release();
+}
+
+/// A later judge sees the stopped phase and does not emit a second notice.
+#[test]
+fn a_later_call_after_the_abandon_wake_emits_only_one_notice() {
+    let stuck = abandon_stuck_command(stuck_command("stuck-callback-later-call"));
+    let error = stuck.extension.command("later", "").unwrap_err();
+    assert!(
+        matches!(&error, Error::Abandoned { callback, .. } if callback == "spin"),
+        "{error:?}"
+    );
+    let events = stuck.emitter.events();
+    let notices = abandoned_notices(events.iter());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        "Extension `ext` was abandoned: `spin` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+    );
+    stuck.module.release();
+}
+
 /// An instant `ms` before `now`, on one fake clock's origin.
 fn ago(now: Instant, ms: u64) -> Instant {
     now.checked_sub(Duration::from_millis(ms)).unwrap()

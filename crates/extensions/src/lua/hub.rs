@@ -115,6 +115,7 @@ impl Hub {
             #[cfg(test)]
             window: Mutex::new(None),
         });
+        lock(&hub.shared).owner = Arc::downgrade(&hub);
         let cloned = Arc::clone(&hub);
         let wake: Arc<dyn Wake> = cloned;
         clock.subscribe(Arc::downgrade(&wake));
@@ -541,6 +542,9 @@ impl Hub {
 #[derive(Default)]
 pub(crate) struct Shared {
     pub(super) state: Arc<crate::host::state::ExtensionState>,
+    /// The hub that owns this state, so a watch armed while holding the
+    /// shared lock can wait independently on the hub's clock.
+    owner: Weak<Hub>,
     pub(super) phase: Phase,
     pub(super) loads: HashMap<String, ProviderLoad>,
     pub(super) pending_loads: VecDeque<String>,
@@ -1012,6 +1016,7 @@ impl Shared {
                 target: target.clone(),
                 deadline: *deadline,
             });
+            self.schedule_abandon_watch(name, id, target, *deadline);
             self.forget(id);
             return (
                 Next::Return(Err(timed_out(name, target, timeout, false))),
@@ -1063,6 +1068,52 @@ impl Shared {
             })),
             unsent,
         )
+    }
+
+    /// Waits independently for a running call's abandon grace. The one-shot
+    /// worker uses the hub's injected clock, and gives up if the callback
+    /// finishes, parks, or the hub stops before the deadline.
+    fn schedule_abandon_watch(
+        &self,
+        name: &str,
+        id: u64,
+        target: &Target,
+        deadline: Option<Instant>,
+    ) {
+        let Some(abandon_at) = deadline.and_then(|at| at.checked_add(GRACE)) else {
+            return;
+        };
+        let Some(hub) = self.owner.upgrade() else {
+            return;
+        };
+        let name = name.to_owned();
+        let callback = target.to_string();
+        std::thread::spawn(move || {
+            let mut shared = hub.lock();
+            loop {
+                let same_watch = shared.abandon.as_ref().is_some_and(|watch| {
+                    watch.id == id
+                        && watch.deadline == deadline
+                        && watch.target.to_string() == callback
+                });
+                if !same_watch || matches!(shared.phase, Phase::Stopped(_)) {
+                    return;
+                }
+                if expired(Some(abandon_at), hub.clock().now()) {
+                    let reason = StopReason::Abandoned {
+                        extension: name.clone(),
+                        callback: callback.clone(),
+                    };
+                    shared.emit_abandoned_notice(&name, &callback);
+                    let unsent = shared.abandon(reason);
+                    drop(shared);
+                    drop(unsent);
+                    hub.notify();
+                    return;
+                }
+                shared = hub.wait(shared, Some(abandon_at));
+            }
+        });
     }
 
     /// Records `result` for the call `id`, if its caller still waits. A
