@@ -776,6 +776,37 @@ fn dropping_the_extension_stops_it() {
     ));
 }
 
+#[test]
+fn dropping_a_vm_with_a_looping_finalizer_does_not_block_the_caller() {
+    let dir = extension(
+        "drop-looping-finalizer",
+        r#"
+        closing = true
+        held = setmetatable({}, { __gc = function()
+            if closing then require("go_close") while true do end end
+        end })
+        fiber.command("start", { timeout = 1000, run = function() return "started" end })
+        fiber.command("disable", { timeout = 1000, run = function() closing = false return "disabled" end })
+        fiber.command("answer", { timeout = 1000, run = function() return "answered" end })
+        "#,
+    );
+    let closed = go_module(dir.path(), "close");
+    let ext = LuaExtension::new("ext", dir.path(), dir.path(), FakeClock::new());
+    assert_eq!(ext.command("start", "").unwrap(), "started");
+    drop(ext);
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&closed)
+            .expect("the finalizer never ran on the extension thread"),
+        "lua ext"
+    );
+
+    let fresh = LuaExtension::new("ext", dir.path(), dir.path(), FakeClock::new());
+    assert_eq!(fresh.command("disable", "").unwrap(), "disabled");
+    assert_eq!(fresh.command("answer", "").unwrap(), "answered");
+    drop(fresh);
+}
+
 /// A mixed fixture's provider registration is the last block of its script.
 fn mixed_extension(tag: &str, script: &str) -> fakes::TempDir {
     let (init, provider) = script.split_once("fiber.provider").unwrap();
@@ -1008,14 +1039,17 @@ fn the_thread_quits_after_the_running_callback_once_stopped() {
 /// registered observer before it opens the file; the observer reports that
 /// and `require` reads an empty module, so the code runs on. Nothing stays
 /// blocked in it. Each name is used once per VM, because `require` caches.
-fn go_module(dir: &Path, name: &str) -> mpsc::Receiver<()> {
+fn go_module(dir: &Path, name: &str) -> mpsc::Receiver<String> {
     let path = dir.join(format!("go_{name}.lua"));
     std::fs::File::create(&path).unwrap();
     let (tx, rx) = mpsc::channel();
     crate::lua::observe_load(
         path.canonicalize().unwrap(),
-        Box::new(move || match tx.send(()) {
-            Ok(()) | Err(mpsc::SendError(())) => {}
+        Box::new(move || {
+            let thread = thread::current().name().unwrap_or("<unnamed>").to_owned();
+            match tx.send(thread) {
+                Ok(()) | Err(mpsc::SendError(_)) => {}
+            }
         }),
     );
     rx
