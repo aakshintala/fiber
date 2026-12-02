@@ -316,24 +316,26 @@ impl Setup {
         let server = ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
         self.provider(&server);
         let url = "http://127.0.0.1:1/v1";
-        for extension in [
-            self.home().join("extensions/fake"),
-            self.root.path().join("src"),
-        ] {
+        let source = self.root.path().join("test-provider");
+        for extension in [self.home().join("extensions/fake"), source.clone()] {
             let manifest_path = extension.join("extension.json");
             let mut manifest: Value =
                 serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
             manifest["providers"]["fake"][0] = json!(url);
             write_json(&manifest_path, &manifest);
-            let provider_path = extension.join("providers/fake.json");
-            let mut provider: Value =
-                serde_json::from_slice(&fs::read(&provider_path).unwrap()).unwrap();
-            provider["models"][0]["base_url"] = json!(url);
-            write_json(&provider_path, &provider);
         }
-        // `src/` is reused by fixtures that install other local providers;
-        // do not leave this provider in that shared source directory.
-        fs::remove_file(self.root.path().join("src/providers/fake.json")).unwrap();
+        self.update_test_provider_model("base_url", json!(url));
+    }
+
+    fn update_test_provider_model(&self, field: &str, value: Value) {
+        for path in [
+            self.home().join("extensions/fake/providers/fake.json"),
+            self.root.path().join("test-provider/providers/fake.json"),
+        ] {
+            let mut provider: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            provider["models"][0][field] = value.clone();
+            write_json(&path, &provider);
+        }
     }
 
     pub(crate) fn home(&self) -> PathBuf {
@@ -347,7 +349,7 @@ impl Setup {
     /// Installs a provider `fake` with model `m` on `openai-responses` at the
     /// fake server, and makes `fake/m` the configured model.
     pub(crate) fn provider(&self, server: &ProviderServer) {
-        let source = self.root.path().join("src");
+        let source = self.root.path().join("test-provider");
         write_json(
             &source.join("extension.json"),
             &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
@@ -381,13 +383,7 @@ impl Setup {
     pub(crate) fn provider_with_deferral(&self, server: &ProviderServer, deferred: bool) {
         self.provider(server);
         if deferred {
-            let extension = self.home().join("extensions/fake");
-            let installed = extension.join("providers/fake.json");
-            let mut provider: Value =
-                serde_json::from_slice(&fs::read(&installed).unwrap()).unwrap();
-            provider["models"][0]["deferred_tools"] = json!(true);
-            write_json(&installed, &provider);
-            write_json(&self.root.path().join("src/providers/fake.json"), &provider);
+            self.update_test_provider_model("deferred_tools", json!(true));
         }
     }
 
