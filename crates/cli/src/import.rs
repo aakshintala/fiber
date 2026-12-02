@@ -37,10 +37,17 @@ fn run(
             "HOME is not set, so the source home cannot be found.",
         )));
     };
+    let home_env = Path::new(&home_env);
+    if !home_env.is_absolute() {
+        return Err(CliError::Forwarded(doors::failure(
+            contract::ErrorCode::IoFailed,
+            "HOME must be an absolute path, so the source home cannot be found.",
+        )));
+    }
     let report = config::import_source(
         &home,
-        &config::source_home(Path::new(&home_env), source),
-        &config::agents_skills_dir(Path::new(&home_env)),
+        &config::source_home(home_env, source),
+        &config::agents_skills_dir(home_env),
         source,
         check,
         clock,
