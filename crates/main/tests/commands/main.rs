@@ -115,6 +115,15 @@ fn ask_resume_deleted_workspace_exits_nonzero_with_missing_workspace_error() {
         .and_then(|line| line["session_id"].as_str().map(str::to_owned))
         .unwrap_or_default();
     assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let session_events =
+        log::candidate_sessions_dirs(&setup.home(), &worktree::project(&repository))
+            .into_iter()
+            .map(|sessions| {
+                log::SessionDir::new(&sessions, &contract::SessionId(session.clone())).events()
+            })
+            .find(|events| events.is_file())
+            .unwrap();
+    let log_before = std::fs::read(&session_events).unwrap();
     let workspace = std::fs::canonicalize(&workspace).unwrap();
     std::fs::remove_dir_all(&workspace).unwrap();
 
@@ -123,13 +132,12 @@ fn ask_resume_deleted_workspace_exits_nonzero_with_missing_workspace_error() {
     let refused = support::run_to_exit(setup.deadline, "fiber ask --resume", resume);
     assert_eq!(refused.status.code(), Some(1), "{:?}", refused.stderr);
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains(&format!(
-            "{}: No such file or directory",
-            workspace.display()
-        )),
+        String::from_utf8_lossy(&refused.stderr)
+            .contains(&format!("{} no longer exists", workspace.display())),
         "{:?}",
         refused.stderr
     );
+    assert_eq!(std::fs::read(&session_events).unwrap(), log_before);
 }
 
 #[test]
@@ -297,6 +305,15 @@ fn ask_resume_finds_session_in_deleted_external_worktree() {
         .and_then(|line| line["session_id"].as_str().map(str::to_owned))
         .unwrap_or_default();
     assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let session_events =
+        log::candidate_sessions_dirs(&setup.home(), &worktree::project(&repository))
+            .into_iter()
+            .map(|sessions| {
+                log::SessionDir::new(&sessions, &contract::SessionId(session.clone())).events()
+            })
+            .find(|events| events.is_file())
+            .unwrap();
+    let log_before = std::fs::read(&session_events).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();
 
     let mut resume = setup.fiber(&["ask", "--resume", &session, "two"]);
@@ -304,13 +321,12 @@ fn ask_resume_finds_session_in_deleted_external_worktree() {
     let refused = support::run_to_exit(setup.deadline, "fiber ask --resume", resume);
     assert_eq!(refused.status.code(), Some(1), "{:?}", refused.stderr);
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains(&format!(
-            "{}: No such file or directory",
-            workspace.display()
-        )),
+        String::from_utf8_lossy(&refused.stderr)
+            .contains(&format!("{} no longer exists", workspace.display())),
         "{:?}",
         refused.stderr
     );
+    assert_eq!(std::fs::read(&session_events).unwrap(), log_before);
 }
 
 #[test]

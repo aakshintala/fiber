@@ -788,10 +788,8 @@ fn ask_resume_without_a_recorded_repository_is_missing_workspace() {
     );
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains(&format!(
-            "{}: No such file or directory",
-            first.path.display()
-        )),
+        String::from_utf8_lossy(&out.stderr)
+            .contains(&format!("{} no longer exists", first.path.display())),
         "{:?}",
         out.stderr
     );

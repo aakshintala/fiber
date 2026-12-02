@@ -443,30 +443,56 @@ fn resume_session(
         Ok(home) => home,
         Err(e) => return ask_failed(failed(e.code(), e)),
     };
-    let mut held = match enter_worktree(
-        recorded_worktree(dir.path()),
-        &home,
-        &id,
-        &clock,
-        signals,
-        &reads,
-        enter_present,
-    ) {
-        Ok(held) => held,
-        Err(error) => {
+    let recorded = recorded_worktree(dir.path());
+    let recorded_workspace = recorded
+        .as_ref()
+        .map(|worktree| {
+            (
+                std::path::PathBuf::from(&worktree.path),
+                worktree.repository.is_some(),
+            )
+        })
+        .or_else(|| {
+            log::started_first(dir.path())
+                .ok()
+                .and_then(|started| started.workspace)
+                .map(|workspace| (std::path::PathBuf::from(workspace), false))
+        });
+    if let Some((workspace, has_repository)) = recorded_workspace {
+        if !has_repository
+            && matches!(
+                std::fs::symlink_metadata(&workspace),
+                Err(ref source) if source.kind() == io::ErrorKind::NotFound
+            )
+        {
             drop(log);
-            let isolation = error.isolation;
-            return finish(
-                move || {
-                    if let Some(isolation) = isolation {
-                        isolation.end();
-                    }
-                },
-                Err(Failure::from(error.failure)),
-                |failure| crate::session_command::report(signals, failure),
-            );
+            let error = doors::RecreateError {
+                failure: doors::SessionError::Forwarded(failed(
+                    ErrorCode::IoFailed,
+                    format!("{} no longer exists", workspace.display()),
+                )),
+                isolation: None,
+            };
+            return ask_failed(Failure::from(error.failure));
         }
-    };
+    }
+    let mut held =
+        match enter_worktree(recorded, &home, &id, &clock, signals, &reads, enter_present) {
+            Ok(held) => held,
+            Err(error) => {
+                drop(log);
+                let isolation = error.isolation;
+                return finish(
+                    move || {
+                        if let Some(isolation) = isolation {
+                            isolation.end();
+                        }
+                    },
+                    Err(Failure::from(error.failure)),
+                    |failure| crate::session_command::report(signals, failure),
+                );
+            }
+        };
     // A recreated worktree is the session's workspace: configuration
     // reads from there, as a new session's does. A kept worktree keeps
     // the launch directory, as today.
