@@ -992,10 +992,10 @@ impl Settings {
         // The controls keep their room: a short frame drops the
         // description, then the detail line, and keeps what was said.
         let room = height
-            .saturating_sub(2 + top.len() + MIN_BODY)
+            .saturating_sub(3 + top.len() + MIN_BODY)
             .min(details.len());
         let below = details.split_off(details.len().saturating_sub(room));
-        let body = height.saturating_sub(2 + top.len() + below.len());
+        let body = height.saturating_sub(3 + top.len() + below.len());
         let spaced = !items.is_empty() && items.len().saturating_mul(2).saturating_sub(1) <= body;
         let mut lines = Vec::new();
         let mut takes = Vec::new();
@@ -1593,6 +1593,21 @@ impl Settings {
     /// chosen.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         // A click on a checklist row does what Enter does on it.
+        if self.browser.is_some() {
+            if let Spot::Row(at) = spot {
+                let children = self.browser.as_ref().map_or_else(Vec::new, |browser| {
+                    paths_and_origins::browser_children(&browser.path, browser.root.as_deref())
+                });
+                if at < children.len() {
+                    let shown = self.shown(ctx);
+                    if let Some(browser) = &mut self.browser {
+                        browser.list.select(at, children.len(), shown);
+                    }
+                    self.browser_key(&Key::Enter, ctx);
+                }
+            }
+            return Act::Stay;
+        }
         if self.cards.is_some() {
             if let Spot::Row(at) = spot {
                 let rows = self
@@ -2411,17 +2426,19 @@ impl Settings {
     }
 
     fn browser_frame(&self, browser: &Browser, width: usize, height: usize) -> Frame {
+        let width = crate::swapped::body_width(width);
         let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
         let rows: Vec<Vec<(String, Option<Spot>, Ink)>> = children
             .iter()
-            .map(|path| {
+            .enumerate()
+            .map(|(at, path)| {
                 vec![(
                     text::cut(
                         &path.file_name().unwrap_or_default().to_string_lossy(),
                         width.saturating_sub(GUTTER),
                         "…",
                     ),
-                    None,
+                    Some(Spot::Row(at)),
                     Ink::Plain,
                 )]
             })
@@ -3001,13 +3018,14 @@ impl Settings {
                 command: "/settings".to_owned(),
                 rows: names
                     .iter()
-                    .map(|name| {
+                    .enumerate()
+                    .map(|(at, name)| {
                         let mark = if Some(name.as_str()) == selected(key, current.as_deref()) {
                             "  (current)"
                         } else {
                             ""
                         };
-                        vec![(format!("{name}{mark}"), None, Ink::Plain)]
+                        vec![(format!("{name}{mark}"), Some(Spot::Row(at)), Ink::Plain)]
                     })
                     .collect(),
                 list: *list,
@@ -3029,6 +3047,7 @@ impl Settings {
         suffix_width: usize,
     ) -> Frame {
         let layout = self.layout(width, height, usage);
+        let body_width = crate::swapped::body_width(width);
         let list = if layout.takes.is_empty() {
             self.list.blur()
         } else {
@@ -3045,14 +3064,23 @@ impl Settings {
             .map(|(at, line)| match line {
                 Line::Blank => Vec::new(),
                 Line::Note(note) => vec![((note).clone(), None, Ink::Muted)],
-                Line::Item(item) => self.cells(
-                    *item,
-                    &layout,
-                    width,
-                    editing.is_some_and(|(line, _)| line == at),
-                    layout.focus == Some(at),
-                    suffix_width,
-                ),
+                Line::Item(item) => {
+                    let editing_line = editing.is_some_and(|(line, _)| line == at);
+                    let mut cells = self.cells(
+                        *item,
+                        &layout,
+                        body_width,
+                        editing_line,
+                        layout.focus == Some(at),
+                        suffix_width,
+                    );
+                    if editing.is_none()
+                        && let Some(cell) = cells.first_mut()
+                    {
+                        cell.1 = Some(Spot::Row(at));
+                    }
+                    cells
+                }
             })
             .collect();
         let draft = editing.map(|(row, field)| Inline {
@@ -3249,6 +3277,7 @@ impl Settings {
     /// The list sub-page.
     fn page_frame(&self, page: &Page, width: usize, height: usize) -> Frame {
         let editing = page.field.as_ref();
+        let width = crate::swapped::body_width(width);
         let col = page
             .entries
             .iter()
@@ -3266,7 +3295,7 @@ impl Settings {
                 }
                 let path = text::controls_to_space(&entry_path(entry));
                 if !page.objects {
-                    return vec![(path, None, Ink::Plain)];
+                    return vec![(path, editing.is_none().then_some(Spot::Row(at)), Ink::Plain)];
                 }
                 let required = entry
                     .get("required")
@@ -3275,7 +3304,11 @@ impl Settings {
                 let path = text::cut(&path, col, "…");
                 let pad = col.saturating_sub(text::width(&path)).saturating_add(GAP);
                 vec![
-                    (format!("{path}{}", " ".repeat(pad)), None, Ink::Plain),
+                    (
+                        format!("{path}{}", " ".repeat(pad)),
+                        editing.is_none().then_some(Spot::Row(at)),
+                        Ink::Plain,
+                    ),
                     (
                         if required {
                             "[x] required"
@@ -3299,7 +3332,11 @@ impl Settings {
                 Vec::new()
             }
         } else {
-            vec![("+ Add".to_owned(), None, Ink::Plain)]
+            vec![(
+                "+ Add".to_owned(),
+                editing.is_none().then_some(Spot::Row(add_row)),
+                Ink::Plain,
+            )]
         });
         let draft = editing.map(|field| Inline {
             row: field.at.unwrap_or(add_row),
@@ -3307,7 +3344,7 @@ impl Settings {
             text: field.draft.expand(),
             caret: field.draft.position(),
         });
-        let room = height.saturating_sub(2 + MIN_BODY);
+        let room = height.saturating_sub(3 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = if draft.is_some() {
             footer(&[("Enter", " save · "), ("Esc", " cancel")])
@@ -3323,7 +3360,7 @@ impl Settings {
         list.select(
             page.list.selected(),
             rows.len(),
-            height.saturating_sub(2 + below.len()),
+            height.saturating_sub(3 + below.len()),
         );
         Frame {
             joins: Vec::new(),
@@ -3350,6 +3387,7 @@ impl Settings {
     /// label with `Esc back` at its right; Esc goes back to `/settings`
     /// with the key's row focused.
     fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
+        let body_width = crate::swapped::body_width(width);
         let rows_data = card_rows(&cards.saved, &cards.widgets);
         let rows = rows_data
             .iter()
@@ -3359,7 +3397,7 @@ impl Settings {
                 if !row.known() {
                     text.push_str(" (not installed)");
                 }
-                let text = text::cut(&text, width.saturating_sub(GUTTER), "…");
+                let text = text::cut(&text, body_width.saturating_sub(GUTTER), "…");
                 // The focused row's mark draws in `accent`, bold.
                 let ink = if at == cards.list.selected() {
                     Ink::Bold(Role::Accent)
@@ -3368,17 +3406,17 @@ impl Settings {
                 } else {
                     Ink::Plain
                 };
-                vec![(text, None, ink)]
+                vec![(text, Some(Spot::Row(at)), ink)]
             })
             .collect();
-        let room = height.saturating_sub(2 + MIN_BODY);
+        let room = height.saturating_sub(3 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = footer(&[("Enter/Space", " tick · "), ("⌥↑⌥↓", " move")]);
         let mut list = cards.list;
         list.select(
             cards.list.selected(),
             rows_data.len(),
-            height.saturating_sub(2 + below.len()),
+            height.saturating_sub(3 + below.len()),
         );
         Frame {
             joins: Vec::new(),

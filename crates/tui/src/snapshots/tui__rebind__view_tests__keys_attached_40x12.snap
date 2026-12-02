@@ -1,14 +1,13 @@
 ---
 source: crates/tui/src/rebind_view_tests.rs
-assertion_line: 120
 expression: "screen(&app, 40, 12)"
 ---
   Keys  /keys                Esc returns
- › Enter send              Send a
-                           prompt, or a
-                           steering
-                           message
-⋮                          during a turn
+
+   › Enter send            Send a
+                           prompt, or
+                           a steering
+⋮                          message
 ⋮↑↓ move · Enter rebind · r reset · Dele
 ⋮▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›

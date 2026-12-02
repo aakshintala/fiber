@@ -284,14 +284,19 @@ fn an_unreadable_key_draws_in_error_and_never_as_missing() {
 }
 
 #[test]
-fn exactly_one_row_is_barred_with_a_model_focused_and_with_a_row_focused() {
+fn focus_uses_one_accent_gutter_marker_and_no_bar_for_models_and_rows() {
     let mut picker = picker(&["acme/m1"], &["databricks", "zeta"]);
     let (buf, _, _) = render(&picker, 100, 30);
     let text = crate::view::text(&buf);
     let bars = barred(&buf);
-    assert_eq!(bars.len(), 1, "{bars:?}");
-    let (model, _) = find_row(&text, "m1");
-    assert_eq!(bars, [model]);
+    assert!(bars.is_empty(), "{bars:?}");
+    let (_, model) = find_row(&text, "m1");
+    assert_eq!(text.lines().filter(|line| line.contains("› ")).count(), 1);
+    assert!(model.contains("› m1"), "{model}");
+    let mark = cell_at(&buf, &text, "›");
+    assert_eq!(mark.fg, Role::Accent.color());
+    assert_eq!(mark.bg, Role::Surface.color());
+    assert!(mark.modifier.contains(Modifier::BOLD));
     let (_, databricks) = find_row(&text, "databricks");
     assert!(databricks.contains("  databricks"), "{databricks}");
     assert!(!databricks.contains("› databricks"), "{databricks}");
@@ -299,9 +304,12 @@ fn exactly_one_row_is_barred_with_a_model_focused_and_with_a_row_focused() {
     picker.move_row(1);
     let (buf, _, _) = render(&picker, 100, 30);
     let text = crate::view::text(&buf);
-    let (at, focused) = find_row(&text, "databricks");
-    assert_eq!(barred(&buf), [at]);
+    let bars = barred(&buf);
+    assert!(bars.is_empty(), "{bars:?}");
+    let (_, focused) = find_row(&text, "databricks");
+    assert_eq!(text.lines().filter(|line| line.contains("› ")).count(), 1);
     assert!(focused.contains("› databricks"), "{focused}");
+    assert_eq!(cell_at(&buf, &text, "›").bg, Role::Surface.color());
     let (_, other) = find_row(&text, "zeta");
     assert!(other.contains("  zeta"), "{other}");
     assert!(!other.contains("› zeta"), "{other}");

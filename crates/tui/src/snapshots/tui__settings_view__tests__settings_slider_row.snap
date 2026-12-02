@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 4724
 expression: "drawn(&settings, None, 80, 24)"
 ---
  Settings  /settings                                                 Esc returns
@@ -7,22 +8,22 @@ Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
-  Hover         [x] On
 
-› Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
+    Hover         [x] On
 
-  Theme         Default
+  › Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
 
-  Key bindings  Open /keys ›
+    Theme         Default
 
-
-
+    Key bindings  Open /keys ›
 
 
 
 
 
 
-About tui.rail.width.
-tui.rail.width · set in project · Applies when the terminal starts again.
+
+
+  About tui.rail.width.
+  tui.rail.width · set in project · Applies when the terminal starts again.
 ←→ tab · / search · Enter change · Tab layer · Delete reset

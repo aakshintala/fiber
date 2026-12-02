@@ -177,16 +177,16 @@ fn keys_failed_save_80x24() {
 }
 
 /// Attached wide, the screen wraps at the conversation column, not
-/// the screen: at 160 by 40 the column is 102 wide, so the
-/// delete_word keys wrap inside the column's 22-wide keys instead of
-/// standing whole as at 160 wide.
+/// the screen: at 160 by 40 the column is 102 wide, leaving a 98-column
+/// body after the shared inset, so the delete_word keys wrap inside the
+/// column's 21-wide key cell instead of standing whole as at 160 wide.
 #[test]
 fn keys_attached_160x40_wraps_at_the_column_width() {
     let mut app = attached_sized(160, 40);
     assert_eq!(app.column_width(), 102);
-    // The columns at the column width differ from the screen width's:
-    // natural widths stand at 160, the share runs at 102.
-    assert_eq!(super::columns(app.keys(), 102), (22, 20, 56));
+    // The renderer applies the shared inset to the conversation column:
+    // natural widths stand at 160, the share runs inside 98 body columns.
+    assert_eq!(super::columns(app.keys(), 102), (21, 20, 53));
     assert_eq!(super::columns(app.keys(), 160), (34, 20, 91));
     slash_keys(&mut app);
     let rows: Vec<String> = screen(&app, 160, 40).lines().map(str::to_owned).collect();
@@ -195,8 +195,13 @@ fn keys_attached_160x40_wraps_at_the_column_width() {
         .position(|row| row.contains("⌥Backspace,") && !row.contains("Ctrl+W"))
         .expect("a row wrapping the delete_word keys");
     assert!(
-        rows[at.saturating_add(1)].contains("Ctrl+W"),
-        "the continuation shows the wrapped keys: {:?}",
+        rows[at.saturating_add(1)].contains("Ctrl+Backspace,"),
+        "the second key stays on its own continuation: {:?}",
+        rows
+    );
+    assert!(
+        rows[at.saturating_add(2)].contains("Ctrl+W"),
+        "the third key follows on the next continuation: {:?}",
         rows
     );
 }
@@ -278,7 +283,7 @@ fn home_80x24_wraps_delete_session_and_down_focuses_recall_prompt() {
     let rows: Vec<String> = screen(&app, 80, 24).lines().map(str::to_owned).collect();
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("›") && row.contains("interrupt_turn")),
+            .any(|row| row.starts_with("  ›") && row.contains("interrupt_turn")),
         "interrupt_turn focused after one down: {:?}",
         rows
     );
@@ -286,14 +291,14 @@ fn home_80x24_wraps_delete_session_and_down_focuses_recall_prompt() {
     let rows: Vec<String> = screen(&app, 80, 24).lines().map(str::to_owned).collect();
     assert!(
         rows.iter()
-            .any(|row| row.starts_with("›") && row.contains("archive_session")),
+            .any(|row| row.starts_with("  ›") && row.contains("archive_session")),
         "archive_session focused after two downs: {:?}",
         rows
     );
     tap(&mut app, "down");
     let rows: Vec<String> = screen(&app, 80, 24).lines().map(str::to_owned).collect();
     assert!(
-        rows.iter().any(|row| row.starts_with("›")
+        rows.iter().any(|row| row.starts_with("  ›")
             && row.contains("recall_prompt")
             && row.contains("Recall an earlier")),
         "recall_prompt focused after three downs: {:?}",

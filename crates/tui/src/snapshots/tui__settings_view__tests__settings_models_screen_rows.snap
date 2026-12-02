@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 4615
 expression: "drawn(&settings, None, 80, 24)"
 ---
  Settings  /settings                                                 Esc returns
@@ -7,22 +8,22 @@ Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
-  Default model       a/b ›
 
-  Live model details  [x] On
+    Default model       a/b ›
 
-  Model list refresh  24 h
+    Live model details  [x] On
 
-  Thinking level      Default
+    Model list refresh  24 h
 
-› Scoped models       Open /scoped-models ›
+    Thinking level      Default
 
-  Credentials         Open /credential ›
+  › Scoped models       Open /scoped-models ›
+
+    Credentials         Open /credential ›
 
 
 
-
-Choose which models the picker shows by default.
-/scoped-models · opens its own screen
-All models
+  Choose which models the picker shows by default.
+  /scoped-models · opens its own screen
+  All models
 ←→ tab · / search · Enter change · Tab layer · Delete reset

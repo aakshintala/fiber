@@ -206,22 +206,22 @@ fn long_bullet_has_the_accent_prefix_and_hanging_continuations() {
 
 #[test]
 fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
-    // The body fits exactly in 48 - 2: one row, then the blank line.
-    let line = format!("- {}", "b".repeat(46));
+    // The body fits exactly in the 44-column body less its two-column prefix.
+    let line = format!("- {}", "b".repeat(42));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&one),
-        vec![format!("• {}", "b".repeat(46)), String::new()]
+        vec![format!("• {}", "b".repeat(42)), String::new()]
     );
     // One cell more wraps: the two-column prefix is counted.
-    let line = format!("- {}", "b".repeat(47));
+    let line = format!("- {}", "b".repeat(43));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
         vec![
-            format!("• {}", "b".repeat(46)),
+            format!("• {}", "b".repeat(42)),
             format!("  {}", "b"),
             String::new()
         ]
@@ -229,17 +229,17 @@ fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
 }
 
 #[test]
-fn ordinary_line_wraps_at_the_full_width() {
-    let line = "c".repeat(48);
+fn ordinary_line_wraps_at_the_inset_body_width() {
+    let line = "c".repeat(44);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(text_rows(&one), vec![line, String::new()]);
-    let line = "d".repeat(49);
+    let line = "d".repeat(45);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
-        vec!["d".repeat(48), "d".to_owned(), String::new()]
+        vec!["d".repeat(44), "d".to_owned(), String::new()]
     );
 }
 
@@ -471,17 +471,16 @@ fn header_close_returns() {
 }
 
 #[test]
-fn row_click_selects_and_pages_reach_the_wrapped_tail() {
+fn page_scroll_reaches_the_wrapped_tail_without_row_actions() {
     let mut app = attached_app(80, 24, VERSION, SOURCE);
     open_notes(&mut app);
     let (_, targets) = screen(&app, 80, 24);
     assert!(
-        targets
+        !targets
             .iter()
-            .any(|target| target.id == TargetId::View(ViewSpot::Row(2)))
+            .any(|target| matches!(target.id, TargetId::View(ViewSpot::Row(_)))),
+        "informational release-note rows have no action target"
     );
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(2))), Effect::None);
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 2);
     let rows = app.session_view_screen(0).unwrap().rows.len();
     for _ in 0..rows + 2 {
         app.on_key(Key::PageDown, now());
@@ -513,7 +512,11 @@ fn resize_keeps_the_tail_and_clamps_a_stale_selection() {
         widened.list.selected(),
         widened.rows.len().saturating_sub(1)
     );
-    assert!(screen(&app, 80, 26).0.contains("india-juliet-kilo-lima"));
+    let wide_screen = screen(&app, 80, 26).0;
+    assert!(
+        wide_screen.contains("india-juliet-kilo-lima"),
+        "widened tail:\n{wide_screen}"
+    );
     // Narrowing again leaves a valid selection and a nonblank view.
     app.set_size(50, 14);
     let narrowed = app.session_view_screen(0).unwrap();

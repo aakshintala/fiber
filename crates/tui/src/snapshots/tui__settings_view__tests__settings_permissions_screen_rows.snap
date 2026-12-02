@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 4626
 expression: "drawn(&settings, None, 80, 24)"
 ---
  Settings  /settings                                                 Esc returns
@@ -7,22 +8,22 @@ Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
-  Reviewer model          Default ›
 
-  Sandbox writable paths  a/b, c/d ›
+    Reviewer model          Default ›
 
-  Sandbox                 [x] On  repository
+    Sandbox writable paths  a/b, c/d ›
 
-› Reviewer notes          Edit with /reviewer-setup ›
+    Sandbox                 [x] On  repository
 
-  Rules                   Open /rules ›
+  › Reviewer notes          Edit with /reviewer-setup ›
 
-  Tools                   Open /tools ›
+    Rules                   Open /rules ›
 
-
-
+    Tools                   Open /tools ›
 
 
-Edit with /reviewer-setup ›
-notes
+
+
+  Edit with /reviewer-setup ›
+  notes
 ←→ tab · / search · Enter change · Tab layer · Delete reset

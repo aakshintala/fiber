@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 4693
 expression: "drawn(&settings, Some(180_000), 80, 24)"
 ---
  Settings  /settings                                                 Esc returns
@@ -7,22 +8,22 @@ Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
-› Compaction tokens      400k tokens
 
-  Repository extensions  Default ›
+  › Compaction tokens      400k tokens
 
-  Skills                 Open /skills ›
+    Repository extensions  Default ›
 
-  MCP servers            Open /mcp ›
+    Skills                 Open /skills ›
 
-
-
+    MCP servers            Open /mcp ›
 
 
 
 
 
 
-About compaction.tokens.
-compaction.tokens · using the default · changing compaction.tokens needs a reloa
+
+
+  About compaction.tokens.
+  compaction.tokens · using the default · changing compaction.tokens needs a r
 ←→ tab · / search · Enter change · Tab layer · Delete reset
