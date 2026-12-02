@@ -1891,8 +1891,8 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
     ));
     assert_eq!(load_notices.len(), 1, "{load_notices:?}");
     assert_eq!(load_notices[0].code, ErrorCode::ModelInvalid);
-    // `models()` repeats the load-reported invalid beside a new invalid
-    // with another reason: only the new one is reported.
+    // `models()` discovers the same invalid plus a second one. The changed
+    // counted message is new, so one notice names both rejected models.
     let lua = lua_acme(
         &setup,
         "ext",
@@ -1923,10 +1923,18 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
         .filter(|notice| notice.code == ErrorCode::ModelInvalid)
         .collect();
     assert_eq!(lua_invalid.len(), 1, "{lua_notices:?}");
-    assert_eq!(
-        lua_invalid[0].message,
-        "The model `acme/bad2` names `tools` in its `extra_body`, a field Fiber builds itself."
+    assert!(
+        lua_invalid[0].message.contains("2 invalid models"),
+        "{}",
+        lua_invalid[0].message
     );
+    for expected in ["acme/bad", "context_window", "acme/bad2", "`tools`"] {
+        assert!(
+            lua_invalid[0].message.contains(expected),
+            "{}",
+            lua_invalid[0].message
+        );
+    }
     assert_ne!(lua_invalid[0].message, load_notices[0].message);
 }
 
