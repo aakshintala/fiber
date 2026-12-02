@@ -10,7 +10,7 @@
 )]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -66,6 +66,15 @@ fn project_ignores_a_hostile_git_environment() {
             let repo = temp.path().join("repo");
             fs::create_dir_all(repo.join("docs")).unwrap();
             git(&repo, &["init", "--quiet"]);
+            // Ruling (review #5247): ticket #5187 — "Where the direct read
+            // can't decide, such as a symlink, a pointer that is too long,
+            // or a bare repository, fall back to today's `git rev-parse`."
+            // A plain `.git` resolves directly and never consults the
+            // environment, so the hostile fixture must be a symlinked
+            // `.git` for this test to exercise the scrubbed fallback.
+            let actual_git_dir = repo.join("git-metadata");
+            fs::rename(repo.join(".git"), &actual_git_dir).unwrap();
+            symlink("git-metadata", repo.join(".git")).unwrap();
             let other = temp.path().join("other");
             fs::create_dir_all(&other).unwrap();
             git(&other, &["init", "--quiet"]);
@@ -108,7 +117,7 @@ fn discovery_runs_git_with_the_scrubbed_environment() {
             || {
                 let repo = PathBuf::from(std::env::var("FIBER_WORKTREE_SCRUB_REPO").unwrap());
                 let resolved = resolve_project(&repo);
-                let common = fs::canonicalize(repo.join(".git")).unwrap();
+                let common = fs::canonicalize(&repo).unwrap();
                 assert_eq!(resolved.path, common);
                 assert!(resolved.in_repository);
             },
@@ -122,7 +131,12 @@ fn discovery_runs_git_with_the_scrubbed_environment() {
             let temp = fakes::TempDir::new("worktree-project");
             let repo = temp.path().join("repo");
             fs::create_dir_all(&repo).unwrap();
-            git(&repo, &["init", "--quiet"]);
+            // Ruling (review #5247): ticket #5187 — "a bare repository ...
+            // fall back to today's `git rev-parse`." A plain repository
+            // resolves directly and spawns no `git`, so the stub would log
+            // nothing; the bare fixture forces the fallback whose scrubbed
+            // environment the stub pins.
+            git(&repo, &["init", "--bare", "--quiet"]);
             let decoy = temp.path().join("decoy");
             fs::create_dir_all(&decoy).unwrap();
             git(&decoy, &["init", "--quiet"]);
@@ -208,6 +222,221 @@ PATH=${PATH#*:} exec git "$@"
                     "discovery removes {name}:\n{logged}"
                 );
             }
+        },
+    );
+}
+
+/// The canonical path git reports as a repository's shared directory.
+fn git_common_dir(path: &std::path::Path) -> PathBuf {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .output()
+        .unwrap();
+    if out.status.success() {
+        PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())
+            .canonicalize()
+            .unwrap()
+    } else {
+        fs::canonicalize(path).unwrap()
+    }
+}
+
+#[test]
+fn a_missing_launch_inside_a_repository_keeps_its_own_identity() {
+    let repo = fakes::git::repo("worktree-project-missing-launch");
+    let missing = repo.path().join("not-created");
+    let resolved = resolve_project(&missing);
+    assert_eq!(resolved.path, missing);
+    assert!(!resolved.in_repository);
+}
+
+#[test]
+fn project_matches_git_for_a_plain_repository() {
+    let repo = fakes::git::repo("worktree-project-plain");
+    assert_eq!(
+        resolve_project(repo.path()).path,
+        git_common_dir(repo.path())
+    );
+}
+
+#[test]
+fn project_matches_git_for_a_linked_worktree() {
+    let repo = fakes::git::repo("worktree-project-linked");
+    let linked = repo.path().join("linked");
+    git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(resolve_project(&linked).path, git_common_dir(&linked));
+}
+
+#[test]
+fn project_matches_git_for_a_submodule() {
+    let submodule = fakes::git::repo("worktree-project-submodule-source");
+    let superproject = fakes::git::repo("worktree-project-superproject");
+    let path = superproject.path().join("modules/sub");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    git(
+        superproject.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            submodule.path().to_str().unwrap(),
+            path.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(resolve_project(&path).path, git_common_dir(&path));
+}
+
+#[test]
+fn project_matches_git_outside_a_repository() {
+    let temp = fakes::TempDir::new("worktree-project-outside");
+    let path = temp.path().join("plain");
+    fs::create_dir_all(&path).unwrap();
+    assert_eq!(resolve_project(&path).path, git_common_dir(&path));
+}
+
+#[test]
+fn an_empty_git_directory_falls_back_to_the_launch_directory() {
+    // A `.git` directory without the bare markers is not a repository git
+    // accepts, so the fallback decides: the launch directory itself with
+    // no repository, exactly as `rev-parse` reports.
+    let temp = fakes::TempDir::new("worktree-project-empty-git");
+    let path = temp.path().join("repo");
+    fs::create_dir_all(path.join(".git")).unwrap();
+    let resolved = resolve_project(&path);
+    assert_eq!(resolved.path, git_common_dir(&path));
+    assert_eq!(resolved.path, fs::canonicalize(&path).unwrap());
+    assert!(!resolved.in_repository);
+}
+
+/// Re-run a test with a logging `git` stub first on `PATH` and assert that
+/// direct project discovery does not invoke it. Fixture construction happens
+/// only in the parent so the child's stub cannot intercept setup git commands.
+fn assert_no_git_spawn(
+    test: &'static str,
+    child_marker: &'static str,
+    build: impl FnOnce(&fakes::TempDir) -> (PathBuf, PathBuf) + Send + 'static,
+) {
+    let marker = child_marker.to_owned();
+    fakes::within(
+        "the no-spawn re-run",
+        Deadline::after(RERUN_OUTER), // ruling: #5187
+        move || {
+            let launch_var = format!("{marker}_LAUNCH");
+            let expected_var = format!("{marker}_EXPECTED");
+            let log_var = format!("{marker}_LOG");
+            if std::env::var(&marker).is_ok() {
+                let launch = PathBuf::from(std::env::var(&launch_var).unwrap());
+                let expected = PathBuf::from(std::env::var(&expected_var).unwrap());
+                let log = PathBuf::from(std::env::var(&log_var).unwrap());
+                assert_eq!(resolve_project(&launch).path, expected);
+                assert!(fs::read_to_string(log).unwrap_or_default().is_empty());
+                return;
+            }
+            let temp = fakes::TempDir::new("worktree-project-no-spawn");
+            let (launch, expected) = build(&temp);
+            let bin = temp.path().join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            let log = temp.path().join("git.log");
+            fs::write(
+                bin.join("git"),
+                r#"#!/bin/sh
+printf 'called\\n' >> "$FIBER_PROJECT_GIT_LOG"
+PATH=${PATH#*:} exec git "$@"
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+            let path = format!(
+                "{}:{}",
+                bin.to_str().unwrap(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let launch_text = launch.to_str().unwrap();
+            let expected_text = expected.to_str().unwrap();
+            let log_text = log.to_str().unwrap();
+            let test_name = format!("{}::{test}", module_path!().split_once("::").unwrap().1);
+            let out = fakes::rerun_prepared(
+                &test_name,
+                &[
+                    (&marker, "1"),
+                    (&launch_var, launch_text),
+                    (&expected_var, expected_text),
+                    (&log_var, log_text),
+                    ("FIBER_PROJECT_GIT_LOG", log_text),
+                    ("PATH", path.as_str()),
+                ],
+                Deadline::after(RERUN_WITHIN), // ruling: #5187
+                |_| {},
+            );
+            assert!(
+                out.status.success(),
+                "no-spawn child failed:\\nstdout: {}\\nstderr: {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        },
+    );
+}
+
+/// Create and commit the repository shared by the no-spawn fixtures.
+fn committed_repo(path: &std::path::Path) {
+    fs::create_dir_all(path).unwrap();
+    git(path, &["init", "--quiet"]);
+    fs::write(path.join("file.txt"), "x").unwrap();
+    git(path, &["add", "."]);
+    git(path, &["commit", "--quiet", "-m", "first"]);
+}
+
+#[test]
+fn plain_repository_project_resolution_does_not_spawn_git() {
+    assert_no_git_spawn(
+        "plain_repository_project_resolution_does_not_spawn_git",
+        "FIBER_WORKTREE_NO_SPAWN_PLAIN",
+        |temp| {
+            let repo = temp.path().join("repo");
+            committed_repo(&repo);
+            let expected = git_common_dir(&repo);
+            (repo, expected)
+        },
+    );
+}
+
+#[test]
+fn linked_worktree_project_resolution_does_not_spawn_git() {
+    assert_no_git_spawn(
+        "linked_worktree_project_resolution_does_not_spawn_git",
+        "FIBER_WORKTREE_NO_SPAWN_LINKED",
+        |temp| {
+            let repo = temp.path().join("repo");
+            committed_repo(&repo);
+            let linked = temp.path().join("linked");
+            git(
+                &repo,
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    "-b",
+                    "linked",
+                    linked.to_str().unwrap(),
+                ],
+            );
+            let expected = git_common_dir(&linked);
+            (linked, expected)
         },
     );
 }
