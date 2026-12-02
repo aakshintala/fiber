@@ -944,11 +944,8 @@ crates/main/tests/main_journeys.rs:3430-3435	fiber-5116	plan	2026-12-02T02:42:12
 docs/configuration.md:749-750	fiber-5116	plan	2026-12-02T02:42:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/configuration.md:769-773	fiber-5116	plan	2026-12-02T02:42:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/doors/tests	fiber-5243	plan	2026-12-02T02:56:16Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
-.github/workflows/release.yml	fiber-5173	plan	2026-12-02T02:58:57Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
-docs/releasing.md	fiber-5173	plan	2026-12-02T02:58:57Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 docs/adr	fiber-4970	plan	2026-12-02T03:02:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
 crates/contract/src	fiber-4970	plan	2026-12-02T03:02:41Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
-.cargo/config.toml	fiber-5173	plan	2026-12-02T03:04:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/doors/tests/support/mod.rs	fiber-5243	plan	2026-12-02T03:09:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/doors/tests/socket.rs	fiber-5243	plan	2026-12-02T03:09:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
 crates/doors/tests/levels.rs	fiber-5243	plan	2026-12-02T03:09:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber	
@@ -1008,3 +1005,7 @@ crates/tui/src/approvals.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010
 crates/provider/src/google_generative_ai_decode.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/view/rail_tests.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/loop/src/delegated_tests.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+.cargo/config.toml:2-3	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
+.github/workflows/release.yml:218-219	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
+.github/workflows/release.yml:342-343	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
+docs/releasing.md:116-117	fiber-5173	plan	2026-12-02T03:31:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5173-arm64-static-pie	
