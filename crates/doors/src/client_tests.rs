@@ -391,6 +391,10 @@ mod import_tests {
 
     #[test]
     fn relative_home_is_refused_io_failed() {
+        if let Some(case) = std::env::var_os(CHILD) {
+            run_child(case.to_str().unwrap());
+            return;
+        }
         parent(
             "relative_home_is_refused_io_failed",
             "relative-home",
