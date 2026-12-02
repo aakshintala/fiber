@@ -449,19 +449,28 @@ fn common_dir_walk_declines_stat_error_without_looping() {
     assert_eq!(result, None);
 }
 
-/// A Git child starts outside the caller's process group, taking its descendants with it.
+/// Both public builders isolate Git and its descendants from the caller's group.
 #[test]
-fn git_commands_start_in_an_isolated_process_group() {
-    let mut child = Command::new("sh");
-    super::isolate_process_group(&mut child);
-    let status = child
-        .args([
-            "-c",
-            "[ \"$(ps -o pgid= -p $$ | tr -d '[:space:]')\" = \"$$\" ]",
-        ])
-        .status()
+fn git_builders_isolate_their_process_groups() {
+    let caller = Command::new("ps")
+        .args(["-o", "pgid=", "-p", &std::process::id().to_string()])
+        .output()
         .unwrap();
-    assert!(status.success(), "Git child remained in the caller's group");
+    assert!(caller.status.success());
+    let caller_pgid = String::from_utf8_lossy(&caller.stdout).trim().to_owned();
+
+    for build in [command, hooked_command] {
+        let status = build("git")
+            .args([
+                "-c",
+                "alias.pgcheck=!sh -c 'pgid=$(ps -o pgid= -p $$ | tr -d [:space:]); child_pgid=$(sh -c \\\"ps -o pgid= -p $$\\\" | tr -d [:space:]); test \\\"$pgid\\\" != \\\"$1\\\" && test \\\"$child_pgid\\\" = \\\"$pgid\\\"' sh",
+                "pgcheck",
+                &caller_pgid,
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success(), "Git child or grandchild used caller's group");
+    }
 }
 
 /// A nested bare repository stops the upward walk instead of spinning.

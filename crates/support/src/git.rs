@@ -107,11 +107,6 @@ pub fn is_bare(dir: &Path) -> bool {
             .is_ok_and(|meta| meta.is_dir() || meta.file_type().is_symlink())
 }
 
-// Git helpers and their descendants must not share the caller's process group.
-fn isolate_process_group(command: &mut Command) {
-    command.process_group(0);
-}
-
 /// A `git` command with the scrubbed environment: `core.fsmonitor` off
 /// (`-c core.fsmonitor=false`), `GIT_OPTIONAL_LOCKS` and
 /// `GIT_TERMINAL_PROMPT` pinned to `0`, and `GIT_DIR`, `GIT_WORK_TREE`,
@@ -129,7 +124,8 @@ pub fn command(program: &str) -> Command {
 /// is built this way (`post-checkout`, which Git LFS needs).
 pub fn hooked_command(program: &str) -> Command {
     let mut command = Command::new(program);
-    isolate_process_group(&mut command);
+    // Keep orphaned macOS Git helpers (such as xcodebuild's license check) out of fiber's group.
+    command.process_group(0);
     command
         .args(["-c", "core.fsmonitor=false"])
         .env("GIT_OPTIONAL_LOCKS", "0")
