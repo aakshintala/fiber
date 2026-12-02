@@ -6481,9 +6481,11 @@ mod import_sameness {
     fn direct(home: &Path, person: &Path, source: config::ImportSource) -> config::ImportReport {
         let clock = fakes::clock::FakeClock::new();
         let source_home = config::source_home(person, source);
+        let skills_dir = config::agents_skills_dir(person);
         config::import_source(
             home,
             &source_home,
+            &skills_dir,
             source,
             &config::no_personal_sources,
             clock.as_ref(),
@@ -6519,17 +6521,30 @@ mod import_sameness {
     /// the accepted report, the landed files, and both receipts.
     fn bare(person: &Path) {
         let direct_home = fakes::TempDir::new("fiber-import-direct");
+        let direct_person = fakes::TempDir::new("fiber-import-direct-person");
+        claude_home(direct_person.path());
+        codex_home(direct_person.path());
         let opened = Opened::open(Vec::new());
         let direct_root = direct_home.path().to_path_buf();
+        let direct_person = direct_person.path().to_path_buf();
         let person = person.to_path_buf();
         opened.run(move |opened, _inbox| {
             let client = fakes::Client::connect(&opened.socket).unwrap();
             subscribe(&client, "sub", "summary");
             let result = drive(&client, r#"{"id":"imp","command":"import"}"#, "imp");
-            let claude = direct(&direct_root, &person, config::ImportSource::ClaudeCode);
-            let codex = direct(&direct_root, &person, config::ImportSource::Codex);
+            let claude = direct(
+                &direct_root,
+                &direct_person,
+                config::ImportSource::ClaudeCode,
+            );
+            let codex = direct(&direct_root, &direct_person, config::ImportSource::Codex);
             assert_eq!(result, combined(&claude, &codex), "{result}");
             assert_eq!(tree(&opened.home), tree(&direct_root));
+            assert_eq!(
+                tree(&person.join(".agents/skills")),
+                tree(&direct_person.join(".agents/skills"))
+            );
+            assert!(!opened.home.join("skills").exists());
             for receipt in ["import-claude-code.json", "import-codex.json"] {
                 assert!(
                     opened.home.join(receipt).is_file(),
@@ -6548,8 +6563,12 @@ mod import_sameness {
     /// source: no Claude receipt, no Claude files.
     fn one(person: &Path) {
         let direct_home = fakes::TempDir::new("fiber-import-direct");
+        let direct_person = fakes::TempDir::new("fiber-import-direct-person");
+        claude_home(direct_person.path());
+        codex_home(direct_person.path());
         let opened = Opened::open(Vec::new());
         let direct_root = direct_home.path().to_path_buf();
+        let direct_person = direct_person.path().to_path_buf();
         let person = person.to_path_buf();
         opened.run(move |opened, _inbox| {
             let client = fakes::Client::connect(&opened.socket).unwrap();
@@ -6559,9 +6578,14 @@ mod import_sameness {
                 r#"{"id":"imp","command":"import","args":{"source":"codex"}}"#,
                 "imp",
             );
-            let codex = direct(&direct_root, &person, config::ImportSource::Codex);
+            let codex = direct(&direct_root, &direct_person, config::ImportSource::Codex);
             assert_eq!(result, serde_json::to_value(&codex).unwrap(), "{result}");
             assert_eq!(tree(&opened.home), tree(&direct_root));
+            assert_eq!(
+                tree(&person.join(".agents/skills")),
+                tree(&direct_person.join(".agents/skills"))
+            );
+            assert!(!opened.home.join("skills").exists());
             assert!(!opened.home.join("import-claude-code.json").exists());
             assert!(!direct_root.join("import-claude-code.json").exists());
             Ok(())

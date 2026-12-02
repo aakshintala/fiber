@@ -7871,6 +7871,7 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
     let temp = fakes::TempDir::new("already-read-check");
     let fiber_home = temp.path().join("fiber-home");
     let source_home = temp.path().join("source");
+    let skills_dir = temp.path().join("person/.agents/skills");
     fs::create_dir_all(source_home.join("skills/review")).unwrap();
     fs::write(
         source_home.join("skills/review/SKILL.md"),
@@ -7901,6 +7902,7 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
     let report = config::import_source(
         &fiber_home,
         &source_home,
+        &skills_dir,
         config::ImportSource::ClaudeCode,
         check.as_ref(),
         clock.as_ref(),
@@ -7916,7 +7918,8 @@ fn a_session_wired_check_is_the_check_the_import_runs() {
         entry.reason, "already read from /person/.agents/skills/review/SKILL.md",
         "{report:?}"
     );
-    assert!(!fiber_home.join("skills/review/SKILL.md").exists());
+    assert!(!fiber_home.join("skills").exists());
+    assert!(!skills_dir.join("review/SKILL.md").exists());
     close_within(opened.session, opened.log);
 }
 
