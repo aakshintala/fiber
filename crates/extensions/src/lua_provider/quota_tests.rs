@@ -863,19 +863,19 @@ fn a_raised_quota_error_keeps_its_first_line_and_truncates_to_200_characters() {
             panic!("raised quota error did not become unreachable: {entry:?}")
         }
     };
-    let prefix = "HTTP 401 from /api/v1/key";
+    let prefix = "providers/p.lua:2: HTTP 401 from /api/v1/key";
     let expected = format!("{prefix}{}…", "x".repeat(199 - prefix.chars().count()));
     assert_eq!(reason, expected);
     assert_eq!(reason.chars().count(), 200);
 }
 
 #[test]
-fn a_raised_quota_error_with_a_credential_on_a_later_line_is_discarded() {
+fn a_raised_quota_error_with_a_credential_after_the_visible_limit_is_discarded() {
     let root = fakes::TempDir::new("fiber-quota-raise-secret");
     let provider = verbatim_provider(
         &root,
         "fiber.provider(\"p\", { quota = { timeout = 60000, run = function(a)\n\
-         error(\"HTTP 401 from /x\\n\" .. a.key)\n\
+         error(string.rep(\"x\", 220) .. a.key)\n\
          end } })\n",
     );
     let key = Secret::new("sk-quota-test".into());
@@ -905,7 +905,7 @@ fn a_raised_quota_error_cannot_expose_credential_token_or_header_values() {
                         headers = {{ ["x-secret"] = "header-secret" }} }}
                 end }},
                 quota = {{ timeout = 60000, run = function(a)
-                    error("failed\n" .. {expression})
+                    error(string.rep("x", 220) .. {expression})
                 end }},
             }})"#
         );
