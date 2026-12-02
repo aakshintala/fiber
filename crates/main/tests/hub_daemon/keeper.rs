@@ -1383,6 +1383,9 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
+    // Capture the durable prefix before killing the serving process: a crash
+    // takeover appends its markers afterward, and this snapshot is the boundary
+    // used to identify those records without racing the append.
     let crashed_log = fs::read(dir.join("events.jsonl")).unwrap();
     two.serving.crash();
     // Two keepers race for the lock and either may win. The label names the
