@@ -40,6 +40,7 @@ mod reviewer_evidence;
 mod rewind;
 mod session_command;
 mod session_extensions;
+mod session_id;
 mod settings;
 mod shutdown;
 mod startup;

@@ -541,8 +541,7 @@ every push ("The backstop on `main`").
 
 One more Linux x86_64 job builds the release profile for the target that
 ships, `x86_64-unknown-linux-musl` (`docs/releasing.md`), at the pushed
-commit (`scripts/release-size`). It checks the stripped `fiber` binary is
-under 30 MiB and the `fiber-keeper` binary is under its measured cap, then
+commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 4 MiB (4,194,304 bytes), then
 runs the benchmarks that judge each push, every row at 5 runs including the
 10-busy-turns workload (`docs/performance.md`). A breach
 fails the backstop, which files an issue instead of stopping a merge. A

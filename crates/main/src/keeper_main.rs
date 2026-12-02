@@ -11,40 +11,37 @@ use std::sync::Arc;
 mod keeper;
 #[path = "keeper_child.rs"]
 mod keeper_child;
+#[path = "session_id.rs"]
+mod session_id;
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let Some(_program) = args.next() else {
-        return ExitCode::from(2);
+        return invalid_args();
     };
     let id = args.next().and_then(|argument| argument.into_string().ok());
     let has_extra = args.next().is_some();
     let id = match validate_args(id.as_deref(), has_extra) {
         Ok(id) => id,
-        Err(code) => return code,
+        Err(code) => {
+            eprintln!("fiber-keeper: a session id is s_ followed by 16 lowercase hex digits");
+            return code;
+        }
     };
     let clock: Arc<dyn contract::clock::Clock> = Arc::new(support::clock::System);
-    ExitCode::from(u8::try_from(keeper_child::run(id.to_owned(), clock)).unwrap_or(1))
+    ExitCode::from(u8::try_from(keeper_child::run(id, clock)).unwrap_or(1))
 }
 
-fn validate_args(id: Option<&str>, has_extra: bool) -> Result<&str, ExitCode> {
+fn invalid_args() -> ExitCode {
+    eprintln!("fiber-keeper: a session id is s_ followed by 16 lowercase hex digits");
+    ExitCode::from(2)
+}
+
+fn validate_args(id: Option<&str>, has_extra: bool) -> Result<String, ExitCode> {
     if has_extra {
         return Err(ExitCode::from(2));
     }
-    let Some(id) = id.filter(|id| valid_session_id(id)) else {
-        return Err(ExitCode::from(2));
-    };
-    Ok(id)
-}
-
-fn valid_session_id(id: &str) -> bool {
-    let Some(hex) = id.strip_prefix("s_") else {
-        return false;
-    };
-    hex.len() == 16
-        && hex
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    session_id::parse(id.ok_or_else(|| ExitCode::from(2))?).map_err(|_| ExitCode::from(2))
 }
 
 #[cfg(test)]
@@ -61,11 +58,7 @@ mod tests {
             (Some("s_0123456789abcdeg"), false),
             (Some("s_0123456789abcdef"), true),
         ] {
-            assert_eq!(
-                validate_args(id, has_extra),
-                Err(ExitCode::from(2)),
-                "id={id:?}, has_extra={has_extra}"
-            );
+            assert_eq!(validate_args(id, has_extra), Err(ExitCode::from(2)));
         }
     }
 
@@ -73,7 +66,7 @@ mod tests {
     fn keeper_argv_validation_accepts_one_valid_session_id() {
         assert_eq!(
             validate_args(Some("s_0123456789abcdef"), false),
-            Ok("s_0123456789abcdef")
+            Ok("s_0123456789abcdef".to_owned())
         );
     }
 }

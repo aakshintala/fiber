@@ -288,7 +288,7 @@ impl Host {
                 let mut child = command.spawn().map_err(|error| {
                     io::Error::new(
                         error.kind(),
-                        format!("fiber-keeper at {}: {error}", keeper.display()),
+                        format!("fiber-keeper at {}: {error}; run `fiber update` again, or `install.sh`", keeper.display()),
                     )
                 })?;
                 let Some(lifeline) = child.stdin.take() else {
