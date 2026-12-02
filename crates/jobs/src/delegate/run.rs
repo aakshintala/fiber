@@ -328,7 +328,7 @@ static GROUP_TIMELINES: Mutex<std::collections::BTreeMap<u32, std::sync::Weak<Te
     Mutex::new(std::collections::BTreeMap::new());
 
 #[cfg(test)]
-fn register_group_timeline(pgid: u32, timeline: &Arc<TestTimeline>) {
+pub(crate) fn register_group_timeline(pgid: u32, timeline: &Arc<TestTimeline>) {
     lock(&GROUP_TIMELINES).insert(pgid, Arc::downgrade(timeline));
     timeline.record(format!("pgid={pgid} group_registered"));
 }
