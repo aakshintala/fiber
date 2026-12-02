@@ -1055,3 +1055,6 @@ crates/cli/src/import.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pr
 crates/doors/src/client.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 crates/doors/src/client_tests.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 docs/configuration.md	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+xtask/src/models_dev_table.rs	fiber-5211	grant	2026-12-02T09:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5211-model-catalog-update	
+providers/opencode/providers/opencode-go.json	fiber-5211	grant	2026-12-02T09:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5211-model-catalog-update	
+xtask/tests/models-dev.json	fiber-5211	grant	2026-12-02T09:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5211-model-catalog-update	
