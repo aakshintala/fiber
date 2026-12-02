@@ -1,4 +1,217 @@
+use std::cell::Cell;
+
+use contract::clock::Clock;
 use serde_json::json;
+
+#[test]
+fn shared_projection_reads_catalog_once_for_multiple_requests() {
+    use std::io::{Cursor, Read};
+
+    struct Counted<'a> {
+        input: Cursor<&'static [u8]>,
+        reads: &'a Cell<usize>,
+    }
+    impl Read for Counted<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = self.input.read(buffer)?;
+            self.reads.set(self.reads.get() + count);
+            Ok(count)
+        }
+    }
+
+    let models = |id: &str| -> Vec<config::ModelData> {
+        serde_json::from_value(json!([{
+            "id": id,
+            "protocol": "openai-responses",
+            "base_url": "https://example.test"
+        }]))
+        .unwrap()
+    };
+    let request = |id: &str| super::ProjectionRequest {
+        models: models(id),
+        meta: CatalogMeta {
+            source: Some("vendor".into()),
+            ..Default::default()
+        },
+    };
+    let requests = [request("first"), request("second")];
+    let input =
+        br#"{"vendor":{"first":{"name":"A"},"second":{"name":"B"}},"ignored":{"bad":true}}"#;
+    let reads = Cell::new(0);
+    let prepared = super::PreparedProjection::prepare(
+        Counted {
+            input: Cursor::new(input),
+            reads: &reads,
+        },
+        &requests,
+    )
+    .unwrap();
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
+    assert_eq!(reads.get(), input.len());
+    assert_eq!(
+        prepared.rows(0),
+        Some(&json!({"vendor":{"first":{"name":"A"}}}))
+    );
+    assert_eq!(
+        prepared.rows(1),
+        Some(&json!({"vendor":{"second":{"name":"B"}}}))
+    );
+}
+
+#[test]
+fn shared_projection_rows_match_admission_and_application() {
+    let models: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test"
+    }]))
+    .unwrap();
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test",
+        "name": "Package model",
+        "context_window": 4096
+    }]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: generated.clone(),
+        meta: Some(CatalogMeta {
+            source: Some("vendor".to_owned()),
+            ..Default::default()
+        }),
+    };
+    let request = super::ProjectionRequest {
+        models: models.clone(),
+        meta: metadata.meta.clone().unwrap(),
+    };
+    let prepared = super::PreparedProjection::prepare(
+        br#"{"vendor":{"m":{"name":"Catalog model","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":0.1,"output":0.2},"tool_call":true}}}"#.as_slice(),
+        &[request],
+    )
+    .unwrap();
+    let rows = prepared.rows(0).unwrap();
+    let admitted = super::merge_admission_prepared(models, Some(&metadata), Some(rows));
+    let applied = super::enrich(
+        admitted.clone(),
+        &metadata.generated,
+        metadata.meta.as_ref().unwrap(),
+        rows,
+    );
+
+    assert_eq!(applied, admitted);
+    assert_eq!(admitted[0].name.as_deref(), Some("Catalog model"));
+    assert_eq!(admitted[0].context_window, Some(8192));
+    assert_eq!(admitted[0].max_output_tokens, Some(512));
+    assert_eq!(admitted[0].input, ["text", "image"]);
+    assert_eq!(admitted[0].cost.as_ref().unwrap().input, 0.1);
+}
+
+#[test]
+fn shared_projection_skips_catalog_metadata_parse_without_a_catalog() {
+    let generated: Vec<config::ModelData> = serde_json::from_value(json!([{
+        "id": "generated",
+        "protocol": "openai-responses",
+        "base_url": "https://example.test",
+        "name": "Package model",
+        "context_window": 4096,
+    }]))
+    .unwrap();
+    let parse_calls = Cell::new(0);
+    let metadata = super::provider_metadata_for_admission(generated.clone(), false, || {
+        parse_calls.set(parse_calls.get() + 1);
+        None
+    })
+    .unwrap();
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
+    assert_eq!(parse_calls.get(), 0);
+    assert!(metadata.meta.is_none());
+    assert_eq!(metadata.generated, generated);
+
+    let admitted = super::merge_admission_prepared(generated, Some(&metadata), None);
+    assert_eq!(admitted.len(), 1);
+    assert_eq!(admitted[0].name.as_deref(), Some("Package model"));
+    assert_eq!(admitted[0].context_window, Some(4096));
+
+    let parsed_meta = CatalogMeta {
+        source: Some("vendor".to_owned()),
+        ..Default::default()
+    };
+    let parsed = super::provider_metadata_for_admission(metadata.generated.clone(), true, || {
+        parse_calls.set(parse_calls.get() + 1);
+        Some(super::ProviderMetadata {
+            generated: metadata.generated.clone(),
+            meta: Some(parsed_meta.clone()),
+        })
+    })
+    .unwrap();
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
+    assert_eq!(parse_calls.get(), 1);
+    assert_eq!(parsed.meta.unwrap().source.as_deref(), Some("vendor"));
+}
+
+#[test]
+fn shared_projection_preserves_duplicate_keys_and_ignores_bad_siblings() {
+    let model: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id":"x", "protocol":"openai-responses", "base_url":"https://example.test"}
+    ]))
+    .unwrap();
+    let requests = [super::ProjectionRequest {
+        models: model,
+        meta: CatalogMeta {
+            source: Some("vendor".into()),
+            ..Default::default()
+        },
+    }];
+    let result = super::PreparedProjection::prepare(
+        br#"{"vendor":{"x":{"name":"old"}},"vendor":{"x":{"name":"last"},"bad":false},"ignored":["x"]}"#.as_slice(),
+        &requests,
+    ).unwrap();
+    assert_eq!(
+        result.rows(0),
+        Some(&json!({"vendor":{"x":{"name":"last"}}}))
+    );
+}
+
+#[test]
+fn shared_projection_handles_empty_requests_and_invalid_catalog() {
+    let no_requests =
+        super::PreparedProjection::prepare(br#"{"vendor":{"x":1}}"#.as_slice(), &[]).unwrap();
+    assert_eq!(no_requests.rows(0), None);
+    assert!(super::PreparedProjection::prepare(b"[]".as_slice(), &[]).is_err());
+}
+
+#[test]
+fn provider_load_and_apply_open_the_catalog_once() {
+    let home = fakes::TempDir::new("fiber-models-dev-open-count");
+    config::write_models_dev(home.path(), b"{}").unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("models-dev-open-count").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    super::CATALOG_OPENS.with(|opens| opens.set(0));
+
+    let (mut providers, notices) =
+        crate::Providers::load_repository(home.path(), &config, &crate::RepositorySet::default())
+            .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
+    super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
+
+    let applied = super::apply(
+        home.path(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    // `docs/testing.md`: "a test of how much work something does counts the work, such as scans or opens."
+    super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
+}
 
 use super::{
     CatalogMeta, ProviderVisitor, retained_rows, url_from_env, valid_catalog, validate_catalog,
