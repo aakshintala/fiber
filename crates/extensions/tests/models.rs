@@ -14,7 +14,11 @@ use common::{Setup, config, install, lua_named, manifest, provider, write};
 use config::{ModelData, Secret, write_model_cache};
 use contract::ErrorCode;
 use contract::clock::Clock;
-use extensions::{Error, ModelsArg, Providers, leave_out_invalid, leave_out_omitted};
+use contract::events::OfferedKind;
+use extensions::{
+    Error, Index, ModelsArg, Providers, RepositorySet, Store, declared_items, hash,
+    leave_out_invalid, leave_out_omitted,
+};
 use fakes::MUST_SUCCEED_WITHIN;
 use fakes::{Deadline, NoLock};
 use serde_json::json;
@@ -4805,6 +4809,55 @@ fn disabled_catalog_load_rejects_malformed_provider_models_before_admission() {
             "{setting}: {loaded:?}"
         );
     }
+}
+
+#[test]
+fn disabled_unpinned_malformed_provider_is_skipped_but_pinned_copy_fails() {
+    let setup = Setup::new();
+    let mut ext_manifest = manifest("disabled-malformed");
+    ext_manifest["providers"] = json!({});
+    let source = setup.source("disabled-malformed", &ext_manifest, &[]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let installed = config::installed_dir(&setup.home(), "disabled-malformed").unwrap();
+    write(&installed.join("providers/acme.json"), "not JSON");
+    let configuration = config(&setup, &["extensions.disabled-malformed.enabled=false"]);
+
+    let (_, unpinned_notices) = Providers::load_enabled(&setup.home(), &configuration).unwrap();
+    assert!(
+        unpinned_notices
+            .iter()
+            .all(|notice| notice.code != ErrorCode::ExtensionFailed),
+        "disabled unpinned extensions with no declared providers are skipped: {unpinned_notices:?}"
+    );
+
+    common::declare(&setup, &manifest("disabled-malformed"));
+    write(
+        &setup.workspace().join("pkg/providers/acme.json"),
+        "not JSON",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let item = declared_items(&setup.workspace(), &*clock)
+        .unwrap()
+        .into_iter()
+        .find(|item| item.kind == OfferedKind::Extension)
+        .unwrap();
+    let digest = hash(&mut Index::load(&setup.home()), &item).unwrap();
+    Store::new(&setup.home(), &common::project(), clock.clone())
+        .approve(&item, &digest)
+        .unwrap();
+    let pinned = RepositorySet::load_pinned(
+        &setup.home(),
+        &common::project(),
+        &setup.workspace(),
+        clock,
+        None,
+    );
+
+    let pinned_load = Providers::load_repository(&setup.home(), &configuration, &pinned);
+    assert!(
+        matches!(pinned_load, Err(Error::Config(_))),
+        "the approved pinned copy reads the malformed provider file: {pinned_load:?}"
+    );
 }
 
 #[test]
