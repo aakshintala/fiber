@@ -909,3 +909,4 @@ crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T04:37:
 crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:1386-1387	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:2344-2345	fiber-4351	plan	2026-12-02T04:37:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/tui/src/app/config_views_tests.rs	fiber-5146	grant	2026-12-02T04:36:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5146-recording-fake-out	
