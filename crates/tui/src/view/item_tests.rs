@@ -1611,11 +1611,16 @@ fn a_finished_tty_job_keeps_its_slab_after_its_output_clears() {
     let mut buf = Buffer::empty(area);
     super::draw_body(&app, area, &mut buf);
     let text = crate::view::text(&buf);
+    assert_eq!(
+        text.lines().next(),
+        Some(""),
+        "the first body row is blank:\n{text}"
+    );
     assert!(
         !text.lines().any(|row| row.contains("Output since")),
         "a finished tty job draws no output-since line"
     );
-    for y in 0..10 {
+    for y in 1..10 {
         for x in 0..80 {
             assert_eq!(buf[(x, y)].bg, Role::Turn.color(), "screen tint {x},{y}");
         }

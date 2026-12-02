@@ -1187,7 +1187,7 @@ fn the_item_views_top_row_closes_them() {
             "review the diff",
             "Delegate  ◆ review the diff".to_owned(),
         ),
-        ("Jobs", "head -n 1", format!("Job  ◆ {command}")),
+        ("Jobs", "head -n 1", "Job  /jobs".to_owned()),
     ] {
         run.wait_screen("the running panel card's first item", |grid| {
             panel_card_item_at(grid, card, description).is_some()
