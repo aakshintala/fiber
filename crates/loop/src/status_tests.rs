@@ -2548,7 +2548,9 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
         };
         if call == held_read {
             held_tx.send(()).unwrap();
-            let _ = release_rx.recv();
+            match release_rx.recv() {
+                Ok(()) | Err(_) => {}
+            }
         }
         let branch = match (held_read, call) {
             (1, 1) => "at-start",
@@ -2630,8 +2632,6 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool) {
         (held, streaming, idle, branch)
     };
 
-    drop(append_start);
-    drop(append_completed);
     // The reader is released before the observer is joined or a wait result is asserted.
     status.stop();
     (held, streaming && idle, branch)
