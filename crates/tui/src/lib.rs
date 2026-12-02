@@ -19,6 +19,7 @@ mod changed_files_view;
 mod clipboard;
 mod completion_rows;
 mod configure;
+#[cfg(test)]
 mod configure_fake;
 mod context_view;
 mod convert;

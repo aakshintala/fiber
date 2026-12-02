@@ -1,7 +1,7 @@
 //! `fiber import <source>` (`docs/configuration.md`, "Importing";
-//! `docs/invocation.md`, "Commands and flags"): copies another harness's
-//! configuration into Fiber home once, printing what landed and what was
-//! left behind with reasons. Names only, never secret values.
+//! `docs/invocation.md`, "Commands and flags"): copies mapped settings into
+//! Fiber home and skills into `~/.agents/skills/` once, printing what landed
+//! and what was left behind with reasons. Names only, never secret values.
 
 use std::io;
 use std::path::Path;
@@ -11,9 +11,9 @@ use contract::clock::Clock;
 
 use crate::{CliError, finish, write_line};
 
-/// Copies another harness's configuration into Fiber home once, printing
-/// what landed and what was left behind with reasons: names only, never
-/// secret values.
+/// Copies mapped settings into Fiber home and skills into
+/// `~/.agents/skills/` once, printing what landed and what was left behind
+/// with reasons: names only, never secret values.
 pub fn import(
     source: ImportSource,
     check: &dyn contract::skills::PersonalSourceCheck,
@@ -40,6 +40,7 @@ fn run(
     let report = config::import_source(
         &home,
         &config::source_home(Path::new(&home_env), source),
+        &config::agents_skills_dir(Path::new(&home_env)),
         source,
         check,
         clock,

@@ -840,7 +840,9 @@ impl App {
         if self.model_picker.installs.busy() {
             return super::Effect::None;
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return super::Effect::None;
+        };
         let remote = self.remote();
         if remote.is_some() && !self.outbox.is_up() {
             self.model_picker

@@ -28,8 +28,6 @@ use support::*;
 const FORK: &str = "s_00000000000000d2";
 const MOVED: &str = "s_00000000000000d3";
 
-type DetachedPty = support::DetachedTerminal;
-
 fn recent_rows(answer: &Value) -> Vec<String> {
     answer["payload"]["result"]["sessions"]
         .as_array()
@@ -55,6 +53,21 @@ fn ask_recent(feed: &Socket, setup: &Setup, id: &str, what: &str) -> Vec<String>
     assert_eq!(answer["kind"], "command_accepted", "{answer}");
     assert_eq!(answer["payload"]["command_id"], id);
     recent_rows(&answer)
+}
+
+#[test]
+fn installs_the_requested_provider_version_before_returning() {
+    let setup = Setup::without_provider();
+    let server = fakes::ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
+    setup.provider(&server);
+
+    let installed = setup.home().join("extensions/fake");
+    let request: Value =
+        serde_json::from_slice(&fs::read(installed.join(".fiber.json")).unwrap()).unwrap();
+    assert_eq!(request["name"], "fake");
+    assert_eq!(request["version"], "v0.0.0");
+    assert_eq!(request["requested"], true);
+    assert!(installed.join("providers/fake.json").is_file());
 }
 
 /// Appends a `moved` last line to `dir`'s log naming `next`: the parent's
@@ -414,7 +427,13 @@ fn allow_shell(setup: &Setup, command: &str) {
 fn launch_blocked(
     setup: &Setup,
     tail: &[Value],
-) -> (DetachedPty, SessionGuard, String, File, fakes::Watchdog) {
+) -> (
+    support::DetachedTerminal,
+    SessionGuard,
+    String,
+    File,
+    fakes::Watchdog,
+) {
     let held = setup.workspace().join("held");
     fakes::fifo(&held);
     // Held read-write, the FIFO always has a writer: opening it never
@@ -440,7 +459,7 @@ fn launch_blocked(
     allow_shell(setup, &command);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(setup, COLS, ROWS, &[], &[]);
+    let mut run = support::DetachedTerminal::spawn(setup, COLS, ROWS, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     run.wait_screen("the running shell job", |grid| {
@@ -455,7 +474,7 @@ fn launch_blocked(
 /// Quits the terminal from any screen and reaps what remains: Ctrl-C
 /// twice leaves an attached session for the resume line, and quits from
 /// home; either way the run exits cleanly.
-fn quit_pty(mut run: DetachedPty, guard: SessionGuard) {
+fn quit_pty(mut run: support::DetachedTerminal, guard: SessionGuard) {
     run.write(b"\x03\x03\r");
     run.stop_hub();
     let output = run.run.wait();
@@ -471,7 +490,7 @@ fn no_session_delete_shows_the_shared_notice() {
     scripted(&setup, json!([]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
     run.ready();
     // `ready` means the first frame drew, not that the Hub link is up;
     // offline `/delete` is deliberately a no-op and preserves the draft.
@@ -489,7 +508,6 @@ fn no_session_delete_shows_the_shared_notice() {
     });
     assert!(notice.contents.contains("No session on screen."));
     quit_pty(run, guard);
-    stop_hub(&setup);
 }
 
 /// Esc cancels `/delete` and the live session answers a distinct second
@@ -503,7 +521,7 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
     scripted(&setup, json!([{"text": ["first."]}, {"text": ["second."]}]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(&setup, COLS, ROWS, &[], &[]);
+    let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
     run.ready();
     run.write(b"run it\r");
     let first = run.wait_screen("the first reply", |grid| grid.contents.contains("first."));
@@ -680,7 +698,6 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
         turn_completed[0] < turn_started[1],
         "the second turn starts after the first completes: {kinds:?}"
     );
-    stop_hub(&setup);
 }
 
 /// `/delete` on the live parent stops it through the app and deletes the
@@ -780,7 +797,6 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
     );
     drop(feed_watch);
     quit_pty(run, guard);
-    stop_hub(&setup);
 }
 
 /// A fork held at confirm time refuses the whole delete at its stop: the
@@ -843,7 +859,6 @@ fn held_fork_refusal_keeps_both_sessions() {
         "no retry deletes the parent after"
     );
     assert!(b_dir.exists(), "no retry deletes the fork after");
-    stop_hub(&setup);
 }
 
 /// A real live fork delegate is in a cascading delete set but absent from
@@ -877,34 +892,10 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         )])
     })
     .unwrap();
-    {
-        let (name, server) = ("pa", &server_parent);
-        let source = setup.root.path().join(format!("src-{name}"));
-        let mut manifest = json!({"name": name, "version": "v0.0.0", "fiber": "0.0.0", "api": 1});
-        manifest["providers"] = Value::Object(
-            [(name.to_owned(), json!([format!("{}/v1", server.url())]))]
-                .into_iter()
-                .collect(),
-        );
-        write_json(&source.join("extension.json"), &manifest);
-        write_json(
-            &source.join(format!("providers/{name}.json")),
-            &json!({"name": name, "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-                "models": [{"id": "m", "protocol": "openai-responses",
-                    "base_url": format!("{}/v1", server.url()), "context_window": 100000}]}),
-        );
-        let request = extensions::Request::Path(source);
-        support::install_with_retry(
-            &setup.home(),
-            setup.deadline.start_wait(),
-            &request,
-            "0.0.0",
-            None,
-        );
-    }
+    setup.provider(&server_parent);
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "pa/m", "reviewer": {"model": "pa/m"},
+        &json!({"model": "fake/m", "reviewer": {"model": "fake/m"},
             "session": {"idle_exit_ms": 3600000}}),
     );
     fs::write(
@@ -919,7 +910,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = DetachedPty::spawn(
+    let mut run = support::DetachedTerminal::spawn(
         &setup,
         COLS,
         ROWS,
@@ -1013,7 +1004,6 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     drop(hold_writer);
     drop(feed_watch);
     quit_pty(run, guard);
-    stop_hub(&setup);
 }
 
 /// A cascade that changes between the dry run and the confirm refuses as
@@ -1073,5 +1063,4 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
     assert!(session_dir(&setup, c).exists(), "the kept fork stays");
     drop(feed_watch);
     quit_pty(run, guard);
-    stop_hub(&setup);
 }

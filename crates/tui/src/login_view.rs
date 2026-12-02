@@ -1761,11 +1761,11 @@ fn dots_row(dots: &str, inner: usize, cursor: bool) -> overlay::Row {
     if cursor {
         let room = inner.saturating_sub(1);
         let shown: String = dots.chars().skip(count.saturating_sub(room)).collect();
-        let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+        let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
         overlay::Row {
             spans: vec![
                 Span::styled(shown, Style::new()),
-                Span::styled("█".to_owned(), style),
+                Span::styled(symbol, style),
             ],
             right: Vec::new(),
             targets: Vec::new(),
@@ -1800,11 +1800,11 @@ fn host_edit_row(typed: &Draft, inner: usize) -> overlay::Row {
     // left; a caret cut away leaves the plain row, as the block fell off
     // with it before.
     if caret >= text.chars().count() {
-        let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+        let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
         return overlay::Row {
             spans: vec![
                 Span::raw(tail(&text, inner.saturating_sub(1))),
-                Span::styled("█".to_owned(), style),
+                Span::styled(symbol, style),
             ],
             right: Vec::new(),
             targets: Vec::new(),
@@ -1859,12 +1859,12 @@ fn label_edit_row(label: &Draft, inner: usize) -> overlay::Row {
     let caret = label.position().min(chars.len());
     if caret >= chars.len() {
         let shown = tail(&text, room.saturating_sub(1));
-        let (_, cursor) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+        let (symbol, cursor) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
         return overlay::Row {
             spans: vec![
                 Span::styled(prefix.to_owned(), dim),
                 Span::styled(shown, dim),
-                Span::styled("█".to_owned(), cursor),
+                Span::styled(symbol, cursor),
             ],
             right: Vec::new(),
             targets: Vec::new(),

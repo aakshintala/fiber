@@ -134,6 +134,39 @@ fn an_extra_local_report_job_needs_no_builder_edit() {
 }
 
 #[test]
+fn selection_runs_crate_edges_unconditionally() {
+    let workflow = real_workflow();
+    let lines: Vec<&str> = workflow.lines().collect();
+    let select = lines
+        .iter()
+        .position(|line| *line == "  select:")
+        .expect("workflow has select job");
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(select + 1)
+        .find(|(_, line)| {
+            line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':')
+        })
+        .map_or(lines.len(), |(index, _)| index);
+    let job = &lines[select..end];
+    let command = job
+        .iter()
+        .position(|line| line.trim() == "run: cargo xtask crate-edges")
+        .expect("select runs crate-edges");
+    let step_start = job[..command]
+        .iter()
+        .rposition(|line| line.starts_with("      - "))
+        .expect("crate-edges has a workflow step");
+    assert!(
+        !job[step_start..command]
+            .iter()
+            .any(|line| line.starts_with("        if:")),
+        "crate-edges selection step must be unconditional"
+    );
+}
+
+#[test]
 fn passes_on_the_real_files() {
     assert_eq!(check(&real_workflow(), &real_doc()), Ok(vec![]));
 }

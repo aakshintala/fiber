@@ -87,7 +87,7 @@ pub enum CliError {
         /// The repository's configuration file.
         file: PathBuf,
         /// Why the store failed.
-        source: extensions::Error,
+        source: Box<extensions::Error>,
     },
     /// The declaration write failed after its rename, so the new file is
     /// in place and the stored secrets were kept.
@@ -223,9 +223,12 @@ pub enum CliError {
     },
     /// `--device` was given for a provider that logs in with a key.
     #[error(
-        "--device applies only to a provider that logs in by browser. Run `fiber --help` for usage."
+        "`{name}` logs in with a key: `--device` applies only to a provider that logs in by browser. Run `fiber --help` for usage."
     )]
-    DeviceNeedsBrowserProvider,
+    DeviceNeedsBrowserProvider {
+        /// The provider that does not support device login.
+        name: String,
+    },
     /// The provider has several stored credentials and none was named.
     #[error("`{name}` has several stored credentials: {}; name one with --as <label>, or use --all. Run `fiber --help` for usage.", labels.join(", "))]
     LogoutSeveral {
@@ -356,7 +359,7 @@ pub enum CliError {
         /// The item's name.
         name: String,
         /// Why the approval failed.
-        source: extensions::Error,
+        source: Box<extensions::Error>,
     },
     /// The release to install is not this binary's own version.
     #[error(
@@ -917,7 +920,7 @@ impl CliError {
             | Self::NothingToLogInTo
             | Self::NothingChosen
             | Self::ChoiceUnknown { .. }
-            | Self::DeviceNeedsBrowserProvider
+            | Self::DeviceNeedsBrowserProvider { .. }
             | Self::HostNotHost { .. }
             | Self::LogoutSeveral { .. }
             | Self::LabelNotStorable { .. }
@@ -950,130 +953,15 @@ impl CliError {
 
 impl From<CliError> for Failure {
     fn from(error: CliError) -> Self {
-        // debt: this conversion match, a `Forwarded` passthrough plus `Failure::from(&other)` once `Failure` gains a constructor per code.
-        match error {
-            CliError::Forwarded(failure) => failure,
-            other @ (CliError::Config(_)
-            | CliError::CredentialFile(_)
-            | CliError::Extensions(_)
-            | CliError::Terminal(_)
-            | CliError::StandardOutput(_)
-            | CliError::StandardError(_)
-            | CliError::StandardInput(_)
-            | CliError::CurrentDirectory(_)
-            | CliError::InterruptHandler(_)
-            | CliError::ModelRow(_)
-            | CliError::ConfigValue { .. }
-            | CliError::LoginRunning { .. }
-            | CliError::McpAddRunning { .. }
-            | CliError::ApprovalNotRecorded { .. }
-            | CliError::ApprovalNotStored { .. }
-            | CliError::SecretsKept(_)
-            | CliError::ApprovalChanged { .. }
-            | CliError::UrlHasUserinfo { .. }
-            | CliError::McpLoginRefused { .. }
-            | CliError::McpUnapproved { .. }
-            | CliError::ReviewerNameUnrepresentable { .. }
-            | CliError::ReviewerNotSaved { .. }
-            | CliError::LoginCancelled
-            | CliError::KeyFromElsewhere { .. }
-            | CliError::NoStoredCredential { .. }
-            | CliError::NoStoredLabel { .. }
-            | CliError::LabelNotAmong { .. }
-            | CliError::ModelNone { .. }
-            | CliError::ModelAmbiguous(_)
-            | CliError::LogoutNeedsProvider
-            | CliError::ProviderNotInstalled { .. }
-            | CliError::LoginNeedsName
-            | CliError::NothingToLogInTo
-            | CliError::NothingChosen
-            | CliError::ChoiceUnknown { .. }
-            | CliError::DeviceNeedsBrowserProvider
-            | CliError::HostNotHost { .. }
-            | CliError::LogoutSeveral { .. }
-            | CliError::LabelNotStorable { .. }
-            | CliError::StoreRefused { .. }
-            | CliError::ConfigKeyUnknown { .. }
-            | CliError::McpName { .. }
-            | CliError::McpEnvKey { .. }
-            | CliError::McpEnvPair { .. }
-            | CliError::McpUrlAndCommand
-            | CliError::McpTransportMissing
-            | CliError::McpUrlWithEnv
-            | CliError::McpProgramMissing
-            | CliError::McpKeyRepeated { .. }
-            | CliError::McpSecretEmpty { .. }
-            | CliError::McpAlreadyDeclared { .. }
-            | CliError::McpNotDeclared { .. }
-            | CliError::McpServerUnknown { .. }
-            | CliError::McpServerStdio { .. }
-            | CliError::NobodyToAsk { .. }
-            | CliError::OlderThanUnreadable
-            | CliError::PruneFailed { .. }
-            | CliError::Log(_)
-            | CliError::Hub(_)
-            | CliError::HubClosed { .. }
-            | CliError::Rejected { .. }
-            | CliError::CommandEncode(_)
-            | CliError::SessionsAnswer(_)
-            | CliError::SessionRow(_)
-            | CliError::SearchHit(_)
-            | CliError::DeleteNobody
-            | CliError::SessionNotFoundOnHub { .. }
-            | CliError::ApproveFailed { .. }
-            | CliError::ReleaseVersionMismatch { .. }
-            | CliError::ReleaseNoCommit
-            | CliError::UpdateBinaryDirectory { .. }
-            | CliError::UpdateBinaryRename { .. }
-            | CliError::ExtensionDirectory(_)
-            | CliError::FiberExecutable(_)
-            | CliError::DoctorReport(_)
-            | CliError::DoctorDirectory(_)
-            | CliError::NoFirstPartyPackage { .. }
-            | CliError::CurrentExe(_)
-            | CliError::LaunchdStillLoaded { .. }
-            | CliError::ManagerNotFound { .. }
-            | CliError::ManagerRun { .. }
-            | CliError::ManagerFailed { .. }
-            | CliError::UnitReadFailed { .. }
-            | CliError::UnitWriteFailed(_)
-            | CliError::UnitDeleteFailed { .. }
-            | CliError::UnitNotRestored { .. }
-            | CliError::RerunInstall { .. }
-            | CliError::HubRequestEncode(_)
-            | CliError::HubClosedBeforeAnswer
-            | CliError::HubStopLate { .. }
-            | CliError::StopCountMissing
-            | CliError::PairingAnswerMissing
-            | CliError::QrTooLong
-            | CliError::StatusNoVariables
-            | CliError::HubUnitNameTooLong { .. }
-            | CliError::HubHomeUnavailable
-            | CliError::HubUnitPathUnrepresentable { .. }
-            | CliError::HubPairingCodeMissing
-            | CliError::HubPairingTokenMissing
-            | CliError::HubListLocked { .. }
-            | CliError::HubAlreadyDeclared { .. }
-            | CliError::HubNotFound { .. }
-            | CliError::HubEntryFailed { .. }
-            | CliError::HubPortInvalid { .. }
-            | CliError::HubDevicesRead { .. }
-            | CliError::HubStatusLate { .. }
-            | CliError::HubStatusClosed
-            | CliError::HubStatusAnswerMissing
-            | CliError::HubStatusJson(_)
-            | CliError::DevicesMalformed) => Failure {
-                code: other.code(),
-                message: other.to_string(),
-                retry_after_ms: None,
-                provider: None,
-            },
-        }
+        Self::from(&error)
     }
 }
 
 impl From<&CliError> for Failure {
     fn from(error: &CliError) -> Self {
+        if let CliError::Forwarded(failure) = error {
+            return failure.clone();
+        }
         Failure {
             code: error.code(),
             message: error.to_string(),
