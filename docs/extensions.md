@@ -276,7 +276,7 @@ too long. A hook's `on_failure` has no default for the same reason: `non-blockin
 would let a forgotten guard fail open, and `blocking` would let a forgotten
 notifier stop a session. A hook's clock starts when Fiber asks, so time
 spent waiting behind earlier items in the stream counts against it. A callback
-past its timeout is stopped ("When an extension misbehaves"). When the interrupt cannot stop the VM, Fiber abandons the VM 1 second after the timeout.
+past its timeout is stopped ("When an extension misbehaves"). When the interrupt cannot stop the VM, Fiber abandons it 1 second after the timeout. A `__gc` finalizer has no timeout of its own. If it never returns during garbage collection between callbacks, Fiber abandons the VM when the next call reaches its timeout after the collection has run for 1 second.
 
 Fiber runs a Lua extension's entry script, `init.lua`, when it creates the VM.
 Reading, compiling and running it is bounded at 2 seconds. A provider file,
@@ -1759,8 +1759,12 @@ and each process extension is restarted. Both are handed their current state aga
   (`research/extension-runtime/linux-containment/`). When the interrupt cannot
   stop a Lua callback, the extension is stopped for the session: its tools
   stay declared, and every call to them fails with code `extension_unavailable`.
-  A process extension is not interrupted: Fiber stops waiting, and its late
-  reply is dropped.
+  Fiber shows one [`extension_abandoned` notice](errors.md#registry). The
+  abandoned thread may continue using CPU until Fiber restarts. If Fiber
+  abandons a provider during a credential refresh, its VM may keep holding the
+  credential file's lock until then, so other sessions waiting to refresh that
+  credential stay blocked. A process extension is not interrupted: Fiber stops
+  waiting, and its late reply is dropped.
 - **It allocates without bound.** A per-extension memory cap turns this into an
   error in that extension's VM, not an out-of-memory kill of the process. A
   process extension's memory is its own process's.
