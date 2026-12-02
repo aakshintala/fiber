@@ -1573,24 +1573,21 @@ fn a_model_whose_web_search_its_protocol_does_not_read_is_left_out() {
         providers.resolve("acme/wrong").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    assert_eq!(notices.len(), 2);
-    for notice in &notices {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in [
+        "acme/bad",
+        "web_search_20260209",
+        "acme/wrong",
+        "web_search_20250305",
+    ] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
     }
-    let messages: Vec<&str> = notices.iter().map(|n| n.message.as_str()).collect();
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/bad") && m.contains("web_search_20260209")),
-        "{messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/wrong") && m.contains("web_search_20250305")),
-        "{messages:?}"
-    );
 }
 
 fn reserved_case(protocol: &str, reserved: &[&str]) {
@@ -1624,16 +1621,15 @@ fn reserved_case(protocol: &str, reserved: &[&str]) {
             "{id}"
         );
     }
-    assert_eq!(notices.len(), reserved.len(), "{notices:?}");
-    for (notice, field) in notices.iter().zip(reserved.iter()) {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
-        assert_eq!(
-            notice.message,
-            format!(
-                "The model `acme/bad-{field}` names `{field}` in its `extra_body`, \
-                 a field Fiber builds itself."
-            )
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for field in reserved {
+        assert!(
+            notices[0].message.contains(&format!("acme/bad-{field}"))
+                && notices[0].message.contains(&format!("`{field}`")),
+            "{}",
+            notices[0].message
         );
     }
 }
@@ -1675,7 +1671,7 @@ fn extra_body_matching_is_exact_and_top_level_only() {
 }
 
 #[test]
-fn a_model_with_two_reserved_fields_and_an_unread_search_gets_two_notices() {
+fn a_model_with_two_reserved_fields_and_an_unread_search_gets_one_counted_notice() {
     let setup = Setup::new();
     let data = json!({
         "name": "acme",
@@ -1693,25 +1689,16 @@ fn a_model_with_two_reserved_fields_and_an_unread_search_gets_two_notices() {
         providers.resolve("acme/bad").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    assert_eq!(notices.len(), 2, "{notices:?}");
-    for notice in &notices {
-        assert_eq!(notice.code, ErrorCode::ModelInvalid);
-        assert_eq!(notice.extension.as_deref(), Some("acme"));
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme"));
+    for expected in ["acme/bad", "web_search_20260209", "`system`", "`tools`"] {
+        assert!(
+            notices[0].message.contains(expected),
+            "{}",
+            notices[0].message
+        );
     }
-    let messages: Vec<&str> = notices.iter().map(|n| n.message.as_str()).collect();
-    assert!(
-        messages.contains(
-            &"The model `acme/bad` names `system`, `tools` in its `extra_body`, \
-               fields Fiber builds itself."
-        ),
-        "{messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("acme/bad") && m.contains("web_search_20260209")),
-        "{messages:?}"
-    );
 }
 
 #[test]
