@@ -1361,20 +1361,6 @@ pub(crate) fn session_logs_tail(sessions: &Path) -> String {
         .join("\n")
 }
 
-/// Asserts a session-socket timeout dump: the received lines before the
-/// stderr section, the stderr snapshot section, then the session-log tail
-/// holding a `session_started` line. The three acceptance tests share it.
-#[track_caller]
-pub(crate) fn assert_timeout_dump(message: &str) {
-    let head = message.split("fiber stderr:").next().unwrap_or_default();
-    assert!(head.contains("command_accepted"), "{message}");
-    assert!(message.contains("fiber stderr:"), "{message}");
-    let tail_header = "session log tail (events.jsonl, last 20 lines):";
-    assert!(message.contains(tail_header), "{message}");
-    let tail = message.split(tail_header).nth(1).unwrap_or_default();
-    assert!(tail.contains("\"kind\":\"session_started\""), "{message}");
-}
-
 /// The timeout message: the old first line naming `what` and `got`, then
 /// the stderr snapshot (or the still-running marker when nothing was
 /// captured yet), then the session-log tail.
@@ -1399,7 +1385,7 @@ pub(crate) fn timeout_message(what: &str, got: &[Value], stderr: &str, log_tail:
 /// dump cannot push the diagnostics past the CI output cap. The empty
 /// marker never says the session is still running: the socket already
 /// closed.
-pub(crate) fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
+fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
     let stderr = if stderr.is_empty() {
         "(no stderr captured)"
     } else {
