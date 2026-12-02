@@ -84,11 +84,13 @@ def scripted_tool(name, args):
 
 def driver_steps(kind, count, workspace):
     if kind == 'delegates':
-        # Fiber allows at most ten active delegates, even when a larger count is requested.
+        # Keep each delegate alive until the measurement ends; never cap the count.
         calls = [scripted_tool('delegate_spawn', {
-            'description': f'measurement child {i}', 'prompt': 'Reply done.',
+            'description': f'measurement child {i}', 'prompt': 'Stay alive until the second fragment; then reply done.',
             'model': 'scripted/child.json', 'isolation': 'none',
-        }) for i in range(min(count, 10))]
+        }) for i in range(count)]
+        return [{'tool_calls': calls},
+                {'text': ['measuring', 'done'], 'every_ms': FINAL_WAIT_MS}]
     elif kind == 'nested':
         calls = [scripted_tool('delegate_spawn', {
             'description': f'nested parent {i}', 'prompt': 'Start three children.',
@@ -159,7 +161,9 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root):
         base = Path(tmp)
         home, workspace = base / 'home', base / 'workspace'
         prepare_home(home); workspace.mkdir()
-        write_fixture(workspace / 'child.json', [{'text': 'done'}])
+        write_fixture(workspace / 'child.json', [
+            {'text': ['holding', 'done'], 'every_ms': FINAL_WAIT_MS},
+        ])
         write_fixture(workspace / 'nested.json', [
             {'tool_calls': [scripted_tool('delegate_spawn', {
                 'description': f'nested child {i}', 'prompt': 'Reply done.',
@@ -174,9 +178,13 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root):
             wait_ready(proc)
             time.sleep(5)
             before = procfs_snapshot(home)
+            if scenario == 'delegates':
+                validate_delegate_topology(before, count)
             load = [float(v) for v in Path('/proc/loadavg').read_text().split()[:3]]
             time.sleep(SAMPLE_SECONDS)
             after = procfs_snapshot(home)
+            if scenario == 'delegates':
+                validate_delegate_topology(after, count)
             status = proc.poll()
             if ask_failed(status):
                 out, err = proc.communicate(timeout=5)
@@ -239,6 +247,17 @@ def terminal_scenario(binary, count, repetition, output_root):
                 try: os.close(master)
                 except OSError: pass
             stop_home(binary, home)
+
+
+def validate_delegate_topology(observed, expected_delegates):
+    hubs = [p for p in observed if 'hub serve' in p.get('cmdline', '')]
+    parents = [p for p in observed if 'ask --model scripted/run.json' in p.get('cmdline', '')]
+    delegates = [p for p in observed if '--delegate-id' in p.get('cmdline', '')]
+    if len(hubs) != 1 or len(parents) != 1 or len(delegates) != expected_delegates:
+        raise RuntimeError(
+            f'expected exactly 1 parent, {expected_delegates} delegates, and 1 hub; '
+            f'observed parent={parents}, delegates={delegates}, hubs={hubs}; process tree={observed}'
+        )
 
 
 def validate_terminal_topology(observed, terminal_pids, invocations):
@@ -329,7 +348,23 @@ def self_test():
     calls = driver_steps('delegates', 2, Path('/tmp'))[0]['tool_calls']
     assert len(calls) == 2 and all(c['name'] == 'delegate_spawn' for c in calls)
     assert len(driver_steps('delegates', 10, Path('/tmp'))[0]['tool_calls']) == 10
-    assert len(driver_steps('delegates', 20, Path('/tmp'))[0]['tool_calls']) == 10
+    calls = driver_steps('delegates', 20, Path('/tmp'))
+    assert len(calls[0]['tool_calls']) == 20
+    assert calls[1]['text'] == ['measuring', 'done'] and calls[1]['every_ms'] == FINAL_WAIT_MS
+    delegate_tree = [
+        {'pid': 10, 'cmdline': 'fiber ask --model scripted/run.json'},
+        {'pid': 11, 'cmdline': 'fiber session --delegate-id d1'},
+        {'pid': 12, 'cmdline': 'fiber session --delegate-id d2'},
+        {'pid': 13, 'cmdline': 'fiber hub serve'},
+    ]
+    validate_delegate_topology(delegate_tree[:3] + [delegate_tree[3]], 2)
+    for tree, count in ((delegate_tree[:-1], 2), (delegate_tree + [delegate_tree[1]], 2),
+                        (delegate_tree, 1)):
+        try:
+            validate_delegate_topology(tree, count)
+            raise AssertionError('invalid delegate topology was accepted')
+        except RuntimeError:
+            pass
     assert not ask_failed(None)
     assert not ask_failed(0)
     assert ask_failed(1)
