@@ -417,24 +417,42 @@ fn output_for<'a>(outputs: &'a [Output], file: &str) -> &'a Output {
 }
 
 #[test]
-fn opencode_go_beam_contributor_uses_its_catalog_thinking_levels() {
-    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
-    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
-    let output = output_for(&outputs, "opencode-go.json");
-    let model = generated_model(output, "beam-contributor").unwrap();
-    assert_eq!(
-        model["thinking_levels"],
-        json!(["low", "medium", "high", "xhigh", "max"])
-    );
+fn opencode_go_models_use_their_catalog_thinking_levels() {
+    // `docs/model-routing.md`, "OpenCode wire facts": these unprobed rows
+    // follow the models.dev catalog's advertised options.
+    let production = PACKAGES
+        .iter()
+        .find(|package| package.path.ends_with("opencode-go.json"))
+        .unwrap();
+    for (id, expected) in [
+        (
+            "beam-contributor",
+            json!(["low", "medium", "high", "xhigh", "max"]),
+        ),
+        ("hy4-flash", json!(["off", "high"])),
+    ] {
+        let row = production
+            .thinking
+            .iter()
+            .find(|(row_id, _, _)| *row_id == id)
+            .unwrap();
+        let mut package = gateway_package("opencode-go");
+        package.thinking = std::slice::from_ref(row);
+        let (output, _) = generate_one(&package, &[(id, tool_model(json!({})))]);
+        let model = generated_model(&output, id).unwrap();
+        assert_eq!(model["thinking_levels"], expected, "{id}");
+    }
 }
 
 #[test]
-fn opencode_go_hy4_flash_uses_its_catalog_thinking_levels() {
-    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
-    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
-    let output = output_for(&outputs, "opencode-go.json");
-    let model = generated_model(output, "hy4-flash").unwrap();
-    assert_eq!(model["thinking_levels"], json!(["off", "high"]));
+fn opencode_go_hy4_flash_without_its_row_has_its_own_error() {
+    let mut package = gateway_package("opencode-go");
+    package.thinking = &[];
+    let input = catalog("opencode-go", &[("hy4-flash", tool_model(json!({})))]);
+    assert_eq!(
+        generate_err(&package, &input),
+        "opencode-go: `hy4-flash` has neither an inherited nor its own thinking row"
+    );
 }
 
 #[test]
