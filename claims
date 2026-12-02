@@ -989,3 +989,4 @@ crates/main/tests/support/mod.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-Ma
 crates/main/tests/session_turns/session_command.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 crates/main/tests/commands/delete.rs	fiber-5156	grant	2026-12-02T07:05:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p2-commands	
 crates/main/tests/commands/setup.rs	fiber-5156	grant	2026-12-02T07:05:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p2-commands	
+crates/main/tests/delegation/ask.rs,crates/main/tests/delegation/delegate_final_message.rs,crates/main/tests/delegation/delegate_provider_message.rs,crates/main/tests/delegation/delegates.rs	fiber-5156	grant	2026-12-02T07:18:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p3-delegation	
