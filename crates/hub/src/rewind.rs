@@ -150,7 +150,11 @@ fn reach_locked(
                 Severity::Warn,
                 Some(next),
                 "io_failed",
-                &start::failure_log_line("start", next, start::Cause::Lookup, None),
+                &format!(
+                    "Session {} could not start. cause={}.",
+                    next.0,
+                    start::Cause::Lookup.as_str()
+                ),
             );
             return Err(crate::connection::Refused {
                 code: ErrorCode::IoFailed,
@@ -165,7 +169,11 @@ fn reach_locked(
                 Severity::Warn,
                 Some(next),
                 "io_failed",
-                &start::failure_log_line("start", next, start::Cause::Spawn, None),
+                &format!(
+                    "Session {} could not start. cause={}.",
+                    next.0,
+                    start::Cause::Spawn.as_str()
+                ),
             );
             return Err(crate::connection::Refused {
                 code: ErrorCode::IoFailed,
