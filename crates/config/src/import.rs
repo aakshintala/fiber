@@ -519,36 +519,6 @@ fn unmapped_reason(name: &str) -> &'static str {
     "is not configuration Fiber imports"
 }
 
-/// One directory's entry names. A missing directory holds nothing, never
-/// an error. An entry whose name is not one file name joins no plan: the
-/// caller names it left behind under its lossy spelling.
-#[cfg(test)]
-fn read_dir_names(dir: &Path) -> Result<Vec<String>, ConfigError> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => {
-            return Err(ConfigError::Io {
-                file: dir.to_path_buf(),
-                source,
-            });
-        }
-    };
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|source| ConfigError::Io {
-            file: dir.to_path_buf(),
-            source,
-        })?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if crate::home::one_file_name(&name) {
-            names.push(name);
-        }
-    }
-    names.sort();
-    Ok(names)
-}
-
 /// A source directory read keeps this many entries: the next one proves
 /// there are more without counting them, so enumeration itself is bounded.
 const MAX_DIR_KEPT: usize = 512;
@@ -1454,6 +1424,8 @@ fn suffixed(taken: &BTreeSet<String>, name: &str) -> String {
 /// path, then returns. Existing skill names join left-behind; any failure
 /// aborts with an error and no receipt, so a retry completes what is missing.
 fn write_all(skills_dir: &Path, home: &Path, planned: &mut Planned) -> Result<(), ConfigError> {
+    // debt: two write-or-leave-behind blocks only; consolidate when a test
+    // kills the mutants in both branches independently.
     let mut written_skills = Vec::with_capacity(planned.skills.len());
     for skill in std::mem::take(&mut planned.skills) {
         let destination = skills_dir.join(&skill.name);
@@ -1492,9 +1464,21 @@ fn write_all(skills_dir: &Path, home: &Path, planned: &mut Planned) -> Result<()
 /// Writes one skill or wrapped template unless any entry already occupies
 /// its name. The caller reports an occupied name without changing it.
 fn write_skill(skills_dir: &Path, skill: &PlannedFile) -> Result<bool, ConfigError> {
+    write_skill_with_metadata(skills_dir, skill, |destination| {
+        fs::symlink_metadata(destination).map(|_| ())
+    })
+}
+
+/// Writes after checking whether `destination` is occupied. The probe keeps
+/// metadata failures testable without relying on platform permissions.
+fn write_skill_with_metadata(
+    skills_dir: &Path,
+    skill: &PlannedFile,
+    probe: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<bool, ConfigError> {
     let destination = skills_dir.join(&skill.name);
-    match fs::symlink_metadata(&destination) {
-        Ok(_) => Ok(false),
+    match probe(&destination) {
+        Ok(()) => Ok(false),
         Err(source) if source.kind() == ErrorKind::NotFound => {
             write_atomic(&destination.join("SKILL.md"), &skill.bytes, 0o666)?;
             Ok(true)
@@ -1708,6 +1692,39 @@ mod tests {
             found.sort();
             found
         }
+    }
+
+    /// One directory's entry names. A missing directory holds nothing, never
+    /// an error. An entry whose name is not one file name joins no plan: the
+    /// caller names it left behind under its lossy spelling.
+    fn read_dir_names(dir: &Path) -> Result<Vec<String>, ConfigError> {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => {
+                return Err(ConfigError::Io {
+                    file: dir.to_path_buf(),
+                    source,
+                });
+            }
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|source| ConfigError::Io {
+                file: dir.to_path_buf(),
+                source,
+            })?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if crate::home::one_file_name(&name) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    fn occupied_skill_reason(destination: &Path) -> String {
+        format!("{} already exists", destination.display())
     }
 
     fn collect_holding(dir: &Path, needle: &str, found: &mut Vec<PathBuf>) {
@@ -2008,10 +2025,7 @@ mod tests {
         assert!(report.imported.instructions.is_empty());
         assert_eq!(
             reason_for(&report, "skills/review/SKILL.md"),
-            format!(
-                "{} already exists",
-                fixture.skills_dir().join("review").display()
-            )
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
         );
         assert_eq!(
             reason_for(&report, "CLAUDE.md"),
@@ -2039,10 +2053,7 @@ mod tests {
         assert!(report.imported.skills.is_empty());
         assert_eq!(
             reason_for(&report, "skills/review/SKILL.md"),
-            format!(
-                "{} already exists",
-                fixture.skills_dir().join("review").display()
-            )
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
         );
         assert!(!fixture.skills_dir().join("review-3").exists());
     }
@@ -2079,10 +2090,7 @@ mod tests {
         assert_eq!(report.imported.mcp_servers, ["notes", "remote"]);
         assert_eq!(
             reason_for(&report, "skills/review/SKILL.md"),
-            format!(
-                "{} already exists",
-                fixture.skills_dir().join("review").display()
-            )
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
         );
         assert!(!fixture.skills_dir().join("review-2").exists());
     }
@@ -2125,10 +2133,7 @@ mod tests {
         assert!(report.imported.skills.is_empty());
         assert_eq!(
             reason_for(&report, "skills/review/SKILL.md"),
-            format!(
-                "{} already exists",
-                fixture.skills_dir().join("review").display()
-            )
+            occupied_skill_reason(&fixture.skills_dir().join("review"))
         );
         assert_eq!(report.imported.instructions, ["CLAUDE.md"]);
         assert!(fixture.home().join("CLAUDE.md").exists());
@@ -2617,6 +2622,35 @@ mod tests {
             fs::read(fixture.home().join("CLAUDE.md")).unwrap(),
             b"changed\n"
         );
+    }
+
+    #[test]
+    fn agents_skills_dir_is_under_the_personal_home() {
+        let home = Path::new("/home/person");
+        assert_eq!(agents_skills_dir(home), home.join(".agents/skills"));
+    }
+
+    #[test]
+    fn write_skill_propagates_non_not_found_metadata_errors() {
+        let tmp = TempDir::new("fiber-import-write-skill-error");
+        let skills_dir = tmp.path().join("skills");
+        let skill = PlannedFile {
+            name: "review".to_owned(),
+            source_item: "skills/review/SKILL.md".to_owned(),
+            bytes: b"skill\n".to_vec(),
+        };
+        let destination = skills_dir.join("review");
+
+        let error = write_skill_with_metadata(&skills_dir, &skill, |_| {
+            Err(std::io::Error::from(ErrorKind::PermissionDenied))
+        })
+        .unwrap_err();
+        let ConfigError::Io { file, source } = error else {
+            panic!("expected an I/O error");
+        };
+        assert_eq!(file, destination);
+        assert_eq!(source.kind(), ErrorKind::PermissionDenied);
+        assert!(!destination.join("SKILL.md").exists());
     }
 
     #[test]

@@ -10,7 +10,7 @@
     reason = "a failure is the test's"
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
@@ -82,6 +82,10 @@ fn reasons(report: &ImportReport) -> Vec<(&str, &str)> {
         .iter()
         .map(|left| (left.item.as_str(), left.reason.as_str()))
         .collect()
+}
+
+fn occupied_skill_reason(destination: &Path) -> String {
+    format!("{} already exists", destination.display())
 }
 
 #[test]
@@ -766,7 +770,7 @@ fn an_existing_name_is_left_behind_and_never_overwritten() {
             report.left_behind,
             [LeftBehind {
                 item: "skills/review/SKILL.md".into(),
-                reason: format!("{} already exists", target.display()),
+                reason: occupied_skill_reason(&target),
             }],
             "{kind}"
         );
@@ -793,7 +797,7 @@ fn a_dangling_skill_name_is_left_behind() {
         report.left_behind,
         [LeftBehind {
             item: "skills/review/SKILL.md".into(),
-            reason: format!("{} already exists", target.display()),
+            reason: occupied_skill_reason(&target),
         }]
     );
     assert!(
@@ -821,7 +825,7 @@ fn a_template_named_like_a_skill_from_the_same_run_is_left_behind() {
         report.left_behind,
         [LeftBehind {
             item: "commands/review.md".into(),
-            reason: format!("{} already exists", target.display()),
+            reason: occupied_skill_reason(&target),
         }]
     );
     assert_eq!(std::fs::read(target.join("SKILL.md")).unwrap(), SKILL);
