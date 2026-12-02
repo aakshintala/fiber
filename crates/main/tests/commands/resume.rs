@@ -2,6 +2,64 @@
 
 use crate::support;
 
+fn session_id(stdout: &[u8]) -> String {
+    let session = String::from_utf8(stdout.to_vec())
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| {
+            line.get("kind").and_then(serde_json::Value::as_str) == Some("session_started")
+        })
+        .and_then(|line| {
+            line.get("session_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    session
+}
+
+fn external_worktree(
+    setup: &support::Setup,
+) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let repository = setup.workspace();
+    std::fs::create_dir_all(&repository).unwrap();
+    support::git(setup.deadline, &repository, &["init", "--quiet"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.email", "test@example.com"],
+    );
+    support::git(
+        setup.deadline,
+        &repository,
+        &["config", "user.name", "Fiber Test"],
+    );
+    std::fs::write(repository.join("tracked"), "fixture").unwrap();
+    support::git(setup.deadline, &repository, &["add", "tracked"]);
+    support::git(
+        setup.deadline,
+        &repository,
+        &["commit", "--quiet", "-m", "fixture"],
+    );
+    let scratch = setup.root.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let workspace = scratch.join("wt");
+    support::git(
+        setup.deadline,
+        &repository,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            workspace.to_str().unwrap(),
+        ],
+    );
+    (repository, workspace, scratch)
+}
+
 #[test]
 fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
     let setup = support::Setup::new();
@@ -20,14 +78,7 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
-    let session = String::from_utf8(started.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|line| line["kind"] == "session_started")
-        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let session = session_id(&started.stdout);
     let workspace = std::fs::canonicalize(&workspace).unwrap();
     std::fs::remove_dir_all(&workspace).unwrap();
 
@@ -67,14 +118,7 @@ fn ask_resume_deleted_workspace_exits_nonzero_with_missing_workspace_error() {
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
-    let session = String::from_utf8(started.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|line| line["kind"] == "session_started")
-        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let session = session_id(&started.stdout);
     let session_events =
         log::candidate_sessions_dirs(&setup.home(), &worktree::project(&repository))
             .into_iter()
@@ -117,14 +161,7 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
-    let session = String::from_utf8(started.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|line| line["kind"] == "session_started")
-        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let session = session_id(&started.stdout);
 
     let run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);
     let refused = run.wait();
@@ -157,40 +194,7 @@ fn continue_finds_session_in_deleted_external_worktree() {
         &setup.home().join("config.json"),
         &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
     );
-    let repository = setup.workspace();
-    std::fs::create_dir_all(&repository).unwrap();
-    support::git(setup.deadline, &repository, &["init", "--quiet"]);
-    support::git(
-        setup.deadline,
-        &repository,
-        &["config", "user.email", "test@example.com"],
-    );
-    support::git(
-        setup.deadline,
-        &repository,
-        &["config", "user.name", "Fiber Test"],
-    );
-    std::fs::write(repository.join("tracked"), "fixture").unwrap();
-    support::git(setup.deadline, &repository, &["add", "tracked"]);
-    support::git(
-        setup.deadline,
-        &repository,
-        &["commit", "--quiet", "-m", "fixture"],
-    );
-    let scratch = setup.root.path().join("scratch");
-    std::fs::create_dir_all(&scratch).unwrap();
-    let workspace = scratch.join("wt");
-    support::git(
-        setup.deadline,
-        &repository,
-        &[
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            workspace.to_str().unwrap(),
-        ],
-    );
+    let (_, workspace, scratch) = external_worktree(&setup);
     let mut ask = setup.fiber(&["ask", "one"]);
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
@@ -219,52 +223,12 @@ fn ask_resume_finds_session_in_deleted_external_worktree() {
         &setup.home().join("config.json"),
         &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
     );
-    let repository = setup.workspace();
-    std::fs::create_dir_all(&repository).unwrap();
-    support::git(setup.deadline, &repository, &["init", "--quiet"]);
-    support::git(
-        setup.deadline,
-        &repository,
-        &["config", "user.email", "test@example.com"],
-    );
-    support::git(
-        setup.deadline,
-        &repository,
-        &["config", "user.name", "Fiber Test"],
-    );
-    std::fs::write(repository.join("tracked"), "fixture").unwrap();
-    support::git(setup.deadline, &repository, &["add", "tracked"]);
-    support::git(
-        setup.deadline,
-        &repository,
-        &["commit", "--quiet", "-m", "fixture"],
-    );
-    let scratch = setup.root.path().join("scratch");
-    std::fs::create_dir_all(&scratch).unwrap();
-    let workspace = scratch.join("wt");
-    support::git(
-        setup.deadline,
-        &repository,
-        &[
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            workspace.to_str().unwrap(),
-        ],
-    );
+    let (repository, workspace, scratch) = external_worktree(&setup);
     let mut ask = setup.fiber(&["ask", "one"]);
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
-    let session = String::from_utf8(started.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|line| line["kind"] == "session_started")
-        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let session = session_id(&started.stdout);
     let session_events =
         log::candidate_sessions_dirs(&setup.home(), &worktree::project(&repository))
             .into_iter()
@@ -298,52 +262,12 @@ fn resume_finds_session_in_deleted_external_worktree() {
         &setup.home().join("config.json"),
         &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
     );
-    let repository = setup.workspace();
-    std::fs::create_dir_all(&repository).unwrap();
-    support::git(setup.deadline, &repository, &["init", "--quiet"]);
-    support::git(
-        setup.deadline,
-        &repository,
-        &["config", "user.email", "test@example.com"],
-    );
-    support::git(
-        setup.deadline,
-        &repository,
-        &["config", "user.name", "Fiber Test"],
-    );
-    std::fs::write(repository.join("tracked"), "fixture").unwrap();
-    support::git(setup.deadline, &repository, &["add", "tracked"]);
-    support::git(
-        setup.deadline,
-        &repository,
-        &["commit", "--quiet", "-m", "fixture"],
-    );
-    let scratch = setup.root.path().join("scratch");
-    std::fs::create_dir_all(&scratch).unwrap();
-    let workspace = scratch.join("wt");
-    support::git(
-        setup.deadline,
-        &repository,
-        &[
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            workspace.to_str().unwrap(),
-        ],
-    );
+    let (_, workspace, scratch) = external_worktree(&setup);
     let mut ask = setup.fiber(&["ask", "one"]);
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
-    let session = String::from_utf8(started.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|line| line["kind"] == "session_started")
-        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    assert!(!session.is_empty(), "fiber ask emitted its session id");
+    let session = session_id(&started.stdout);
     std::fs::remove_dir_all(&scratch).unwrap();
 
     let mut run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);

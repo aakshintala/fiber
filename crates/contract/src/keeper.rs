@@ -109,6 +109,8 @@ pub enum HostStdin {
 pub struct Started {
     /// The process group id.
     pub pgid: u32,
+    /// The process start time, used to distinguish a reused process id.
+    pub start_time: u64,
 }
 
 /// A hosted operation could not reach or start its process.
@@ -219,6 +221,8 @@ pub enum FromKeeper {
         id: String,
         /// The new process group id.
         pgid: u32,
+        /// The process start time, used to distinguish a reused process id.
+        start_time: u64,
     },
     /// Process creation failed.
     Failed {

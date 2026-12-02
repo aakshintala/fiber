@@ -32,7 +32,7 @@ use log::diag::Severity;
 use serde_json::Value;
 
 use crate::connection::{Hub, Refused};
-use crate::start::{self, Bind};
+use crate::start::{self, Bind, Cause};
 
 /// How long a session takes to shut down at most (`docs/invocation.md`,
 /// "Shutdown"): the hub waits this long for an exiting process to release
@@ -370,7 +370,9 @@ fn attempt(
         return Step::Done(Err(io_failed(
             hub,
             session,
+            Cause::Spawn,
             &format!("{} no longer exists", recorded.workspace.display()),
+            None,
         )));
     }
     // Whether the launch target was already missing before the start
@@ -385,9 +387,23 @@ fn attempt(
     let started = match hub.starter.resume(session, recorded.launch(), credential) {
         Ok(started) => started,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && launch_was_missing => {
-            return Step::Done(Err(io_failed(hub, session, &error.to_string())));
+            return Step::Done(Err(io_failed(
+                hub,
+                session,
+                Cause::Spawn,
+                &error.to_string(),
+                None,
+            )));
         }
-        Err(error) => return Step::Done(Err(io_failed(hub, session, &format!("{error}.")))),
+        Err(error) => {
+            return Step::Done(Err(io_failed(
+                hub,
+                session,
+                Cause::Spawn,
+                &format!("{error}."),
+                None,
+            )));
+        }
     };
     Step::Done(
         match start::await_bind(hub, socket, started.as_ref(), &kept) {
@@ -420,24 +436,37 @@ fn attempt(
                                 Severity::Warn,
                                 Some(session),
                                 &start::code_name(&failure.code),
-                                &format!("Session {} exited before it resumed.", session.0),
+                                &start::child_cause_log_line(
+                                    "exited before it resumed",
+                                    &session.0,
+                                    &failure.code,
+                                ),
                             );
                             Refused {
                                 code: failure.code,
                                 message: failure.message,
                             }
                         }
-                        None => io_failed(hub, session, "it exited."),
+                        None => io_failed(hub, session, Cause::Ack, "it exited.", None),
                     }),
                 }
             }
-            Bind::TimedOut => {
+            Bind::TimedOut {
+                child_alive,
+                elapsed_ms,
+            } => {
                 started.kill();
-                Err(io_failed(hub, session, "it did not bind its socket."))
+                Err(io_failed(
+                    hub,
+                    session,
+                    Cause::TimedOut,
+                    "it did not bind its socket.",
+                    Some((child_alive, elapsed_ms)),
+                ))
             }
             Bind::Failed(detail) => {
                 started.kill();
-                Err(io_failed(hub, session, &detail))
+                Err(io_failed(hub, session, Cause::BindFailed, &detail, None))
             }
             Bind::Stopping => {
                 started.kill();
@@ -512,14 +541,18 @@ pub(crate) fn recorded(dir: &Path) -> Option<Recorded> {
     })
 }
 
-fn io_failed(hub: &Hub, session: &SessionId, detail: &str) -> Refused {
-    // The log keeps the code and a fixed sentence: `detail` may hold an io
-    // error or a path. The rejection keeps what happened.
+fn io_failed(
+    hub: &Hub,
+    session: &SessionId,
+    cause: Cause,
+    detail: &str,
+    timeout: Option<(bool, u128)>,
+) -> Refused {
     hub.diag.line(
         Severity::Warn,
         Some(session),
         "io_failed",
-        &format!("Session {} could not resume.", session.0),
+        &start::failure_log_line("resume", session, cause, timeout),
     );
     Refused {
         code: ErrorCode::IoFailed,

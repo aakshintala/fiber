@@ -11,7 +11,7 @@ use std::time::Duration;
 use contract::clock::Clock;
 use contract::events::CommandResult;
 use contract::shapes::Process;
-use contract::{ActionId, Envelope, SCHEMA_VERSION, SessionId};
+use contract::{ActionId, SCHEMA_VERSION, SessionId};
 use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -99,15 +99,16 @@ fn app_with_files() -> App {
         schema_version: SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
-    app.on_line(Line::Session(Envelope {
-        kind: EventKind::ToolCallCompleted,
-        session_id: SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
+    app.on_line(Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::ToolCallCompleted;
+        test_value.session_id = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "status": "completed", "content": [],
             "changes": [
                 {"path": "src/a.rs", "added": 4, "removed": 2},
@@ -116,7 +117,8 @@ fn app_with_files() -> App {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }));
     let Effect::Send(lines) = app.open_session_view(SessionView::ChangedFiles) else {
         panic!("opening the list sends its queries");
@@ -155,22 +157,24 @@ fn app_with_diff() -> App {
     };
     let request: serde_json::Value = serde_json::from_str(&lines[0])
         .unwrap_or_else(|error| panic!("shell request JSON: {error}"));
-    app.on_line(Line::Session(Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 0,
-        schema_version: SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
+    app.on_line(Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "command_id": request["id"],
             "result": {"output": "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n",
                 "process": {"exit_code": 1, "timed_out": false}},
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }));
     app
 }

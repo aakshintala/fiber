@@ -1416,8 +1416,13 @@ fn on_start(
             if crate::first::later(hub, relays, *held, Arc::clone(&first)).is_err() {
                 let forwarded = forwarder.reject_or_forward();
                 crate::first::forget(relays, &first);
-                let failed =
-                    start::io_failed(hub, &session_id, "its first prompt could not be sent.");
+                let failed = start::io_failed(
+                    hub,
+                    &session_id,
+                    start::Cause::FirstPromptHandoff,
+                    "its first prompt could not be sent.",
+                    None,
+                );
                 if !forwarded && let Outcome::Rejected(refused) = failed {
                     reject(writer, hub, Some(id), &refused.code, &refused.message);
                 }

@@ -266,7 +266,7 @@ pub(crate) struct Keepers(pub(crate) PathBuf);
 impl Drop for Keepers {
     fn drop(&mut self) {
         for session in log::started_sessions(&self.0) {
-            kill_matching_detached(&format!("keeper --id {}", session.id.0));
+            kill_matching_detached(&format!("fiber-keeper {}", session.id.0));
         }
     }
 }
