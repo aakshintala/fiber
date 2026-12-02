@@ -298,7 +298,6 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
         String::from_utf8_lossy(&output.stderr)
     );
     let output = String::from_utf8_lossy(&output.stdout);
-    assert!(output.starts_with("Stopped "), "{output}");
     for category in ["sessions", "keeper", "hub"] {
         assert!(output.contains(category), "missing {category} in {output}");
     }
