@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 
-use crate::support::{HubProc, Setup, connect_hub, write_json};
+use crate::support::{Deadline, HubProc, Setup, connect_hub, write_json};
 
 #[test]
 fn a_hub_does_not_recreate_its_removed_home() {
@@ -21,6 +21,8 @@ fn a_hub_does_not_recreate_its_removed_home() {
     let root = setup.root.path().to_path_buf();
     let hub = Arc::new(Mutex::new(None::<HubProc>));
     let (client, _) = connect_hub(&setup, &hub);
+    let group = hub.lock().unwrap().as_ref().expect("the hub started").group;
+    let deadline = setup.deadline;
     assert!(
         hub.lock()
             .unwrap()
@@ -35,6 +37,7 @@ fn a_hub_does_not_recreate_its_removed_home() {
 
     drop(setup);
     drop(client);
+    assert!(fakes::group_empties(group, deadline.start_wait()));
     assert!(
         !root.exists(),
         "setup stops its hub before dropping the root"
@@ -43,6 +46,42 @@ fn a_hub_does_not_recreate_its_removed_home() {
         !root.join("h/logs/hub.log").exists(),
         "the stopped hub must not recreate its removed home"
     );
+}
+
+#[test]
+fn setup_drop_reaps_a_live_hub_during_test_unwind() {
+    let mut group = None;
+    let mut root = None;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let setup = Setup::new();
+        write_json(
+            &setup.home().join("config.json"),
+            &json!({"hub": {"idle_exit_ms": 200}}),
+        );
+        root = Some(setup.root.path().to_path_buf());
+        let hub = Arc::new(Mutex::new(None::<HubProc>));
+        let (client, _) = connect_hub(&setup, &hub);
+        group = Some(hub.lock().unwrap().as_ref().expect("the hub started").group);
+        assert!(
+            hub.lock()
+                .unwrap()
+                .as_mut()
+                .expect("the hub started")
+                .child
+                .try_wait()
+                .unwrap()
+                .is_none(),
+            "the hub is live before the test unwinds"
+        );
+        drop(client);
+        panic!("exercise setup teardown during unwinding");
+    }));
+    assert!(result.is_err(), "the test body panics deliberately");
+    assert!(fakes::group_empties(
+        group.expect("the hub started"),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    ));
+    assert!(!root.expect("the setup started").exists());
 }
 
 #[test]
@@ -86,10 +125,17 @@ fn stopping_a_hub_before_dropping_its_home_leaves_no_root() {
     let root = setup.root.path().to_path_buf();
     let hub = Arc::new(Mutex::new(None::<HubProc>));
     let (client, _) = connect_hub(&setup, &hub);
+    let group = hub.lock().unwrap().as_ref().expect("the hub started").group;
+    let deadline = setup.deadline;
     drop(client);
 
     let hub = hub.lock().unwrap().take().expect("the hub started");
     assert_eq!(hub.wait().code(), Some(0));
     drop(setup);
+    assert!(fakes::group_empties(group, deadline.start_wait()));
     assert!(!root.exists(), "a normally stopped hub leaves no root");
+    assert!(
+        !root.join("h/logs/hub.log").exists(),
+        "a normally stopped hub does not recreate its removed home"
+    );
 }

@@ -279,16 +279,22 @@ impl Drop for Setup {
             .hub_slots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Hubs inherit the test root as their cwd; stop them before its TempDir drops.
         for slot in slots.iter() {
             let hub = slot
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take();
             if let Some(hub) = hub {
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if std::thread::panicking() {
+                    // Do not replace the test panic with a cleanup panic.
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        hub.kill_and_wait();
+                    })) {
+                        Ok(()) | Err(_) => {}
+                    }
+                } else {
                     hub.kill_and_wait();
-                })) {
-                    Ok(()) | Err(_) => {}
                 }
             }
         }
@@ -2025,7 +2031,6 @@ pub(crate) fn detached_hub_start_report(
 /// caller to kill and wait. Returns the client and the `hub_hello`.
 #[track_caller]
 pub(crate) fn connect_hub(setup: &Setup, hub: &Arc<Mutex<Option<HubProc>>>) -> (Socket, Value) {
-    setup.track_hub(hub);
     connect_hub_within(setup, hub, setup.deadline.left())
 }
 
