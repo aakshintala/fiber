@@ -419,10 +419,6 @@ fn git_reader_rejects_gitdir_outside_dot_git() {
 
 /// A non-NotFound walk error declines, and a bad loop condition cannot spin forever.
 #[test]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "the mutant-specific hang guard must use recv_timeout with the required fixed duration"
-)]
 fn common_dir_walk_declines_stat_error_without_looping() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -439,7 +435,7 @@ fn common_dir_walk_declines_stat_error_without_looping() {
             .send(common_dir_above(&start_for_thread))
             .expect("receiver remains alive until the walk finishes or times out");
     });
-    let result = receiver.recv_timeout(Duration::from_secs(10));
+    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
     fs::set_permissions(&inaccessible, fs::Permissions::from_mode(0o755)).unwrap();
 
     // Kills the `||`-to-`&&` loop mutant: require the spawned walk to finish before the timeout.
