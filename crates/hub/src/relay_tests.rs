@@ -6819,7 +6819,7 @@ mod shell_parent_refusal_tests {
         if let Some(pid) = keeper {
             script
                 .argvs
-                .insert(pid, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]);
+                .insert(pid, vec![b"/path/fiber-keeper".to_vec()]);
         }
         if let Some(pid) = shell {
             script.argvs.insert(pid, vec![b"/bin/sh".to_vec()]);

@@ -1312,7 +1312,7 @@ mod refusal_tests {
             .into_iter()
             .collect(),
             argvs: [
-                (parent, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (parent, vec![b"/path/fiber-keeper".to_vec()]),
                 (HOST, session_argv(OWNED)),
                 (PEER, session_argv(OWNED)),
             ]
@@ -1399,7 +1399,7 @@ mod refusal_tests {
             .into_iter()
             .collect(),
             argvs: [
-                (HOST, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (HOST, vec![b"/path/fiber-keeper".to_vec()]),
                 (PEER, session_argv(OWNED)),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
@@ -1881,7 +1881,7 @@ mod refusal_tests {
             .into_iter()
             .collect(),
             argvs: [
-                (HOST, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (HOST, vec![b"/path/fiber-keeper".to_vec()]),
                 (UNREADABLE, vec![b"/bin/sh".to_vec()]),
                 (PEER, session_argv(OWNED)),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),

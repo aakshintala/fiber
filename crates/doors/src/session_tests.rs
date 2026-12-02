@@ -672,7 +672,7 @@ mod refusal_tests {
             .into_iter()
             .collect(),
             argvs: [
-                (keeper, vec![b"/path/fiber".to_vec(), b"keeper".to_vec()]),
+                (keeper, vec![b"/path/fiber-keeper".to_vec()]),
                 (
                     PEER,
                     ["/path/fiber", "session", "--id=s_0123456789abcdef"]

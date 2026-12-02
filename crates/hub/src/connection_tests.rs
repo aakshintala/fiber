@@ -4386,7 +4386,7 @@ mod session_refusal_tests {
     }
 
     fn keeper_argv() -> Vec<Vec<u8>> {
-        ["/path/to/fiber", "keeper"]
+        ["/path/to/fiber-keeper"]
             .iter()
             .map(|word| word.as_bytes().to_vec())
             .collect()
