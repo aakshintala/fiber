@@ -1136,20 +1136,21 @@ pub(crate) fn assemble_session(
             .as_ref()
             .is_some_and(|handover| !handover.running().is_empty()) =>
         {
-            if let Some(handover) = handover.take() {
-                match crate::keeper_restore::take(&keeper, &jobs, &dir, handover, &clock, folded) {
-                    Ok(handed) => Some(handed),
-                    Err(error) => {
-                        session_servers.servers.stop();
-                        return Err(failed(
-                            ErrorCode::IoFailed,
-                            format!("The jobs the keeper held could not be taken back: {error}."),
-                        ));
-                    }
-                }
-            } else {
-                None
-            }
+            handover
+                .take()
+                .map(|handover| {
+                    crate::keeper_restore::take(&keeper, &jobs, &dir, handover, &clock, folded)
+                        .map_err(|error| {
+                            session_servers.servers.stop();
+                            failed(
+                                ErrorCode::IoFailed,
+                                format!(
+                                    "The jobs the keeper held could not be taken back: {error}."
+                                ),
+                            )
+                        })
+                })
+                .transpose()?
         }
         // A keeper with nothing left to hand over has released the
         // log and exits.
