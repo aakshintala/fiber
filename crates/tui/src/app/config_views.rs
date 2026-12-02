@@ -20,7 +20,6 @@ use serde_json::Value;
 use super::{App, Effect, doctor_view};
 use crate::ThemeSetting;
 use crate::configure::{Configure, ConfigureError, Layer, Saved};
-use crate::configure_fake::Fake;
 use crate::keys::{Edit, Key};
 use crate::login_view::Login;
 use crate::login_worker::{LoginJob, LoginStart, LoginStep, LoginTicket, LoginWorker};
@@ -117,9 +116,9 @@ fn build_skills(id: String, ctx: &Ctx<'_>) -> Open {
 
 /// The configuration views' state.
 pub(in crate::app) struct ConfigViews {
-    /// The seam the views read and write through: `main` replaces this
-    /// default with the real one before the first frame.
-    seam: Arc<dyn Configure>,
+    /// The seam the views read and write through, if `main` installed one
+    /// before the first frame.
+    seam: Option<Arc<dyn Configure>>,
     /// Hub-only operations; the configuration seam also points here remotely.
     remote: Option<Arc<crate::remote::Remote>>,
     /// The model-list reader the loop thread and the start pick read
@@ -159,7 +158,7 @@ pub(in crate::app) struct ConfigViews {
 impl Default for ConfigViews {
     fn default() -> Self {
         Self {
-            seam: Arc::new(Fake::new(Vec::new())),
+            seam: None,
             remote: None,
             models: None,
             feedback: None,
@@ -190,7 +189,7 @@ impl App {
 
     /// Sets the seam the views read and write through.
     pub(crate) fn set_configure(&mut self, seam: Arc<dyn Configure>) {
-        self.config_views.seam = seam;
+        self.config_views.seam = Some(seam);
     }
 
     /// Sets the model-list reader the start pick reads through.
@@ -228,7 +227,7 @@ impl App {
 
     /// Installs the hub seam and its remote editor and search operations.
     pub(crate) fn set_remote(&mut self, remote: Arc<crate::remote::Remote>) {
-        self.config_views.seam = Arc::clone(&remote) as Arc<dyn Configure>;
+        self.config_views.seam = Some(Arc::clone(&remote) as Arc<dyn Configure>);
         self.config_views.remote = Some(remote);
     }
 
@@ -238,13 +237,13 @@ impl App {
     }
 
     /// The seam the views and the model picker write through.
-    pub(crate) fn configure_seam(&self) -> Arc<dyn Configure> {
-        Arc::clone(&self.config_views.seam)
+    pub(crate) fn configure_seam(&self) -> Option<Arc<dyn Configure>> {
+        self.config_views.seam.clone()
     }
 
     /// The effective client-side editor command, if configured.
     pub(crate) fn editor_setting(&mut self) -> Option<String> {
-        let seam = self.configure_seam();
+        let seam = self.configure_seam()?;
         let workspace = self.view_workspace()?;
         seam.settings(&workspace, &self.launch_overrides)
             .ok()?
@@ -262,7 +261,9 @@ impl App {
     /// so and nothing changes.
     pub(in crate::app) fn theme_command(&mut self, name: &str) -> Effect {
         self.draft.clear();
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Effect::None;
+        };
         let Some(workspace) = self.view_workspace() else {
             // A failed remote read already pushed its notice; a local
             // terminal with no workspace says the view is unavailable.
@@ -355,7 +356,7 @@ impl App {
         key: &str,
         text: &str,
     ) -> Option<Result<Saved, ConfigureError>> {
-        let seam = self.configure_seam();
+        let seam = self.configure_seam()?;
         if self.installing() {
             return Some(Err(ConfigureError {
                 code: contract::ErrorCode::IoFailed,
@@ -391,7 +392,9 @@ impl App {
         self.model_picker.close();
         self.close_session_view();
         self.config_views.open = None;
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Effect::None;
+        };
         let Some(workspace) = self.view_workspace() else {
             return Effect::None;
         };
@@ -418,7 +421,10 @@ impl App {
         self.model_picker.close();
         self.close_session_view();
         self.config_views.open = None;
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            self.push_notice(ErrorCode::IoFailed, UNAVAILABLE.to_owned());
+            return Effect::None;
+        };
         let open = match view {
             // `/doctor` reads a local snapshot through no seam reader:
             // with no reader a notice says the view is unavailable, and
@@ -623,7 +629,9 @@ impl App {
             let act = doctor.key(key, height);
             return Some(self.config_act(act));
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -680,7 +688,9 @@ impl App {
             let act = doctor.wheel(up, height);
             return Some(self.config_act(act));
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -710,7 +720,9 @@ impl App {
         if matches!(self.config_views.open, Some(Open::Doctor(..))) {
             return Some(Effect::None);
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -760,7 +772,6 @@ impl App {
         {
             return self.config_act(Act::Stay);
         }
-        let seam = self.configure_seam();
         let act = match spot {
             // The picker's `x` cancels like Esc: with the theme choices
             // open the capture is queued first, then the view closes.
@@ -776,6 +787,9 @@ impl App {
                 return Effect::None;
             }
             Spot::Row(_) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {
+                let Some(seam) = self.configure_seam() else {
+                    return Effect::None;
+                };
                 let Some(workspace) = self.view_workspace() else {
                     return Effect::None;
                 };
@@ -910,7 +924,9 @@ impl App {
             );
             return Some(Effect::None);
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Some(Effect::None);
+        };
         let Some(workspace) = self.view_workspace() else {
             return Some(Effect::None);
         };
@@ -960,7 +976,11 @@ impl App {
             Act::OpenLocal(file) => {
                 let file = file
                     .or_else(|| self.remote().map(|remote| remote.local_global_file()))
-                    .unwrap_or_else(|| self.configure_seam().global_file());
+                    .or_else(|| self.configure_seam().map(|seam| seam.global_file()));
+                let Some(file) = file else {
+                    self.push_notice(ErrorCode::IoFailed, UNAVAILABLE.to_owned());
+                    return Effect::None;
+                };
                 Effect::OpenFile(crate::editor::OpenFile {
                     path: file,
                     line: None,
@@ -1006,12 +1026,14 @@ impl App {
                 }
             }
             Act::Login(name) => {
+                let Some(seam) = self.configure_seam() else {
+                    return Effect::None;
+                };
                 // Tickets stay distinct until the counter saturates at
                 // `u64::MAX`, which is then handed out again for every
                 // later start: below saturation every start advances.
                 self.config_views.tickets = self.config_views.tickets.next();
                 let ticket = self.config_views.tickets;
-                let seam = self.configure_seam();
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name,
@@ -1024,11 +1046,13 @@ impl App {
                 Effect::None
             }
             Act::Reviewer(name) => {
+                let Some(seam) = self.configure_seam() else {
+                    return Effect::None;
+                };
                 // The key is stored; only the reviewer read runs, on a
                 // fresh ticket with the same saturation rule as a login.
                 self.config_views.tickets = self.config_views.tickets.next();
                 let ticket = self.config_views.tickets;
-                let seam = self.configure_seam();
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name: name.clone(),
@@ -1228,7 +1252,9 @@ impl App {
         if let Err(message) = result {
             self.notices.push(ErrorCode::IoFailed, message);
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return;
+        };
         let Some(workspace) = self.view_workspace() else {
             return;
         };
@@ -1338,7 +1364,9 @@ impl App {
         ) {
             return credential_send;
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return credential_send;
+        };
         let Some(workspace) = self.view_workspace() else {
             return credential_send;
         };
