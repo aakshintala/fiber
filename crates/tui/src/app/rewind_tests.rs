@@ -1553,6 +1553,95 @@ fn clicking_a_boundary_sends_from_the_clicked_point() {
 }
 
 #[test]
+fn promptless_job_turn_and_repeated_prompts_have_distinct_labels() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let text = "same prompt";
+    let held = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            message_input(text),
+        ),
+        history_line(SESSION, "step_started", 2, Some("t_1"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            3,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "job_completed",
+            4,
+            None,
+            None,
+            json!({"job_id": "j_1", "status": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            5,
+            Some("t_2"),
+            None,
+            json!({"input": [{"type": "jobs", "job_ids": ["j_1"]}]}),
+        ),
+        history_line(SESSION, "step_started", 6, Some("t_2"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            7,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            8,
+            Some("t_3"),
+            None,
+            message_input(text),
+        ),
+        history_line(SESSION, "step_started", 9, Some("t_3"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            10,
+            Some("t_3"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    accept(&mut app, &lines[0]["id"], held);
+    let labels = rows(&app);
+    assert_eq!(labels.iter().filter(|row| row.contains(text)).count(), 2);
+    assert!(
+        labels.iter().any(|row| row.contains("1 job finished")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("same prompt") && row.contains("1")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("same prompt") && row.contains("2")),
+        "{labels:?}"
+    );
+}
+
+#[test]
 fn the_opened_view_snapshot() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
