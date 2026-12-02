@@ -302,8 +302,13 @@ that point changes nothing. In a terminal, `fiber update` shows the version
 change and the extension summary `docs/extensions.md` describes, and asks once
 before step 4. Without a terminal it goes ahead.
 
-If the running version is already the newest, only the extensions are
-updated, and the docs are installed if `docs/` is missing from Fiber home. `fiber update` never installs an older version.
+If the running version is already the newest, the extensions are updated,
+and the docs are installed if `docs/` is missing from Fiber home. Fiber
+installs or replaces `fiber-keeper` whenever the release archive carries
+one. `fiber update` never installs an older version.
+
+`fiber update` also installs or replaces `fiber-keeper` whenever the release
+archive carries one.
 
 The binary it replaces is the one that is running. If Fiber cannot write to
 that binary's directory, such as `/usr/local/bin` owned by root, it stops with

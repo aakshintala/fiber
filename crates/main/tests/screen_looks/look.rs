@@ -1921,9 +1921,9 @@ fn needle_start(screen: &Grid, needle: &str) -> Option<(u16, u16)> {
 }
 
 /// One cursor journey at 160x48 in truecolour: "abc" typed, the past-end
-/// block in the text colour on the slab, then two steps left, and the
-/// covered "b" keeping its own colours and inverting them while its
-/// neighbours keep theirs (`docs/tui.md`, "The input box").
+/// reversed blank on the slab, then two steps left, and the covered "b"
+/// keeping its own colours and inverting them while its neighbours keep
+/// theirs (`docs/tui.md`, "The input box").
 fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour) {
     let setup = Setup::new();
     support::write_json(
@@ -1941,11 +1941,11 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
             x.checked_add(3).is_some_and(|at| {
                 at < 160 && {
                     let cell = screen.cell(at, y);
-                    cell.symbol == "█"
+                    cell.symbol == " "
                         && cell.fg == text
                         && cell.bg == surface
                         && !cell.dim
-                        && !cell.inverse
+                        && cell.inverse
                 }
             })
         })
@@ -1954,15 +1954,19 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
     // no input since.
     let (x, y) = needle_start(&past, "abc").expect("the typed draft");
     let at = x + 3;
-    assert_eq!(past.cell(at, y).symbol, "█");
-    assert_eq!(past.cell(at, y).fg, text, "the block takes the text colour");
+    assert_eq!(past.cell(at, y).symbol, " ");
+    assert_eq!(
+        past.cell(at, y).fg,
+        text,
+        "the cursor keeps the text colour"
+    );
     assert_eq!(
         past.cell(at, y).bg,
         surface,
-        "the block keeps the slab behind it"
+        "the cursor keeps the slab behind it"
     );
     assert!(!past.cell(at, y).dim, "no dim marks the cursor");
-    assert!(!past.cell(at, y).inverse, "no reverse marks the cursor");
+    assert!(past.cell(at, y).inverse, "reverse marks the cursor");
     // Two steps left puts the caret on "b": the typed cells stay put.
     run.write(b"\x1b[D\x1b[D");
     let covered = run.wait_screen("the cursor on b", |screen| {
