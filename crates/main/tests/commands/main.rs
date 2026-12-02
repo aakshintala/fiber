@@ -304,10 +304,8 @@ fn ask_resume_finds_session_in_deleted_external_worktree() {
     let refused = support::run_to_exit(setup.deadline, "fiber ask --resume", resume);
     assert_eq!(refused.status.code(), Some(1), "{:?}", refused.stderr);
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains(&format!(
-            "{}: No such file or directory",
-            workspace.display()
-        )),
+        String::from_utf8_lossy(&refused.stderr)
+            .contains(&format!("fiber: No session `{session}`.")),
         "{:?}",
         refused.stderr
     );

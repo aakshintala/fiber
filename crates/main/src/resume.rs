@@ -6,7 +6,7 @@
 //! instead (`docs/invocation.md`, "Processes").
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use contract::ErrorCode;
@@ -291,6 +291,27 @@ pub(crate) fn ask_resume(
             format!("No session `{}`.", id.0),
         ));
     };
+    let dir = log::SessionDir::new(&sessions, &id);
+    let recorded = recorded_worktree(dir.path());
+    let workspace = recorded
+        .as_ref()
+        .map(|worktree| Path::new(&worktree.path).to_path_buf())
+        .or_else(|| {
+            log::started_first(dir.path())
+                .ok()
+                .and_then(|started| started.workspace)
+                .map(PathBuf::from)
+        });
+    if let Some(workspace) = workspace
+        && std::fs::symlink_metadata(&workspace)
+            .is_err_and(|source| source.kind() == io::ErrorKind::NotFound)
+        && !recreatable(recorded.as_ref())
+    {
+        return ask_failed(failed(
+            ErrorCode::SessionNotFound,
+            format!("No session `{}`.", id.0),
+        ));
+    }
     // A resume that attaches to a live session names the crash file by the
     // session it attaches to, as the TUI does.
     log::crash::attach(&id);
@@ -626,6 +647,21 @@ fn recorded_worktree(dir: &Path) -> Option<Worktree> {
     match Event::from_envelope(&line) {
         Ok(Some(Event::SessionStarted(started))) => started.worktree,
         Ok(_) | Err(_) => None,
+    }
+}
+
+/// Whether a recorded worktree can be recreated: its repository is recorded
+/// and its path is gone. Anything else, a present path, another lookup
+/// error or no recorded repository, cannot be recreated. A dangling symlink
+/// at the path exists.
+fn recreatable(recorded: Option<&Worktree>) -> bool {
+    match recorded {
+        Some(worktree) => {
+            worktree.repository.is_some()
+                && std::fs::symlink_metadata(Path::new(&worktree.path))
+                    .is_err_and(|source| source.kind() == io::ErrorKind::NotFound)
+        }
+        None => false,
     }
 }
 
