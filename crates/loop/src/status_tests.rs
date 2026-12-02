@@ -2041,20 +2041,143 @@ fn the_branch_is_read_from_git_and_a_detached_head_is_null() {
     let root = fakes::TempDir::new("status-git");
     let plain = root.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
-    assert_eq!(super::branch(&plain), None);
+    let git_child = super::GitChild::default();
+    assert_eq!(super::branch(&plain, &git_child), None);
 
     let repo = root.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "trunk"]);
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
     assert_eq!(
-        super::branch(&repo),
+        super::branch(&repo, &git_child),
         Some(Git {
             branch: Some("trunk".into())
         })
     );
     git(&repo, &["checkout", "-q", "--detach"]);
-    assert_eq!(super::branch(&repo), Some(Git { branch: None }));
+    assert_eq!(super::branch(&repo, &git_child), Some(Git { branch: None }));
+}
+
+#[test]
+fn a_stopped_git_reader_does_not_spawn_a_child() {
+    let root = fakes::TempDir::new("status-git-stopped");
+    let marker = root.path().join("started");
+    let git_child = super::GitChild::default();
+    git_child.stop();
+
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .args(["-c", "printf started > \"$1\"", "git"])
+        .arg(&marker);
+    assert!(git_child.output(&mut command).is_none());
+    assert!(!marker.exists(), "a stopped reader starts no git child");
+}
+
+#[test]
+fn stopping_mid_git_read_kills_and_reaps_the_child() {
+    use std::fs::OpenOptions;
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
+    use std::sync::mpsc;
+
+    let root = fakes::TempDir::new("status-git-stop-mid-read");
+    let fifo = root.path().join("held");
+    let pid_file = root.path().join("pid");
+    fakes::fifo(&fifo);
+    let watchdog = fakes::Watchdog::matching(&pid_file.to_string_lossy());
+    let git_child = Arc::new(super::GitChild::default());
+    let reader_git_child = Arc::clone(&git_child);
+    let reader_fifo = fifo.clone();
+    let reader_pid_file = pid_file.clone();
+    let (read_done_tx, read_done_rx) = mpsc::channel();
+    let branch = Box::new(move || {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "exec 3< \"$1\"; printf '%s\\n' \"$$\" > \"$2\"; read -r _ <&3; printf 'trunk\\n'",
+                "git",
+            ])
+            .arg(&reader_fifo)
+            .arg(&reader_pid_file)
+            .process_group(0);
+        let result = reader_git_child.output(&mut command);
+        match read_done_tx.send(()) {
+            Ok(()) | Err(_) => {}
+        }
+        let output = result?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(Git {
+            branch: Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        })
+    });
+    let root_path = root.path();
+    let log = Arc::new(
+        log::Log::create(
+            root_path,
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let mut fold = Fold::new(
+        "-w".to_owned(),
+        root.path().to_string_lossy().into_owned(),
+        "fake/m".to_owned(),
+        None,
+        Box::new(Vec::new),
+        branch,
+        Box::new(|| 0),
+    );
+    fold.git_child = Arc::clone(&git_child);
+    let status = super::start(&log, fold).expect("an observer");
+
+    let (writer_tx, writer_rx) = mpsc::channel();
+    let writer_fifo = fifo.clone();
+    let opener = std::thread::spawn(move || {
+        let writer = OpenOptions::new().write(true).open(writer_fifo).unwrap();
+        writer_tx.send(writer).unwrap();
+    });
+    let _writer = Deadline::after(WAIT).recv_or_fail(&writer_rx, "the held git read");
+    opener.join().unwrap();
+    let pid_file_for_wait = pid_file.clone();
+    fakes::wait_until(
+        "the git child to reach its held read",
+        Deadline::after(WAIT),
+        move || {
+            std::fs::read_to_string(&pid_file_for_wait)
+                .ok()
+                .and_then(|pid| pid.trim().parse::<u32>().ok())
+                .is_some()
+        },
+    );
+    let pid = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<u32>()
+        .unwrap();
+
+    let (stopped_tx, stopped_rx) = mpsc::channel();
+    let stopper = std::thread::spawn(move || {
+        status.stop();
+        stopped_tx.send(()).unwrap();
+    });
+    if Deadline::after(WAIT).recv(&stopped_rx).is_err() {
+        drop(watchdog);
+        match Deadline::after(WAIT).recv(&read_done_rx) {
+            Ok(()) | Err(_) => {}
+        }
+        panic!("Status::stop waited for the blocked git read");
+    }
+    stopper.join().unwrap();
+    Deadline::after(WAIT).recv_or_fail(&read_done_rx, "the stopped git reader to finish");
+    assert!(
+        !fakes::group_alive(pid),
+        "Status::stop reaped the git child and left its process group empty"
+    );
+    watchdog.stand_down(Deadline::after(WAIT));
 }
 
 /// `Status::stop` returns only after the observer thread ended, having
