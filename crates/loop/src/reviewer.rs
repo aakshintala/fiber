@@ -879,9 +879,9 @@ impl Loop {
             cut: _,
         } = staged;
         // A cancel that ended a retry wait decides the call cancelled: no
-        // later send went out for any stage to judge. Prefetch already
-        // recorded every send's usage before write-back (`docs/events.md`,
-        // "Usage and notices"), so nothing records here.
+        // later send went out for any stage to judge. Write-back records
+        // the cancelled call's usages when it decides the call without
+        // applying, so nothing records here.
         if cancelled {
             return self.review_cancelled(under.id, under.turn);
         }
@@ -951,8 +951,9 @@ impl Loop {
         };
         let StagedSecond { sent, cancelled } = second;
         // A cancel that ended a retry wait decides the call cancelled, as
-        // the first stage does. Prefetch already recorded every send's
-        // usage, so nothing records here.
+        // the first stage does. Write-back records the cancelled call's
+        // usages when it decides the call without applying, so nothing
+        // records here.
         if cancelled {
             return self.review_cancelled(under.id, under.turn);
         }

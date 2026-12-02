@@ -1039,8 +1039,8 @@ impl Loop {
     /// fanned-out first stages asked for, in request order, before any
     /// call applies. Requests build from the fixed `reviewed` vec exactly
     /// as the serial path builds them, so the bytes match; nothing
-    /// records here except a cancel's usages, recorded in request order
-    /// before write-back decides every call cancelled. A grant installed
+    /// records here. Write-back records every send's usage, in request
+    /// order, even for a call a cancel decides without applying. A grant installed
     /// while an earlier call applies
     /// moots an already sent reply instead of preventing its send.
     fn prefetch_seconds(
@@ -1237,35 +1237,6 @@ impl Loop {
             }
             staged.second = Some(second);
         }
-        // A cancelled turn records every send's usage in request order
-        // before write-back decides every call cancelled: each send went
-        // out, so each writes its `usage_recorded` (`docs/events.md`,
-        // "Usage and notices"). The turn signal — not a retry-wait flag —
-        // decides: a cancel that lands while a fanned-out stage-1 or a
-        // pre-sent stage-2 request is in flight returns
-        // `CallError::Cancelled` with no retry wait and never sets the
-        // flag, and the serial path records every reply, cancelled or
-        // not. Later slots never pre-send after the break, so their
-        // fanned-out sends are final, and write-back records nothing more
-        // for a cancelled turn.
-        if self.turn_cancelled() {
-            for (entry, slot) in pending.iter().zip(staged.iter()) {
-                let Some(staged) = slot.as_ref() else {
-                    continue;
-                };
-                for send in &staged.sent {
-                    self.record_review_usage(send, endpoint, staged.reviewer_use.clone(), turn)?;
-                }
-                if let Some(second) = staged.second.as_ref() {
-                    let reviewer = ReviewerUse::Stage2 {
-                        action_id: entry.id.clone(),
-                    };
-                    for send in &second.sent {
-                        self.record_review_usage(send, endpoint, reviewer.clone(), turn)?;
-                    }
-                }
-            }
-        }
         Ok(())
     }
 
@@ -1291,12 +1262,33 @@ impl Loop {
         while index < pending.len() {
             // A cancel that landed while an earlier call applied ends this
             // call before it starts: no `tool_call_started`, completed
-            // `cancelled`. A decision line already buffered stays and
-            // flushes in order.
+            // `cancelled`. Its pre-sent sends went out before the cancel
+            // landed, so each writes its `usage_recorded` here, in send
+            // order (`docs/events.md`, "Usage and notices"): write-back
+            // owns every send's line, exactly once, however the call ends.
+            // A decision line already buffered stays and flushes in order.
             if self.turn_cancelled() {
                 let Some(entry) = pending.get_mut(index) else {
                     unreachable!("write-back visits each classified call once, in order");
                 };
+                if let Some(staged) = staged.get_mut(index).and_then(Option::take) {
+                    for send in &staged.sent {
+                        self.record_review_usage(
+                            send,
+                            endpoint,
+                            staged.reviewer_use.clone(),
+                            turn,
+                        )?;
+                    }
+                    if let Some(second) = staged.second.as_ref() {
+                        let reviewer = ReviewerUse::Stage2 {
+                            action_id: entry.id.clone(),
+                        };
+                        for send in &second.sent {
+                            self.record_review_usage(send, endpoint, reviewer.clone(), turn)?;
+                        }
+                    }
+                }
                 for line in entry.lines.drain(..) {
                     self.append(&Event::PermissionResolved(line), turn, Some(&entry.id))?;
                 }

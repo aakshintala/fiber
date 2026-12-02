@@ -4000,6 +4000,85 @@ fn a_cancel_during_a_batch_stage_2_retry_wait_records_every_send() {
     assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
 }
 
+/// A cancel that lands after prefetch checked the turn but before
+/// write-back applies the later calls still records every pre-sent send:
+/// the first call's failure escalates at write-back, the cancel lands
+/// while it waits for a person, and the second call's fanned-out send
+/// records its `stage_1` usage even though write-back decides it
+/// cancelled without applying.
+#[test]
+fn a_cancel_after_prefetch_records_every_send() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer(vec![
+        Scripted::failed(Failure {
+            code: ErrorCode::Timeout,
+            message: "the reviewer timed out".into(),
+            retry_after_ms: None,
+            provider: None,
+        }),
+        Scripted::text("allow"),
+    ]);
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        let cancel = Arc::clone(&session.cancel);
+        move |_| {
+            // Prefetch already fanned out both stage-1 sends and saw no
+            // cancel; the cancel lands while write-back waits on the
+            // first call's escalation.
+            assert!(cancel.cancel());
+            inbox.send(Delivery::Cancelled).unwrap();
+        }
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
+    answered.join().unwrap();
+    let lines = session.lines();
+    assert_eq!(reviewer.requests().len(), 2);
+    assert!(tool.ran().is_empty());
+    // The escalation answers deny-by-cancel; the second call is decided
+    // cancelled with no decision line and never starts.
+    let resolved: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0].payload["decision"], "deny");
+    assert_eq!(resolved[0].payload["decided_by"], "cancel");
+    assert!(
+        lines.iter().all(|l| l.kind() != EventKind::ToolCallStarted),
+        "a cancelled batch starts nothing"
+    );
+    // Both fanned-out sends record one `stage_1` usage each, in request
+    // order, even though only the first call applies.
+    let requested: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::ToolCallRequested)
+        .collect();
+    assert_eq!(requested.len(), 2);
+    let review: Vec<_> = usages(&lines)
+        .into_iter()
+        .filter(|l| l.payload["model"] == REVIEWER_MODEL)
+        .collect();
+    assert_eq!(review.len(), 2, "one stage_1 line per fanned-out send");
+    for (n, (usage, requested)) in review.iter().zip(requested.iter()).enumerate() {
+        let id = requested.action_id.as_ref().unwrap().0.clone();
+        assert_eq!(
+            usage.payload["reviewer"],
+            json!({"purpose": "stage_1", "action_id": id}),
+            "send {n}"
+        );
+    }
+    assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
+}
+
 /// A batch whose pre-sent stage-2 reply does not read is asked for once
 /// more before write-back: five requests, and both calls allow.
 #[test]
