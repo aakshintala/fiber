@@ -933,6 +933,17 @@ fn advance_bind_deadline(temp: &Temp, started: std::time::Instant) {
     }
 }
 
+fn assert_bind_refusal(refusal: &Value, command_id: &str) {
+    assert_eq!(refusal["kind"], "command_rejected", "{refusal}");
+    assert_eq!(refusal["payload"]["command_id"], command_id, "{refusal}");
+    assert_eq!(refusal["payload"]["code"], "io_failed", "{refusal}");
+    assert_eq!(
+        refusal["payload"]["message"],
+        format!("Session {SID} could not resume: it did not bind its socket."),
+        "the requester receives the bind-timeout detail"
+    );
+}
+
 /// A bind-timeout refusal is returned on the connection that sent the
 /// opening subscribe, with that command's identity.
 #[test]
@@ -954,14 +965,9 @@ fn bind_timeout_refusal_reaches_requester() {
     advance_bind_deadline(&temp, temp.clock.origin());
 
     let refusal = client.next("the bind-timeout refusal for the subscribe");
-    assert_eq!(refusal["kind"], "command_rejected", "{refusal}");
-    assert_eq!(refusal["payload"]["command_id"], command_id, "{refusal}");
-    assert_eq!(refusal["payload"]["code"], "io_failed", "{refusal}");
-    assert_eq!(
-        refusal["payload"]["message"],
-        format!("Session {SID} could not resume: it did not bind its socket."),
-        "the requester receives the bind-timeout detail"
-    );
+    assert_bind_refusal(&refusal, command_id);
+    // Exactly one response is required (`docs/invocation.md:380`); the
+    // count assertion cites its contract (`docs/testing.md:117-119`).
     client.assert_no_more("the bind-timeout subscribe");
 }
 
@@ -990,20 +996,7 @@ fn queued_resume_gets_its_own_bind_timeout_refusal() {
     advance_bind_deadline(&temp, temp.clock.origin());
 
     let first_refusal = first.next("the first request's bind-timeout refusal");
-    assert_eq!(first_refusal["kind"], "command_rejected", "{first_refusal}");
-    assert_eq!(
-        first_refusal["payload"]["command_id"], first_id,
-        "{first_refusal}"
-    );
-    assert_eq!(
-        first_refusal["payload"]["code"], "io_failed",
-        "{first_refusal}"
-    );
-    assert_eq!(
-        first_refusal["payload"]["message"],
-        format!("Session {SID} could not resume: it did not bind its socket."),
-        "the first requester receives its bind-timeout detail"
-    );
+    assert_bind_refusal(&first_refusal, first_id);
 
     // Reading the first answer proves its worker returned and released
     // resume_gate. Only then can the queued worker enter its own bind wait.
@@ -1017,24 +1010,12 @@ fn queued_resume_gets_its_own_bind_timeout_refusal() {
     advance_bind_deadline(&temp, second_started);
 
     let second_refusal = second.next("the queued request's bind-timeout refusal");
-    assert_eq!(
-        second_refusal["kind"], "command_rejected",
-        "{second_refusal}"
-    );
-    assert_eq!(
-        second_refusal["payload"]["command_id"], second_id,
-        "{second_refusal}"
-    );
-    assert_eq!(
-        second_refusal["payload"]["code"], "io_failed",
-        "{second_refusal}"
-    );
-    assert_eq!(
-        second_refusal["payload"]["message"],
-        format!("Session {SID} could not resume: it did not bind its socket."),
-        "the queued requester receives its own bind-timeout detail"
-    );
+    assert_bind_refusal(&second_refusal, second_id);
+    // Exactly one response is required (`docs/invocation.md:380`); the
+    // count assertion cites its contract (`docs/testing.md:117-119`).
     first.assert_no_more("the first bind-timeout subscribe");
+    // Exactly one response is required (`docs/invocation.md:380`); the
+    // count assertion cites its contract (`docs/testing.md:117-119`).
     second.assert_no_more("the queued bind-timeout subscribe");
 }
 
