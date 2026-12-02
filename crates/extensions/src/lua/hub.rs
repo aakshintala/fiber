@@ -1016,7 +1016,7 @@ impl Shared {
                 target: target.clone(),
                 deadline: *deadline,
             });
-            self.schedule_abandon_watch(name, id, target, *deadline);
+            drop(self.schedule_abandon_watch(name, id, target, *deadline));
             self.forget(id);
             return (
                 Next::Return(Err(timed_out(name, target, timeout, false))),
@@ -1073,22 +1073,18 @@ impl Shared {
     /// Waits independently for a running call's abandon grace. The one-shot
     /// worker uses the hub's injected clock, and gives up if the callback
     /// finishes, parks, or the hub stops before the deadline.
-    fn schedule_abandon_watch(
+    pub(super) fn schedule_abandon_watch(
         &self,
         name: &str,
         id: u64,
         target: &Target,
         deadline: Option<Instant>,
-    ) {
-        let Some(abandon_at) = deadline.and_then(|at| at.checked_add(GRACE)) else {
-            return;
-        };
-        let Some(hub) = self.owner.upgrade() else {
-            return;
-        };
+    ) -> Option<std::thread::JoinHandle<()>> {
+        let abandon_at = deadline.and_then(|at| at.checked_add(GRACE))?;
+        let hub = self.owner.upgrade()?;
         let name = name.to_owned();
         let callback = target.to_string();
-        std::thread::spawn(move || {
+        Some(std::thread::spawn(move || {
             let mut shared = hub.lock();
             loop {
                 let same_watch = shared.abandon.as_ref().is_some_and(|watch| {
@@ -1113,7 +1109,7 @@ impl Shared {
                 }
                 shared = hub.wait(shared, Some(abandon_at));
             }
-        });
+        }))
     }
 
     /// Records `result` for the call `id`, if its caller still waits. A

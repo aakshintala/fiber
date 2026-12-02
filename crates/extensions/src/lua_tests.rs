@@ -410,7 +410,7 @@ impl HeldModule {
         match self.release.send(()) {
             Ok(()) | Err(mpsc::SendError(())) => {}
         }
-        Deadline::after(WAIT_UNTIL)
+        Deadline::after(Duration::from_secs(10))
             .recv(&self.done)
             .expect("the held module writer did not finish");
         self.writer.join().unwrap();
@@ -497,12 +497,12 @@ fn stuck_command(tag: &str) -> StuckCommand {
             },
         );
     assert_eq!(
-        Deadline::after(WAIT_UNTIL)
+        Deadline::after(Duration::from_secs(10))
             .recv(&module.entered)
             .expect("the finalizer never entered the held module"),
         "lua ext"
     );
-    Deadline::after(WAIT_UNTIL)
+    Deadline::after(Duration::from_secs(10))
         .recv(&module.opened)
         .expect("the finalizer never blocked in the module read");
     StuckCommand {
@@ -522,15 +522,15 @@ fn abandon_stuck_command(stuck: StuckCommand) -> StuckCommand {
     assert!(
         stuck
             .clock
-            .await_parked(timeout, Deadline::after(WAIT_UNTIL))
+            .await_parked(timeout, Deadline::after(Duration::from_secs(10)))
     );
     stuck.clock.advance_when_parked(
         Some(timeout),
         Some(stuck.caller.thread().id()),
         Duration::from_millis(50),
-        &Deadline::after(WAIT_UNTIL),
+        &Deadline::after(Duration::from_secs(10)),
     );
-    let error = Deadline::after(WAIT_UNTIL)
+    let error = Deadline::after(Duration::from_secs(10))
         .recv(&stuck.result)
         .expect("the callback caller did not return at its timeout")
         .unwrap_err();
@@ -543,12 +543,15 @@ fn abandon_stuck_command(stuck: StuckCommand) -> StuckCommand {
     assert!(
         stuck
             .clock
-            .await_parked(abandon_at, Deadline::after(WAIT_UNTIL)),
+            .await_parked(abandon_at, Deadline::after(Duration::from_secs(10))),
         "the independent abandon watch did not park at its grace deadline"
     );
-    stuck
-        .clock
-        .advance_when_parked(Some(abandon_at), None, GRACE, &Deadline::after(WAIT_UNTIL));
+    stuck.clock.advance_when_parked(
+        Some(abandon_at),
+        None,
+        GRACE,
+        &Deadline::after(Duration::from_secs(10)),
+    );
     assert!(until(&stuck.extension.hub, |shared| matches!(
         &shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { callback, .. }) if callback == "spin"
@@ -1053,6 +1056,102 @@ fn a_running_call_past_its_grace_abandons_the_vm() {
         notices[0].message,
         "Extension `ext` was abandoned: `spin` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
     );
+}
+
+fn run_abandon_watch(hub: &Hub, id: u64, target: &Target, deadline: Instant) {
+    let worker = {
+        let shared = hub.lock();
+        shared
+            .schedule_abandon_watch("ext", id, target, Some(deadline))
+            .expect("the abandon watch should start")
+    };
+    worker.join().unwrap();
+}
+
+fn overdue_abandon_deadline(now: Instant) -> Instant {
+    now.checked_sub(GRACE + Duration::from_millis(1)).unwrap()
+}
+
+/// A stale watch for another call cannot abandon this extension.
+#[test]
+fn an_abandon_watch_requires_the_same_call_id() {
+    let clock = FakeClock::new();
+    let deadline = overdue_abandon_deadline(clock.now());
+    let target = command("spin");
+    let hub = Hub::new(clock);
+    {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Ready(CallbackTimeouts::default());
+        shared.abandon = Some(hub::AbandonWatch {
+            id: 2,
+            target: target.clone(),
+            deadline: Some(deadline),
+        });
+    }
+
+    run_abandon_watch(&hub, 1, &target, deadline);
+
+    let shared = hub.lock();
+    assert!(matches!(&shared.phase, Phase::Ready(_)));
+    assert_eq!(shared.abandon.as_ref().map(|watch| watch.id), Some(2));
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+}
+
+/// A stale watch with a different timeout cannot abandon this extension.
+#[test]
+fn an_abandon_watch_requires_the_same_deadline() {
+    let clock = FakeClock::new();
+    let deadline = overdue_abandon_deadline(clock.now());
+    let later_deadline = deadline.checked_add(Duration::from_millis(1)).unwrap();
+    let target = command("spin");
+    let hub = Hub::new(clock);
+    {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Ready(CallbackTimeouts::default());
+        shared.abandon = Some(hub::AbandonWatch {
+            id: 1,
+            target: target.clone(),
+            deadline: Some(later_deadline),
+        });
+    }
+
+    run_abandon_watch(&hub, 1, &target, deadline);
+
+    let shared = hub.lock();
+    assert!(matches!(&shared.phase, Phase::Ready(_)));
+    assert_eq!(
+        shared.abandon.as_ref().and_then(|watch| watch.deadline),
+        Some(later_deadline)
+    );
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+}
+
+/// A watch that loses a race with stopping cannot replace the stored reason.
+#[test]
+fn an_abandon_watch_does_not_replace_a_stopped_reason() {
+    let clock = FakeClock::new();
+    let deadline = overdue_abandon_deadline(clock.now());
+    let target = command("spin");
+    let hub = Hub::new(clock);
+    {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Stopped(hub::StopReason::Stopped);
+        shared.abandon = Some(hub::AbandonWatch {
+            id: 1,
+            target: target.clone(),
+            deadline: Some(deadline),
+        });
+    }
+
+    run_abandon_watch(&hub, 1, &target, deadline);
+
+    let shared = hub.lock();
+    assert!(matches!(
+        &shared.phase,
+        Phase::Stopped(hub::StopReason::Stopped)
+    ));
+    assert!(shared.abandon.is_some());
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
 }
 
 /// Every waiter on a stopped extension gets the error that stopped it, at
