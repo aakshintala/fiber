@@ -158,6 +158,7 @@ fn working() -> Line {
 /// working.
 pub(in crate::app) fn home_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
+    app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     app.set_home({
         let mut __fiber_test_value = crate::app::testkit::launch();
         __fiber_test_value = Default::default();

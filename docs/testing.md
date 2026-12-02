@@ -11,8 +11,11 @@ are `docs/architecture.md`. Which CI jobs run on which runners is
 storage budgets are
 `docs/performance.md`. No
 test asserts a performance timing or sleeps to get a correct result. A wait's
-deadline ("Waits and timeouts") is a hang guard, not a timing assertion; a
-test of how much work something does counts the work, such as scans or
+deadline ("Waits and timeouts") is a hang guard, not a timing assertion.
+
+## Work counts
+
+A test of how much work something does counts the work, such as scans or
 opens.
 
 Parts. Read the part a job needs:

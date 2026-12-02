@@ -2905,6 +2905,9 @@ fn a_scrolled_off_item_resumes_without_restarting() {
 #[test]
 fn a_swapped_view_suppresses_calls_until_it_closes() {
     let (mut app, fake) = animated_summary();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     let t0 = fakes::clock::FakeClock::new().origin();
     // The full conversation paint draws frame 0 and asks its next frame.
     let area = Rect::new(0, 0, WIDTH, 40);
@@ -4248,6 +4251,9 @@ fn home_app() -> App {
 #[test]
 fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
     let mut app = home_app();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.open_config_view(crate::app::ConfigView::Settings);
     let (hovered, _) = pointed(&mut app, WIDTH, HEIGHT, Some((WIDTH - 1, 0)));
     // The whole top row is the one close target, so the hover lifts
@@ -4266,6 +4272,9 @@ fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
 #[test]
 fn a_focus_the_view_does_not_draw_is_not_drawn_on_it() {
     let mut app = home_app();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
     app.drawn(&targets);
     app.on_key(Key::BackTab, fakes::clock::FakeClock::new().now());

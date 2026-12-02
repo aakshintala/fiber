@@ -308,7 +308,9 @@ pub(crate) fn run_with(
     app.set_home(launch);
     // The first-run import offer resolves once, through the same seam
     // the views read: no receipts means the home foot asks.
-    let pending = app.configure_seam().import_pending();
+    let pending = app
+        .configure_seam()
+        .is_some_and(|seam| seam.import_pending());
     app.set_import_offer(pending);
     app.set_launch_overrides(launch_overrides);
     if first_run_at_start {

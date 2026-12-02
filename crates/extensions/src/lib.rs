@@ -147,7 +147,7 @@ pub use tui_vm::{
     Span, TuiCommand, TuiVm,
 };
 pub use update::release_triple;
-pub use update::{StagedUpdate, Target, stage_update, stage_update_observed};
+pub use update::{BinaryDestinations, StagedUpdate, Target, stage_update, stage_update_observed};
 
 /// The extension API's major version this Fiber speaks
 /// (`docs/extensions.md`, "The extension API version").
@@ -303,6 +303,9 @@ pub enum Error {
         /// The tag looked for.
         tag: String,
     },
+    /// The stable channel has no release yet.
+    #[error("The stable channel has no release yet. Run `fiber update --channel nightly`.")]
+    StableNoRelease,
     /// The nightly channel holds no matching release.
     #[error("No `nightly` release at {url}: {why}.")]
     NoNightly {
@@ -642,7 +645,9 @@ impl Error {
             Self::NoRepository { .. } | Self::NoTag { .. } | Self::WrongName { .. } => {
                 ErrorCode::ExtensionNotFound
             }
-            Self::MissingTag { .. } | Self::NoNightly { .. } => ErrorCode::ExtensionNotFound,
+            Self::MissingTag { .. } | Self::NoNightly { .. } | Self::StableNoRelease => {
+                ErrorCode::ExtensionNotFound
+            }
             Self::NotInstalled { .. } => ErrorCode::ExtensionMissing,
             Self::NothingToRemove { .. } => ErrorCode::ExtensionNotInstalled,
             Self::NeedsNewerFiber { .. } | Self::ApiVersion { .. } => {

@@ -357,6 +357,9 @@ fn quit_draws_over_the_model_picker_on_home() {
 #[test]
 fn quit_draws_over_the_config_view_on_home() {
     let mut app = home(80, 24);
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.open_config_view(crate::app::ConfigView::Settings);
     assert!(app.config_view_open());
     ask_quit(&mut app);

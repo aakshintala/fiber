@@ -8,6 +8,10 @@ publish.workspace = true
 name = "fiber"
 path = "src/main.rs"
 
+[[bin]]
+name = "fiber-keeper"
+path = "src/keeper_main.rs"
+
 [features]
 alloc-stats = ["log/alloc-stats"]
 dhat-heap = ["dep:dhat"]

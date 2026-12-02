@@ -3709,6 +3709,7 @@ fn first_run_login_escape_restores_blocker_and_key_only_click_reopens_login() {
     // clicking a credential blocker line opens `/login`, and a keyless
     // one never reopens.
     let mut app = home_with(80, 24, launch());
+    app.set_configure(Arc::new(Fake::new(Vec::new())));
     app.set_doctor_blocker(Some(Arc::new(|| {
         Some((
             "No provider key. Run `fiber login` to fix it.".to_owned(),
@@ -3726,6 +3727,7 @@ fn first_run_login_escape_restores_blocker_and_key_only_click_reopens_login() {
     assert!(app.config_view_open());
 
     let mut no_model = home_with(80, 24, launch());
+    no_model.set_configure(Arc::new(Fake::new(Vec::new())));
     no_model.set_doctor_blocker(Some(Arc::new(|| {
         Some((
             "No model was chosen. Set `model` in configuration.".to_owned(),

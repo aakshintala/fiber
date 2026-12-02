@@ -2213,6 +2213,9 @@ fn credential_disconnected_pick_stays_open_and_shortcut_keeps_draft() {
     assert_eq!(enter(&mut app, "/credential work"), Effect::None);
     assert_eq!(app.draft(), "/credential work");
     let mut home = connected();
+    home.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        vec![],
+    )));
     assert_eq!(enter(&mut home, "/credential"), Effect::None);
     assert!(credential_notice(
         &home,

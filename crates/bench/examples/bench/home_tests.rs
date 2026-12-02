@@ -41,6 +41,23 @@ fn a_new_home_seeds_a_fresh_catalog_cache() {
 }
 
 #[test]
+fn a_new_home_copies_a_colocated_keeper_binary() {
+    let source = TempDir::new("binary-pair");
+    let fiber = source.path().join("fiber");
+    let keeper = source.path().join("fiber-keeper");
+    fs::write(&fiber, b"fiber").unwrap();
+    fs::write(&keeper, b"keeper").unwrap();
+
+    let home = Home::new(&fiber).expect("a home copies the binary pair");
+
+    assert_eq!(fs::read(home.fiber()).unwrap(), b"fiber");
+    assert_eq!(
+        fs::read(home.root().join("fiber-keeper")).unwrap(),
+        b"keeper"
+    );
+}
+
+#[test]
 fn config_without_diagnostics_is_the_default_install() {
     assert_eq!(
         config(false, None),
