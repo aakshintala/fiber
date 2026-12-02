@@ -996,3 +996,15 @@ xtask/src/select/changed_tests.rs:22-22	fiber-5268	plan	2026-12-02T03:24:14Z	Amo
 xtask/src/select/changed_tests.rs:436-436	fiber-5268	plan	2026-12-02T03:24:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 xtask/src/select/test_filter.rs:104-105	fiber-5268	plan	2026-12-02T03:24:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
 xtask/src/select_tests.rs:1494-1495	fiber-5268	plan	2026-12-02T03:24:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5268-rules-by-path-local-subset	
+crates/cli/src/sessions.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/cli/src/hub_list.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/loop/src/delegated.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/loop/src/calls.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/loop/src/jobs.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/loop/src/shutdown.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/src/switch/quota.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/model_picker.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/approvals.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/provider/src/google_generative_ai_decode.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/view/rail_tests.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/loop/src/delegated_tests.rs	fiber-5139	plan	2026-12-02T03:29:42Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
