@@ -42,15 +42,14 @@ fn first_run_enter_login(model: Option<String>) {
     let mut app = connected();
     app.set_configure(seam.clone());
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.model = model.clone();
-        __fiber_test_value
+        test_value.model = model.clone();
+        test_value
     });
     app.defer_first_run();
     let mut catalogue = crate::catalogue::Catalogue::default();
@@ -110,15 +109,14 @@ fn first_run_usable_credential_keeps_normal_enter_behavior() {
     for model in [None, Some("acme/m1".to_owned())] {
         let mut app = connected();
         app.set_home({
-            let mut __fiber_test_value = crate::app::testkit::launch();
-            __fiber_test_value = Default::default();
-            __fiber_test_value.location = crate::LaunchLocation::Local {
+            let mut test_value = crate::app::testkit::launch();
+            test_value.location = crate::LaunchLocation::Local {
                 workspace: PathBuf::from("/w"),
                 project: "-w".to_owned(),
                 git: false,
             };
-            __fiber_test_value.model = model.clone();
-            __fiber_test_value
+            test_value.model = model.clone();
+            test_value
         });
         app.defer_first_run();
         app.on_models(Ok(crate::catalogue::Catalogue::default()));
@@ -231,10 +229,9 @@ fn reload_rebuilds_renderer_and_installs_an_empty_replacement() {
     let mut app = attached();
     let loader = crate::ext::tests::TestLoad::new("replacement");
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.extensions = Some(loader.clone());
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::launch();
+        test_value.extensions = Some(loader.clone());
+        test_value
     });
     enter(&mut app, "/reload");
     assert_eq!(loader.calls.load(Ordering::SeqCst), 1); // One rebuild per /reload.
@@ -792,20 +789,20 @@ fn report_keys_keep_the_held_conversation_position() {
     app.set_size(80, 24);
     // One durable row for the held anchor to name.
     let held = Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = contract::events::EventKind::TurnStarted;
-        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = Some(contract::Seq(0));
-        __fiber_test_value.payload = json!({"input": [{"type": "message", "source": "driver",
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = Some(contract::Seq(0));
+        test_value.payload = json!({"input": [{"type": "message", "source": "driver",
             "content": [{"type": "text", "text": "hi"}]}]})
         .as_object()
         .cloned()
         .unwrap_or_default();
-        __fiber_test_value
+        test_value
     });
     // The replayed start asks `commands` again; answering with no rows
     // leaves the held row to the anchor below.
@@ -1285,15 +1282,14 @@ fn start_carries_no_content() {
     // A home with a model chosen, so Enter sends a `start` instead of
     // opening the model picker.
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
         };
-        __fiber_test_value.model = Some("test/model".to_owned());
-        __fiber_test_value
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     // Held before `hub_hello`, sent after it.
     assert_eq!(enter(&mut app, "hi"), Effect::None);
@@ -2320,14 +2316,13 @@ fn credential_overlays_and_rebound_session_only_route_to_the_picker() {
     assert!(app.config_view_open());
     app.close_keymap();
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value
+        test_value
     });
     // The introducing status queues its project's scoped ask, drained
     // on the same outgoing pass as the fresh feed and recent.
@@ -2463,15 +2458,14 @@ fn a_malformed_accept_leaves_a_non_import_entry_pending() {
 fn unlinked() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
         };
-        __fiber_test_value.model = Some("test/model".to_owned());
-        __fiber_test_value
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app
 }

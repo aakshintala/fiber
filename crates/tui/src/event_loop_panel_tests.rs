@@ -92,35 +92,34 @@ fn the_wheel_over_the_panel_scrolls_it_in_the_loop() {
         .resize(160, 40)
         .unwrap_or_else(|err| panic!("resize: {err}"));
     lp.app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
-        __fiber_test_value
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     lp.app.attach(contract::SessionId(SESSION.to_owned()));
     let lines: Vec<String> = (0..60).map(|n| format!("line {n:02}")).collect();
     lp.app.on_line(Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::ExtensionUi;
-        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload =
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::ExtensionUi;
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload =
             serde_json::json!({"extension": "plan", "widget": "tasks", "lines": lines})
                 .as_object()
                 .cloned()
                 .unwrap_or_default();
-        __fiber_test_value
+        test_value
     }));
     feed(&mut lp, vec![Input::Resize]);
     assert!(shown(&lp).contains("plan · tasks"), "{}", shown(&lp));

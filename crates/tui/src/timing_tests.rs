@@ -465,17 +465,16 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
     let log = Arc::new(session_log(40));
     for value in log.iter() {
         lp.app.on_line(crate::link::Line::Session({
-            let mut __fiber_test_value =
-                crate::app::testkit::envelope("", "", serde_json::json!({}));
-            __fiber_test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
-            __fiber_test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-            __fiber_test_value.ts = 0;
-            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-            __fiber_test_value.turn_id = None;
-            __fiber_test_value.action_id = None;
-            __fiber_test_value.seq = value["seq"].as_u64().map(contract::Seq);
-            __fiber_test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
-            __fiber_test_value
+            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+            test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
+            test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+            test_value.ts = 0;
+            test_value.schema_version = contract::SCHEMA_VERSION;
+            test_value.turn_id = None;
+            test_value.action_id = None;
+            test_value.seq = value["seq"].as_u64().map(contract::Seq);
+            test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
+            test_value
         }));
     }
     lp.app.jump(0);
@@ -505,36 +504,33 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
                 let lines: Vec<contract::Envelope> = window(&worker_log, from, to)
                     .into_iter()
                     .map(|v| {
-                        let mut __fiber_test_value =
+                        let mut test_value =
                             crate::app::testkit::envelope("", "", serde_json::json!({}));
-                        __fiber_test_value.kind =
-                            EventKind::from_name(v["kind"].as_str().unwrap_or(""));
-                        __fiber_test_value.session_id =
+                        test_value.kind = EventKind::from_name(v["kind"].as_str().unwrap_or(""));
+                        test_value.session_id =
                             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                        __fiber_test_value.ts = 0;
-                        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-                        __fiber_test_value.turn_id = None;
-                        __fiber_test_value.action_id = None;
-                        __fiber_test_value.seq = v["seq"].as_u64().map(contract::Seq);
-                        __fiber_test_value.payload =
-                            v["payload"].as_object().cloned().unwrap_or_default();
-                        __fiber_test_value
+                        test_value.ts = 0;
+                        test_value.schema_version = contract::SCHEMA_VERSION;
+                        test_value.turn_id = None;
+                        test_value.action_id = None;
+                        test_value.seq = v["seq"].as_u64().map(contract::Seq);
+                        test_value.payload = v["payload"].as_object().cloned().unwrap_or_default();
+                        test_value
                     })
                     .collect();
                 let payload = json!({"command_id": id, "result": {"lines": lines}});
                 let envelope = {
-                    let mut __fiber_test_value =
+                    let mut test_value =
                         crate::app::testkit::envelope("", "", serde_json::json!({}));
-                    __fiber_test_value.kind = EventKind::CommandAccepted;
-                    __fiber_test_value.session_id =
-                        contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                    __fiber_test_value.ts = 0;
-                    __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-                    __fiber_test_value.turn_id = None;
-                    __fiber_test_value.action_id = None;
-                    __fiber_test_value.seq = None;
-                    __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                    __fiber_test_value
+                    test_value.kind = EventKind::CommandAccepted;
+                    test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+                    test_value.ts = 0;
+                    test_value.schema_version = contract::SCHEMA_VERSION;
+                    test_value.turn_id = None;
+                    test_value.action_id = None;
+                    test_value.seq = None;
+                    test_value.payload = payload.as_object().cloned().unwrap_or_default();
+                    test_value
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))
@@ -602,17 +598,16 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
     let failed_log = session_log(40);
     for value in failed_log.iter() {
         lp.app.on_line(crate::link::Line::Session({
-            let mut __fiber_test_value =
-                crate::app::testkit::envelope("", "", serde_json::json!({}));
-            __fiber_test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
-            __fiber_test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-            __fiber_test_value.ts = 0;
-            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-            __fiber_test_value.turn_id = None;
-            __fiber_test_value.action_id = None;
-            __fiber_test_value.seq = value["seq"].as_u64().map(contract::Seq);
-            __fiber_test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
-            __fiber_test_value
+            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+            test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
+            test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+            test_value.ts = 0;
+            test_value.schema_version = contract::SCHEMA_VERSION;
+            test_value.turn_id = None;
+            test_value.action_id = None;
+            test_value.seq = value["seq"].as_u64().map(contract::Seq);
+            test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
+            test_value
         }));
     }
     lp.app.jump(0);
@@ -644,18 +639,17 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
                 let id = command["id"].clone();
                 let payload = json!({"command_id": id, "message": "injected failure"});
                 let envelope = {
-                    let mut __fiber_test_value =
+                    let mut test_value =
                         crate::app::testkit::envelope("", "", serde_json::json!({}));
-                    __fiber_test_value.kind = EventKind::CommandRejected;
-                    __fiber_test_value.session_id =
-                        contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                    __fiber_test_value.ts = 0;
-                    __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-                    __fiber_test_value.turn_id = None;
-                    __fiber_test_value.action_id = None;
-                    __fiber_test_value.seq = None;
-                    __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                    __fiber_test_value
+                    test_value.kind = EventKind::CommandRejected;
+                    test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+                    test_value.ts = 0;
+                    test_value.schema_version = contract::SCHEMA_VERSION;
+                    test_value.turn_id = None;
+                    test_value.action_id = None;
+                    test_value.seq = None;
+                    test_value.payload = payload.as_object().cloned().unwrap_or_default();
+                    test_value
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))
@@ -710,20 +704,16 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
         window(&failed_log, failed_range.start().0, failed_range.end().0)
             .into_iter()
             .map(|value| {
-                let mut __fiber_test_value =
-                    crate::app::testkit::envelope("", "", serde_json::json!({}));
-                __fiber_test_value.kind =
-                    EventKind::from_name(value["kind"].as_str().unwrap_or(""));
-                __fiber_test_value.session_id =
-                    contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                __fiber_test_value.ts = 0;
-                __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-                __fiber_test_value.turn_id = None;
-                __fiber_test_value.action_id = None;
-                __fiber_test_value.seq = value["seq"].as_u64().map(contract::Seq);
-                __fiber_test_value.payload =
-                    value["payload"].as_object().cloned().unwrap_or_default();
-                __fiber_test_value
+                let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+                test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
+                test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+                test_value.ts = 0;
+                test_value.schema_version = contract::SCHEMA_VERSION;
+                test_value.turn_id = None;
+                test_value.action_id = None;
+                test_value.seq = value["seq"].as_u64().map(contract::Seq);
+                test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
+                test_value
             })
             .collect();
     assert!(
@@ -764,25 +754,24 @@ fn subscribing_lp(name: &str) -> (fakes::TempDir, super::Loop<TestBackend>, Stri
     lp.clock = dyn_clock(&clock);
     lp.timing = crate::timing::Timing::new(debug_diag(home.path(), dyn_clock(&clock)));
     lp.app = crate::app::testkit::home_with(80, 24, {
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut launch = crate::app::testkit::launch();
+        launch.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.hover = true;
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.model = None;
-        __fiber_test_value.thinking = None;
-        __fiber_test_value.logo_glyph = "\u{237b}".to_owned();
-        __fiber_test_value.keys = crate::KeysSetup::default();
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = Vec::new();
-        __fiber_test_value.open_at =
+        launch.hover = true;
+        launch.version = "0.0.1".to_owned();
+        launch.model = None;
+        launch.thinking = None;
+        launch.logo_glyph = "\u{237b}".to_owned();
+        launch.keys = crate::KeysSetup::default();
+        launch.rail_share = 15.0;
+        launch.panel_share = 21.0;
+        launch.panel_cards = Vec::new();
+        launch.open_at =
             crate::OpenAt::Session(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()), None);
-        __fiber_test_value
+        launch
     });
     lp.app.set_size(60, 12);
     // The link comes up: the launch open sends the summary subscribe.
@@ -811,16 +800,16 @@ fn assert_terminal_wires(lines: &[serde_json::Value], op: &str) {
 /// commands-due stage.
 fn accept_summary(lp: &mut super::Loop<TestBackend>, id: &str) {
     let _ = lp.app.on_line(crate::link::Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::CommandAccepted;
-        __fiber_test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = [("command_id".to_owned(), json!(id))].into_iter().collect();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = [("command_id".to_owned(), json!(id))].into_iter().collect();
+        test_value
     }));
 }
 
@@ -915,18 +904,17 @@ fn attached_frame_waits_for_the_tail_install_and_draw() {
                 let id = command["id"].clone();
                 let payload = json!({"command_id": id, "result": {"lines": []}});
                 let envelope = {
-                    let mut __fiber_test_value =
+                    let mut test_value =
                         crate::app::testkit::envelope("", "", serde_json::json!({}));
-                    __fiber_test_value.kind = EventKind::CommandAccepted;
-                    __fiber_test_value.session_id =
-                        contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                    __fiber_test_value.ts = 0;
-                    __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-                    __fiber_test_value.turn_id = None;
-                    __fiber_test_value.action_id = None;
-                    __fiber_test_value.seq = None;
-                    __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                    __fiber_test_value
+                    test_value.kind = EventKind::CommandAccepted;
+                    test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+                    test_value.ts = 0;
+                    test_value.schema_version = contract::SCHEMA_VERSION;
+                    test_value.turn_id = None;
+                    test_value.action_id = None;
+                    test_value.seq = None;
+                    test_value.payload = payload.as_object().cloned().unwrap_or_default();
+                    test_value
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))

@@ -142,15 +142,15 @@ fn started_with_image(app: &mut App, path: &str) {
 /// Folds a turn on `session` whose prompt carried an image at `path`.
 fn started_with_image_in(app: &mut App, session: &str, path: &str) {
     app.on_line(Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = contract::events::EventKind::TurnStarted;
-        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = json!({"input": [{
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"input": [{
             "type": "message", "source": "driver",
             "content": [
                 {"type": "text", "text": "look"},
@@ -162,7 +162,7 @@ fn started_with_image_in(app: &mut App, session: &str, path: &str) {
         .as_object()
         .cloned()
         .unwrap_or_default();
-        __fiber_test_value
+        test_value
     }));
 }
 
@@ -172,15 +172,14 @@ fn inline_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_size(60, 24);
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.inline_images = true;
-        __fiber_test_value
+        test_value.inline_images = true;
+        test_value
     });
     app.on_line(Line::Hub(contract::HubLine {
         kind: contract::HubEventKind::HubHello,
@@ -521,15 +520,15 @@ fn a_fetch_blocks_only_its_own_session_and_path() {
 /// pages, as paged history would.
 fn ancestor_image(app: &mut App, path: &str) {
     let envelope = {
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = contract::events::EventKind::TurnStarted;
-        __fiber_test_value.session_id = contract::SessionId(OTHER.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = json!({"input": [{
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(OTHER.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"input": [{
             "type": "message", "source": "driver",
             "content": [
                 {"type": "text", "text": "look back"},
@@ -541,7 +540,7 @@ fn ancestor_image(app: &mut App, path: &str) {
         .as_object()
         .cloned()
         .unwrap_or_default();
-        __fiber_test_value
+        test_value
     };
     app.attached_screen_mut().pages_mut().apply(&envelope);
 }
@@ -606,15 +605,14 @@ fn without_graphics_images_stay_their_one_line() {
     // The flag is on, but the probe never answered.
     let mut app = app();
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.inline_images = true;
-        __fiber_test_value
+        test_value.inline_images = true;
+        test_value
     });
     started_with_image(&mut app, "artifacts/shot.png");
     assert_eq!(
@@ -741,15 +739,14 @@ fn a_draw_with_the_link_down_asks_nothing() {
     app.set_size(60, 24);
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.inline_images = true;
-        __fiber_test_value
+        test_value.inline_images = true;
+        test_value
     });
     app.set_graphics();
     started_with_image(&mut app, "artifacts/shot.png");
@@ -1076,17 +1073,16 @@ fn start_fiber_delegate(app: &mut App, job: &str, delegate: &str) {
         ),
     ] {
         app.on_line(Line::Session({
-            let mut __fiber_test_value =
-                crate::app::testkit::envelope("", "", serde_json::json!({}));
-            __fiber_test_value.kind = contract::events::EventKind::from_name(kind);
-            __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
-            __fiber_test_value.ts = 0;
-            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-            __fiber_test_value.turn_id = None;
-            __fiber_test_value.action_id = None;
-            __fiber_test_value.seq = None;
-            __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-            __fiber_test_value
+            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+            test_value.kind = contract::events::EventKind::from_name(kind);
+            test_value.session_id = contract::SessionId(SESSION.to_owned());
+            test_value.ts = 0;
+            test_value.schema_version = contract::SCHEMA_VERSION;
+            test_value.turn_id = None;
+            test_value.action_id = None;
+            test_value.seq = None;
+            test_value.payload = payload.as_object().cloned().unwrap_or_default();
+            test_value
         }));
     }
 }
@@ -1343,15 +1339,15 @@ fn a_redraw_after_a_dropped_transmit_reasks_with_one_tag() {
 fn a_non_png_draw_asks_for_no_bytes() {
     let mut app = inline_app();
     app.on_line(Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = contract::events::EventKind::TurnStarted;
-        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = json!({"input": [{
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"input": [{
             "type": "message", "source": "driver",
             "content": [
                 {"type": "image", "path": "artifacts/shot.jpg",
@@ -1362,7 +1358,7 @@ fn a_non_png_draw_asks_for_no_bytes() {
         .as_object()
         .cloned()
         .unwrap_or_default();
-        __fiber_test_value
+        test_value
     }));
     app.images_drawn(&drawn(1));
     assert!(app.take_image_out().display.is_empty());
@@ -1374,16 +1370,15 @@ fn converting_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_size(60, 24);
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.inline_images = true;
-        __fiber_test_value.fiber = Some(PathBuf::from("/fiber"));
-        __fiber_test_value
+        test_value.inline_images = true;
+        test_value.fiber = Some(PathBuf::from("/fiber"));
+        test_value
     });
     app.on_line(Line::Hub(contract::HubLine {
         kind: contract::HubEventKind::HubHello,
@@ -1399,15 +1394,15 @@ fn converting_app() -> App {
 /// Folds a turn on `session` whose prompt carried a JPEG image at `path`.
 fn started_with_jpeg_in(app: &mut App, session: &str, path: &str) {
     app.on_line(Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = contract::events::EventKind::TurnStarted;
-        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = json!({"input": [{
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"input": [{
             "type": "message", "source": "driver",
             "content": [
                 {"type": "text", "text": "look"},
@@ -1419,7 +1414,7 @@ fn started_with_jpeg_in(app: &mut App, session: &str, path: &str) {
         .as_object()
         .cloned()
         .unwrap_or_default();
-        __fiber_test_value
+        test_value
     }));
 }
 

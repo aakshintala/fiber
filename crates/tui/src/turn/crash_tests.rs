@@ -35,16 +35,16 @@ fn feed_with_seq(
     payload: Value,
 ) {
     app.on_line(Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::from_name(kind);
-        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
-        __fiber_test_value.ts = ts;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-        __fiber_test_value.seq = seq;
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = ts;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = seq;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     }));
 }
 

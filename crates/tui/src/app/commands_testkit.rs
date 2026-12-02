@@ -37,15 +37,14 @@ pub(crate) fn painted(
 pub(crate) fn connected() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
         };
-        __fiber_test_value.model = Some("test/model".to_owned());
-        __fiber_test_value
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     let hello = contract::HubLine {
         kind: HubEventKind::HubHello,
@@ -295,14 +294,13 @@ pub(crate) fn remote_search_app(
     let mut app = connected();
     // An empty workspace is none: no hub search runs for it.
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from(workspace),
             project: String::new(),
             git: false,
         };
-        __fiber_test_value
+        test_value
     });
     // A session on screen, so `@` opens the mention panel in its input box.
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));

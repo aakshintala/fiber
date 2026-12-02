@@ -26,16 +26,16 @@ const S_A: &str = "s_aaaaaaaaaaaaaaaa";
 /// A session line of `kind` from [`S_A`].
 fn session_line(kind: &str, payload: Value) -> Line {
     Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::from_name(kind);
-        __fiber_test_value.session_id = contract::SessionId(S_A.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(S_A.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -1038,19 +1038,19 @@ fn no_color_suppresses_box_edges_without_room() {
 /// A `tool_call_requested` from [`S_A`] for `action` running `command`.
 fn tool_call(action: &str, command: &str) -> contract::Envelope {
     {
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::ToolCallRequested;
-        __fiber_test_value.session_id = contract::SessionId(S_A.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = Some(contract::ActionId(action.to_owned()));
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = json!({"name": "shell", "arguments": {"command": command}})
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::ToolCallRequested;
+        test_value.session_id = contract::SessionId(S_A.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId(action.to_owned()));
+        test_value.seq = None;
+        test_value.payload = json!({"name": "shell", "arguments": {"command": command}})
             .as_object()
             .cloned()
             .unwrap_or_default();
-        __fiber_test_value
+        test_value
     }
 }
 
@@ -1062,16 +1062,16 @@ fn approval_request(id: &str, action: &str, keys: Value) -> contract::Envelope {
         into.extend(from.clone());
     }
     {
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::PermissionRequested;
-        __fiber_test_value.session_id = contract::SessionId(S_A.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = Some(contract::ActionId(action.to_owned()));
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::PermissionRequested;
+        test_value.session_id = contract::SessionId(S_A.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId(action.to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     }
 }
 

@@ -126,18 +126,16 @@ fn two_turns_show_each_matchs_own_turn_label() {
         ),
     ] {
         app.on_line(crate::link::Line::Session({
-            let mut __fiber_test_value =
-                crate::app::testkit::envelope("", "", serde_json::json!({}));
-            __fiber_test_value.kind = EventKind::from_name(kind);
-            __fiber_test_value.session_id =
-                contract::SessionId(crate::results_support::SESSION.to_owned());
-            __fiber_test_value.ts = 0;
-            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-            __fiber_test_value.turn_id = Some(contract::TurnId("t_two".to_owned()));
-            __fiber_test_value.action_id = None;
-            __fiber_test_value.seq = None;
-            __fiber_test_value.payload = payload.as_object().unwrap().clone();
-            __fiber_test_value
+            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+            test_value.kind = EventKind::from_name(kind);
+            test_value.session_id = contract::SessionId(crate::results_support::SESSION.to_owned());
+            test_value.ts = 0;
+            test_value.schema_version = contract::SCHEMA_VERSION;
+            test_value.turn_id = Some(contract::TurnId("t_two".to_owned()));
+            test_value.action_id = None;
+            test_value.seq = None;
+            test_value.payload = payload.as_object().unwrap().clone();
+            test_value
         }));
     }
     reply(&mut app, "a_two", "needle two");

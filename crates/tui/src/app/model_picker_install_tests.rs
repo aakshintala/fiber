@@ -30,14 +30,13 @@ fn now() -> std::time::Instant {
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value
+        test_value
     });
     app.set_size(100, 30);
     app.set_configure(seam as Arc<dyn Configure>);
@@ -475,12 +474,11 @@ fn remote_case_in(
         let mut app = App::new(workspace.map(PathBuf::from));
         if workspace.is_none() {
             app.set_home({
-                let mut __fiber_test_value = crate::app::testkit::launch();
-                __fiber_test_value = Default::default();
-                __fiber_test_value.location = crate::LaunchLocation::Remote {
+                let mut test_value = crate::app::testkit::launch();
+                test_value.location = crate::LaunchLocation::Remote {
                     hub: "box".to_owned(),
                 };
-                __fiber_test_value
+                test_value
             });
         }
         app.set_size(100, 30);

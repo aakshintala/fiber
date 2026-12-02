@@ -372,12 +372,11 @@ fn remote_home_draws_an_unset_dim_chip_and_non_escaping_footer() {
     for typed in [false, true] {
         let mut app = home(80, 24);
         app.set_home({
-            let mut __fiber_test_value = crate::app::testkit::launch();
-            __fiber_test_value = Default::default();
-            __fiber_test_value.location = crate::LaunchLocation::Remote {
+            let mut test_value = crate::app::testkit::launch();
+            test_value.location = crate::LaunchLocation::Remote {
                 hub: "box".to_owned(),
             };
-            __fiber_test_value
+            test_value
         });
         if typed {
             app.on_key(Key::Char('/'), fakes::clock::FakeClock::new().now());
@@ -415,23 +414,22 @@ fn home(width: u16, height: u16) -> App {
 fn home_with_glyph(width: u16, height: u16, glyph: &str) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.hover = true;
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.model = None;
-        __fiber_test_value.thinking = None;
-        __fiber_test_value.logo_glyph = glyph.to_owned();
-        __fiber_test_value.keys = crate::KeysSetup::default();
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = Vec::new();
-        __fiber_test_value
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = glyph.to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(width, height);
     app
@@ -442,23 +440,22 @@ fn home_with_glyph(width: u16, height: u16, glyph: &str) -> App {
 fn git_home(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: true,
         };
-        __fiber_test_value.hover = true;
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.model = None;
-        __fiber_test_value.thinking = None;
-        __fiber_test_value.logo_glyph = "⌇".to_owned();
-        __fiber_test_value.keys = crate::KeysSetup::default();
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = Vec::new();
-        __fiber_test_value
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(width, height);
     app
@@ -1655,16 +1652,16 @@ fn status(session: &str, name: &str, state: serde_json::Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::SessionStatus;
-        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -1684,16 +1681,16 @@ fn status_in(session: &str, name: &str, workspace: &str) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::SessionStatus;
-        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -2564,23 +2561,22 @@ fn home_chips() {
     // The workspace, the model, the thinking level, and what Enter does.
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.hover = true;
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.model = Some("test/model".to_owned());
-        __fiber_test_value.thinking = Some("high".to_owned());
-        __fiber_test_value.logo_glyph = "⌇".to_owned();
-        __fiber_test_value.keys = crate::KeysSetup::default();
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = Vec::new();
-        __fiber_test_value
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = Some("high".to_owned());
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     insta::assert_snapshot!("home_chips", screen(&app, 80, 24));
@@ -2591,16 +2587,15 @@ fn home_chips() {
 fn remote_picker_frame(recents: bool) -> String {
     let mut app = home(80, 24);
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Remote {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
         };
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.logo_glyph = "⌇".to_owned();
-        __fiber_test_value.model = Some("test/model".to_owned());
-        __fiber_test_value.thinking = Some("high".to_owned());
-        __fiber_test_value
+        test_value.version = "0.0.1".to_owned();
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = Some("high".to_owned());
+        test_value
     });
     // The picker opens on `~/` and asks for the hub's home listing.
     let sent = directories(Effect::Send(app.on_line(hello())));
@@ -3942,23 +3937,22 @@ fn a_chip_starting_on_the_box_edge_takes_no_target_at_any_width() {
         for width in 1..=120 {
             let mut app = App::new(PathBuf::from("/w"));
             app.set_home({
-                let mut __fiber_test_value = crate::app::testkit::launch();
-                __fiber_test_value = Default::default();
-                __fiber_test_value.location = crate::LaunchLocation::Local {
+                let mut test_value = crate::app::testkit::launch();
+                test_value.location = crate::LaunchLocation::Local {
                     workspace: PathBuf::from("/w"),
                     project: "-w".to_owned(),
                     git: true,
                 };
-                __fiber_test_value.hover = true;
-                __fiber_test_value.version = "0.0.1".to_owned();
-                __fiber_test_value.model = model.map(str::to_owned);
-                __fiber_test_value.thinking = None;
-                __fiber_test_value.logo_glyph = "⌇".to_owned();
-                __fiber_test_value.keys = crate::KeysSetup::default();
-                __fiber_test_value.rail_share = 15.0;
-                __fiber_test_value.panel_share = 21.0;
-                __fiber_test_value.panel_cards = Vec::new();
-                __fiber_test_value
+                test_value.hover = true;
+                test_value.version = "0.0.1".to_owned();
+                test_value.model = model.map(str::to_owned);
+                test_value.thinking = None;
+                test_value.logo_glyph = "⌇".to_owned();
+                test_value.keys = crate::KeysSetup::default();
+                test_value.rail_share = 15.0;
+                test_value.panel_share = 21.0;
+                test_value.panel_cards = Vec::new();
+                test_value
             });
             app.set_size(width, 24);
             let area = Rect::new(0, 0, width, 24);
@@ -4593,23 +4587,22 @@ fn home_focus_first_row() {
 fn focus_home_no_hover() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: true,
         };
-        __fiber_test_value.hover = false;
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.model = None;
-        __fiber_test_value.thinking = None;
-        __fiber_test_value.logo_glyph = "⌇".to_owned();
-        __fiber_test_value.keys = crate::KeysSetup::default();
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = Vec::new();
-        __fiber_test_value
+        test_value.hover = false;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app.on_line(hello());
@@ -4672,23 +4665,22 @@ fn a_chip_past_the_box_has_no_target() {
     let model = "m".repeat(36);
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.hover = true;
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.model = Some(model.clone());
-        __fiber_test_value.thinking = None;
-        __fiber_test_value.logo_glyph = "⌇".to_owned();
-        __fiber_test_value.keys = crate::KeysSetup::default();
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = Vec::new();
-        __fiber_test_value
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some(model.clone());
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(40, 24);
     let area = Rect::new(0, 0, 40, 24);

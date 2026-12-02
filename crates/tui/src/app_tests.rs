@@ -31,15 +31,14 @@ impl App {
 fn app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
         };
-        __fiber_test_value.model = Some("test/model".to_owned());
-        __fiber_test_value
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app
 }

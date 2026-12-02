@@ -38,16 +38,16 @@ const PAGE_DOWN: &[u8] = b"\x1b[6~";
 /// One line of the session.
 fn line(kind: &str, seq: Option<u64>, action: Option<&str>, payload: Value) -> Envelope {
     {
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::from_name(kind);
-        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-        __fiber_test_value.seq = seq.map(contract::Seq);
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = seq.map(contract::Seq);
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     }
 }
 
@@ -152,15 +152,14 @@ fn inline_opened(
     };
     app.on_line(Line::Hub(hello));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.inline_images = true;
-        __fiber_test_value
+        test_value.inline_images = true;
+        test_value
     });
     app.set_graphics();
     // The window tests size this image at a 10 by 20 cell: the same
@@ -2423,25 +2422,23 @@ fn resume_open_replays_the_log_to_the_tail() {
     let lines = compaction_log(150, "the last reply holds quokkas");
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.hover = true;
-        __fiber_test_value.version = "0.0.1".to_owned();
-        __fiber_test_value.model = None;
-        __fiber_test_value.thinking = None;
-        __fiber_test_value.logo_glyph = "⌇".to_owned();
-        __fiber_test_value.keys = crate::KeysSetup::default();
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = Vec::new();
-        __fiber_test_value.open_at =
-            crate::OpenAt::Session(contract::SessionId(SESSION.to_owned()), None);
-        __fiber_test_value
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value.open_at = crate::OpenAt::Session(contract::SessionId(SESSION.to_owned()), None);
+        test_value
     });
     app.set_size(60, 12);
     let screen =
@@ -2792,19 +2789,18 @@ fn delegate_spot() -> (Loop<TestBackend>, (u16, u16)) {
         .resize(160, 40)
         .unwrap_or_else(|err| panic!("resize: {err}"));
     lp.app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
             .to_vec();
-        __fiber_test_value
+        test_value
     });
     lp.app.attach(contract::SessionId(SESSION.to_owned()));
     let hub =

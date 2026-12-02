@@ -28,16 +28,16 @@ fn history_line(
     payload: Value,
 ) -> Envelope {
     {
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::from_name(kind);
-        __fiber_test_value.session_id = SessionId(session.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = turn.map(|id| TurnId(id.to_owned()));
-        __fiber_test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-        __fiber_test_value.seq = Some(contract::Seq(seq));
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = turn.map(|id| TurnId(id.to_owned()));
+        test_value.action_id = action.map(|id| ActionId(id.to_owned()));
+        test_value.seq = Some(contract::Seq(seq));
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     }
 }
 

@@ -109,11 +109,10 @@ fn status_names_the_hub_and_the_version_from_the_launch() {
     ] {
         let mut app = connected();
         app.set_home({
-            let mut __fiber_test_value = crate::app::testkit::launch();
-            __fiber_test_value = Default::default();
-            __fiber_test_value.location = location;
-            __fiber_test_value.version = "0.4.0".to_owned();
-            __fiber_test_value
+            let mut test_value = crate::app::testkit::launch();
+            test_value.location = location;
+            test_value.version = "0.4.0".to_owned();
+            test_value
         });
         app.attach(contract::SessionId(
             super::commands_testkit::SESSION.to_owned(),

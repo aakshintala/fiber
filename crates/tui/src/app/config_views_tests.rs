@@ -91,14 +91,13 @@ fn fake_with_text(key: &str) -> Arc<Fake> {
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value
+        test_value
     });
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
@@ -139,16 +138,16 @@ fn screen(app: &App) -> Vec<String> {
 /// A session line of `kind` on [`SESSION`].
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
     Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::from_name(kind);
-        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -156,14 +155,13 @@ fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
     let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
     let mut app = App::new_with_home(workspace.to_path_buf(), home);
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: workspace.to_path_buf(),
             project: "-settings-test".to_owned(),
             git: false,
         };
-        __fiber_test_value
+        test_value
     });
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
@@ -364,12 +362,11 @@ fn remote_settings_context_with_attached_session_has_no_browser_roots() {
     let workspace_path = workspace.path().to_str().expect("temporary path is UTF-8");
     let mut app = App::new_with_home(None::<PathBuf>, Some(PathBuf::from("/client-home")));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Remote {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "hub".to_owned(),
         };
-        __fiber_test_value
+        test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.on_line(session_line(
@@ -473,14 +470,13 @@ fn an_explicitly_injected_fake_opens_settings() {
     // Product defaults have no configure seam; this path needs the test fake.
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value
+        test_value
     });
     app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     app.set_size(80, 24);
@@ -1227,20 +1223,19 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
     let lines = sent(slash_tools(&mut app));
     let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
     app.on_line(Line::Session({
-        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        __fiber_test_value.kind = EventKind::CommandAccepted;
-        __fiber_test_value.session_id = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
-        __fiber_test_value.ts = 0;
-        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
-        __fiber_test_value.turn_id = None;
-        __fiber_test_value.action_id = None;
-        __fiber_test_value.seq = None;
-        __fiber_test_value.payload =
-            serde_json::json!({"command_id": id, "result": tools_answer()})
-                .as_object()
-                .cloned()
-                .unwrap_or_default();
-        __fiber_test_value
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"command_id": id, "result": tools_answer()})
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        test_value
     }));
     assert_eq!(
         app.config_view_screen().expect("the view is open").footer,
@@ -1419,12 +1414,11 @@ fn no_workspace_remote_case(
             let remote = Arc::new(crate::remote::Remote::new(seam, "/client".into(), router));
             let mut app = App::new(None);
             app.set_home({
-                let mut __fiber_test_value = crate::app::testkit::launch();
-                __fiber_test_value = Default::default();
-                __fiber_test_value.location = crate::LaunchLocation::Remote {
+                let mut test_value = crate::app::testkit::launch();
+                test_value.location = crate::LaunchLocation::Remote {
                     hub: "box".to_owned(),
                 };
-                __fiber_test_value
+                test_value
             });
             app.set_size(80, 24);
             app.set_configure(Arc::clone(&remote) as Arc<dyn Configure>);
@@ -3130,15 +3124,14 @@ fn enter_on_each_screen_row_opens_its_screen_and_writes_no_key() {
 fn home_with_model(seam: Arc<Fake>) -> App {
     let mut app = home(seam);
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.model = Some("test/model".to_owned());
-        __fiber_test_value
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.on_line(crate::link::Line::Hub(contract::HubLine {
         kind: HubEventKind::HubHello,

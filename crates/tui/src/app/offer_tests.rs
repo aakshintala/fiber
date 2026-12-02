@@ -363,16 +363,15 @@ fn pagedown_reaches_a_long_files_end_with_the_rail_and_panel_shown() {
     let mut app = with_source();
     app.set_size(120, 30);
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".into(),
             git: false,
         };
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     });
     app.attach(contract::SessionId(S_A.into()));
     app.chrome.show_rail();
@@ -891,17 +890,16 @@ fn wheel_over_offer_source_scrolls_the_source_not_the_conversation() {
 fn panel_app() -> App {
     let mut app = App::new(std::path::PathBuf::from("/w"));
     app.set_home({
-        let mut __fiber_test_value = crate::app::testkit::launch();
-        __fiber_test_value = Default::default();
-        __fiber_test_value.location = crate::LaunchLocation::Local {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
         };
-        __fiber_test_value.rail_share = 15.0;
-        __fiber_test_value.panel_share = 21.0;
-        __fiber_test_value.panel_cards = vec!["delegates".to_owned()];
-        __fiber_test_value
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = vec!["delegates".to_owned()];
+        test_value
     });
     app.attach(contract::SessionId(S_A.to_owned()));
     app.set_size(160, 40);
