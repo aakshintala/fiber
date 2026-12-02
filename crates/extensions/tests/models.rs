@@ -14,7 +14,11 @@ use common::{Setup, config, install, lua_named, manifest, provider, write};
 use config::{ModelData, Secret, write_model_cache};
 use contract::ErrorCode;
 use contract::clock::Clock;
-use extensions::{Error, ModelsArg, Providers, leave_out_invalid, leave_out_omitted};
+use contract::events::OfferedKind;
+use extensions::{
+    Error, Index, ModelsArg, Providers, RepositorySet, Store, declared_items, hash,
+    leave_out_invalid, leave_out_omitted,
+};
 use fakes::MUST_SUCCEED_WITHIN;
 use fakes::{Deadline, NoLock};
 use serde_json::json;
@@ -577,13 +581,13 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
         })],
     );
     install(&setup.home(), &package, "0.1.0").unwrap();
-    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
-    assert_eq!(providers.get("fake").unwrap().models.len(), 1);
     config::write_models_dev(
         &setup.home(),
         br#"{"fake":{"m":{"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
     )
     .unwrap();
+    let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
+    assert_eq!(providers.get("fake").unwrap().models.len(), 1);
     let applied = extensions::models_dev::apply(
         &setup.home(),
         true,
@@ -595,6 +599,53 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
     applied.retain_listed(&mut providers);
 
     assert!(providers.get("fake").unwrap().models.is_empty());
+}
+
+#[test]
+fn disabled_candidate_loading_preserves_provider_data_without_activating_code() {
+    let setup = Setup::new();
+    let ordinary = setup.source("ordinary", &manifest("ordinary"), &[]);
+    install(&setup.home(), &ordinary, "0.1.0").unwrap();
+
+    let disabled = setup.source(
+        "disabled-code",
+        &manifest("disabled-code"),
+        &[provider("fake", &["m"])],
+    );
+    write(&disabled.join("init.lua"), "this is not Lua ((");
+    install(&setup.home(), &disabled, "0.1.0").unwrap();
+
+    let scripted = setup.source(
+        "script-code",
+        &manifest("script-code"),
+        &[provider("other", &["m"])],
+    );
+    write(
+        &scripted.join("providers/other.lua"),
+        "-- a provider script, never run by the check",
+    );
+    install(&setup.home(), &scripted, "0.1.0").unwrap();
+
+    let configuration = config(
+        &setup,
+        &[
+            "extensions.ordinary.enabled=false",
+            "extensions.\"disabled-code\".enabled=false",
+        ],
+    );
+    let (providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &configuration,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(providers.names().collect::<Vec<_>>(), ["fake", "other"]);
+    assert!(providers.extension_source_dir("ordinary").is_none());
+    assert!(providers.extension_source_dir("disabled-code").is_some());
+    assert!(providers.could_register("fake"));
+    assert!(!providers.could_register("other"));
 }
 
 #[test]
@@ -711,14 +762,14 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     data["models_dev"] = json!({"source":"acme"});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    let config = config(&setup, &[]);
+    let config = config(&setup, &["model_lists.models_dev=true"]);
     let now = fakes::clock::FakeClock::new().wall();
-    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
     config::write_models_dev(
         &setup.home(),
         br#"{"acme":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}"#,
     )
     .unwrap();
+    let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
 
     let result = extensions::models_dev::apply(
         &setup.home(),
@@ -760,12 +811,122 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     }
 
     config::write_models_dev(&setup.home(), b"{").unwrap();
-    let invalid = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
+    let mut invalid_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
+    let invalid =
+        extensions::models_dev::apply(&setup.home(), true, None, now, &mut invalid_providers);
     assert!(invalid.deprecated.is_empty());
 
+    let file = config::models_dev_cache_file(&setup.home()).unwrap();
     std::fs::remove_file(file).unwrap();
-    let missing = extensions::models_dev::apply(&setup.home(), true, None, now, &mut providers);
+    let mut missing_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
+    let missing =
+        extensions::models_dev::apply(&setup.home(), true, None, now, &mut missing_providers);
     assert!(missing.deprecated.is_empty());
+}
+
+#[test]
+fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["m"]);
+    data["models_dev"] = json!({"source": "acme"});
+    data["models"][0]["name"] = json!("Package model");
+    data["models"][0]["context_window"] = json!(4096);
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"m":{"name":"Initial catalog","limit":{"context":8192},"modalities":{"output":["text"]},"tool_call":true}}}"#,
+    )
+    .unwrap();
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Initial catalog")
+    );
+
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"m":{"name":"Latest catalog","limit":{"context":16384},"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
+    )
+    .unwrap();
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert_eq!(
+        applied.deprecated,
+        ["acme/m"].into_iter().map(str::to_owned).collect()
+    );
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.name.as_deref(), Some("Latest catalog"));
+    assert_eq!(model.context_window, Some(16384));
+}
+
+#[test]
+fn provider_set_changes_invalidate_the_prepared_models_dev_projection() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["initial"]);
+    data["models_dev"] = json!({"source": "acme"});
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"initial":{"name":"Initial catalog","limit":{"context":8192}},"replacement":{"name":"Replacement catalog","limit":{"context":16384}}}}"#,
+    )
+    .unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Initial catalog")
+    );
+
+    let replacement = serde_json::from_value(json!([{
+        "id": "replacement",
+        "protocol": "openai-responses",
+        "base_url": "http://127.0.0.1:1/v1",
+        "context_window": 1000
+    }]))
+    .unwrap();
+    providers.set_models("acme", replacement);
+    assert_eq!(providers.get("acme").unwrap().models[0].id, "replacement");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name,
+        None,
+        "the changed provider set has not received catalog metadata yet"
+    );
+
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.id, "replacement");
+    assert_eq!(model.name.as_deref(), Some("Replacement catalog"));
+    assert_eq!(model.context_window, Some(16384));
 }
 
 #[test]
@@ -4713,4 +4874,426 @@ fn vendor_row_is_cautious_when_declared_provider_data_is_missing() {
     assert_eq!(model.context_window, Some(128_000));
     assert_eq!(model.max_output_tokens, Some(8_192));
     assert!(model.cost.is_none());
+}
+
+#[test]
+fn disabled_catalog_load_rejects_malformed_provider_models_before_admission() {
+    let setup = Setup::new();
+    let data = provider("broken", &["m"]);
+    let source = setup.source("broken", &manifest("broken"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let mut malformed = provider("broken", &["m"]);
+    malformed["models"][0]["protocol"] = json!("not-a-protocol");
+    let installed = config::installed_dir(&setup.home(), "broken").unwrap();
+    write(
+        &installed.join("providers/broken.json"),
+        &malformed.to_string(),
+    );
+    for setting in [
+        "model_lists.models_dev=false",
+        "model_lists.models_dev=true",
+    ] {
+        let configuration = config(&setup, &[setting]);
+        let loaded = Providers::load_enabled(&setup.home(), &configuration);
+
+        assert!(
+            matches!(loaded, Err(extensions::Error::Config(_))),
+            "{setting}: {loaded:?}"
+        );
+    }
+}
+
+#[test]
+fn disabled_unpinned_malformed_provider_is_skipped_but_pinned_copy_fails() {
+    let setup = Setup::new();
+    let mut ext_manifest = manifest("disabled-malformed");
+    ext_manifest["providers"] = json!({});
+    let source = setup.source("disabled-malformed", &ext_manifest, &[]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let installed = config::installed_dir(&setup.home(), "disabled-malformed").unwrap();
+    write(&installed.join("providers/acme.json"), "not JSON");
+    let configuration = config(&setup, &["extensions.disabled-malformed.enabled=false"]);
+
+    let (_, unpinned_notices) = Providers::load_enabled(&setup.home(), &configuration).unwrap();
+    assert!(
+        unpinned_notices
+            .iter()
+            .all(|notice| notice.code != ErrorCode::ExtensionFailed),
+        "disabled unpinned extensions with no declared providers are skipped: {unpinned_notices:?}"
+    );
+
+    common::declare(&setup, &manifest("disabled-malformed"));
+    write(
+        &setup.workspace().join("pkg/providers/acme.json"),
+        "not JSON",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let item = declared_items(&setup.workspace(), &*clock)
+        .unwrap()
+        .into_iter()
+        .find(|item| item.kind == OfferedKind::Extension)
+        .unwrap();
+    let digest = hash(&mut Index::load(&setup.home()), &item).unwrap();
+    Store::new(&setup.home(), &common::project(), clock.clone())
+        .approve(&item, &digest)
+        .unwrap();
+    let pinned = RepositorySet::load_pinned(
+        &setup.home(),
+        &common::project(),
+        &setup.workspace(),
+        clock,
+        None,
+    );
+
+    let pinned_load = Providers::load_repository(&setup.home(), &configuration, &pinned);
+    assert!(
+        matches!(pinned_load, Err(Error::Config(_))),
+        "the approved pinned copy reads the malformed provider file: {pinned_load:?}"
+    );
+}
+
+#[test]
+fn shared_projection_preserves_admission_and_application() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let setup = Setup::new();
+    let mut alpha = provider("alpha", &["generated"]);
+    alpha["models_dev"] = json!({
+        "source": "alpha-catalog",
+        "pins": {"generated": ["name", "context_window"]}
+    });
+    alpha["models"][0]["name"] = json!("Generated package");
+    alpha["models"][0]["context_window"] = json!(4096);
+    alpha["models"][0]["max_output_tokens"] = json!(256);
+    alpha["models"][0]["input"] = json!(["text"]);
+
+    let mut beta = provider("beta", &["beta-static"]);
+    beta["models_dev"] = json!({"source": "beta-catalog"});
+    beta["models"][0]["name"] = json!("Beta package");
+    beta["models"][0]["context_window"] = json!(2048);
+
+    let source = setup.source("multi", &manifest("multi"), &[alpha, beta]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let cached_rows = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| {
+                json!({
+                    "id": id,
+                    "protocol": "openai-responses",
+                    "base_url": "http://127.0.0.1:1/v1"
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let cached_models = |ids: &[&str]| serde_json::from_value(json!(cached_rows(ids))).unwrap();
+    write_model_cache(
+        &setup.home(),
+        "alpha",
+        &json!(cached_rows(&["generated", "catalog", "blocked"])),
+    )
+    .unwrap();
+    write_model_cache(
+        &setup.home(),
+        "beta",
+        &json!(cached_rows(&["beta-static", "beta-dynamic"])),
+    )
+    .unwrap();
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"alpha-catalog":{"generated":{"name":"Fetched generated","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"status":"active"},"catalog":{"name":"Catalog from first pass","limit":{"context":16384,"output":128},"modalities":{"input":["text"],"output":["text"]},"status":"active","tool_call":true},"blocked":{"modalities":{"output":["image"]},"tool_call":true}},"beta-catalog":{"beta-static":{"modalities":{"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Beta from first pass","limit":{"context":8192,"output":512},"modalities":{"input":["text"],"output":["text"]},"tool_call":true}}}"#,
+    )
+    .unwrap();
+
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.names().collect::<BTreeSet<_>>(),
+        ["alpha", "beta"].into_iter().collect()
+    );
+    let rows = |registry: &Providers, name: &str| {
+        registry
+            .get(name)
+            .unwrap()
+            .models
+            .iter()
+            .map(|model| {
+                (
+                    model.id.clone(),
+                    (
+                        model.name.clone(),
+                        model.context_window,
+                        model.max_output_tokens,
+                        model.input.clone(),
+                        model.is_new,
+                    ),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(
+        rows(&providers, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(512),
+                    vec!["text".to_owned(), "image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    Some("Catalog from first pass".to_owned()),
+                    Some(16384),
+                    Some(128),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+    assert_eq!(
+        rows(&providers, "beta"),
+        BTreeMap::from([
+            (
+                "beta-static".to_owned(),
+                (
+                    Some("Beta package".to_owned()),
+                    Some(2048),
+                    None,
+                    Vec::new(),
+                    false,
+                ),
+            ),
+            (
+                "beta-dynamic".to_owned(),
+                (
+                    Some("Beta from first pass".to_owned()),
+                    Some(8192),
+                    Some(512),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+
+    let initial_apply = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(
+        initial_apply.notices.is_empty(),
+        "{:?}",
+        initial_apply.notices
+    );
+    assert!(
+        initial_apply.deprecated.is_empty(),
+        "{:?}",
+        initial_apply.deprecated
+    );
+    assert_eq!(
+        rows(&providers, "alpha")["catalog"].0.as_deref(),
+        Some("Catalog from first pass")
+    );
+    assert_eq!(
+        rows(&providers, "beta")["beta-dynamic"].0.as_deref(),
+        Some("Beta from first pass")
+    );
+
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"alpha-catalog":{"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}},"beta-catalog":{"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true}}}"#,
+    )
+    .unwrap();
+    providers.set_models_with_catalog(
+        &setup.home(),
+        true,
+        "alpha",
+        cached_models(&["generated", "catalog", "blocked"]),
+    );
+    providers.set_models_with_catalog(
+        &setup.home(),
+        true,
+        "beta",
+        cached_models(&["beta-static", "beta-dynamic"]),
+    );
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert_eq!(
+        applied.deprecated,
+        ["alpha/generated", "alpha/catalog", "beta/beta-dynamic"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+    assert_eq!(
+        rows(&providers, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    Some("Changed after load".to_owned()),
+                    Some(99999),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+    assert_eq!(
+        rows(&providers, "beta"),
+        BTreeMap::from([
+            (
+                "beta-static".to_owned(),
+                (
+                    Some("Changed beta".to_owned()),
+                    Some(99999),
+                    None,
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "beta-dynamic".to_owned(),
+                (
+                    Some("Changed beta dynamic".to_owned()),
+                    Some(99999),
+                    Some(999),
+                    vec!["image".to_owned()],
+                    false,
+                ),
+            ),
+        ])
+    );
+
+    let disabled = config(&setup, &["model_lists.models_dev=false"]);
+    let (mut generated, notices) = Providers::load_repository(
+        &setup.home(),
+        &disabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        generated.names().collect::<BTreeSet<_>>(),
+        ["alpha", "beta"].into_iter().collect()
+    );
+    assert_eq!(
+        rows(&generated, "alpha"),
+        BTreeMap::from([
+            (
+                "generated".to_owned(),
+                (
+                    Some("Generated package".to_owned()),
+                    Some(4096),
+                    Some(256),
+                    vec!["text".to_owned()],
+                    false,
+                ),
+            ),
+            (
+                "catalog".to_owned(),
+                (
+                    None,
+                    Some(128_000),
+                    Some(8_192),
+                    vec!["text".to_owned()],
+                    true
+                ),
+            ),
+            (
+                "blocked".to_owned(),
+                (
+                    None,
+                    Some(128_000),
+                    Some(8_192),
+                    vec!["text".to_owned()],
+                    true
+                ),
+            ),
+        ])
+    );
+    let disabled_apply = extensions::models_dev::apply(
+        &setup.home(),
+        false,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut generated,
+    );
+    assert!(disabled_apply.notices.is_empty());
+    assert!(disabled_apply.deprecated.is_empty());
+}
+
+#[test]
+fn models_dev_catalog_created_after_provider_load_is_projected_for_application() {
+    let setup = Setup::new();
+    let mut data = provider("acme", &["m"]);
+    data["models_dev"] = json!({"source": "acme"});
+    data["models"][0]["name"] = json!("Package model");
+    data["models"][0]["context_window"] = json!(4096);
+    let source = setup.source("acme", &manifest("acme"), &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let enabled = config(&setup, &["model_lists.models_dev=true"]);
+    let (mut providers, notices) = Providers::load_repository(
+        &setup.home(),
+        &enabled,
+        &extensions::RepositorySet::default(),
+    )
+    .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers.get("acme").unwrap().models[0].name.as_deref(),
+        Some("Package model")
+    );
+
+    let models = providers.get("acme").unwrap().models.clone();
+    providers.set_models("acme", models);
+    config::write_models_dev(
+        &setup.home(),
+        br#"{"acme":{"m":{"name":"Latest catalog","limit":{"context":8192}}}}"#,
+    )
+    .unwrap();
+    let applied = extensions::models_dev::apply(
+        &setup.home(),
+        true,
+        None,
+        fakes::clock::FakeClock::new().wall(),
+        &mut providers,
+    );
+
+    assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    let model = &providers.get("acme").unwrap().models[0];
+    assert_eq!(model.name.as_deref(), Some("Latest catalog"));
+    assert_eq!(model.context_window, Some(8192));
+    assert!(!model.is_new);
 }

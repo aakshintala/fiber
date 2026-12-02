@@ -112,6 +112,8 @@ pub struct Providers {
     /// copy for a repository entry, the personal install otherwise. What
     /// [`Providers::provider_source_dir`] resolves a login to.
     source_dirs: BTreeMap<String, std::path::PathBuf>,
+    /// Catalog rows prepared during loading for the later application pass.
+    pub(crate) models_dev: Option<crate::models_dev::PreparedApply>,
 }
 
 // `Arc<LuaProvider>` has no `Debug`: the registry prints its names.
@@ -575,8 +577,145 @@ impl Providers {
         enabled: &dyn Fn(&str) -> bool,
         models_dev_enabled: bool,
     ) -> Result<(Self, Vec<Notice>), Error> {
-        let mut providers = Self::default();
+        struct ProviderInput {
+            data: ProviderData,
+            metadata: Option<crate::models_dev::ProviderMetadata>,
+            cache_error: Option<Error>,
+            request_index: Option<usize>,
+            prepared: Option<crate::models_dev::PreparedProvider>,
+        }
+        struct BufferedProvider {
+            data: ProviderData,
+            addenda: BTreeMap<String, String>,
+            prepared: Option<crate::models_dev::PreparedProvider>,
+        }
+        enum CandidateInput {
+            Skipped,
+            Incompatible,
+            ReadError(Error),
+            Undeclared(String),
+            Loaded(Vec<ProviderInput>),
+        }
+        struct CandidateLoad {
+            candidate: crate::repository::Candidate,
+            staged: bool,
+            input: CandidateInput,
+        }
+
+        let candidates: Vec<_> = candidates.into_iter().collect();
+        let catalog_reader = if models_dev_enabled {
+            crate::models_dev::open_catalog(home)
+        } else {
+            None
+        };
+        let catalog_version = catalog_reader
+            .as_ref()
+            .and_then(crate::models_dev::catalog_version);
+        let mut requests = Vec::new();
+        let mut loaded = Vec::with_capacity(candidates.len());
         for (candidate, staged) in candidates {
+            let dir = &candidate.dir;
+            let manifest = &candidate.manifest;
+            let off = !enabled(&manifest.name);
+            let provides = !manifest.providers.is_empty();
+            let approved = dir.starts_with(config::pinned_dir(home));
+            let input = if off && !provides && !approved {
+                CandidateInput::Skipped
+            } else if manifest.api != API {
+                CandidateInput::Incompatible
+            } else {
+                match config::read_providers(dir) {
+                    Err(error) => CandidateInput::ReadError(Error::Config(error)),
+                    Ok(datas) => {
+                        let names: Vec<&str> =
+                            datas.iter().map(|data| data.name.as_str()).collect();
+                        if let Some(unclaimed) =
+                            declared::first_undeclared(&manifest.providers, names)
+                        {
+                            CandidateInput::Undeclared(unclaimed.to_owned())
+                        } else {
+                            let mut provider_inputs = Vec::with_capacity(datas.len());
+                            for mut data in datas {
+                                if data.name == scripted::SCRIPTED {
+                                    provider_inputs.push(ProviderInput {
+                                        data,
+                                        metadata: None,
+                                        cache_error: None,
+                                        request_index: None,
+                                        prepared: None,
+                                    });
+                                    continue;
+                                }
+                                let generated = data.models.clone();
+                                let cache_error = match config::read_model_cache(home, &data.name) {
+                                    Ok(Some(cached)) => {
+                                        data.models = cached;
+                                        None
+                                    }
+                                    Ok(None) => None,
+                                    Err(error) => Some(Error::Config(error)),
+                                };
+                                let metadata = crate::models_dev::provider_metadata_for_admission(
+                                    generated,
+                                    catalog_reader.is_some(),
+                                    || crate::models_dev::provider_metadata(dir, &data.name),
+                                );
+                                let request_index = if catalog_reader.is_some() {
+                                    metadata.as_ref().map(|metadata| {
+                                        let index = requests.len();
+                                        requests.push(crate::models_dev::ProjectionRequest {
+                                            models: data.models.clone(),
+                                            meta: metadata.catalog_meta(),
+                                        });
+                                        index
+                                    })
+                                } else {
+                                    None
+                                };
+                                provider_inputs.push(ProviderInput {
+                                    data,
+                                    metadata,
+                                    cache_error,
+                                    request_index,
+                                    prepared: None,
+                                });
+                            }
+                            CandidateInput::Loaded(provider_inputs)
+                        }
+                    }
+                }
+            };
+            loaded.push(CandidateLoad {
+                candidate,
+                staged,
+                input,
+            });
+        }
+        let projection = catalog_reader.and_then(|reader| {
+            crate::models_dev::PreparedProjection::prepare(reader, &requests).ok()
+        });
+        if let Some(projection) = &projection {
+            for candidate in &mut loaded {
+                if let CandidateInput::Loaded(provider_inputs) = &mut candidate.input {
+                    for provider in provider_inputs {
+                        provider.prepared = provider.request_index.and_then(|index| {
+                            let rows = projection.rows(index)?.clone();
+                            let metadata = provider.metadata.take()?;
+                            Some(crate::models_dev::PreparedProvider { metadata, rows })
+                        });
+                    }
+                }
+            }
+        }
+        let projection_ready = projection.is_some();
+        let mut prepared_for_apply = BTreeMap::new();
+        let mut providers = Self::default();
+        for CandidateLoad {
+            candidate,
+            staged,
+            input,
+        } in loaded
+        {
             let dir = candidate.dir;
             let manifest = candidate.manifest;
             // Only the provider part ignores `enabled`: a disabled
@@ -591,7 +730,7 @@ impl Providers {
                 continue;
             }
             let active = !off || (approved && !provides);
-            if manifest.api != API {
+            if matches!(&input, CandidateInput::Incompatible) {
                 notices.push(Notice {
                     code: ErrorCode::ExtensionIncompatible,
                     message: Error::ApiVersion {
@@ -627,58 +766,59 @@ impl Providers {
             {
                 providers.coded.insert(manifest.name.clone());
             }
-            let mut datas = config::read_providers(&dir)?;
-            // A provider the manifest does not declare under `providers`
-            // is not loaded: none of the extension's providers is, with
-            // one notice naming the first undeclared one. This report is
-            // the only one; the session refuses the same extension
-            // silently, since it cannot run Lua here.
-            {
-                let names: Vec<&str> = datas.iter().map(|data| data.name.as_str()).collect();
-                if let Some(unclaimed) = declared::first_undeclared(&manifest.providers, names) {
+            let mut datas = match input {
+                CandidateInput::Skipped | CandidateInput::Incompatible => continue,
+                CandidateInput::ReadError(error) => return Err(error),
+                CandidateInput::Undeclared(unclaimed) => {
                     notices.push(Notice {
                         code: ErrorCode::ExtensionFailed,
                         message: Error::UndeclaredProvider {
                             extension: manifest.name.clone(),
-                            provider: unclaimed.to_owned(),
+                            provider: unclaimed,
                         }
                         .to_string(),
                         extension: Some(manifest.name),
                     });
                     continue;
                 }
-            }
+                CandidateInput::Loaded(datas) => datas,
+            };
             providers
                 .declared
                 .insert(manifest.name.clone(), manifest.providers.clone());
             providers.record_code_candidates(&dir, &manifest, active);
-            let mut buffered: Vec<(ProviderData, BTreeMap<String, String>)> = Vec::new();
+            let mut buffered: Vec<BufferedProvider> = Vec::new();
             let mut failed: Option<Notice> = None;
             // The built-in provider's name is reserved: a package that
             // claims it keeps none of its providers, with one
             // `extension_failed` notice naming the package.
-            datas.retain(|data| {
-                if data.name != scripted::SCRIPTED {
+            datas.retain(|provider| {
+                if provider.data.name != scripted::SCRIPTED {
                     return true;
                 }
                 notices.push(reserved_scripted(&manifest.name));
                 false
             });
-            for mut data in datas {
-                // The cached `models()` list stands in for the data file's
-                // until the refresh returns; a copy that is no list is no copy.
-                // The load reports each invalid declaration and marked entry;
-                // later admissions on this registry suppress only reports it
-                // has already emitted (`docs/model-routing.md`, "Model discovery").
-                if let Some(cached) = config::read_model_cache(home, &data.name)? {
-                    data.models = cached;
+            for ProviderInput {
+                mut data,
+                metadata,
+                prepared,
+                cache_error,
+                ..
+            } in datas
+            {
+                if let Some(error) = cache_error {
+                    return Err(error);
                 }
-                let admitted = providers.admit(
-                    &data.name,
-                    &manifest.name,
-                    &mut data.models,
-                    Some((home, dir.clone(), models_dev_enabled)),
+                data.models = crate::models_dev::merge_admission_prepared(
+                    std::mem::take(&mut data.models),
+                    prepared
+                        .as_ref()
+                        .map(|prepared| &prepared.metadata)
+                        .or(metadata.as_ref()),
+                    prepared.as_ref().map(|prepared| &prepared.rows),
                 );
+                let admitted = providers.admit(&data.name, &manifest.name, &mut data.models, None);
                 providers.record_notices(&data.name, &admitted);
                 notices.extend(admitted);
                 // One extension's addenda are read into a local buffer
@@ -687,7 +827,11 @@ impl Providers {
                 // of its providers, with one notice, and other extensions
                 // load (`docs/system-prompt.md`, "Extension texts").
                 match read_addenda(&dir, &data.models) {
-                    Ok(addenda) => buffered.push((data, addenda)),
+                    Ok(addenda) => buffered.push(BufferedProvider {
+                        data,
+                        addenda,
+                        prepared,
+                    }),
                     Err(error) => {
                         if staged {
                             return Err(Error::Config(error));
@@ -704,15 +848,36 @@ impl Providers {
             if let Some(notice) = failed {
                 notices.push(notice);
             } else {
-                for (data, addenda) in buffered {
-                    providers.addenda.insert(data.name.clone(), addenda);
+                for BufferedProvider {
+                    data,
+                    addenda,
+                    prepared,
+                } in buffered
+                {
+                    let name = data.name.clone();
+                    providers.addenda.insert(name.clone(), addenda);
                     providers
                         .extension_of
-                        .insert(data.name.clone(), manifest.name.clone());
-                    providers.by_name.insert(data.name.clone(), data);
+                        .insert(name.clone(), manifest.name.clone());
+                    providers.by_name.insert(name.clone(), data);
+                    prepared_for_apply.remove(&name);
+                    if projection_ready
+                        && let Some(prepared) = prepared
+                        && prepared.metadata.meta.is_some()
+                    {
+                        prepared_for_apply.insert(name, prepared);
+                    }
                 }
             }
         }
+        providers.models_dev = Some(if projection_ready {
+            crate::models_dev::PreparedApply::Ready {
+                providers: prepared_for_apply,
+                version: catalog_version,
+            }
+        } else {
+            crate::models_dev::PreparedApply::Unavailable
+        });
         Ok((providers, notices))
     }
 
@@ -1105,6 +1270,7 @@ impl Providers {
                 );
             }
         }
+        self.invalidate_models_dev();
         notices
     }
 
@@ -1379,6 +1545,7 @@ impl Providers {
         data.models = models;
         self.by_name.insert(name.to_owned(), data);
         self.extension_of.insert(name.to_owned(), owner);
+        self.invalidate_models_dev();
         Some(notices)
     }
 
@@ -1435,6 +1602,12 @@ impl Providers {
                 .iter()
                 .map(|notice| (notice.code.clone(), notice.message.clone())),
         );
+    }
+
+    fn invalidate_models_dev(&mut self) {
+        if let Some(prepared) = &mut self.models_dev {
+            prepared.invalidate();
+        }
     }
 
     /// Replaces a provider's models after enriching a refreshed list from
@@ -1496,6 +1669,7 @@ impl Providers {
             }
         }
         self.extension_of.insert(name.to_owned(), owner);
+        self.invalidate_models_dev();
         notices
     }
 
