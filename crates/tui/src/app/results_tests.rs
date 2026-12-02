@@ -18,15 +18,17 @@ use crate::results_support::{SESSION, attached, now, reply};
 
 /// A line of the session.
 fn line(kind: &str, payload: Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -568,15 +570,17 @@ fn numbered(
     action: Option<&str>,
 ) -> Line {
     *seq += 1;
-    let envelope = contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: Some(contract::Seq(*seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let envelope = {
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = Some(contract::Seq(*seq));
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     };
     log.push(envelope.clone());
     Line::Session(envelope)
@@ -618,18 +622,20 @@ fn hub_answer(id: &str, log: &[contract::Envelope], from: u64, to: u64) -> Line 
         .filter(|line| line.seq.is_some_and(|seq| from <= seq.0 && seq.0 <= to))
         .cloned()
         .collect();
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": id, "result": {"lines": held}})
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandAccepted;
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"command_id": id, "result": {"lines": held}})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        test_value
     })
 }
 

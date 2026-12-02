@@ -10,7 +10,6 @@ use ratatui::text::Line;
 use super::draw;
 use super::status_left;
 use crate::app::App;
-use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::stroke::{Code, Mods, Stroke};
 use crate::theme::Role;
@@ -289,13 +288,20 @@ fn the_cursor_hides_with_search_open() {
 
 /// The launch description: `/w`, outside git, default cards.
 fn launch() -> crate::home::Launch {
-    crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     }
 }
 
@@ -365,15 +371,17 @@ fn rule_row(screen: &str) -> usize {
 
 /// One session envelope for the box's keyboard tests.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -386,13 +394,20 @@ fn the_cursor_hides_where_the_box_loses_the_keyboard() {
     // Below the floor the box never draws through the screen: drawn
     // directly, no cursor shows.
     let mut floored = App::new(PathBuf::from("/w"));
-    floored.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    floored.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     floored.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     floored.set_size(30, 8);
@@ -994,15 +1009,22 @@ fn an_open_search_panel_reserves_no_rows() {
 /// so the rail lays out, and `draft` typed.
 fn with_card(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value
     });
     app.set_size(width, height);
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
@@ -1139,18 +1161,25 @@ const ITEM_DELEGATE: &str = "s_dddddddddddddddd";
 /// An app on home at 80x24, drawing the default cards.
 fn item_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -1238,15 +1267,17 @@ fn item_opened(app: &mut App) {
         "command_id".to_owned(),
         serde_json::Value::String(id.clone()),
     );
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: SessionId(ITEM_SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.clone(),
+    app.on_line(crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::CommandAccepted;
+        test_value.session_id = SessionId(ITEM_SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.clone();
+        test_value
     }));
     let line = app.take_raise().unwrap_or_else(|| panic!("a raise"));
     let raise: serde_json::Value =
@@ -1256,15 +1287,17 @@ fn item_opened(app: &mut App) {
         .unwrap_or_else(|| panic!("a raise id"))
         .to_owned();
     payload.insert("command_id".to_owned(), serde_json::Value::String(raise_id));
-    app.on_line(crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::CommandAccepted,
-        session_id: SessionId(ITEM_SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
+    app.on_line(crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::CommandAccepted;
+        test_value.session_id = SessionId(ITEM_SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload;
+        test_value
     }));
 }
 

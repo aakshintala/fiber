@@ -9,7 +9,7 @@ use super::super::tests::{
 };
 use crate::app::{App, Effect};
 use crate::keys::Key;
-use contract::{HubEventKind, events::EventKind};
+use contract::HubEventKind;
 
 #[test]
 fn a_match_on_the_top_row_at_the_start_is_current() {
@@ -75,19 +75,7 @@ fn a_query_change_or_close_clears_due_the_store_and_the_fetch() {
 
 /// An envelope of `kind` from `session` whose payload names command `id`.
 fn command_reply(kind: &str, session: &str, id: &str) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"command_id": id})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
-    }
+    crate::app::testkit::envelope(session, kind, json!({"command_id": id}))
 }
 
 #[test]

@@ -125,15 +125,17 @@ fn two_turns_show_each_matchs_own_turn_label() {
             serde_json::json!({"input": [{"type": "message", "source": "driver", "content": [{"type": "text", "text": "next"}]}]}),
         ),
     ] {
-        app.on_line(crate::link::Line::Session(contract::Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: contract::SessionId(crate::results_support::SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: Some(contract::TurnId("t_two".to_owned())),
-            action_id: None,
-            seq: None,
-            payload: payload.as_object().unwrap().clone(),
+        app.on_line(crate::link::Line::Session({
+            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+            test_value.kind = EventKind::from_name(kind);
+            test_value.session_id = contract::SessionId(crate::results_support::SESSION.to_owned());
+            test_value.ts = 0;
+            test_value.schema_version = contract::SCHEMA_VERSION;
+            test_value.turn_id = Some(contract::TurnId("t_two".to_owned()));
+            test_value.action_id = None;
+            test_value.seq = None;
+            test_value.payload = payload.as_object().unwrap().clone();
+            test_value
         }));
     }
     reply(&mut app, "a_two", "needle two");

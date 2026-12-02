@@ -35,6 +35,7 @@ pub(crate) use reuse::{
 };
 pub(crate) use runtime_read::runtime_read_mismatches;
 pub(crate) use runtime_read::string_literal;
+pub(crate) use test_filter::rules_test_filter;
 pub(crate) use test_filter::{is_test_file, test_files, test_filter, unrun_test_files};
 
 /// A workspace member: its directory relative to the workspace root, its

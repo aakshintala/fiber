@@ -9,8 +9,8 @@ use crate::home::Launch;
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::TargetId;
+use contract::HubEventKind;
 use contract::clock::Clock;
-use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use std::path::PathBuf;
@@ -40,23 +40,9 @@ fn prompt_edge(row: &str) -> bool {
 
 /// The launch description: `/w`, outside git, default shares.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
-    }
+    let mut launch = crate::app::testkit::launch();
+    launch.model = None;
+    launch
 }
 
 /// An app attached at `width` by `height`.
@@ -70,16 +56,9 @@ fn attached(width: u16, height: u16) -> App {
 
 /// One envelope of `session`.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    let mut envelope = crate::app::testkit::envelope(session, kind, payload);
+    envelope.action_id = Some(contract::ActionId("a_1".to_owned()));
+    Line::Session(envelope)
 }
 
 /// A `turn_started` with one message.
@@ -94,17 +73,13 @@ fn turn_started(text: &str) -> Line {
 
 /// A feed `session_status` for `session` named `name`.
 fn status(session: &str, name: &str) -> Line {
-    session_line(
-        session,
-        "session_status",
-        serde_json::json!({
-            "name": name, "workspace": "/w", "project": "-w", "state": "idle",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0, "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        }),
-    )
+    let mut line = crate::app::testkit::status(session);
+    if let Line::Session(envelope) = &mut line {
+        envelope
+            .payload
+            .insert("name".to_owned(), serde_json::json!(name));
+    }
+    line
 }
 
 /// Draws `app` at its size: the screen's text and the targets.

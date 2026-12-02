@@ -18,7 +18,7 @@ use crate::app::session_views::SessionView;
 use crate::app::{App, Effect, NoticeLine};
 use crate::configure::Configure;
 use crate::configure_fake::Fake;
-use crate::home::{Launch, Spot};
+use crate::home::Spot;
 use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::keyset::Context;
 use crate::link::Line;
@@ -135,15 +135,16 @@ fn hello() -> Line {
 /// A working session's status, so the quit question has someone to ask
 /// about.
 fn working() -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({
             "name": "fix the parser", "workspace": "/w", "project": "-w",
             "state": "streaming", "since": 0, "started": 0, "calls": 0,
             "delegates": 0, "jobs": 0, "clients": 0, "model": "test/model",
@@ -152,7 +153,8 @@ fn working() -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
@@ -161,16 +163,23 @@ fn working() -> Line {
 pub(in crate::app) fn home_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.set_size(80, 24);
     let lines = app.on_line(hello());
@@ -216,15 +225,17 @@ pub(in crate::app) fn long_names() -> ImportedNames {
 
 /// A session line of `kind` from the attached session.
 fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -1197,12 +1208,19 @@ fn hub_hello() -> Line {
 /// and Esc cannot close it.
 fn remote_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app.set_size(80, 24);
     app

@@ -138,7 +138,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `cache.warm_cap` | `2` | yes | How many cache lifetimes after the last turn warming stops, an integer; less than 12 (`docs/prompt-cache.md`, "Warming while idle"). |
 | `cache.diagnostics` | false | yes | Whether a debug `http_request` line for a model call also carries redacted prefix hashes and the reported cache use (`docs/prompt-cache.md`, "Cache diagnostics"). |
 | `keys."<action>"` | the binding in `docs/tui.md` | no | A key, or a list of keys, for a terminal action; `[]` unbinds it (`docs/tui.md`, "Bindings"). |
-| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). |
+| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer request retries at most once (`docs/permissions.md`, "Its verdict"). |
 | `retry.initial_delay_ms` | 2000 | yes | The first backoff, doubling each retry. |
 | `retry.max_delay_ms` | 60000 | yes | The cap on one backoff, and on a wait a server asks for. |
 | `tools."<name>".max_result_bytes` | the tool's own, or 16384 | yes | The tool's result cap (`docs/tools.md`, "Bounded results"). |
@@ -781,9 +781,13 @@ One receipt file per source sits at the top of Fiber home,
 time and counts (`docs/state.md`, "What each part holds"). A completed
 receipt short-circuits the command for that source: with a completed
 receipt the command succeeds without reading the source at all. The receipt
-is written last, and only on full success. Over a remote hub connection
-the import runs on that machine: `/import` in the terminal imports the
-hub machine's `~/.claude` or `~/.codex`, never the terminal's own home.
+is written last, and only on full success. If a run fails after copying some
+files but before writing its receipt, a retry leaves those files in place.
+Skills and commands are reported as already existing, and the retry completes
+the remaining import. Identical instruction files and MCP entries are skipped
+silently. Over a remote hub connection the import runs on that machine: `/import`
+in the terminal imports the hub machine's `~/.claude` or `~/.codex`, never the
+terminal's own home.
 
 A provider with a `models()` function returns a list in exactly the shape of
 `models`. Fiber caches it at `cache/models/<name>.json`.

@@ -268,6 +268,7 @@ Fiber uses blocking threads and no async runtime.
 | signals | the process's SIGTERM, SIGINT and SIGHUP, and end of file on a delegate's lifeline; it starts a shutdown (`docs/invocation.md`, "Shutdown") | the process |
 | accept | the session's socket: it accepts each connection and starts that client's two threads | the session |
 | status | `session_status`: it folds the log as it is written into the session's status line (`docs/events.md`) | the session |
+| status-git | branch reads for `session_status.git`, handing each result to the status thread | from status startup until the status observer stops; an in-flight read may finish afterward |
 | printer | the session's stdout, as a watcher: the `fiber ask` run's output, and the hub's drain of a hub-started session | the session |
 | one per blocking wait | one wait and nothing else: a command's exit, a web fetch's deadline, one Lua host call's HTTP request, a background refresh, a switch's credential read, the shutdown bound | the wait |
 | late-cost | Pending cost lookups: a call recorded without the vendor's own figure gets one lookup 30 seconds later on the session's clock (`docs/model-routing.md`, "Cost"). The thread calls `cost()` and hands any figure back; only the loop writes it | the session, from the first deferred lookup until the loop stops; an in-flight lookup may finish after the loop stops |
@@ -276,12 +277,15 @@ A client is a reader and a writer on the session's socket, and every client
 is the same code. `fiber ask`'s stdout is not a client: it only receives, so
 it is a watcher, and `ask` spends its stdin on the prompt.
 
-A session process runs one session. Its keeper, when it has one, runs in a
-session of its own and is the parent of that session's shell jobs' process
-groups. The session holds the keeper's stdin as its lifeline. Delegates stay
-children of the session. A Fiber delegate's stdin is a lifeline the session
-holds and never writes to; end of file on it starts a shutdown
-(`docs/delegates.md`).
+A session process runs one session. When it starts a shell job or delegate,
+it starts the separate `fiber-keeper` executable installed beside `fiber`.
+Both binary roots live in the `main` crate and share the existing
+`keeper_child::run` implementation. The session resolves the sibling next to
+its own executable, passes the session ID, and holds the keeper's stdin as
+its lifeline. The keeper is the parent of that session's shell jobs'
+process groups. Delegates stay children of the session. A Fiber delegate's
+stdin is a lifeline the session holds and never writes to; end of file on it
+starts a shutdown (`docs/delegates.md`).
 
 An image child is a short-lived process, one per image: `fiber` run again
 with an internal command, not a door (`docs/invocation.md`, "Processes").

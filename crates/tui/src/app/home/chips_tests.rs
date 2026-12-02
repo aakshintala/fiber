@@ -4,11 +4,11 @@
 use super::super::super::{App, Effect};
 use crate::app::testkit;
 use crate::catalogue::{Catalogue, ModelEntry};
-use crate::home::{Launch, ListLine, Spot};
+use crate::home::{ListLine, Spot};
 use crate::keys::{Edit, Key};
 use crate::model_picker::Mode;
 use crate::mouse::TargetId;
-use contract::{HubEventKind, events::EventKind};
+use contract::HubEventKind;
 use std::path::PathBuf;
 
 /// Draws the home frame, so the stops match what is on screen.
@@ -34,27 +34,20 @@ fn home_with(model: Option<&str>) -> App {
 }
 
 fn home_git(git: bool, model: Option<&str>) -> App {
-    testkit::home_with(
-        80,
-        24,
-        Launch {
-            location: crate::LaunchLocation::Local {
-                workspace: PathBuf::from("/w"),
-                project: "-w".to_owned(),
-                git,
-            },
-            hover: true,
-            version: "0.0.1".to_owned(),
-            model: model.map(str::to_owned),
-            thinking: None,
-            logo_glyph: "⌇".to_owned(),
-            keys: crate::KeysSetup::default(),
-            rail_share: 15.0,
-            panel_share: 21.0,
-            panel_cards: Vec::new(),
-            ..Default::default()
-        },
-    )
+    let mut launch = testkit::launch();
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
+    launch.location = crate::LaunchLocation::Local {
+        workspace: PathBuf::from("/w"),
+        project: "-w".to_owned(),
+        git,
+    };
+    launch.model = model.map(str::to_owned);
+    testkit::home_with(80, 24, launch)
 }
 
 /// One catalogue entry for `reference` with `levels`.
@@ -433,16 +426,11 @@ fn live(
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    crate::link::Line::Session(crate::app::testkit::envelope(
+        session,
+        "session_status",
+        payload,
+    ))
 }
 
 /// Links the app: the feed and recent ids, both waiting for their

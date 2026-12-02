@@ -619,6 +619,9 @@ pub struct QuotaInfo {
     /// The last fetch or credential read failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreachable: Option<crate::shapes::True>,
+    /// The one-line reason for an unreachable result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// A quota window reports either its usage or that it has reset.
@@ -635,6 +638,9 @@ pub struct QuotaWindow {
     /// When the window resets, in milliseconds since the epoch, where the provider reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
+    /// The window's length in milliseconds, where known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_ms: Option<u64>,
 }
 
 /// A provider's remaining credit.

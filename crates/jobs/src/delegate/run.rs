@@ -558,6 +558,35 @@ impl Runner {
         })
     }
 
+    /// Builds the watcher a driver spawns once its fold is marked
+    /// outstanding: the blocking socket read lives on the watcher's own
+    /// thread, so the driver thread always reaches the reap, the cap
+    /// checks and the stop timer. Called only after setting the fold's
+    /// `outstanding` flag under the fold lock; holds no lock itself.
+    fn watcher(&self, fold: &Arc<Mutex<Fold>>, wake: &Arc<dyn Wake>) -> Watcher {
+        let output_path = self.output_path.clone();
+        Watcher {
+            watch: Arc::clone(&self.watch),
+            session_id: self.session_id.clone(),
+            after: self.after,
+            fold: Arc::clone(fold),
+            shared: Arc::clone(&self.shared),
+            cap: self.cap,
+            clock: Arc::clone(&self.clock),
+            last_check: Arc::clone(&self.last_cap_check),
+            stat: Arc::new({
+                let path = output_path.clone();
+                move || log_len(&path)
+            }),
+            output_path,
+            wake: Arc::clone(wake),
+            on_usage: self.on_usage.clone(),
+            worktree_guard: self.worktree_run.as_ref().and_then(|run| run.guard.clone()),
+            timing: self.timing.clone(),
+            job_id: self.job_id.clone(),
+        }
+    }
+
     /// Drives a keeper-hosted delegate from the keeper's bounded event
     /// stream. The keeper owns the child and its lifeline; this runner owns
     /// only the id, output fold and durable job ending.
@@ -626,26 +655,7 @@ impl Runner {
                 }
             };
             if launch {
-                let watcher = Watcher {
-                    watch: Arc::clone(&self.watch),
-                    session_id: self.session_id.clone(),
-                    after: self.after,
-                    fold: Arc::clone(&fold),
-                    shared: Arc::clone(&self.shared),
-                    cap: self.cap,
-                    clock: Arc::clone(&self.clock),
-                    last_check: Arc::clone(&self.last_cap_check),
-                    stat: Arc::new({
-                        let path = self.output_path.clone();
-                        move || log_len(&path)
-                    }),
-                    output_path: self.output_path.clone(),
-                    wake: Arc::clone(&wake),
-                    on_usage: self.on_usage.clone(),
-                    worktree_guard: self.worktree_run.as_ref().and_then(|run| run.guard.clone()),
-                    timing: self.timing.clone(),
-                    job_id: self.job_id.clone(),
-                };
+                let watcher = self.watcher(&fold, &wake);
                 thread::spawn(|| watcher.run());
             }
             match events.try_recv() {
@@ -908,27 +918,7 @@ impl Runner {
                 }
             };
             if launch {
-                let output_path = self.output_path.clone();
-                let watcher = Watcher {
-                    watch: Arc::clone(&self.watch),
-                    session_id: self.session_id.clone(),
-                    after: self.after,
-                    fold: Arc::clone(&fold),
-                    shared: Arc::clone(&self.shared),
-                    cap: self.cap,
-                    clock: Arc::clone(&self.clock),
-                    last_check: Arc::clone(&self.last_cap_check),
-                    stat: Arc::new({
-                        let output_path = output_path.clone();
-                        move || log_len(&output_path)
-                    }),
-                    output_path,
-                    wake: Arc::clone(&wake),
-                    on_usage: self.on_usage.clone(),
-                    worktree_guard: self.worktree_run.as_ref().and_then(|run| run.guard.clone()),
-                    timing: self.timing.clone(),
-                    job_id: self.job_id.clone(),
-                };
+                let watcher = self.watcher(&fold, &wake);
                 thread::spawn(|| watcher.run());
             }
             // The next deadline is the earliest of the three: a stale

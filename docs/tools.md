@@ -1189,8 +1189,10 @@ hub.
   command can become a job ("Moving to the background") and moving never
   restarts it, so the keeper starts each of the session's shell commands
   and delegates, and starts when the session first runs one. A session
-  that runs neither has no keeper. The keeper is the internal `fiber`
-  command, started in a session of its own, so a signal to the session's
+  that runs neither has no keeper. The keeper is the separate
+  `fiber-keeper` executable, installed beside `fiber` and started with its
+  session ID. `fiber` resolves it next to its own executable; it does not
+  fall back to a `fiber keeper` subcommand. A signal to the session's
   process group does not reach it. It is the parent of every command's
   process group and every Fiber delegate, and it reaps them. Each Fiber
   delegate gets a keeper-created Unix socketpair as stdin. The keeper holds

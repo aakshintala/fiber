@@ -16,6 +16,7 @@
 )]
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -265,7 +266,7 @@ pub(crate) struct Keepers(pub(crate) PathBuf);
 impl Drop for Keepers {
     fn drop(&mut self) {
         for session in log::started_sessions(&self.0) {
-            kill_matching_detached(&format!("keeper --id {}", session.id.0));
+            kill_matching_detached(&format!("fiber-keeper {}", session.id.0));
         }
     }
 }
@@ -388,8 +389,32 @@ impl Setup {
     }
 
     /// One `fiber` invocation with `args`: the environment every test
-    /// runs under. Stdio is piped; the caller decides how to wait.
+    /// runs under. Session spawns are refused under a Fiber session
+    /// ancestor. Stdio is piped; the caller decides how to wait.
     pub(crate) fn fiber(&self, args: &[&str]) -> Command {
+        if args.first() == Some(&"session") {
+            let pid = support::peer::Pid(std::process::id());
+            let walk = support::peer::walk_ancestors(
+                pid,
+                &support::peer::KernelProcessRead,
+                |argv| {
+                    argv.first().is_some_and(|arg| {
+                        std::path::Path::new(std::ffi::OsStr::from_bytes(arg)).file_name()
+                            == Some(std::ffi::OsStr::new("fiber"))
+                    }) && argv.get(1).is_some_and(|arg| arg == b"session")
+                },
+                |_| false,
+            );
+            let walk = walk.unwrap_or_else(|incomplete| {
+                panic!("Could not inspect ancestor pid {}", incomplete.pid.0)
+            });
+            if let Some(ancestor) = walk.matched_pids.first() {
+                panic!(
+                    "Run the suite from a shell outside any Fiber session. Ancestor pid: {}",
+                    ancestor.0
+                );
+            }
+        }
         let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
         command
             .args(args)

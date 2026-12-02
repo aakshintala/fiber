@@ -40,18 +40,22 @@ fn resume_without_a_tty_returns_two_before_startup() {
     assert_eq!(resume(None, None, None, &process), 2);
 }
 
-/// Session `id` in `sessions` with a first line at `first` and a last
-/// line at `last`.
-fn logged(sessions: &Path, id: &str, first: u64, last: u64) {
+fn logged_at(sessions: &Path, id: &str, first: u64, last: u64, workspace: &Path) {
     let dir = sessions.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     let started = serde_json::json!({"kind": "session_started", "session_id": id,
         "ts": first, "schema_version": 1,
-        "payload": {"workspace": "/w",
+        "payload": {"workspace": workspace,
             "variables": {"path": "/usr/bin", "names": [], "source": "inherited"}}});
     let last = serde_json::json!({"kind": "fiber_exited", "session_id": id,
         "ts": last, "schema_version": 1, "payload": {}});
     std::fs::write(dir.join("events.jsonl"), format!("{started}\n{last}\n")).unwrap();
+}
+
+/// Session `id` in `sessions` with a first line at `first` and a last
+/// line at `last` in the usual fixture workspace.
+fn logged(sessions: &Path, id: &str, first: u64, last: u64) {
+    logged_at(sessions, id, first, last, Path::new("/w"));
 }
 
 #[test]
@@ -136,6 +140,54 @@ fn select_latest_without_a_session_is_a_usage_error_naming_fiber() {
 }
 
 #[test]
+fn resolve_project_sessions_accepts_a_deleted_workspace_from_its_stored_project() {
+    let home = fakes::TempDir::new("fiber-open-deleted-workspace");
+    let repository = home.path().join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&repository)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let project = worktree::project(&repository);
+    let workspace = repository.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let sessions = log::candidate_sessions_dirs(home.path(), &project)[1].clone();
+    std::fs::create_dir_all(&sessions).unwrap();
+    logged_at(&sessions, "s_deleted", 100, 200, &workspace);
+    std::fs::remove_dir_all(&workspace).unwrap();
+    let in_project = in_project(&project, &worktree::project);
+
+    let other_project = home.path().join("other-project");
+    std::fs::create_dir_all(&other_project).unwrap();
+    let other_workspace = other_project.join("deleted");
+    std::fs::create_dir_all(&other_workspace).unwrap();
+    let other_git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&other_project)
+        .status()
+        .unwrap();
+    assert!(other_git.success());
+    std::fs::remove_dir_all(&other_workspace).unwrap();
+
+    assert!(in_project(workspace.to_str().unwrap()));
+    assert!(!in_project(other_workspace.to_str().unwrap()));
+    assert_eq!(
+        resolve_project_sessions(home.path(), &project, "s_deleted", &in_project)
+            .unwrap()
+            .0,
+        "s_deleted"
+    );
+    assert_eq!(
+        select_latest_project(home.path(), &project, &in_project)
+            .unwrap()
+            .0,
+        "s_deleted"
+    );
+}
+
+#[test]
 fn in_project_runs_the_identity_once_per_distinct_workspace() {
     let project = Path::new("/a/b");
     let calls = RefCell::new(Vec::new());
@@ -154,9 +206,15 @@ fn in_project_runs_the_identity_once_per_distinct_workspace() {
     assert!(!accept("/x"));
     assert!(!accept("/x"));
     assert!(accept("/w"));
+    let calls = calls.borrow();
+    assert_eq!(&calls[..2], &[PathBuf::from("/w"), PathBuf::from("/x")]);
     assert_eq!(
-        *calls.borrow(),
-        vec![PathBuf::from("/w"), PathBuf::from("/x")]
+        calls.iter().filter(|path| *path == Path::new("/w")).count(),
+        1
+    );
+    assert_eq!(
+        calls.iter().filter(|path| *path == Path::new("/x")).count(),
+        1
     );
 }
 
