@@ -632,3 +632,4 @@ crates/main/tests/screens/call_view.rs	fiber-5345	plan	2026-12-02T15:37:52Z	Amog
 crates/tui/src/view/snapshots	fiber-5191	grant	2026-12-02T15:44:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
 crates/main/tests/screen_looks/item_views_look.rs	fiber-5191	grant	2026-12-02T15:44:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
 crates/main/tests/screen_looks/search_look.rs	fiber-5191	grant	2026-12-02T15:44:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5191-job-view-flat-text	
+crates/main/tests/support/mod.rs	fiber-5341	grant	2026-12-02T15:51:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5341-macos-resume	
