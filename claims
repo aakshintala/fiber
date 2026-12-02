@@ -924,3 +924,8 @@ docs/permissions.md:623-624	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-
 docs/permissions.md:728-729	fiber-5112	plan	2026-12-02T07:23:38Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/main/tests/providers/model_switch.rs	fiber-5157	grant	2026-12-02T07:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/support/mod.rs	fiber-5157	grant	2026-12-02T07:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
+crates/extensions/src/providers.rs	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
+crates/extensions/tests/models.rs	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
+crates/cli/src/model_lists_tests.rs	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
+crates/main/tests/main_journeys.rs	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
+docs/model-routing.md	fiber-5256	grant	2026-12-02T07:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5256-counted-model-invalid	
