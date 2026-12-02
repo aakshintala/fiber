@@ -39,15 +39,17 @@ fn type_text(app: &mut App, text: &str) {
 
 /// One session envelope.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 

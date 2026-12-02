@@ -13,9 +13,11 @@ use crate::theme::{Role, style};
 
 fn app(quota: Value, notice_at: f64) -> App {
     let mut app = App::new(std::path::PathBuf::from("/w"));
-    app.set_home(Launch {
-        panel_cards: vec!["quota".to_owned()],
-        ..Default::default()
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.panel_cards = vec!["quota".to_owned()];
+        __fiber_test_value
     });
     app.on_line(hello());
     app.attach(contract::SessionId(SESSION.to_owned()));

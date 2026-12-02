@@ -13,15 +13,17 @@ static ALLOC: fakes::alloc::Counting = fakes::alloc::Counting;
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
 fn envelope(kind: &str, payload: serde_json::Value) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = SessionId(SESSION.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     }
 }
 
@@ -197,15 +199,19 @@ fn called_with(path: &str, mime: &str) -> Vec<Envelope> {
     let mut seq = 0;
     let mut acted = |kind: &str, action: Option<&str>, payload: serde_json::Value| {
         seq += 1;
-        Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: SessionId(SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: action.map(|action| contract::ActionId(action.to_owned())),
-            seq: Some(Seq(seq)),
-            payload: payload.as_object().cloned().unwrap_or_default(),
+        {
+            let mut __fiber_test_value =
+                crate::app::testkit::envelope("", "", serde_json::json!({}));
+            __fiber_test_value.kind = EventKind::from_name(kind);
+            __fiber_test_value.session_id = SessionId(SESSION.to_owned());
+            __fiber_test_value.ts = 0;
+            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+            __fiber_test_value.turn_id = None;
+            __fiber_test_value.action_id =
+                action.map(|action| contract::ActionId(action.to_owned()));
+            __fiber_test_value.seq = Some(Seq(seq));
+            __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+            __fiber_test_value
         }
     };
     vec![

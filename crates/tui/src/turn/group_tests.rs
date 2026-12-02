@@ -2222,19 +2222,19 @@ fn answered_ask_call(id: usize) -> Call {
         ),
     ] {
         assert!(
-            super::super::answers::fold(
-                &mut turns,
-                &contract::Envelope {
-                    kind: EventKind::from_name(kind),
-                    session_id: contract::SessionId("s".to_owned()),
-                    ts: 0,
-                    schema_version: contract::SCHEMA_VERSION,
-                    turn_id: None,
-                    action_id: None,
-                    seq: None,
-                    payload: payload.as_object().cloned().unwrap_or_default(),
-                },
-            ),
+            super::super::answers::fold(&mut turns, &{
+                let mut __fiber_test_value =
+                    crate::app::testkit::envelope("", "", serde_json::json!({}));
+                __fiber_test_value.kind = EventKind::from_name(kind);
+                __fiber_test_value.session_id = contract::SessionId("s".to_owned());
+                __fiber_test_value.ts = 0;
+                __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+                __fiber_test_value.turn_id = None;
+                __fiber_test_value.action_id = None;
+                __fiber_test_value.seq = None;
+                __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+                __fiber_test_value
+            },),
             "the {kind} line folds"
         );
     }

@@ -36,22 +36,24 @@ fn attached(width: u16, height: u16) -> App {
 
 /// A `turn_started` for `S_A` with one driver message.
 fn turn_started(text: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"input": [{
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::TurnStarted;
+        __fiber_test_value.session_id = contract::SessionId(S_A.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = serde_json::json!({"input": [{
             "type": "message",
             "source": "driver",
             "content": [{"type": "text", "text": text}],
         }]})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        __fiber_test_value
     })
 }
 

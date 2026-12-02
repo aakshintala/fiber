@@ -54,16 +54,18 @@ fn row(key: u64, project: &str, workspace: &str, spend: f64, left: Option<Left>)
 /// a 200x40 screen, with the wall time set.
 fn app(share: f64) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/Users/you/work/fiber"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: share,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = share;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        __fiber_test_value
     });
     app.attach(SessionId(A.to_owned()));
     app.set_size(200, 40);
@@ -85,15 +87,17 @@ fn status(session: &str, fields: Value) -> Line {
     for (key, value) in fields.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::SessionStatus;
+        __fiber_test_value.session_id = SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -1364,16 +1368,18 @@ fn rail_scrolled() {
 #[test]
 fn on_home_no_rail_is_drawn() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        __fiber_test_value
     });
     app.set_size(200, 40);
     for session in [A, B, C] {
@@ -1435,16 +1441,18 @@ fn session_card_with_n_waiting() {
     // At 160 columns a 48-column rail does not fit beside the 34-column
     // panel and the conversation's 84.
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/Users/you/work/fiber"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 30.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 30.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        __fiber_test_value
     });
     app.attach(SessionId(A.to_owned()));
     app.set_size(160, 40);
