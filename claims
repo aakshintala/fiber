@@ -476,3 +476,4 @@ crates/jobs/src/delegate/run_tests.rs:3151-3152	fiber-4708	plan	2026-12-02T22:28
 crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
 crates/main/tests/providers/model_picker_keys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
 crates/main/src/model_list.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
+crates/main/tests/delegation/delegates.rs	fiber-5359	grant	2026-12-02T22:33:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
