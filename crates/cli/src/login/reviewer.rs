@@ -198,6 +198,10 @@ pub fn reviewer_models(
         .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
         .map(|_| redacted(name, &owner))
         .collect();
+    let models: Vec<String> = temp
+        .get(name)
+        .map(|data| data.models.iter().map(|model| model.id.clone()).collect())
+        .unwrap_or(fallback);
     if had_invalid_models {
         let names = rejected_ids
             .iter()
@@ -209,15 +213,16 @@ pub fn reviewer_models(
         } else {
             format!(": {names}")
         };
+        let status = if models.is_empty() {
+            "none are left."
+        } else {
+            "keeping the listed ones."
+        };
         notices.push(format!(
-            "`{name}` left out models that failed validation{suffix}; keeping the listed ones."
+            "`{name}` left out models that failed validation{suffix}; {status}"
         ));
     }
-    let models: Vec<String> = temp
-        .get(name)
-        .map(|data| data.models.iter().map(|model| model.id.clone()).collect())
-        .unwrap_or(fallback);
-    if models.is_empty() && !had_invalid_models {
+    if models.is_empty() {
         notices.push(format!(
             "`{name}` lists no models; the credential stays, with no reviewer set."
         ));
