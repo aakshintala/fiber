@@ -928,8 +928,8 @@ static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the
 whole-document parse the streaming projection replaces.
 
-The load reports each `model_invalid` once per reason and each
-`model_omitted` once per marked entry; a later admission on the same registry
+The load reports at most one counted `model_invalid` notice per discovery pass
+and each `model_omitted` once per marked entry; a later admission on the same registry
 reports only what the registry has not already reported.
 
 #### Which models exist, and what Fiber knows about them
