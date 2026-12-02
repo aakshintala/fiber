@@ -1546,7 +1546,7 @@ jobs:
       # commit hash, so a prefix match is an exact one and the nearest stored
       # ancestor wins. cache-hit is true only for the base's own key;
       # cache-matched-key names the key that matched.
-      - name: Restore the base binary the backstop stored
+      - name: Restore the base binary pair the backstop stored
         if: github.event_name == 'pull_request'
         id: stored
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1566,7 +1566,7 @@ jobs:
       - name: Build the paging jig
         run: scripts/paging-jig
       # Only the backstop saves, so a pull request's base comes from main.
-      - name: Store this commit's binary
+      - name: Store this commit's binary pair
         if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1789,8 +1789,8 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-nextest
-      # The release job stored this commit's stripped binary under this key;
-      # the suite drives that exact binary.
+      # The release job stored this commit's stripped binary pair under this
+      # key; the suite drives fiber with its colocated keeper.
       - name: Restore the release binary the release job stored
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1803,6 +1803,8 @@ jobs:
           FAILURES: ${{ runner.temp }}/journey-report/journey-failures.txt
         run: |
           [ -x "$BIN" ] || { printf 'journey: %s\n' "FIBER_JOURNEY_BIN is not executable: $BIN (the release job's stored binary is missing)." >&2; exit 1; }
+          keeper="${BIN%/*}/fiber-keeper"
+          [ -x "$keeper" ] || { printf 'journey: %s\n' "the release job's stored fiber-keeper is missing: $keeper." >&2; exit 1; }
           mkdir -p "$(dirname "$FAILURES")"
           : > "$FAILURES" || { printf 'journey: %s\n' "cannot write FIBER_JOURNEY_FAILURES at $FAILURES." >&2; exit 1; }
           CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS NEXTEST_TEST_THREADS=$NEXTEST_TEST_THREADS CARGO_INCREMENTAL=0 cargo clippy -p main --test main_journeys -- -D warnings

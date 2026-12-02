@@ -114,24 +114,23 @@ One archive per target, each with a checksum file beside it:
 | Linux x86_64 | `fiber-x86_64-unknown-linux-musl.tar.gz` |
 | Linux arm64 | `fiber-aarch64-unknown-linux-musl.tar.gz` |
 
+Each archive holds both the `fiber` and `fiber-keeper` binaries and
+`THIRD-PARTY-NOTICES`, the notices file `docs/dependencies.md` requires. Both
+binaries are shipped stripped. `Cargo.toml` sets `strip = "symbols"` in
+`[profile.release]`, so `scripts/release-size` measures their shipped sizes.
 Both Linux musl release binaries are position-independent executables (PIE),
 so address-space layout randomisation remains enabled. They are statically
 linked against musl, so one file runs on any Linux distribution, including
-Alpine and ones with an older glibc.
-
-Each archive holds the `fiber` binary and `THIRD-PARTY-NOTICES`, the notices
-file `docs/dependencies.md` requires. The `fiber` binary is shipped stripped,
-using `strip = "symbols"` in `[profile.release]` in `Cargo.toml`, so its size
-matches the stripped figure measured by `scripts/release-size`. Panic reports
-still contain the message, thread name and backtrace described in
-`docs/code-quality.md`, "What a panic leaves", but stripping removes symbol
-names from backtrace frames, which carry addresses without function names. The
-template is the root `about.hbs`
-and the licence config is the root `about.toml`. Each checksum file is named
-after its archive with `.sha256` added. Each checksum file holds the
-archive's SHA-256 as 64 hex digits, optionally followed by whitespace and
-the archive's name, as `sha256sum` writes it. The release also carries
-`install.sh`.
+Alpine and ones with an older glibc. Panic reports still contain the message,
+thread name and backtrace described in `docs/code-quality.md`, "What a panic
+leaves", but stripping removes symbol names from backtrace frames, which
+carry addresses without function names. The binaries are installed beside
+each other; the running `fiber` resolves its keeper from that directory. The
+template is the root `about.hbs` and the licence config is the root
+`about.toml`. Each checksum file is named after its archive with `.sha256`
+added. Each checksum file holds the archive's SHA-256 as 64 hex digits,
+optionally followed by whitespace and the archive's name, as `sha256sum`
+writes it. The release also carries `install.sh`.
 
 The release also carries `fiber-docs.tar.gz` and its checksum file: the
 repository's `docs/` tree at the release tag, without the documents about
@@ -166,10 +165,10 @@ that ships.
 
 ## Signing
 
-The macOS binary is signed with the owner's Developer ID Application
-certificate, with the hardened runtime and a secure timestamp, then notarised:
-the release workflow uploads it to Apple's notary service and waits for the
-automated scan to pass. A bare binary cannot carry the notarisation ticket
+Both macOS binaries are signed with the owner's Developer ID Application
+certificate, with the hardened runtime and a secure timestamp. The release
+workflow uploads a zip containing both to Apple's notary service and waits
+for the automated scan to pass. A bare binary cannot carry the notarisation ticket
 inside it, so when a copy downloaded through a browser first runs, Gatekeeper
 checks the ticket online. A copy fetched by `curl`, `install.sh` or
 `fiber update` is never checked by Gatekeeper.
@@ -198,8 +197,9 @@ curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install
    not released
 2. downloads the archive and its checksum file
 3. checks the SHA-256 before moving anything into place
-4. extracts the binary next to its destination and renames it into place, so a
-   failed install never leaves half a binary
+4. extracts and validates both binaries beside their destination, then
+   renames `fiber-keeper` first and `fiber` last. The pair is not an atomic
+   filesystem operation.
 5. installs to the directory the person picks, offered as
    `$FIBER_INSTALL_DIR`, or `~/.local/bin` if that is unset. A directory
    already on `PATH` needs no change. Otherwise, for `zsh`, `bash` or
