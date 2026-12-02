@@ -126,7 +126,7 @@ def scripted_tool(name, args):
 
 def driver_steps(kind, count, workspace):
     if kind == 'delegates':
-        # A session can run at most 10 delegates at once (`docs/delegates.md`, "Permissions", line 232).
+        # A session can run at most 10 delegates at once (`docs/delegates.md`, "Permissions").
         calls = [scripted_tool('delegate_spawn', {
             'description': f'measurement child {i}', 'prompt': 'Stay alive until the second fragment; then reply done.',
             'model': 'measurement_child', 'isolation': 'none',
@@ -274,14 +274,6 @@ def launch_terminal(binary, home, workspace, model, session_id=None):
                             stderr=slave, start_new_session=True, close_fds=True)
     os.close(slave)
     return proc, master
-
-
-def wait_session_id(proc, master, timeout=45):
-    # New terminals are not prompted automatically; the documented TUI accepts
-    # the prompt through its normal text input. The terminal scenario attaches
-    # to a session started with fiber ask below, so this is not used for IDs.
-    del proc, master, timeout
-    raise RuntimeError('internal error: terminal session id must be supplied')
 
 
 def terminal_scenario(binary, count, repetition, output_root):
