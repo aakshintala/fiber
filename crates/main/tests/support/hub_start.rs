@@ -82,7 +82,7 @@ fn stderr_section(snapshot: &str, status: Option<ExitStatus>) -> String {
 /// The home's resolved state and log directories: paths only, never file
 /// contents, so no secret or token can ride along. Capped like every other
 /// capture section, so a long valid home cannot push the report's head out.
-pub(crate) fn dirs_section(home: &Path) -> String {
+fn dirs_section(home: &Path) -> String {
     truncate_section(&format!(
         "state dir {}, log dir {}",
         home.join("run").display(),
