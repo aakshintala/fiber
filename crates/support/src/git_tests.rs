@@ -15,9 +15,13 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
-use super::{command, common_dir_above, hooked_command, read_gitdir_pointer};
+use super::{
+    command, common_dir_above, hooked_command, is_bare, read_bounded, read_gitdir_pointer,
+};
 
 /// A normal repository resolves directly to its shared `.git` directory.
 #[test]
@@ -325,4 +329,125 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// The bounded reader returns one byte beyond the requested bound.
+#[test]
+fn bounded_reader_returns_bound_plus_one_bytes() {
+    let temp = fakes::TempDir::new("support-bounded-reader");
+    let file = temp.path().join("bytes");
+    fs::write(&file, b"abcde").unwrap();
+
+    let bytes = read_bounded(&file, 3).unwrap();
+    // Kills the `+`-to-`*` mutant: the reader must take four, not three, bytes.
+    assert_eq!(bytes.len(), 4);
+    // Kills the `+`-to-`*` mutant: the extra byte must be the file's fourth byte.
+    assert_eq!(bytes, b"abcd");
+}
+
+/// Bare-repository detection requires every marker and accepts dangling symlinks.
+#[test]
+fn bare_repository_marker_matrix() {
+    use std::os::unix::fs::symlink;
+
+    let temp = fakes::TempDir::new("support-bare-marker-matrix");
+    let bare = temp.path().join("bare");
+    fs::create_dir_all(bare.join("objects")).unwrap();
+    fs::create_dir_all(bare.join("refs")).unwrap();
+    fs::write(bare.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+    // Kills the whole-function-to-false mutant: a complete marker set is bare.
+    assert!(is_bare(&bare));
+
+    let without_objects = temp.path().join("without-objects");
+    fs::create_dir_all(without_objects.join("refs")).unwrap();
+    fs::write(without_objects.join("HEAD"), b"head").unwrap();
+    // Kills the objects-check `&&`-to-`||` mutant: HEAD and refs cannot substitute for objects.
+    assert!(!is_bare(&without_objects));
+
+    let without_refs = temp.path().join("without-refs");
+    fs::create_dir_all(without_refs.join("objects")).unwrap();
+    fs::write(without_refs.join("HEAD"), b"head").unwrap();
+    // Kills the refs-check `&&`-to-`||` mutant: HEAD and objects cannot substitute for refs.
+    assert!(!is_bare(&without_refs));
+
+    let without_head = temp.path().join("without-head");
+    fs::create_dir_all(without_head.join("objects")).unwrap();
+    fs::create_dir_all(without_head.join("refs")).unwrap();
+    // Kills the HEAD-check `&&`-to-`||` mutant: both directories without HEAD are insufficient.
+    assert!(!is_bare(&without_head));
+
+    for marker in ["HEAD", "objects", "refs"] {
+        let fixture = temp.path().join(format!("dangling-{marker}"));
+        fs::create_dir_all(&fixture).unwrap();
+        for other in ["HEAD", "objects", "refs"] {
+            if other == marker {
+                symlink(fixture.join("missing-target"), fixture.join(marker)).unwrap();
+            } else if other == "HEAD" {
+                fs::write(fixture.join(other), b"head").unwrap();
+            } else {
+                fs::create_dir(fixture.join(other)).unwrap();
+            }
+        }
+        // Kills the corresponding marker `||`-to-`&&` mutant: dangling symlinks count as present.
+        assert!(is_bare(&fixture), "marker {marker}");
+    }
+
+    let empty = temp.path().join("markerless");
+    fs::create_dir_all(&empty).unwrap();
+    // Kills a false-positive in bare marker detection: a markerless directory is not bare.
+    assert!(!is_bare(&empty));
+    let head_directory = temp.path().join("head-directory");
+    fs::create_dir_all(head_directory.join("HEAD")).unwrap();
+    fs::create_dir(head_directory.join("objects")).unwrap();
+    fs::create_dir(head_directory.join("refs")).unwrap();
+    // Kills the HEAD marker `||`-to-`&&` mutant: a directory named HEAD is not a file marker.
+    assert!(!is_bare(&head_directory));
+}
+
+/// A worktree pointer cannot target a directory outside any `.git` path.
+#[test]
+fn git_reader_rejects_gitdir_outside_dot_git() {
+    let temp = fakes::TempDir::new("support-gitdir-outside-dot-git");
+    let worktree = temp.path().join("wt");
+    let store = temp.path().join("store");
+    fs::create_dir_all(&worktree).unwrap();
+    fs::create_dir_all(&store).unwrap();
+    fs::write(worktree.join(".git"), "gitdir: ../store").unwrap();
+    // Kills the `||`-to-`&&` mutant: a valid directory still must be under a `.git` component.
+    assert_eq!(read_gitdir_pointer(&worktree), None);
+}
+
+/// A non-NotFound walk error declines, and a bad loop condition cannot spin forever.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the mutant-specific hang guard must use recv_timeout with the required fixed duration"
+)]
+fn common_dir_walk_declines_stat_error_without_looping() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = fakes::git::repo("support-common-dir-walk-error");
+    let inaccessible = repo.path().join("a");
+    let start = inaccessible.join("b");
+    fs::create_dir_all(&start).unwrap();
+    fs::set_permissions(&inaccessible, fs::Permissions::from_mode(0o000)).unwrap();
+    let probe = fs::symlink_metadata(inaccessible.join(".git"));
+    let (sender, receiver) = mpsc::channel();
+    let start_for_thread = start.clone();
+    thread::spawn(move || {
+        sender
+            .send(common_dir_above(&start_for_thread))
+            .expect("receiver remains alive until the walk finishes or times out");
+    });
+    let result = receiver.recv_timeout(Duration::from_secs(10));
+    fs::set_permissions(&inaccessible, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Kills the `||`-to-`&&` loop mutant: require the spawned walk to finish before the timeout.
+    let result = result.unwrap();
+    if probe.is_ok() {
+        // Root (or a platform ignoring mode bits) can stat through 000; no decline assertion applies.
+        return;
+    }
+    // Kills the NotFound-guard-to-true mutant: a permission error must not yield a common directory.
+    assert_eq!(result, None);
 }
