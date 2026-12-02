@@ -390,21 +390,7 @@ impl Setup {
     /// One `fiber` invocation with `args`: the environment every test
     /// runs under. Stdio is piped; the caller decides how to wait.
     pub(crate) fn fiber(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
-        command
-            .args(args)
-            .current_dir(self.root.path())
-            .env_clear()
-            .envs(fakes::child_env())
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", self.root.path())
-            .env("FIBER_HOME", self.home())
-            .env("FIBER_TEST_FAKE_KEY", "sk-test")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
-        command
+        self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
     }
 
     /// One invocation of an explicitly supplied Fiber executable, with the

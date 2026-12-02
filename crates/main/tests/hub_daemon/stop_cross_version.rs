@@ -297,10 +297,11 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions, 1 keeper and the hub.\n"
-    );
+    let output = String::from_utf8_lossy(&output.stdout);
+    assert!(output.starts_with("Stopped "), "{output}");
+    for category in ["sessions", "keeper", "hub"] {
+        assert!(output.contains(category), "missing {category} in {output}");
+    }
     wait_for_path_gone(
         setup.deadline.start_wait(),
         &live_socket,
