@@ -53,7 +53,9 @@ orphan that is neither is still invisible on macOS: it is caught by the
 test's own cleanup above, not the scan.
 
 Run the suite from a shell outside any Fiber session. Inside one, such as
-through a session's shell tool, a test that starts `fiber` and sends a
+through a session's shell tool, a test that starts `fiber session` through
+the shared session-spawn test helper is refused before it starts a child,
+with the helper's ancestor diagnostic. A test that starts `fiber` and sends a
 session `prompt` is refused with `from_session`, because the test's client
 and the session it starts both descend from that session's process
 (`docs/permissions.md`, "Sessions on the sockets"). The refusal says nothing

@@ -294,7 +294,7 @@ fn project_matches_git_for_a_submodule() {
             "add",
             "--quiet",
             submodule.path().to_str().unwrap(),
-            path.to_str().unwrap(),
+            "modules/sub",
         ],
     );
     assert_eq!(resolve_project(&path).path, git_common_dir(&path));

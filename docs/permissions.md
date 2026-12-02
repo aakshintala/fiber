@@ -599,7 +599,20 @@ only an explicit pick may name it.
 ### Its verdict
 
 `allow` or `block`, plus a reason. The reason comes first, and the verdict
-word alone comes last. There is no risk scale: a number a model assigns is
+word alone comes last. The verdict word may carry one wrapping pair of
+`**`, `*`, backticks or quotes, and a `.` inside or outside it. A verdict
+that shares its line with other words does not read, and neither does one
+whose reason ends in the opposite verdict word.
+
+A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
+"A failed model call": a rate limit, a server error or overload, a dropped
+connection, or a stream that ended early) is sent once more before it counts
+as a failure. The wait before it is `retry.initial_delay_ms`, or the wait
+the provider asked for when that is longer. A wait over `retry.max_delay_ms`
+is not waited, and the failure counts at once. Each stage retries at most
+once, and not at all when `retry.attempts` is 0.
+
+There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.
 
 ## What happens on a block
@@ -620,8 +633,8 @@ questions stops reading them.
 
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
-is asked for once more with the error attached. An unreachable provider,
-a timeout, a verdict still unreadable on that second ask, a missing
+is asked for once more with the error attached. An unreachable provider
+after its one retry ("Its verdict"), a timeout, a verdict still unreadable on that second ask, a missing
 credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
 path on this page where an error results in an action running.
 
@@ -725,6 +738,11 @@ The reviewer's own calls carry the same attribution as `usage_recorded`:
 `reviewer.purpose` is `stage_1`, `stage_2` or `compaction`, and
 `reviewer.action_id` is the call under review, absent on a compaction
 (`docs/events.md`, "`usage_recorded`").
+
+A second ask after an unreadable verdict, and a retry after a failed
+request, are requests of their own: each writes its own `usage_recorded`
+with the same `reviewer.purpose` and `reviewer.action_id`, and that line is
+their record.
 
 A blocked call ends as `tool_call_completed` with `status: denied` and a
 `reason`, both already in the contract. The proof that nothing ran is also

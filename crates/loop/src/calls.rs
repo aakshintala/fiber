@@ -27,7 +27,7 @@ use super::completion::{completed, denied, resolved};
 use super::permission::Verdict;
 use super::reviewer::{
     First, ReviewEndpoint, Sections, Stage1Worker, StagedSecond, StagedStage1, UnderReview,
-    fanout_stage1, read_first, read_second, sections, under_item,
+    fanout_stage1, read_first, read_second, reviewer_retry, sections, under_item,
 };
 use crate::asking::Release;
 use crate::inner_calls::{InnerRunning, InnerSlot};
@@ -867,8 +867,8 @@ impl Loop {
             .into_iter()
             .zip(replies)
             .map(|((reviewer_use, cut), reply)| StagedStage1 {
-                reply,
-                resent: None,
+                sent: vec![reply],
+                cancelled: false,
                 second: None,
                 reviewer_use,
                 cut,
@@ -1038,7 +1038,9 @@ impl Loop {
     /// fanned-out first stages asked for, in request order, before any
     /// call applies. Requests build from the fixed `reviewed` vec exactly
     /// as the serial path builds them, so the bytes match; nothing
-    /// records here. A grant installed while an earlier call applies
+    /// records here. Write-back records every send's usage, in request
+    /// order, even for a call a cancel decides without applying. A grant installed
+    /// while an earlier call applies
     /// moots an already sent reply instead of preventing its send.
     fn prefetch_seconds(
         &mut self,
@@ -1048,7 +1050,7 @@ impl Loop {
         prompt: &Sections,
         turn: &TurnId,
     ) -> Result<(), Error> {
-        for (entry, slot) in pending.iter().zip(staged.iter_mut()) {
+        'prefetch: for (entry, slot) in pending.iter().zip(staged.iter_mut()) {
             if !matches!(entry.outcome, PendingOutcome::NeedsReview) {
                 continue;
             }
@@ -1064,61 +1066,174 @@ impl Loop {
             let Some(staged) = slot.as_mut() else {
                 unreachable!("phase B fans out every call bound for review");
             };
-            // Resolve the first stage, re-asking once when unreadable,
-            // exactly as the serial path's first ask does.
-            let check = match &staged.reply {
-                Err(_) => false,
-                Ok(first) => match read_first(&first.text()) {
-                    Ok(First::Allow) => false,
-                    Ok(First::Check) => true,
-                    Err(unread) => {
-                        let note = format!(
-                            "Your reply could not be read: {unread}. Reply in the form the instructions give."
-                        );
-                        let resent =
-                            self.resend_stage1(&under, endpoint, prompt, &note, staged.cut);
-                        let needs = matches!(&resent, Ok(second)
-                            if matches!(read_first(&second.text()), Ok(First::Check)));
-                        staged.resent = Some(resent);
-                        needs
+            // Resolve the first stage: at most one retry after a
+            // transient failure and one re-ask when unreadable, in whatever
+            // order they arise, exactly as the serial path's first ask
+            // does. A cancel that ends a retry wait stops the pre-send:
+            // write-back decides this call and every remaining one
+            // cancelled.
+            let mut retried = false;
+            let mut reasked = false;
+            // The stage's current note: empty on the first send, then the
+            // re-ask note once an unreadable reply sets it. A retry after
+            // the re-ask resends the stage with the same note, as the
+            // serial path does.
+            let mut note: Option<String> = None;
+            let check = loop {
+                let failed = match staged.sent.last() {
+                    Some(Err(contract::provider::CallError::Failed {
+                        failure,
+                        should_retry,
+                        ..
+                    })) => Some((failure.clone(), *should_retry)),
+                    _ => None,
+                };
+                if let Some((failure, should_retry)) = failed {
+                    match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                        crate::Decision::Retry(delay) => {
+                            retried = true;
+                            // The batch never runs with a budget, so no
+                            // budget check stands between the failure and
+                            // its retry.
+                            if self.turn_cancelled() {
+                                staged.cancelled = true;
+                                break 'prefetch;
+                            }
+                            let clock = self.log.clock().clone();
+                            let now = clock.now();
+                            let until = now.checked_add(delay).unwrap_or(now);
+                            if self.wait_retry(until) {
+                                staged.cancelled = true;
+                                break 'prefetch;
+                            }
+                            let resent = self.resend_stage1(
+                                &under,
+                                endpoint,
+                                prompt,
+                                note.as_deref(),
+                                staged.cut,
+                            );
+                            staged.sent.push(resent);
+                            continue;
+                        }
+                        crate::Decision::Fail(_) => break false,
                     }
-                },
+                }
+                match staged.sent.last() {
+                    Some(Ok(first)) => match read_first(&first.text()) {
+                        Ok(First::Allow) => break false,
+                        Ok(First::Check) => break true,
+                        Err(unread) => {
+                            if reasked {
+                                break false;
+                            }
+                            reasked = true;
+                            note = Some(format!(
+                                "Your reply could not be read: {unread}. Reply in the form the instructions give."
+                            ));
+                            let resent = self.resend_stage1(
+                                &under,
+                                endpoint,
+                                prompt,
+                                note.as_deref(),
+                                staged.cut,
+                            );
+                            staged.sent.push(resent);
+                        }
+                    },
+                    // A cancelled send, or a failure the policy kept, ends
+                    // the stage: write-back judges the failure, and a
+                    // cancel decides the call before it applies.
+                    _ => break false,
+                }
             };
             if !check {
                 continue;
             }
             // The first stage asked for more: pre-send the second stage,
-            // re-asking once when unreadable.
+            // retrying and re-asking at most once each as the first stage
+            // does.
             let item = under_item(
                 prepared,
                 &entry.call.name,
                 &self.workspace_label,
                 self.changes.added(),
             );
-            let reply = self.send_stage2(endpoint, prompt, &item, staged.cut, None);
-            let second = match reply {
-                reply @ Err(_) => StagedSecond {
-                    reply,
-                    resent: None,
-                },
-                Ok(first) => match read_second(&first.text()) {
-                    Ok(_) => StagedSecond {
-                        reply: Ok(first),
-                        resent: None,
-                    },
-                    Err(unread) => {
-                        let note = format!(
-                            "Your reply could not be read: {unread}. Reply in the form the instructions give."
-                        );
-                        let resent =
-                            self.send_stage2(endpoint, prompt, &item, staged.cut, Some(&note));
-                        StagedSecond {
-                            reply: Ok(first),
-                            resent: Some(resent),
-                        }
-                    }
-                },
+            let mut second = StagedSecond {
+                sent: vec![self.send_stage2(endpoint, prompt, &item, staged.cut, None)],
+                cancelled: false,
             };
+            let mut retried = false;
+            let mut reasked = false;
+            // The stage's current note, as the first stage's: a retry
+            // after the re-ask resends with the same note.
+            let mut note: Option<String> = None;
+            loop {
+                let failed = match second.sent.last() {
+                    Some(Err(contract::provider::CallError::Failed {
+                        failure,
+                        should_retry,
+                        ..
+                    })) => Some((failure.clone(), *should_retry)),
+                    _ => None,
+                };
+                if let Some((failure, should_retry)) = failed {
+                    match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                        crate::Decision::Retry(delay) => {
+                            retried = true;
+                            if self.turn_cancelled() {
+                                second.cancelled = true;
+                                break;
+                            }
+                            let clock = self.log.clock().clone();
+                            let now = clock.now();
+                            let until = now.checked_add(delay).unwrap_or(now);
+                            if self.wait_retry(until) {
+                                second.cancelled = true;
+                                break;
+                            }
+                            let resent = self.send_stage2(
+                                endpoint,
+                                prompt,
+                                &item,
+                                staged.cut,
+                                note.as_deref(),
+                            );
+                            second.sent.push(resent);
+                            continue;
+                        }
+                        crate::Decision::Fail(_) => break,
+                    }
+                }
+                match second.sent.last() {
+                    Some(Ok(first)) => match read_second(&first.text()) {
+                        Ok(_) => break,
+                        Err(unread) => {
+                            if reasked {
+                                break;
+                            }
+                            reasked = true;
+                            note = Some(format!(
+                                "Your reply could not be read: {unread}. Reply in the form the instructions give."
+                            ));
+                            let resent = self.send_stage2(
+                                endpoint,
+                                prompt,
+                                &item,
+                                staged.cut,
+                                note.as_deref(),
+                            );
+                            second.sent.push(resent);
+                        }
+                    },
+                    _ => break,
+                }
+            }
+            if second.cancelled {
+                staged.second = Some(second);
+                staged.cancelled = true;
+                break 'prefetch;
+            }
             staged.second = Some(second);
         }
         Ok(())
@@ -1146,12 +1261,33 @@ impl Loop {
         while index < pending.len() {
             // A cancel that landed while an earlier call applied ends this
             // call before it starts: no `tool_call_started`, completed
-            // `cancelled`. A decision line already buffered stays and
-            // flushes in order.
+            // `cancelled`. Its pre-sent sends went out before the cancel
+            // landed, so each writes its `usage_recorded` here, in send
+            // order (`docs/events.md`, "Usage and notices"): write-back
+            // owns every send's line, exactly once, however the call ends.
+            // A decision line already buffered stays and flushes in order.
             if self.turn_cancelled() {
                 let Some(entry) = pending.get_mut(index) else {
                     unreachable!("write-back visits each classified call once, in order");
                 };
+                if let Some(staged) = staged.get_mut(index).and_then(Option::take) {
+                    for send in &staged.sent {
+                        self.record_review_usage(
+                            send,
+                            endpoint,
+                            staged.reviewer_use.clone(),
+                            turn,
+                        )?;
+                    }
+                    if let Some(second) = staged.second.as_ref() {
+                        let reviewer = ReviewerUse::Stage2 {
+                            action_id: entry.id.clone(),
+                        };
+                        for send in &second.sent {
+                            self.record_review_usage(send, endpoint, reviewer.clone(), turn)?;
+                        }
+                    }
+                }
                 for line in entry.lines.drain(..) {
                     self.append(&Event::PermissionResolved(line), turn, Some(&entry.id))?;
                 }
@@ -1240,13 +1376,15 @@ impl Loop {
             PendingOutcome::Rejudged(key) => {
                 let cut = staged.as_ref().map(|staged| staged.cut);
                 if let Some(staged) = staged {
-                    // The stage-1 request already went out in phase B: its
+                    // The stage-1 requests went out in phase B: every send's
                     // usage still records at write-back, before the fresh
                     // path judges.
                     let reviewer = ReviewerUse::Stage1 {
                         action_id: entry.id.clone(),
                     };
-                    self.record_review_usage(&staged.reply, endpoint, reviewer, turn)?;
+                    for send in staged.sent {
+                        self.record_review_usage(&send, endpoint, reviewer.clone(), turn)?;
+                    }
                 }
                 let Some(prepared) = entry.prepared.take() else {
                     unreachable!("phase A prepares every call grant re-classification judges");

@@ -721,7 +721,10 @@ fn latest_stable_tag_reads_the_redirect_tag() {
         fakes::Response::status(404, "not found"),
     )
     .unwrap();
-    assert_eq!(super::latest_stable_tag(&server.url()).unwrap(), "v0.2.0");
+    assert_eq!(
+        super::latest_stable_tag(&server.url()).unwrap(),
+        Some("v0.2.0".into())
+    );
 }
 
 #[test]
@@ -760,6 +763,27 @@ fn an_observed_nightly_tag_writes_its_lists_line() {
     assert_eq!(line.status, Some(200), "{line:?}");
 }
 
+/// A stable redirect to `/releases` has no tag, rather than the word
+/// `releases` being treated as a version.
+#[test]
+fn latest_stable_tag_returns_none_for_releases_without_a_tag() {
+    let mut redirect = fakes::Response::status(302, "");
+    redirect
+        .headers
+        .push(("location".into(), "/releases".into()));
+    let server = fakes::ProviderServer::start_routed(
+        [
+            ("/releases/latest", redirect),
+            ("/releases", fakes::Response::status(200, "")),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let tag = latest_stable_tag_observed(&server.url(), &silent(&clock)).unwrap();
+    assert_eq!(tag, None);
+}
+
 /// An observed stable-tag lookup writes a line for both the redirect
 /// request and the final request.
 #[test]
@@ -779,7 +803,7 @@ fn an_observed_stable_tag_writes_its_probes_line() {
     let clock = fakes::clock::FakeClock::new();
     let (lines, observe) = observed(&clock);
     let tag = latest_stable_tag_observed(&server.url(), &observe).unwrap();
-    assert_eq!(tag, "v0.2.0");
+    assert_eq!(tag.as_deref(), Some("v0.2.0"));
     let lines = lines.recorded();
     // `docs/state.md`, "What each part holds": one line per actual release HTTP request, each redirect included.
     assert_eq!(lines.len(), 2, "one line per request: {lines:?}");
@@ -791,6 +815,25 @@ fn an_observed_stable_tag_writes_its_probes_line() {
     assert_eq!(lines[0].status, Some(302));
     assert_eq!(lines[1].path.as_deref(), Some("/releases/tag/v0.2.0"));
     assert_eq!(lines[1].status, Some(200));
+}
+
+#[test]
+fn latest_stable_tag_preserves_other_empty_redirect_targets() {
+    for target in ["/", "/releases/tag/"] {
+        let mut redirect = fakes::Response::status(302, "");
+        redirect.headers.push(("location".into(), target.into()));
+        let server = fakes::ProviderServer::start_routed(
+            [
+                ("/releases/latest", redirect),
+                (target, fakes::Response::status(200, "")),
+            ],
+            fakes::Response::status(404, "not found"),
+        )
+        .unwrap();
+        let clock = fakes::clock::FakeClock::new();
+        let tag = latest_stable_tag_observed(&server.url(), &silent(&clock)).unwrap();
+        assert_eq!(tag.as_deref(), Some(""), "redirect to {target}");
+    }
 }
 
 /// An observed stable tag whose probe fails with a status keeps the
