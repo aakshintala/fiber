@@ -267,6 +267,12 @@ fn new_loop_at<B: Backend + crate::screen::SyncEmit>(
     // opening the model picker.
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
@@ -1941,6 +1947,12 @@ fn a_clean_file_editor_return_without_a_line_rereads_the_config_view() {
     lp.var = Box::new(|name| (name == "EDITOR").then(|| ":".to_owned()));
     lp.app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -1988,6 +2000,12 @@ fn a_changed_file_return_while_offline_marks_the_diff_not_connected() {
     lp.var = Box::new(|name| (name == "EDITOR").then(|| ":".to_owned()));
     lp.app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -2047,6 +2065,12 @@ fn a_remote_changed_file_return_stores_the_copy_through_the_close_path() {
     lp.var = Box::new(|name| (name == "EDITOR").then(|| ":".to_owned()));
     lp.app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
         };

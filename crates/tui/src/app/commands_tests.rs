@@ -43,6 +43,12 @@ fn first_run_enter_login(model: Option<String>) {
     app.set_configure(seam.clone());
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -110,6 +116,12 @@ fn first_run_usable_credential_keeps_normal_enter_behavior() {
         let mut app = connected();
         app.set_home({
             let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
             test_value.location = crate::LaunchLocation::Local {
                 workspace: PathBuf::from("/w"),
                 project: "-w".to_owned(),
@@ -230,6 +242,12 @@ fn reload_rebuilds_renderer_and_installs_an_empty_replacement() {
     let loader = crate::ext::tests::TestLoad::new("replacement");
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.extensions = Some(loader.clone());
         test_value
     });
@@ -1283,6 +1301,12 @@ fn start_carries_no_content() {
     // opening the model picker.
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
@@ -2317,6 +2341,12 @@ fn credential_overlays_and_rebound_session_only_route_to_the_picker() {
     app.close_keymap();
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -2459,6 +2489,12 @@ fn unlinked() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),

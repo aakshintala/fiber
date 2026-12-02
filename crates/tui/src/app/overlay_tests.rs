@@ -48,6 +48,12 @@ fn home_at(open_at: crate::OpenAt) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -527,6 +533,12 @@ fn reload_during_fold_recounts_before_land_and_landed_cache_can_reload_again() {
     let loader = crate::ext::tests::TestLoad::new("RELOAD-IN-FOLD");
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.extensions = Some(loader.clone());
         test_value
     });
@@ -4998,6 +5010,12 @@ mod stacked {
         let mut app = App::new(std::path::PathBuf::from("/w"));
         app.set_home({
             let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
             test_value.location = crate::LaunchLocation::Local {
                 workspace: std::path::PathBuf::from("/w"),
                 project: "-w".to_owned(),

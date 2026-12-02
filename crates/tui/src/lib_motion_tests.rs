@@ -295,6 +295,12 @@ fn under_reduced_motion_a_working_line_arms_its_next_second() {
     // Home, a working feed row and a busy turn: the line draws.
     lp.app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -324,6 +330,12 @@ fn a_waiting_card_arms_for_ten_seconds_then_stops() {
     // rail draws at 200 columns.
     lp.app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),

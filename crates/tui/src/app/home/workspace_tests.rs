@@ -15,6 +15,12 @@ use std::path::PathBuf;
 fn launch() -> Launch {
     {
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -293,6 +299,12 @@ fn remote() -> App {
     let mut app = home_with(80, 24, launch());
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
         };
@@ -1440,6 +1452,12 @@ fn no_workspace_never_reads_the_working_directory() {
         let mut app = App::new(None);
         app.set_home({
             let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
             test_value.location = crate::LaunchLocation::Remote {
                 hub: "box".to_owned(),
             };

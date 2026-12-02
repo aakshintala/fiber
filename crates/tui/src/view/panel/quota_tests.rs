@@ -14,6 +14,12 @@ fn app(quota: Value, notice_at: f64) -> App {
     let mut app = App::new(std::path::PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.panel_cards = vec!["quota".to_owned()];
         test_value
     });

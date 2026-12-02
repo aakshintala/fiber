@@ -110,6 +110,11 @@ fn status_names_the_hub_and_the_version_from_the_launch() {
         let mut app = connected();
         app.set_home({
             let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
             test_value.location = location;
             test_value.version = "0.4.0".to_owned();
             test_value

@@ -24,6 +24,7 @@ const DELEGATE: &str = "s_dddddddddddddddd";
 fn panel_app(names: &[&str]) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
     launch.hover = false;
     launch.version = String::new();
     launch.model = None;
@@ -219,6 +220,7 @@ const CARDS: [&str; 5] = ["session", "changed_files", "delegates", "jobs", "quot
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
     launch.hover = false;
     launch.version = String::new();
     launch.model = None;

@@ -50,6 +50,9 @@ fn app_for(location: LaunchLocation, commit: Option<&str>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
         test_value.location = location;
         test_value.version = "0.0.0".to_owned();
         test_value.commit = commit.map(str::to_owned);
@@ -189,6 +192,11 @@ fn a_hub_of_the_launchs_own_version_pushes_nothing() {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.version = "9.9.9".to_owned();
         test_value
     });

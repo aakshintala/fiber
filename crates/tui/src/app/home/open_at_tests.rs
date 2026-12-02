@@ -21,6 +21,11 @@ fn id(session: &str) -> SessionId {
 fn home_at(open_at: OpenAt) -> App {
     home_with(80, 24, {
         let mut launch = crate::app::testkit::launch();
+        launch.hover = false;
+        launch.version = String::new();
+        launch.logo_glyph = String::new();
+        launch.rail_share = 0.0;
+        launch.panel_share = 0.0;
         launch.model = None;
         launch.open_at = open_at;
         launch

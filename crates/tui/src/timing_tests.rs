@@ -755,6 +755,10 @@ fn subscribing_lp(name: &str) -> (fakes::TempDir, super::Loop<TestBackend>, Stri
     lp.timing = crate::timing::Timing::new(debug_diag(home.path(), dyn_clock(&clock)));
     lp.app = crate::app::testkit::home_with(80, 24, {
         let mut launch = crate::app::testkit::launch();
+        launch.hover = false;
+        launch.version = String::new();
+        launch.rail_share = 0.0;
+        launch.panel_share = 0.0;
         launch.model = None;
         launch.logo_glyph = "\u{237b}".to_owned();
         launch.open_at =

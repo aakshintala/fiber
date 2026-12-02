@@ -15,6 +15,9 @@ use std::path::PathBuf;
 fn working_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
     launch.hover = false;
     launch.version = String::new();
     launch.model = None;

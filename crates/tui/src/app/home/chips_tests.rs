@@ -35,6 +35,12 @@ fn home_with(model: Option<&str>) -> App {
 
 fn home_git(git: bool, model: Option<&str>) -> App {
     let mut launch = testkit::launch();
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
     launch.location = crate::LaunchLocation::Local {
         workspace: PathBuf::from("/w"),
         project: "-w".to_owned(),

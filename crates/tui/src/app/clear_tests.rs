@@ -99,6 +99,9 @@ fn old_line(session: &str, kind: &str, payload: Value) -> Line {
 fn homed() -> App {
     let mut app = attached();
     let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
     launch.hover = false;
     launch.version = String::new();
     launch.model = None;
@@ -565,6 +568,9 @@ fn clear_waiting_for_start_answer_does_not_send_a_second_start() {
 fn clear_twice_before_any_prompt_keeps_the_start_credential() {
     let mut app = connected();
     let mut launch = crate::app::testkit::launch();
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
     launch.hover = false;
     launch.version = String::new();
     app.set_home(launch);

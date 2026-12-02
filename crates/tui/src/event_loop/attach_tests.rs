@@ -2864,6 +2864,12 @@ fn the_raise_is_written_after_the_frame_draws() {
     app.set_size(60, 12);
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -3170,6 +3176,12 @@ fn tail_open_prepared(
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -3530,6 +3542,12 @@ fn startup_loader_completes_before_the_first_draw_observes_its_result() {
     let observer = trace_tx.clone();
     let (done, finished) = mpsc::channel();
     let mut launch = crate::event_loop::tests::launch();
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    launch.logo_glyph = String::new();
+    launch.rail_share = 0.0;
+    launch.panel_share = 0.0;
     launch.extensions = Some(Arc::new(TracedLoad(trace_tx)));
     std::thread::spawn(move || {
         let result = crate::event_loop::run_with(
@@ -4739,6 +4757,12 @@ fn live_app() -> crate::app::App {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -5427,6 +5451,12 @@ fn a_short_child_waits_for_the_chain_root_to_fill_the_screen() {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -5664,6 +5694,12 @@ fn the_first_frame_draws_before_the_ancestor_count_and_the_raise() {
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -6511,6 +6547,12 @@ fn attach_spans_are_discarded_when_the_due_tail_has_no_stream() {
     app.set_size(60, 12);
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -6600,6 +6642,12 @@ fn attach_spans_are_emitted_at_a_reopened_install_draw() {
     app.set_size(60, 12);
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -6856,6 +6904,12 @@ mod attach_span_tests {
         let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
         app.set_home({
             let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
             test_value.location = crate::LaunchLocation::Local {
                 workspace: std::path::PathBuf::from("/w"),
                 project: "-w".to_owned(),
@@ -7382,6 +7436,12 @@ fn opened_exited(
     let mut app = crate::app::App::new(std::path::PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -7826,6 +7886,10 @@ fn late_resume_refusal_is_rendered_on_screen() {
     app.set_size(60, 24);
     app.set_home({
         let mut built = crate::app::testkit::launch();
+        built.version = String::new();
+        built.logo_glyph = String::new();
+        built.rail_share = 0.0;
+        built.panel_share = 0.0;
         built.hover = false;
         built.model = None;
         built.open_at = crate::OpenAt::Session(contract::SessionId(session.to_owned()), None);

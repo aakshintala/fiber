@@ -92,6 +92,12 @@ fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -156,6 +162,12 @@ fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
     let mut app = App::new_with_home(workspace.to_path_buf(), home);
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: workspace.to_path_buf(),
             project: "-settings-test".to_owned(),
@@ -363,6 +375,12 @@ fn remote_settings_context_with_attached_session_has_no_browser_roots() {
     let mut app = App::new_with_home(None::<PathBuf>, Some(PathBuf::from("/client-home")));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Remote {
             hub: "hub".to_owned(),
         };
@@ -471,6 +489,12 @@ fn an_explicitly_injected_fake_opens_settings() {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
@@ -1415,6 +1439,12 @@ fn no_workspace_remote_case(
             let mut app = App::new(None);
             app.set_home({
                 let mut test_value = crate::app::testkit::launch();
+                test_value.hover = false;
+                test_value.version = String::new();
+                test_value.model = None;
+                test_value.logo_glyph = String::new();
+                test_value.rail_share = 0.0;
+                test_value.panel_share = 0.0;
                 test_value.location = crate::LaunchLocation::Remote {
                     hub: "box".to_owned(),
                 };
@@ -3125,6 +3155,12 @@ fn home_with_model(seam: Arc<Fake>) -> App {
     let mut app = home(seam);
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
         test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
