@@ -32,7 +32,7 @@ use log::diag::Severity;
 use serde_json::Value;
 
 use crate::connection::{Hub, Refused};
-use crate::start::{self, Bind};
+use crate::start::{self, Bind, Cause};
 
 /// How long a session takes to shut down at most (`docs/invocation.md`,
 /// "Shutdown"): the hub waits this long for an exiting process to release
@@ -370,7 +370,7 @@ fn attempt(
         return Step::Done(Err(io_failed(
             hub,
             session,
-            "spawn",
+            Cause::Spawn,
             &format!("{} no longer exists", recorded.workspace.display()),
             None,
         )));
@@ -390,7 +390,7 @@ fn attempt(
             return Step::Done(Err(io_failed(
                 hub,
                 session,
-                "spawn",
+                Cause::Spawn,
                 &error.to_string(),
                 None,
             )));
@@ -399,7 +399,7 @@ fn attempt(
             return Step::Done(Err(io_failed(
                 hub,
                 session,
-                "spawn",
+                Cause::Spawn,
                 &format!("{error}."),
                 None,
             )));
@@ -443,21 +443,11 @@ fn attempt(
                                 message: failure.message,
                             }
                         }
-                        None => io_failed(hub, session, "exit", "it exited.", None),
+                        None => io_failed(hub, session, Cause::Ack, "it exited.", None),
                     }),
                 }
             }
-            Bind::TimedOut => {
-                started.kill();
-                Err(io_failed(
-                    hub,
-                    session,
-                    "timed_out",
-                    "it did not bind its socket.",
-                    None,
-                ))
-            }
-            Bind::TimedOutWithMetadata {
+            Bind::TimedOut {
                 child_alive,
                 elapsed_ms,
             } => {
@@ -465,14 +455,14 @@ fn attempt(
                 Err(io_failed(
                     hub,
                     session,
-                    "timed_out",
+                    Cause::TimedOut,
                     "it did not bind its socket.",
                     Some((child_alive, elapsed_ms)),
                 ))
             }
             Bind::Failed(detail) => {
                 started.kill();
-                Err(io_failed(hub, session, "bind_failed", &detail, None))
+                Err(io_failed(hub, session, Cause::BindFailed, &detail, None))
             }
             Bind::Stopping => {
                 started.kill();
@@ -550,22 +540,15 @@ pub(crate) fn recorded(dir: &Path) -> Option<Recorded> {
 fn io_failed(
     hub: &Hub,
     session: &SessionId,
-    cause: &str,
+    cause: Cause,
     detail: &str,
     timeout: Option<(bool, u128)>,
 ) -> Refused {
-    // The log keeps only the fixed cause and safe timeout measurements.
-    let timeout = timeout.map_or_else(String::new, |(child_alive, elapsed_ms)| {
-        format!(" child_alive={child_alive} elapsed_ms={elapsed_ms}")
-    });
     hub.diag.line(
         Severity::Warn,
         Some(session),
         "io_failed",
-        &format!(
-            "Session {} could not resume: cause={cause}{timeout}.",
-            session.0
-        ),
+        &start::failure_log_line("resume", session, cause, timeout),
     );
     Refused {
         code: ErrorCode::IoFailed,

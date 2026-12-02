@@ -1419,7 +1419,7 @@ fn on_start(
                 let failed = start::io_failed(
                     hub,
                     &session_id,
-                    "first_prompt_handoff",
+                    start::Cause::FirstPromptHandoff,
                     "its first prompt could not be sent.",
                     None,
                 );

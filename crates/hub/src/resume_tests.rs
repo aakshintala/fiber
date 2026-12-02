@@ -882,6 +882,20 @@ fn a_resumed_process_that_exits_after_another_bound_attaches() {
 }
 
 #[test]
+fn an_unexpected_resume_connect_error_logs_bind_failed_without_detail() {
+    let temp = Temp::new();
+    temp.recorded();
+    fs::write(temp.dir.join("run"), b"x").unwrap();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = temp.hub_log();
+    assert!(log.contains("cause=bind_failed."), "{log}");
+    let detail = refused.message.split_once(": ").unwrap().1;
+    assert!(!log.contains(detail), "no OS connect detail in the log");
+}
+
+#[test]
 fn a_resumed_process_that_never_binds_fails_at_the_start_deadline() {
     let temp = Temp::new();
     temp.recorded();

@@ -496,9 +496,10 @@ fn an_unexpected_connect_error_keeps_its_detail_out_of_the_log() {
     assert!(log.contains("\"code\":\"io_failed\""));
     assert!(log.contains("cause=bind_failed."));
     assert!(!log.contains(SECRET), "no path or model text in the log");
+    let detail = refused.message.split_once(": ").unwrap().1;
     assert!(
-        !log.contains(&refused.message),
-        "no connect detail in the log"
+        !log.contains(detail),
+        "no OS connect detail in the log: {detail}"
     );
 }
 

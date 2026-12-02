@@ -637,6 +637,7 @@ fn an_unreachable_run_directory_is_refused_io_failed() {
     let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
+    assert!(temp.hub_log().contains("cause=bind_failed."));
 }
 
 #[test]
