@@ -32,6 +32,10 @@ use fakes::clock::FakeClock;
 use log::Log;
 use serde_json::Value;
 
+pub(crate) fn started() -> Event {
+    Event::AssistantMessageStarted(Empty {})
+}
+
 /// Appends one durable step to the session's log.
 pub(crate) fn step(log: &Log) {
     log.append(&Event::StepStarted(Empty {}), None, None)

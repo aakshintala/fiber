@@ -26,7 +26,7 @@ use support::*;
 use contract::clock::{Clock, Wake};
 use contract::emit::Emit;
 use contract::events::{
-    CacheLifetime, CommandInfo, CommandResult, Empty, Event, InputItem, NamedBy, PreambleBuilt,
+    CacheLifetime, CommandInfo, CommandResult, Event, InputItem, NamedBy, PreambleBuilt,
     PreambleReason, QueuedMessage, SentTool, SessionNamed, SkillInfo, SkillSource, SteeringQueue,
     ToolInfo, ToolSource, ToolState, TurnStarted, UsageRecorded,
 };
@@ -934,10 +934,6 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         })
     }
 
-    fn socket_started() -> Event {
-        Event::AssistantMessageStarted(Empty {})
-    }
-
     fn tools_of(answer: &Value) -> &Vec<Value> {
         answer["payload"]["result"]["tools"].as_array().unwrap()
     }
@@ -964,10 +960,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
         assert!(tools_of(&t1)[0].get("tokens").is_none(), "{t1}");
 
         let a1 = Some(ActionId("a_1".into()));
-        opened
-            .log
-            .append(&socket_started(), None, a1.clone())
-            .unwrap();
+        opened.log.append(&started(), None, a1.clone()).unwrap();
         opened
             .log
             .append(
@@ -1081,7 +1074,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
 
         opened
             .log
-            .append(&socket_started(), None, Some(ActionId("a_2".into())))
+            .append(&started(), None, Some(ActionId("a_2".into())))
             .unwrap();
         opened
             .log

@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use contract::clock::Clock;
 use contract::events::{
-    CacheLifetime, Empty, Event, PreambleBuilt, PreambleReason, SentTool, ToolInfo, ToolSource,
-    ToolState, UsageRecorded,
+    CacheLifetime, Event, PreambleBuilt, PreambleReason, SentTool, ToolInfo, ToolSource, ToolState,
+    UsageRecorded,
 };
 use contract::shapes::Tokens;
 use contract::{ActionId, GenerationId, SessionId};
@@ -84,10 +84,6 @@ fn preamble(reason: PreambleReason) -> Event {
     })
 }
 
-fn assistant_started() -> Event {
-    Event::AssistantMessageStarted(Empty {})
-}
-
 /// The first tool of the `tools` answer to the command `id`.
 #[track_caller]
 fn first_tool(client: &Client, id: &str) -> Value {
@@ -110,9 +106,7 @@ fn tools_after_a_resume_use_the_replayed_rate_then_follow_new_events() {
     created
         .append(&preamble(PreambleReason::Start), None, None)
         .unwrap();
-    created
-        .append(&assistant_started(), None, a1.clone())
-        .unwrap();
+    created.append(&started(), None, a1.clone()).unwrap();
     created
         .append(&usage("g_1", 10, 90), None, a1.clone())
         .unwrap();
@@ -148,9 +142,7 @@ fn tools_after_a_resume_use_the_replayed_rate_then_follow_new_events() {
             assert!(reset.get("tokens").is_none(), "{reset}");
 
             let a2 = Some(ActionId("a_2".into()));
-            appended
-                .append(&assistant_started(), None, a2.clone())
-                .unwrap();
+            appended.append(&started(), None, a2.clone()).unwrap();
             appended
                 .append(&usage("g_2", 10, 240), None, a2.clone())
                 .unwrap();
