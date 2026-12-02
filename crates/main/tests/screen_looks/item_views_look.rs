@@ -537,6 +537,7 @@ fn the_delegate_view_matches_the_doc() {
     // header's own top row, so they anchor to it: the panel's session
     // list names the same harness and model on its own rows.
     let card = y_top + 2;
+    // settled: the grid came from the completed item-view screen wait.
     let card_row = &grid.rows[card as usize];
     assert!(
         card_row.contains("harness fiber"),
@@ -547,6 +548,7 @@ fn the_delegate_view_matches_the_doc() {
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .filter(|model| !model.is_empty())
+        // settled: the grid came from the completed item-view screen wait.
         .unwrap_or_else(|| panic!("the model in\n{}", grid.contents))
         .to_owned();
     let model_segment = format!(" · model {model}");
@@ -559,11 +561,14 @@ fn the_delegate_view_matches_the_doc() {
     let seg_end = seg_at + model_segment.chars().count() as u16;
     let (width, _) = grid.size();
     let mut x = seg_end;
+    // settled: the grid came from the completed item-view screen wait.
     while x < width && grid.cell(x, card).bg == SURFACE {
+        // settled: the grid came from the completed item-view screen wait.
         assert_eq!(grid.cell(x, card).symbol, " ", "blank past the model {x}");
         x += 1;
     }
     let calls = y_top + 3;
+    // settled: the grid came from the completed item-view screen wait.
     let calls_row = &grid.rows[calls as usize];
     assert!(
         calls_row.contains("calls · elapsed"),
@@ -574,6 +579,7 @@ fn the_delegate_view_matches_the_doc() {
         .nth(1)
         .and_then(|rest| rest.split(" · session ").next())
         .filter(|elapsed| elapsed.contains('s'))
+        // settled: the grid came from the completed item-view screen wait.
         .unwrap_or_else(|| panic!("the elapsed value in\n{}", grid.contents))
         .to_owned();
     assert!(
@@ -585,6 +591,7 @@ fn the_delegate_view_matches_the_doc() {
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .filter(|id| id.starts_with("s_"))
+        // settled: the grid came from the completed item-view screen wait.
         .unwrap_or_else(|| panic!("the session id in\n{}", grid.contents))
         .to_owned();
     assert_dim(&grid, calls, "calls · elapsed");
@@ -594,13 +601,16 @@ fn the_delegate_view_matches_the_doc() {
     let stop = format!("■ stop {session}");
     let y_stop = y_top + 4;
     assert!(
+        // settled: the grid came from the completed item-view screen wait.
         grid.rows[y_stop as usize].contains(&stop),
         "the stop row:\n{}",
+        // settled: the grid came from the completed item-view screen wait.
         grid.rows[y_stop as usize]
     );
     assert_span_tint(&grid, y_stop, &stop, SURFACE);
     let stop_at = col_at(&grid, y_stop, &stop);
     for (dx, ch) in stop.chars().enumerate() {
+        // settled: the grid came from the completed item-view screen wait.
         let cell = grid.cell(stop_at + dx as u16, y_stop);
         assert_eq!(cell.symbol, ch.to_string(), "cell {}", stop_at + dx as u16);
         assert_eq!(cell.fg, ERROR, "error stop {}", stop_at + dx as u16);

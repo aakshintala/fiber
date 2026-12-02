@@ -1478,6 +1478,43 @@ fn a_job_short_metadata_and_stop_fit_at_forty_columns() {
 }
 
 #[test]
+fn a_job_stop_target_tracks_the_cut_status_at_eighteen_columns() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = home(18, 5);
+    opened(&mut app);
+    app.set_now(clock.now(), wall_ms(&clock));
+    mark_tty(&mut app);
+    app.on_line(session_line(
+        "job_started",
+        wall_ms(&clock).saturating_sub(11_000),
+        json!({"job_id": "j_2", "description": "build the workspace",
+            "output_path": "/tmp/out"}),
+    ));
+    open_job(&mut app, "j_2");
+    let area = Rect::new(0, 0, 18, 5);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::draw_header(&app, area, &mut buf, &mut targets);
+    let status_row = crate::view::text(&buf)
+        .lines()
+        .nth(3)
+        .unwrap_or_default()
+        .to_owned();
+    assert!(status_row.contains("running"), "cut status: {status_row}");
+    let stop = targets
+        .iter()
+        .find(|target| target.id == TargetId::Item(Spot::Stop))
+        .unwrap_or_else(|| panic!("stop target"));
+    assert_eq!(stop.rect.x, 12);
+    assert_eq!(stop.rect.width, 6);
+    assert_eq!(
+        buf.cell((stop.rect.x, stop.rect.y))
+            .map(|cell| cell.symbol()),
+        Some("■")
+    );
+}
+
+#[test]
 fn a_job_stop_target_starts_on_the_drawn_stop_label() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home(80, 24);
