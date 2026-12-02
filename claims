@@ -691,3 +691,6 @@ crates/support/src/git_tests.rs	fiber-5361	grant	2026-12-02T21:48:18Z	Amoghs-Mac
 crates/worktree/src/create.rs	fiber-5361	grant	2026-12-02T21:48:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-shutdown-git-children	
 crates/main/tests/hub_daemon/shutdown.rs	fiber-5361	grant	2026-12-02T21:48:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-shutdown-git-children	
 docs/invocation.md	fiber-5361	grant	2026-12-02T21:48:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-shutdown-git-children	
+scripts/bug-red	fiber-5367	grant	2026-12-02T21:49:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
+scripts/test-bug-red	fiber-5367	grant	2026-12-02T21:49:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
+docs/workflow.md	fiber-5367	grant	2026-12-02T21:49:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
