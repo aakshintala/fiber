@@ -5737,6 +5737,22 @@ fn a_head_failure_with_a_missing_base_metric_shows_unavailable() {
 const PERFORMANCE_DOC: &str = include_str!("../../docs/performance.md");
 
 #[cfg(target_os = "linux")]
+/// Historical cached-listing equivalence record for PR #5237:
+/// using `git show d46714e:scripts/class-data` as the old script and
+/// `scripts/class-data` as the generalized script, each ran against the same
+/// cached listing of 1,549 eligible heads and `main`'s class table; `cmp` on
+/// each matching output returned identical bytes for fast `session_list`,
+/// fast listing, slow `session_list`, and slow listing. The original one-off
+/// shell invocation was not retained. The reproducible checked-in command is
+/// `scripts/test-class-data`, which passed and checks the offline fixture
+/// outputs against the recorded old expected outputs. See RULING-5127-2
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7297899244),
+/// RULING-5127-4
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7299699222),
+/// RULING-5127-6
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7305376955),
+/// and RULING-5127-7
+/// (https://github.com/aakshintala/fiber/issues/5127#issuecomment-7339506694).
 #[test]
 fn generalized_class_data_matches_old_output_for_offline_fixture() {
     use std::fs;
