@@ -909,11 +909,6 @@ docs/performance.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1
 docs/ci.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
 docs/architecture.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
 GLOSSARY.md	fiber-5139	grant	2026-12-02T03:35:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5139-debt-notes	
-crates/tui/src/app/chrome_tests.rs	fiber-5158	grant	2026-12-02T03:42:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/clear_tests.rs	fiber-5158	grant	2026-12-02T03:42:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/config_login_tests.rs	fiber-5158	grant	2026-12-02T03:42:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/config_logout_tests.rs	fiber-5158	grant	2026-12-02T03:42:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-crates/tui/src/app/config_mcp_tests.rs	fiber-5158	grant	2026-12-02T03:42:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/cli/src/import.rs:2-4	fiber-5116	plan	2026-12-02T03:37:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/cli/src/import.rs:14-16	fiber-5116	plan	2026-12-02T03:37:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/cli/src/import.rs:42-43	fiber-5116	plan	2026-12-02T03:37:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
