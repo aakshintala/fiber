@@ -1,0 +1,7 @@
+{
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "metrics": {
+    "session_list_ms": [4.23456, 4.2, 4.0, 0.0, 4.001],
+    "sessions_list_ms": [65.123456, 66.0, 64.0004, 65.4, 65.8]
+  }
+}

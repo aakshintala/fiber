@@ -1,0 +1,7 @@
+{
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "metrics": {
+    "session_list_ms": [1.23456, 1.2, 1.0, 0.0, 1.001],
+    "sessions_list_ms": [33.123456, 34.0, 32.0004, 33.4, 33.8]
+  }
+}
