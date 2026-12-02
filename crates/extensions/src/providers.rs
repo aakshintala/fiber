@@ -1214,8 +1214,37 @@ impl Providers {
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
         let admitted = self.admit_detailed(&name, extension, &mut models, catalog);
-        let notices = self.filter_recorded_detailed(&name, admitted);
-        let combined_notices = combine_model_invalid(&name, notices.clone());
+        let combined = combine_model_invalid(&name, admitted.clone());
+        let has_invalid = combined
+            .iter()
+            .any(|notice| notice.code == ErrorCode::ModelInvalid);
+        let combined_notices = self.filter_recorded(&name, combined);
+        let suppress_invalid = has_invalid
+            && !combined_notices
+                .iter()
+                .any(|notice| notice.code == ErrorCode::ModelInvalid);
+        let mut pending = combined_notices
+            .iter()
+            .filter(|notice| notice.code != ErrorCode::ModelInvalid)
+            .cloned()
+            .collect::<Vec<_>>();
+        let notices = admitted
+            .into_iter()
+            .filter(|discovery| {
+                if discovery.notice.code == ErrorCode::ModelInvalid {
+                    return !suppress_invalid;
+                }
+                if let Some(position) = pending
+                    .iter()
+                    .position(|notice| notice == &discovery.notice)
+                {
+                    pending.swap_remove(position);
+                    true
+                } else {
+                    false
+                }
+            })
+            .collect::<Vec<_>>();
         // The addenda resolve against the Lua extension's package
         // directory, replacing the data file's with the final models.
         let addenda = match read_addenda(provider.dir(), &models) {
