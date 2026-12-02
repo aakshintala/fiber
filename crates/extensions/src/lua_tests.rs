@@ -369,6 +369,34 @@ fn returned(next: (Next, Unsent)) -> Result<Value, Error> {
     }
 }
 
+fn abandoned_notices(shared: &Shared) -> Vec<&contract::events::Notice> {
+    shared
+        .router
+        .emitted_events()
+        .iter()
+        .filter_map(|event| match event {
+            contract::events::Event::Notice(notice)
+                if notice.code == contract::ErrorCode::ExtensionAbandoned =>
+            {
+                Some(notice)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_abandoned_notice(shared: &Shared, name: &str, callback: &str) {
+    let notices = abandoned_notices(shared);
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some(name));
+    assert_eq!(
+        notices[0].message,
+        format!(
+            "Extension `{name}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+        )
+    );
+}
+
 /// An instant `ms` before `now`, on one fake clock's origin.
 fn ago(now: Instant, ms: u64) -> Instant {
     now.checked_sub(Duration::from_millis(ms)).unwrap()
@@ -413,6 +441,55 @@ fn every_call_waiting_on_an_abandoned_registration_gets_abandoned() {
     }
     assert!(matches!(shared.phase, Phase::Stopped(_)));
     assert!(shared.queue.is_empty() && shared.calls.is_empty());
+}
+
+#[test]
+fn an_abandoned_entry_script_emits_one_notice() {
+    let at = now();
+    let mut shared = in_phase(Phase::Registering {
+        abandon_at: Some(ago(at, 1)),
+    });
+    let (gate, unsent) = shared.gate("ext", at);
+    assert!(matches!(
+        gate,
+        hub::Gate::Stopped(Error::Abandoned { callback, .. }) if callback == "init.lua"
+    ));
+    drop(unsent);
+    assert_abandoned_notice(&shared, "ext", "init.lua");
+}
+
+#[test]
+fn an_abandoned_entry_script_after_dispose_emits_no_notice() {
+    let at = now();
+    let mut shared = in_phase(Phase::Registering {
+        abandon_at: Some(ago(at, 1)),
+    });
+    shared.router.dispose();
+    let (_, unsent) = shared.gate("ext", at);
+    drop(unsent);
+    assert!(abandoned_notices(&shared).is_empty());
+}
+
+#[test]
+fn an_abandoned_provider_load_emits_one_notice() {
+    let at = now();
+    let mut shared = ready(&[]);
+    shared.loads.insert(
+        "p".to_owned(),
+        hub::ProviderLoad::Running {
+            abandon_at: Some(ago(at, 1)),
+        },
+    );
+    let error = returned(shared.judge_load("ext", "p", at, at)).unwrap_err();
+    assert!(
+        matches!(&error, Error::Abandoned { callback, .. } if callback == "providers/p.lua"),
+        "{error:?}"
+    );
+    assert!(matches!(
+        shared.phase,
+        Phase::Stopped(hub::StopReason::Abandoned { .. })
+    ));
+    assert_abandoned_notice(&shared, "ext", "providers/p.lua");
 }
 
 /// A queued call fails on its own timeout from when it was asked, leaves
@@ -538,6 +615,7 @@ fn a_running_call_past_its_grace_abandons_the_vm() {
         shared.abandon.as_ref().is_some_and(|watch| watch.id == id),
         "the Timeout arms the abandon watch"
     );
+    assert!(abandoned_notices(&shared).is_empty());
     shared.calls.insert(
         id,
         Progress::Started {
@@ -551,6 +629,13 @@ fn a_running_call_past_its_grace_abandons_the_vm() {
         shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { .. })
     ));
+    let notices = abandoned_notices(&shared);
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        "Extension `ext` was abandoned: `spin` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+    );
 }
 
 /// Every waiter on a stopped extension gets the error that stopped it, at
@@ -1008,11 +1093,9 @@ fn an_abandoned_vm_wakes_every_queued_and_parked_waiter() {
         let (what, result) = wait.recv(&rx).expect("waited for a waiter to return");
         seen.insert(what, result.unwrap_err());
     }
-    assert!(
-        matches!(seen["sign"], Error::Abandoned { .. }),
-        "{:?}",
-        seen["sign"]
-    );
+    let Error::Abandoned { callback, .. } = &seen["sign"] else {
+        panic!("sign did not abandon: {:?}", seen["sign"])
+    };
     for what in ["park", "models", "queued"] {
         assert!(
             matches!(seen[what], Error::Stopped { .. }),
@@ -1020,6 +1103,9 @@ fn an_abandoned_vm_wakes_every_queued_and_parked_waiter() {
             seen[what]
         );
     }
+    let shared = ext.hub.lock();
+    assert_abandoned_notice(&shared, "ext", callback);
+    drop(shared);
     assert!(!ext.is_running());
 }
 
@@ -1544,12 +1630,14 @@ fn a_running_hook_past_its_grace_abandons_the_vm() {
         shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { .. })
     ));
+    assert_abandoned_notice(&shared, "ext", "before_message");
     let next = shared.push(hook("before_message"), Value::Null, at);
     let err = returned(shared.judge("ext", next, &hook("before_message"), at, at)).unwrap_err();
     assert!(
         matches!(&err, Error::Abandoned { callback, .. } if callback == "before_message"),
         "{err:?}"
     );
+    assert_eq!(abandoned_notices(&shared).len(), 1);
 }
 
 /// A hook that outruns its caller's `Timeout` is abandoned by the next call
@@ -1586,6 +1674,7 @@ fn a_timed_out_hook_still_running_past_its_grace_abandons_on_the_next_call() {
         shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { .. })
     ));
+    assert_abandoned_notice(&shared, "ext", "before_message");
 }
 
 /// A parked hook at its deadline still waits out its grace: only a hook on

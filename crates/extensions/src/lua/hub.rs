@@ -767,6 +767,7 @@ impl Shared {
             Some(ProviderLoad::Queued { asked }) => asked.checked_add(LOAD_TIMEOUT),
             Some(ProviderLoad::Running { abandon_at }) => {
                 if expired(*abandon_at, now) {
+                    self.emit_abandoned_notice(name, &callback);
                     let reason = StopReason::Abandoned {
                         extension: name.to_owned(),
                         callback,
@@ -881,10 +882,12 @@ impl Shared {
             // process exits, and a credential lock its VM holds with it; Rust
             // cannot stop a thread. Cap abandoned VMs per session if leaked
             // threads or locks show (docs/performance.md).
+            let callback = ENTRY.to_owned();
+            self.emit_abandoned_notice(name, &callback);
             unsent = self
                 .stop(StopReason::Abandoned {
                     extension: name.to_owned(),
-                    callback: ENTRY.to_owned(),
+                    callback,
                 })
                 .into();
         }
@@ -935,9 +938,11 @@ impl Shared {
             .as_ref()
             .is_some_and(|watch| expired(watch.deadline.and_then(|at| at.checked_add(GRACE)), now));
         if watch_due && let Some(watch) = self.abandon.take() {
+            let callback = watch.target.to_string();
+            self.emit_abandoned_notice(name, &callback);
             let reason = StopReason::Abandoned {
                 extension: name.to_owned(),
-                callback: watch.target.to_string(),
+                callback,
             };
             let error = reason.error(name);
             let unsent = self.abandon(reason);
@@ -981,9 +986,11 @@ impl Shared {
                 // as for any running call past its grace below; later
                 // calls get the stored error from the stopped phase above.
                 self.forget(id);
+                let callback = target.to_string();
+                self.emit_abandoned_notice(name, &callback);
                 let reason = StopReason::Abandoned {
                     extension: name.to_owned(),
-                    callback: target.to_string(),
+                    callback,
                 };
                 let error = reason.error(name);
                 let unsent = self.abandon(reason);
@@ -1037,6 +1044,7 @@ impl Shared {
             );
         }
         // debt: as in `gate`, the abandoned thread leaks until the process exits.
+        self.emit_abandoned_notice(name, &target.to_string());
         unsent = self.abandon(StopReason::Stopped);
         (
             Next::Return(Err(Error::Abandoned {
@@ -1058,6 +1066,22 @@ impl Shared {
                 Progress::Done(result)
             };
         }
+    }
+
+    /// Emits the one notice for an abandon before the phase changes. The
+    /// emitter is the log, which takes only its own lock and never calls back
+    /// into the hub, so hub-then-log cannot reverse lock order.
+    fn emit_abandoned_notice(&mut self, name: &str, callback: &str) {
+        if matches!(self.phase, Phase::Stopped(_)) {
+            return;
+        }
+        self.router.emit_event(Event::Notice(Notice {
+            code: ErrorCode::ExtensionAbandoned,
+            message: format!(
+                "Extension `{name}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+            ),
+            extension: Some(name.to_owned()),
+        }));
     }
 
     /// Stops the extension with `reason`. The replies no thread will take are
