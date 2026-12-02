@@ -8,7 +8,6 @@ use contract::{HubEventKind, events::EventKind};
 
 use super::super::App;
 use crate::Attention;
-use crate::home::Launch;
 use crate::link::Line;
 
 /// An app with home state at 80x24, holding `attention`.

@@ -13,7 +13,6 @@ use contract::HubEventKind;
 use contract::SessionId;
 use contract::clock::Clock;
 use serde_json::{Value, json};
-use std::sync::Arc;
 
 const A: &str = "s_aaaaaaaaaaaaaaaa";
 const B: &str = "s_bbbbbbbbbbbbbbbb";

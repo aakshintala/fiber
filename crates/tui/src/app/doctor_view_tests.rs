@@ -15,7 +15,6 @@ use crate::Configure;
 use crate::app::testkit::{FailingHub, SESSION, now};
 use crate::configure::{Shown, WriteScope};
 use crate::configure_fake::{Fake, row};
-use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::mouse::TargetId;
 use crate::swapped::Spot;

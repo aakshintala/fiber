@@ -10,7 +10,6 @@ use ratatui::layout::Rect;
 use contract::clock::Clock;
 
 use crate::app::{App, Effect};
-use crate::home::Launch;
 use crate::keys::Key;
 use crate::mouse::TargetId;
 use crate::stroke::Stroke;

@@ -5,7 +5,6 @@ use super::super::{cursor, render, text};
 use crate::app::App;
 use crate::ext::tests::{SlotRenderer, SlotScript};
 use crate::ext::{RawRect, Renderer};
-use crate::home::Launch;
 use crate::link::Line;
 use contract::clock::Clock;
 use contract::events::EventKind;

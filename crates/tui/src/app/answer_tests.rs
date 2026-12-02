@@ -13,8 +13,8 @@ use crate::keys::Key;
 use crate::link::Line;
 use crate::model_picker::Choice;
 use crate::mouse::TargetId;
-use contract::{Envelope, HubLine, SessionId};
 use contract::{HubEventKind, events::EventKind};
+use contract::{HubLine, SessionId};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 

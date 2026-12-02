@@ -9,7 +9,6 @@ use ratatui::layout::Rect;
 use serde_json::json;
 
 use crate::app::App;
-use crate::home::Launch;
 use crate::link::Line;
 use crate::motion::SPINNER;
 use crate::view::{render, text};

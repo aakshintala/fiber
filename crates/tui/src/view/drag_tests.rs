@@ -9,7 +9,6 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::app::App;
-use crate::home::Launch;
 use crate::keys::{Button, Mouse, MouseKind};
 use crate::link::Line;
 use crate::theme::Role;

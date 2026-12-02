@@ -4,7 +4,6 @@
 
 use super::Input;
 use super::tests::{command, feed, hello, new_loop};
-use crate::home::Launch;
 use crate::link::Line;
 use contract::clock::Clock;
 use ratatui::backend::TestBackend;

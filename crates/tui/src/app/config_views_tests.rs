@@ -23,7 +23,6 @@ use crate::configure::{
 };
 use crate::configure_fake::{Fake, controlled, file, placed};
 use crate::editor::OpenFile;
-use crate::home::Launch;
 use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::TargetId;

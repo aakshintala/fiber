@@ -18,7 +18,7 @@ use crate::app::session_views::SessionView;
 use crate::app::{App, Effect, NoticeLine};
 use crate::configure::Configure;
 use crate::configure_fake::Fake;
-use crate::home::{Launch, Spot};
+use crate::home::Spot;
 use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::keyset::Context;
 use crate::link::Line;

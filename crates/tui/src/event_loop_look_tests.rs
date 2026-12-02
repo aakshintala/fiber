@@ -225,7 +225,6 @@ fn a_light_report_through_the_loop_repaints_light() {
 fn the_rail_and_panel_regions_paint_in_the_panel_tint() {
     // The rail's and the panel's regions paint in the `panel` tint
     // (`docs/tui.md`, "Themes").
-    use crate::home::Launch;
     let mut app = App::new(std::path::PathBuf::from("/w"));
     app.set_home({
         let mut __fiber_test_value = crate::app::testkit::launch();

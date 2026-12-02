@@ -8,7 +8,6 @@ use crate::keys::Key;
 use crate::link::Line;
 use contract::ErrorCode;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 /// A waiting `session_status` for `session`, held on `kind` with request
 /// `r_1`.

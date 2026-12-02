@@ -3,7 +3,7 @@
 
 use super::draw;
 use crate::app::{App, Effect};
-use crate::home::{Launch, QuitChoice, Spot};
+use crate::home::{QuitChoice, Spot};
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::TargetId;

@@ -7,7 +7,6 @@ use crate::app::panel::Spot;
 use crate::app::testkit::{self, SESSION, attached};
 use crate::ext::tests::{SlotRenderer, SlotScript};
 use crate::ext::{Decision, KeyOutcome, Renderer, SessionCtx};
-use crate::home::Launch;
 use crate::keys::{Button, Mouse, MouseKind};
 use crate::mouse::{Pointer, Target as Hit, TargetId};
 use contract::SessionId;

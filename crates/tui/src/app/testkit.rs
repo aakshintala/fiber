@@ -105,25 +105,6 @@ pub(crate) fn status(session: &str) -> Line {
     ))
 }
 
-/// An idle named `session_status` for `session`.
-pub(crate) fn named_status(session: &str, name: &str) -> Line {
-    let mut line = status(session);
-    if let Line::Session(envelope) = &mut line {
-        envelope.payload.insert("name".to_owned(), json!(name));
-        envelope.payload.insert("named".to_owned(), json!(true));
-    }
-    line
-}
-
-/// An idle `session_status` marked as closing.
-pub(crate) fn closing_status(session: &str) -> Line {
-    let mut line = status(session);
-    if let Line::Session(envelope) = &mut line {
-        envelope.payload.insert("closing".to_owned(), json!(true));
-    }
-    line
-}
-
 /// An app on home at `w` by `h`, launched with `launch`: home first, then
 /// the size, the order every home test already builds.
 pub(crate) fn home_with(w: u16, h: u16, launch: Launch) -> App {

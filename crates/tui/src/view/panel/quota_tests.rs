@@ -8,7 +8,6 @@ use super::{rows, segment_spans};
 use crate::app::App;
 use crate::app::items::testkit::{SESSION, commands, hello, session_line};
 use crate::app::panel::Spot;
-use crate::home::Launch;
 use crate::theme::{Role, style};
 
 fn app(quota: Value, notice_at: f64) -> App {

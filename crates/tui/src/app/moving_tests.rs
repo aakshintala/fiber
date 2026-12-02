@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect};
 use crate::app::testkit::{SESSION, hello, session_line};
-use crate::home::Launch;
 use crate::link::Line;
 use crate::mouse::TargetId;
 

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect, Link, Phase};
 use super::UNANSWERED;
-use crate::home::{Launch, Spot};
+use crate::home::Spot;
 use crate::keys::Key;
 use crate::link::Line;
 

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::super::notices::NoticeLine;
 use super::super::{App, Link};
 use super::{build_text, differs};
-use crate::home::{Launch, LaunchLocation};
+use crate::home::LaunchLocation;
 use crate::link::Line;
 use std::path::PathBuf;
 

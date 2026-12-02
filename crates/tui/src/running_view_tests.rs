@@ -10,7 +10,6 @@ use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::home::Launch;
 use crate::link::Line;
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";

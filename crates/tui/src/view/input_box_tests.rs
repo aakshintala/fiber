@@ -10,7 +10,6 @@ use ratatui::text::Line;
 use super::draw;
 use super::status_left;
 use crate::app::App;
-use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::stroke::{Code, Mods, Stroke};
 use crate::theme::Role;

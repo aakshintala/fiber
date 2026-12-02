@@ -2,7 +2,7 @@
 
 use super::super::{App, Effect};
 use super::Spot;
-use crate::home::{Launch, Spot as HomeSpot};
+use crate::home::Spot as HomeSpot;
 use crate::link::Line;
 use contract::{HubEventKind, clock::Clock, events::EventKind};
 use serde_json::{Value, json};

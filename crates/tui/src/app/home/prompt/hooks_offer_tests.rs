@@ -17,7 +17,6 @@ use crate::app::testkit::{hello, now};
 use crate::app::{App, Effect, Kind, NoticeLine, Phase, Surface, Waiting};
 use crate::configure::{Configure, ConfigureError};
 use crate::configure_fake::Fake;
-use crate::home::Launch;
 use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::{Pointer, TargetId};

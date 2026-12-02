@@ -10,7 +10,7 @@ use super::{Landed, Paste};
 use crate::app::testkit::{SESSION as S_A, hello, now, session_line};
 use crate::app::{App, Effect};
 use crate::editor::Target;
-use crate::home::{Launch, Spot};
+use crate::home::Spot;
 use crate::keys::{Edit, Key};
 use crate::link::Line;
 use crate::stroke::Stroke;

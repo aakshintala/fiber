@@ -7,7 +7,6 @@ use contract::{JobId, SessionId};
 use serde_json::{Value, json};
 
 use super::super::{App, Effect};
-use crate::home::Launch;
 use crate::link::Line;
 
 /// The attached session every fixture app opens.

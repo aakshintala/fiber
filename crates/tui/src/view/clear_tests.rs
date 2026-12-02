@@ -3,7 +3,6 @@
 
 use super::draw;
 use crate::app::{App, Effect};
-use crate::home::Launch;
 use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::{Pointer, TargetId};

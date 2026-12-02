@@ -4,7 +4,7 @@
 use super::{cannot_attach, draw, elapsed, groups, has_x, tone, word};
 use crate::app::App;
 use crate::app::rail::Spot;
-use crate::home::{Launch, Left, Row, State};
+use crate::home::{Left, Row, State};
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
 use crate::stroke::{Code, Mods, Stroke};

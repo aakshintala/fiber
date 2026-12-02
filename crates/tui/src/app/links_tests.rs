@@ -1105,7 +1105,6 @@ fn a_bare_url_in_a_prompt_bubble_is_on_its_drawn_cells() {
 
 #[test]
 fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
-    use crate::home::Launch;
     use crate::swapped::Spot;
     use crate::theme::hover_bg;
     use ratatui::style::Modifier;

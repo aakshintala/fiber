@@ -5,7 +5,6 @@
 
 use super::Input;
 use super::tests::{feed, hello, new_loop};
-use crate::home::Launch;
 use crate::link::Line;
 use contract::events::EventKind;
 use ratatui::backend::TestBackend;

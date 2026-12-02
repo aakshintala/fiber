@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect};
 use super::{RETRY, retry_due};
-use crate::home::Launch;
 use crate::link::Line;
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";

@@ -6,7 +6,6 @@ use super::Input;
 use super::tests::{DEADLINE, Pair, feed, new_loop, open};
 use crate::configure::{Configure, Layer};
 use crate::configure_fake::Fake;
-use crate::home::Launch;
 use crate::link::Line;
 use crate::osc;
 use crate::pty_watch::{watch, watched};

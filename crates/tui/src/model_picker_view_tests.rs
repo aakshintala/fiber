@@ -4,7 +4,6 @@
 
 use crate::app::{App, Effect};
 use crate::catalogue::{Catalogue, ModelEntry};
-use crate::home::Launch;
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};

@@ -142,15 +142,9 @@ fn remote_enter_needs_a_workspace_before_a_model_and_keeps_the_prompt() {
     for model in [None, Some("test/model".to_owned())] {
         let mut app = connected();
         type_text(&mut app, "keep this draft");
-        app.set_home({
-            let mut __fiber_test_value = crate::app::testkit::launch();
-            __fiber_test_value = Default::default();
-            __fiber_test_value.location = crate::LaunchLocation::Remote {
-                hub: "box".to_owned(),
-            };
-            __fiber_test_value.model = model;
-            __fiber_test_value
-        });
+        let mut launch = crate::app::testkit::launch_remote("box");
+        launch.model = model;
+        app.set_home(launch);
         // Enter sends only the open picker's home listing, never a start.
         let asks = sent(app.on_enter());
         assert_eq!(asks.len(), 1);

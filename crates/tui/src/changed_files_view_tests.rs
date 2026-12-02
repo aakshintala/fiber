@@ -11,7 +11,7 @@ use std::time::Duration;
 use contract::clock::Clock;
 use contract::events::CommandResult;
 use contract::shapes::Process;
-use contract::{ActionId, Envelope, SCHEMA_VERSION, SessionId};
+use contract::{ActionId, SCHEMA_VERSION, SessionId};
 use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

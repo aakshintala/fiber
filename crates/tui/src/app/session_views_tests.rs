@@ -11,7 +11,6 @@ use crate::app::testkit::{
 use crate::app::{App, Effect, SessionView};
 use crate::changed_files_view::{diff_command, numstat_command, ranked};
 use crate::editor::OpenFile;
-use crate::home::Launch;
 use crate::keys::{Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};

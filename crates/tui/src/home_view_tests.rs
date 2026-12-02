@@ -5,7 +5,7 @@ use super::picker::{TypedRow, typed_body};
 use crate::app::{App, Effect, QUIT_HINT};
 use crate::ext::tests::{SlotRenderer, SlotScript, raw};
 use crate::ext::{FailureKind, Renderer};
-use crate::home::{Launch, ListLine, Spot};
+use crate::home::{ListLine, Spot};
 use crate::keys::{Edit, Key};
 use crate::link::Line;
 use crate::look::Depth;

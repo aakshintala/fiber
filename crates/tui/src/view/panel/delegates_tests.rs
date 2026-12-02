@@ -1,7 +1,6 @@
 //! Tests for the Delegates card: which delegates it lists and their rows.
 
 use crate::app::App;
-use crate::home::Launch;
 use crate::link::Line;
 use crate::view::panel::{Card, cards, rows};
 use contract::events::EventKind;

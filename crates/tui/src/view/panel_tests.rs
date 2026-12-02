@@ -2,7 +2,6 @@
 
 use super::{cards, hide_entry, hide_target, hides_pair, is_hide_entry, rows};
 use crate::app::App;
-use crate::home::Launch;
 use crate::link::Line;
 use contract::events::EventKind;
 use ratatui::buffer::Buffer;
