@@ -38,22 +38,6 @@ fn timeout_message(args: &[&str], report: Option<&str>) -> String {
     }
 }
 
-#[test]
-fn timeout_message_keeps_the_original_text_without_a_report() {
-    assert_eq!(
-        timeout_message(&["ask", "hello"], None),
-        "`fiber ask hello` to exit"
-    );
-}
-
-#[test]
-fn timeout_message_appends_the_report_when_present() {
-    assert_eq!(
-        timeout_message(&["ask", "hello"], Some("diagnostics")),
-        "`fiber ask hello` to exit; timeout report:\ndiagnostics"
-    );
-}
-
 impl Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {

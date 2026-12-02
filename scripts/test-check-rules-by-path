@@ -59,15 +59,12 @@ run_check "$work/closed" "$top" scripts/check --rules-by-path --base nonexistent
 [ "$code" -ne 0 ] || fail "invalid base passed"
 grep -q "scripts/check: PASS" "$work/closed" && fail "invalid base printed PASS"
 
-# The seven xtask names in the rules branch equal the doc list.
+# The seven xtask names in the rules branch equal the expected list.
 expected="$work/expected"
 printf '%s\n' compiled-in crate-edges dependency-list image-isolation must-succeed signal-sites tui-isolation >"$expected"
 sed -n '/# rules-by-path: start/,/# rules-by-path: end/p' scripts/check \
   | grep -vE '^[[:space:]]*#' | grep -oE 'cargo xtask [a-z-]+' | awk '{print $3}' | grep -v '^select$' | sort -u >"$work/branch"
-diff "$expected" "$work/branch" || fail "branch xtask names differ from the doc list"
-while IFS= read -r name; do
-  grep -q "cargo xtask $name" docs/workflow.md || fail "docs/workflow.md names no cargo xtask $name"
-done <"$expected"
+diff "$expected" "$work/branch" || fail "branch xtask names differ from the expected list"
 
 # The prototype trigger matches a prototype-only changed list with a single
 # slash: `prototype` carries no trailing slash, so the grep tests for

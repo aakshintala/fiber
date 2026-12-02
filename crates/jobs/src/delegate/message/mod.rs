@@ -599,6 +599,7 @@ impl DelegateMessage {
             | ErrorCode::Refused
             | ErrorCode::RepositoryCodeSkipped
             | ErrorCode::ReviewerSelectionFailed
+            | ErrorCode::ReviewerPromptDropped
             | ErrorCode::ReviewerSetup
             | ErrorCode::Sandbox
             | ErrorCode::SessionHasDependents

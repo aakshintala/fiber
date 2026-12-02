@@ -111,11 +111,12 @@ fn an_extensions_loaded_entry_omits_replaces_when_empty() {
 
 /// Each kind under `docs/events.md`, "Kinds", with the class its text gives
 /// and the keys its payload table lists.
-fn doc_kinds() -> BTreeMap<&'static str, (Class, BTreeSet<&'static str>)> {
+fn doc_kinds() -> BTreeMap<&'static str, (&'static str, Class, BTreeSet<&'static str>)> {
     let kinds = DOC.split("\n## Kinds\n").nth(1).unwrap();
     let kinds = kinds.split("\n## ").next().unwrap();
     let mut found = BTreeMap::new();
     for section in kinds.split("\n### ").skip(1) {
+        let heading = section.lines().next().unwrap();
         let mut blocks = section.split("\n#### ");
         let intro = blocks.next().unwrap();
         for block in blocks {
@@ -137,7 +138,11 @@ fn doc_kinds() -> BTreeMap<&'static str, (Class, BTreeSet<&'static str>)> {
                         .then_some(Class::Ephemeral)
                 })
                 .unwrap_or_else(|| panic!("{name} has no class"));
-            found.insert(name, (class, table_keys(block)));
+            assert!(
+                found
+                    .insert(name, (heading, class, table_keys(block)))
+                    .is_none()
+            );
         }
     }
     found
@@ -235,16 +240,86 @@ fn the_same_folder_rejection_reads_as_invalid_arguments() {
 
 #[test]
 fn every_kind_in_the_doc_is_known_with_its_class() {
-    let doc: BTreeMap<_, _> = doc_kinds().into_iter().collect();
-    let code: BTreeMap<_, _> = KINDS.iter().copied().collect();
+    let doc = doc_kinds();
+    let code: BTreeMap<_, _> = KINDS
+        .iter()
+        .copied()
+        .map(|(name, class, section)| (name, (class, section)))
+        .collect();
     assert_eq!(code.len(), KINDS.len(), "a kind is declared twice");
-    let doc_classes: BTreeMap<_, _> = doc.iter().map(|(k, (c, _))| (*k, *c)).collect();
-    assert_eq!(code, doc_classes);
+    // `docs/events.md`, “Kinds”, defines the documented set of event kinds.
+    assert_eq!(
+        code.len(),
+        doc.len(),
+        "the documented and declared kind sets differ"
+    );
+
+    let mut headings = BTreeSet::new();
+    let mut represented_headings = BTreeSet::new();
+    let mut mapped = BTreeSet::new();
+    for (name, (heading, class, _)) in &doc {
+        headings.insert(*heading);
+        let (declared_class, declared_section) = code
+            .get(name)
+            .unwrap_or_else(|| panic!("documented kind {name} is missing from KINDS"));
+        assert_eq!(declared_class, class, "{name} class");
+        let kind = EventKind::from_name(name);
+        let actual_section = kind.section();
+        assert_eq!(actual_section, *declared_section, "{name} section mapping");
+        assert!(
+            format!("{actual_section:?}").ends_with(&format!("({kind:?})")),
+            "{name} local variant mapping"
+        );
+        assert_eq!(section_heading(actual_section), *heading, "{name} heading");
+        represented_headings.insert(section_heading(actual_section));
+        assert!(
+            mapped.insert((*heading, *name)),
+            "duplicate documented mapping for {name}"
+        );
+    }
+    assert_eq!(
+        mapped.len(),
+        KINDS.len(),
+        "section mapping is not bijective"
+    );
+    let local_variants: BTreeSet<_> = KINDS
+        .iter()
+        .map(|(_, _, section)| format!("{section:?}"))
+        .collect();
+    assert_eq!(
+        local_variants.len(),
+        KINDS.len(),
+        "a section-local variant is mapped more than once"
+    );
+    assert_eq!(
+        represented_headings, headings,
+        "document headings and represented sections differ"
+    );
+}
+
+fn section_heading(section: Section) -> &'static str {
+    match section {
+        Section::ProcessBoundary(_) => "Process boundary",
+        Section::SessionAndTurn(_) => "Session and turn",
+        Section::Actions(_) => "Actions",
+        Section::Approval(_) => "Approval",
+        Section::Interactions(_) => "Interactions",
+        Section::RepositoryCode(_) => "Repository code",
+        Section::UsageAndNotices(_) => "Usage and notices",
+        Section::Preamble(_) => "Preamble",
+        Section::OpeningMessage(_) => "Opening message",
+        Section::Compaction(_) => "Compaction",
+        Section::McpServers(_) => "MCP servers",
+        Section::Extensions(_) => "Extensions",
+        Section::Jobs(_) => "Jobs",
+        Section::CommandAcknowledgements(_) => "Command acknowledgements",
+        Section::Unknown => panic!("unknown kinds have no documented section"),
+    }
 }
 
 #[test]
 fn every_declared_name_maps_to_a_known_event_kind() {
-    for (name, _) in KINDS.iter().copied() {
+    for (name, _, _) in KINDS.iter().copied() {
         let kind = EventKind::from_name(name);
         assert_eq!(kind.name(), name, "{name}");
         assert!(
@@ -259,6 +334,7 @@ fn an_unknown_event_kind_keeps_its_exact_name() {
     let name = "future_kind_é";
     let kind = EventKind::from_name(name);
     assert_eq!(kind, EventKind::Unknown(name.to_owned()));
+    assert_eq!(kind.section(), Section::Unknown);
     assert_eq!(kind.name(), name);
 }
 
@@ -1412,7 +1488,7 @@ fn the_samples_cover_every_key_each_kind_lists() {
         let keys = covered.entry(kind).or_default();
         keys.extend(payload.as_object().unwrap().keys().cloned());
     }
-    for (kind, (_, keys)) in doc_kinds() {
+    for (kind, (_, _, keys)) in doc_kinds() {
         let listed: BTreeSet<String> = keys.iter().map(|k| (*k).to_owned()).collect();
         assert_eq!(covered.get(kind), Some(&listed), "{kind}");
     }
