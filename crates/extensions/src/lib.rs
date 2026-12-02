@@ -303,6 +303,9 @@ pub enum Error {
         /// The tag looked for.
         tag: String,
     },
+    /// The stable channel has no release yet.
+    #[error("The stable channel has no release yet. Run `fiber update --channel nightly`.")]
+    StableNoRelease,
     /// The nightly channel holds no matching release.
     #[error("No `nightly` release at {url}: {why}.")]
     NoNightly {
@@ -642,7 +645,9 @@ impl Error {
             Self::NoRepository { .. } | Self::NoTag { .. } | Self::WrongName { .. } => {
                 ErrorCode::ExtensionNotFound
             }
-            Self::MissingTag { .. } | Self::NoNightly { .. } => ErrorCode::ExtensionNotFound,
+            Self::MissingTag { .. } | Self::NoNightly { .. } | Self::StableNoRelease => {
+                ErrorCode::ExtensionNotFound
+            }
             Self::NotInstalled { .. } => ErrorCode::ExtensionMissing,
             Self::NothingToRemove { .. } => ErrorCode::ExtensionNotInstalled,
             Self::NeedsNewerFiber { .. } | Self::ApiVersion { .. } => {
