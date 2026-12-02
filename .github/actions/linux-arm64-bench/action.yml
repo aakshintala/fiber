@@ -1,6 +1,9 @@
 name: Linux arm64 benchmark
 
-description: Run the Linux arm64 benchmark harness and upload its report.
+description: >-
+  Run the Linux arm64 benchmark harness and upload its report. The caller
+  installs the musl target, musl-tools, time and strace first, in a step with
+  its own timeout-minutes, which a composite step can't set.
 
 inputs:
   fiber-path:
@@ -13,16 +16,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install the musl target, GNU time and strace
-      shell: bash
-      # A mirror that stops answering must fail the step, not hold the job to its bound.
-      timeout-minutes: 5
-      run: |
-        rustup target add aarch64-unknown-linux-musl
-        # shellcheck disable=SC2086 # APT_OPTS is a list of options
-        sudo apt-get $APT_OPTS update
-        # shellcheck disable=SC2086 # APT_OPTS is a list of options
-        sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools time strace
     - name: Build the harness and paging jig, then run benchmarks
       id: bench
       shell: bash

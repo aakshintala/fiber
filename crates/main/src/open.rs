@@ -260,6 +260,15 @@ pub(crate) fn notice_lines(notices: &[contract::events::Notice]) -> Vec<String> 
         .collect()
 }
 
+/// The timestamp one session sorts by: its last line's timestamp, else its
+/// opening timestamp, paired with the id.
+fn session_ts(sessions: &Path, id: SessionId) -> Option<(u64, SessionId)> {
+    let dir = log::SessionDir::new(sessions, &id);
+    log::last_ts(dir.path())
+        .or_else(|| log::opening_ts(dir.path()))
+        .map(|ts| (ts, id))
+}
+
 /// The session `continue` opens in `sessions`: the most recent one, or a
 /// usage error naming `fiber` when there is none.
 fn select_latest_project(
@@ -268,18 +277,8 @@ fn select_latest_project(
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Failure> {
     let [legacy, keyed] = log::candidate_sessions_dirs(home, project);
-    let latest = log::most_recent(&legacy, in_project).and_then(|id| {
-        let dir = log::SessionDir::new(&legacy, &id);
-        log::last_ts(dir.path())
-            .or_else(|| log::opening_ts(dir.path()))
-            .map(|ts| (ts, id))
-    });
-    let keyed_latest = log::most_recent(&keyed, &|_| true).and_then(|id| {
-        let dir = log::SessionDir::new(&keyed, &id);
-        log::last_ts(dir.path())
-            .or_else(|| log::opening_ts(dir.path()))
-            .map(|ts| (ts, id))
-    });
+    let latest = log::most_recent(&legacy, in_project).and_then(|id| session_ts(&legacy, id));
+    let keyed_latest = log::most_recent(&keyed, &|_| true).and_then(|id| session_ts(&keyed, id));
     let latest = latest.into_iter().chain(keyed_latest).max();
     match latest {
         Some((_, id)) => Ok(id),
