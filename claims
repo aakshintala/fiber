@@ -58,9 +58,6 @@ docs/testing/running.md:54-55	fiber-4481	plan	2026-12-02T12:57:47Z	roundhouse-70
 crates/jobs/src/timing_tests.rs	fiber-5281	grant	2026-12-02T13:12:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 crates/jobs/src/delegate.rs	fiber-5281	plan	2026-12-02T13:23:34Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 research/process-tree-5129.md	fiber-5129	grant	2026-12-02T13:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5129-remeasure-musl	
-crates/log/src/resolve.rs	fiber-5334	plan	2026-12-02T13:31:15Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/main/src/open.rs	fiber-5334	plan	2026-12-02T13:31:15Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
-crates/hub/src/sessions.rs	fiber-5334	plan	2026-12-02T13:31:15Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/contract/src/keeper.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 crates/main/src/keeper_child.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
 crates/main/src/keeper.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
@@ -625,3 +622,8 @@ xtask/tests/cli.rs:550-550	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-P
 xtask/tests/cli.rs:570-570	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 xtask/tests/cli.rs:580-580	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
 xtask/tests/cli.rs:603-603	fiber-5343	plan	2026-12-02T21:02:09Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fiber-5343-arm64-static-pie	
+crates/hub/src/sessions.rs:173-173	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
+crates/log/src/lib.rs:64-65	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
+crates/log/src/resolve.rs:59-62	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
+crates/log/src/resolve.rs:119-120	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
+crates/main/src/open.rs:267-269	fiber-5334	plan	2026-12-02T21:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5334-log-activity-ts	
