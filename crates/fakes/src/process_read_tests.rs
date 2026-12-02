@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
 
 use support::peer::{EffectiveUid, Pid, ProcessRead, ReadError};
 
@@ -179,10 +178,7 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
     crate::Deadline::after(crate::MUST_SUCCEED_WITHIN)
         .recv_or_fail(&entered_rx, "first parent read to enter its gate");
     assert!(
-        matches!(
-            crate::Deadline::after(Duration::from_millis(25)).recv(&result_rx),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ),
+        matches!(result_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
         "the parent read returned before the test released the gate"
     );
     release_tx

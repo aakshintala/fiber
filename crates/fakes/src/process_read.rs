@@ -60,6 +60,13 @@ impl Default for ScriptedReads {
     }
 }
 
+impl ProcessReadScript {
+    /// Builds a scripted reader from its process table.
+    pub fn scripted(reads: ScriptedReads) -> Self {
+        Self::Scripted(Box::new(reads))
+    }
+}
+
 impl ProcessRead for ProcessReadScript {
     fn current_euid(&self) -> Result<EffectiveUid, ReadError> {
         match self {
