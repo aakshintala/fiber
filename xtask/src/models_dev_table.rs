@@ -414,6 +414,9 @@ const OPENCODE_GO: Package = Package {
     ],
     by_model: &[],
     thinking: &[
+        // https://models.dev/api.json (fetched 2026-12-02): reasoning
+        // options for this unprobed id are low through max.
+        ("beam-contributor", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-beam-free.json (low through
         // max 200; off and minimal are rejected as unsupported) and
         // models.dev's effort values for this id.
@@ -452,6 +455,9 @@ const OPENCODE_GO: Package = Package {
         ("hy3", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // models.dev names effort values none and high for this id.
         ("hy4", OFF_HIGH, None),
+        // https://models.dev/api.json (fetched 2026-12-02): reasoning
+        // options for this unprobed id are none and high.
+        ("hy4-flash", OFF_HIGH, None),
         // research/opencode-thinking/raw/go-hy4-preview.json
         ("hy4-preview", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-iceman-contributor-free.json:
@@ -512,6 +518,9 @@ const OPENCODE_GO: Package = Package {
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-02): this OpenCode
+        // Go entry has no reasoning options, so Fiber sends no level.
+        ("step-5", NO_LEVELS, None),
         // https://platform.stepfun.ai/docs/en/guides/models/step-5-preview:
         // reasoning effort supports low, medium and high; models.dev names
         // the same three for this id.

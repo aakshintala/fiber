@@ -6,32 +6,18 @@ use crate::app::testkit::{hello, home_with};
 use crate::home::Launch;
 use crate::keys::Key;
 use crate::link::Line;
+use contract::HubEventKind;
 use contract::SessionId;
 use contract::clock::Clock;
 use contract::events::ImportedNames;
-use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 /// The launch home opens: local /w with no model chip.
 pub(super) fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
-    }
+    let mut launch = crate::app::testkit::launch();
+    launch.model = None;
+    launch
 }
 
 /// Links the app: the feed and recent ids, both waiting for their
@@ -74,16 +60,11 @@ fn live(session: &str, state: Value, clients: u32, jobs: u32, delegates: u32) ->
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "session_status",
+        payload,
+    ))
 }
 
 /// A hub `session_left` for `session`, ending `how`.
@@ -1466,18 +1447,11 @@ fn quit_close_session_answer_settles_its_tag() {
         .as_str()
         .unwrap_or_else(|| panic!("close session"));
     assert_eq!(app.outbox.waiting(id), Some(Waiting::Close));
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [("command_id".to_owned(), Value::String(id.to_owned()))]
-            .into_iter()
-            .collect(),
-    });
+    let answer = Line::Session(crate::app::testkit::envelope(
+        session,
+        "command_accepted",
+        json!({"command_id": id}),
+    ));
     assert!(app.on_line(answer).is_empty());
     assert_eq!(app.outbox.waiting(id), None);
 }

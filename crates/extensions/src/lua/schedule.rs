@@ -55,7 +55,7 @@ enum Work {
     Start(Job, Duration, Option<Instant>),
     Resume(Parked, Reply),
     /// A parked callback was dropped: free what it left in the VM.
-    Collect,
+    Collect(Target),
 }
 
 /// Everything the extension's thread starts from: where it runs, its
@@ -201,8 +201,8 @@ pub(super) fn serve(hub: Arc<Hub>, start: Start) {
                 vm.state.leave();
                 (p.id, p.target.clone(), step)
             }
-            Work::Collect => {
-                vm.collect();
+            Work::Collect(target) => {
+                collect(&hub, &vm, &target);
                 continue;
             }
         };
@@ -228,12 +228,23 @@ pub(super) fn serve(hub: Arc<Hub>, start: Start) {
             vm.clear_delegate_handle(handle);
         }
         if failed {
-            vm.collect();
+            collect(&hub, &vm, &target);
         }
     }
     // Stopped: no callback waits on a queued reply any more, and dropping it
     // releases a credential lock in it.
     hub.lock().replies.clear();
+}
+
+/// Runs a collection while the hub records the callback that caused it.
+/// Waiters use that record to abandon a VM stuck in a finalizer.
+fn collect(hub: &Hub, vm: &Vm, target: &Target) {
+    {
+        let mut shared = hub.lock();
+        shared.collecting = Some((hub.clock().now(), target.to_string()));
+    }
+    vm.collect();
+    hub.lock().collecting = None;
 }
 
 /// Waits for the next thing to do: a parked callback past its deadline is
@@ -276,10 +287,11 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
                 shared.end_cancelled(p.id);
             }
             hub.notify();
+            let target = p.target.clone();
             drop(p);
             drop(shared);
             drop(unsent);
-            return Some(Work::Collect);
+            return Some(Work::Collect(target));
         }
         if let Some(pos) = parked.iter().position(|p| expired(p.deadline, now)) {
             let p = parked.swap_remove(pos);
@@ -317,10 +329,11 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
             }
             hub.notify();
             // The coroutine goes with `p`; the VM frees what it held.
+            let target = p.target.clone();
             drop(p);
             drop(shared);
             drop(unsent);
-            return Some(Work::Collect);
+            return Some(Work::Collect(target));
         }
         let due = shared.replies.pop().map(|(id, reply)| (id, Some(reply)));
         let due = due.or_else(|| {

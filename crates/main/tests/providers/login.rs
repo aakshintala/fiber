@@ -1497,7 +1497,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
         "{:?}",
         go.screen.seen
     );
-    go.screen.type_text("1\n");
+    go.screen.type_text("beam-free\n");
     go.screen.wait_for("fiber: reviewer opencode-go");
     assert_eq!(go.finish().code(), Some(0));
     // The shared directory's `default` label is taken: the second login

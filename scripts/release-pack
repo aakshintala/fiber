@@ -13,7 +13,7 @@
 # and the run fails when the packed set is empty or two top-level names
 # collide. The docs archive holds the contents of `docs/` at its top level,
 # without `docs/agents/` and `docs/workflow.md`. A target archive holds the
-# `fiber` binary and `THIRD-PARTY-NOTICES`.
+# `fiber` and `fiber-keeper` binaries and `THIRD-PARTY-NOTICES`.
 #
 # Publishing never creates a tag step of its own: the draft is created
 # targeting the release commit, every asset is uploaded to it, and the
@@ -161,10 +161,11 @@ write_archive() {
   fi)
 }
 
-# Packs $1/fiber and $1/THIRD-PARTY-NOTICES into
+# Packs $1/fiber, $1/fiber-keeper and $1/THIRD-PARTY-NOTICES into
 # $3/fiber-$2.tar.gz with its `.sha256`.
 pack_target() {
   [ -f "$1/fiber" ] || fail "$1 holds no fiber binary."
+  [ -f "$1/fiber-keeper" ] || fail "$1 holds no fiber-keeper binary."
   [ -f "$1/THIRD-PARTY-NOTICES" ] || fail "$1 holds no THIRD-PARTY-NOTICES."
   [ -n "$2" ] || fail "pack-target needs a target triple."
   outdir=$(absolute "$3")
@@ -172,9 +173,9 @@ pack_target() {
   stage=$(mktemp -d)
   # shellcheck disable=SC2064 # the stage is fixed when the trap is set
   trap "rm -rf '$stage'" EXIT
-  cp -p "$1/fiber" "$1/THIRD-PARTY-NOTICES" "$stage/"
+  cp -p "$1/fiber" "$1/fiber-keeper" "$1/THIRD-PARTY-NOTICES" "$stage/"
   check_tree "$stage"
-  write_archive "$outdir/fiber-$2.tar.gz" "$stage" fiber THIRD-PARTY-NOTICES
+  write_archive "$outdir/fiber-$2.tar.gz" "$stage" fiber fiber-keeper THIRD-PARTY-NOTICES
   trap - EXIT
   rm -rf "$stage"
 }

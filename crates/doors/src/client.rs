@@ -510,6 +510,15 @@ fn import(conn: &mut Conn, id: CommandId, args: &contract::commands::ImportArgs)
         );
         return;
     };
+    if !std::path::Path::new(&home_env).is_absolute() {
+        reject(
+            conn,
+            Some(id),
+            ErrorCode::IoFailed,
+            "HOME must be an absolute path, so the source home cannot be found.",
+        );
+        return;
+    }
     let clock = Arc::clone(&conn.gate.clock);
     // The session process wires the discovery-backed check before the
     // session runs; the socket drive path wires none, so it treats
