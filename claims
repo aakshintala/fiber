@@ -816,3 +816,8 @@ crates/tui/src/app/doctor_view_tests.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Am
 crates/tui/src/app/config_views_tests.rs	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
 docs/tui.md	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
 docs/invocation.md	fiber-5200	grant	2026-12-02T10:28:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5200-doctor-verdict-first	
+xtask/src/models_dev_tests.rs	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+providers/opencode/providers/opencode-zen.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+providers/gemini/providers/gemini.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+providers/openai/providers/openai.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+docs/model-routing.md	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
