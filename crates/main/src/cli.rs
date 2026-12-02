@@ -291,13 +291,6 @@ pub(crate) enum Commands {
         )]
         args: Vec<OsString>,
     },
-    /// The shell process host: hidden and free to change.
-    #[command(hide = true)]
-    Keeper {
-        /// The session whose shell processes this keeper owns.
-        #[arg(long, value_parser = parse_session_id)]
-        id: String,
-    },
     /// The image child behind `read`: hidden and free to change.
     #[command(hide = true, disable_help_flag = true)]
     Image {
@@ -1032,20 +1025,8 @@ pub(crate) fn parse() -> Invocation {
     parse_from(std::env::args_os())
 }
 
-/// A session id: `s_` followed by exactly 16 lowercase hex digits, the
-/// shape `doors::mint("s_")` makes. Anything else cannot name a session
-/// directory, so it is a usage error before anything is read or created.
 fn parse_session_id(text: &str) -> Result<String, String> {
-    let hex = text.strip_prefix("s_").unwrap_or("");
-    let valid = hex.len() == 16
-        && hex
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-    if valid {
-        Ok(text.to_owned())
-    } else {
-        Err("a session id is `s_` followed by 16 lowercase hex digits".to_owned())
-    }
+    crate::session_id::parse(text)
 }
 
 /// One `-c` override: a dotted key and a value, as in
