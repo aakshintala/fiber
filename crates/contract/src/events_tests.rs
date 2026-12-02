@@ -247,6 +247,7 @@ fn every_kind_in_the_doc_is_known_with_its_class() {
         .map(|(name, class, section)| (name, (class, section)))
         .collect();
     assert_eq!(code.len(), KINDS.len(), "a kind is declared twice");
+    // `docs/events.md`, “Kinds”, defines the documented set of event kinds.
     assert_eq!(
         code.len(),
         doc.len(),
@@ -260,7 +261,7 @@ fn every_kind_in_the_doc_is_known_with_its_class() {
         headings.insert(*heading);
         let (declared_class, declared_section) = code
             .get(name)
-            .unwrap_or_else(|| panic!("undocumented kind {name}"));
+            .unwrap_or_else(|| panic!("documented kind {name} is missing from KINDS"));
         assert_eq!(declared_class, class, "{name} class");
         let kind = EventKind::from_name(name);
         let actual_section = kind.section();

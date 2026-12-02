@@ -1,8 +1,10 @@
-# ADR 0011: classify event kinds by section
+# 11. Classify event kinds by section
+
+Date: 2026-12-02
 
 ## Status
 
-Accepted. This records DECISION-4970-1.
+Accepted. Settled by [#4970](https://github.com/aakshintala/fiber/issues/4970).
 
 ## Context
 
