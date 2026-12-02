@@ -216,6 +216,15 @@ jobs:
         env:
           FIBER_RELEASE_BUILD: "1"
         run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber
+      - name: Verify Linux arm64 release binary is static PIE and starts
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          binary="target/${{ matrix.target }}/release/fiber"
+          description=$(file "$binary")
+          printf '%s\n' "$description"
+          printf '%s\n' "$description" | grep -Fq 'pie executable'
+          printf '%s\n' "$description" | grep -Fq 'static-pie linked'
+          "$binary" --version
       - name: Generate THIRD-PARTY-NOTICES
         run: |
           # The notices template lives at the repository root (about.hbs):
@@ -340,6 +349,15 @@ jobs:
         env:
           FIBER_RELEASE_BUILD: "1"
         run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber
+      - name: Verify Linux arm64 release binary is static PIE and starts
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          binary="target/${{ matrix.target }}/release/fiber"
+          description=$(file "$binary")
+          printf '%s\n' "$description"
+          printf '%s\n' "$description" | grep -Fq 'pie executable'
+          printf '%s\n' "$description" | grep -Fq 'static-pie linked'
+          "$binary" --version
       - name: Generate THIRD-PARTY-NOTICES
         run: |
           # The notices template lives at the repository root (about.hbs):
