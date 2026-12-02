@@ -149,6 +149,13 @@ fn is_dim(grid: &Grid, y: u16, needle: &str) -> bool {
         .is_some_and(|x| (0..needle.chars().count() as u16).all(|dx| grid.cell(x + dx, y).dim))
 }
 
+fn footer_styles(grid: &Grid, y: u16, keys: &[&str], descriptions: &[&str]) -> bool {
+    keys.iter().all(|key| is_bold(grid, y, key))
+        && descriptions
+            .iter()
+            .all(|description| is_dim(grid, y, description))
+}
+
 /// Whether no cell of `needle`, found on `y`, is reversed.
 fn is_plain_of_reverse(grid: &Grid, y: u16, needle: &str) -> bool {
     col_at_or(grid, y, needle)
@@ -291,8 +298,14 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
             footer,
             "a change rebuilds the cache (~84k tokens) on reload",
         )
-        && find_row(grid, "↑↓ move · ←→ switch · Space toggle · Esc close")
-            .is_some_and(|row| is_dim(grid, row, "↑↓ move · ←→ switch · Space toggle · Esc close"))
+        && find_row(grid, "↑↓ move · ←→ switch · Space toggle · Esc close").is_some_and(|row| {
+            footer_styles(
+                grid,
+                row,
+                &["↑↓", "←→", "Space", "Esc"],
+                &["move", "switch", "toggle", "close"],
+            )
+        })
 }
 
 #[test]
@@ -394,10 +407,11 @@ fn the_rules_view_matches_the_doc() {
                 "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
             )
             .is_some_and(|f| {
-                is_dim(
+                footer_styles(
                     grid,
                     f,
-                    "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
+                    &["↑↓", "Delete/Backspace", "Ctrl+G", "Esc"],
+                    &["move", "revoke", "open file", "close"],
                 )
             })
             && grid.cell(x - 2, y).symbol == "›"
@@ -1205,14 +1219,15 @@ fn skills_ready(grid: &Grid) -> bool {
     }
     let Some(footer) = find_row(
         grid,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G open file · Esc close",
+        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close",
     ) else {
         return false;
     };
-    is_dim(
+    footer_styles(
         grid,
         footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G open file · Esc close",
+        &["↑↓", "←→", "Enter/Space", "Ctrl+G", "Esc"],
+        &["move", "switch", "open or toggle", "open file", "close"],
     )
 }
 
@@ -1260,10 +1275,11 @@ fn the_skills_view_matches_the_doc() {
         &grid,
         "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close",
     );
-    assert!(is_dim(
+    assert!(footer_styles(
         &grid,
         footer,
-        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close"
+        &["↑↓", "←→", "Enter/Space", "Ctrl+G", "Esc"],
+        &["move", "switch", "open or toggle", "open file", "close"],
     ));
     run.write(b"\x03\x03\r");
     assert_eq!(run.wait().status.code(), Some(0));
@@ -1372,10 +1388,11 @@ fn narrow_skills_ready(grid: &Grid) -> bool {
     ) else {
         return false;
     };
-    is_dim(
+    footer_styles(
         grid,
         footer,
-        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close",
+        &["↑↓", "←→", "Enter/Space", "Ctrl+G", "Esc"],
+        &["move", "switch", "open or toggle", "open file", "close"],
     )
 }
 

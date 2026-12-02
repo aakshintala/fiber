@@ -1,8 +1,9 @@
 ---
 source: crates/main/tests/screens/journeys.rs
+assertion_line: 327
 expression: "fold_fixture_tmp(&grid_text(&filtered.rows, filtered.cursor,\nfiltered.hide_cursor, &ids))"
 ---
-  Models  /model                                                               Esc returns
+  Models  /model
    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
      › opus 5.5█

@@ -565,7 +565,7 @@ fn open_view(run: &mut Run, command: &str) -> Grid {
     run.wait_screen("the view", |grid| !grid.contents.contains(REPLY))
 }
 
-/// The centre of the visible `Esc close` footer label.
+/// The centre of the visible `Esc` key in a close footer.
 fn footer_close_at(grid: &Grid) -> Option<(u16, u16)> {
     grid.rows.iter().enumerate().find_map(|(y, row)| {
         if !row.contains("Esc close") {
@@ -573,7 +573,7 @@ fn footer_close_at(grid: &Grid) -> Option<(u16, u16)> {
         }
         let y = u16::try_from(y).ok()?;
         let x = col_at_or(grid, y, "Esc close")?;
-        Some((x + 4, y))
+        Some((x + 1, y))
     })
 }
 
@@ -690,7 +690,12 @@ fn running_setup() -> (Setup, Hold, String) {
         &setup.workspace().join("d.json"),
         &json!({"steps": [
             {"tool_calls": [{"name": "shell", "arguments": {"command": command}}], "usage": {"input": 650000}},
-            {"text": ["Reviewed."]}
+            {"text": ["Reviewed."]},
+            {"text": ["Steered."]},
+            // Tool result, wake/steer, and shell completion can each start a
+            // delegate turn; keep the spare response for the final turn.
+            {"text": ["Settled."]},
+            {"text": ["Resting."]}
         ]}),
     );
     // The parent turn reports input usage on its first step, so the
@@ -893,13 +898,18 @@ fn search_results_ready(grid: &Grid) -> bool {
             return false;
         }
     }
-    let Some(hint) = row_with_or(&grid.rows, "Enter jumps to the match") else {
+    let Some(footer) = row_with_or(&grid.rows, "Enter jump · Esc close") else {
         return false;
     };
-    if !(0..23).all(|dx| grid.cell(first + dx, hint).dim) {
+    let Some(footer_x) = col_at_or(grid, footer, "Enter jump · Esc close") else {
+        return false;
+    };
+    if !(0.."Enter jump · Esc close".chars().count() as u16)
+        .all(|dx| grid.cell(footer_x + dx, footer).dim)
+    {
         return false;
     }
-    if grid.cell((first + last) / 2, hint + 1).symbol != "▄" {
+    if grid.cell((first + last) / 2, footer + 1).symbol != "▄" {
         return false;
     }
     let cells = (0..grid.size().1)
@@ -954,8 +964,7 @@ fn the_search_results_rows_match_the_doc() {
     run.wait_screen(
         "the conversation after clicking the item's Esc close footer returns",
         |grid| {
-            grid.contents.contains("lock two")
-                && !grid.contents.contains("Enter jumps to the match")
+            grid.contents.contains("lock two") && !grid.contents.contains("Enter jump · Esc close")
         },
     );
     run.write(b"\x1b[27u");

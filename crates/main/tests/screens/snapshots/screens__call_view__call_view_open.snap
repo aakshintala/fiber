@@ -1,9 +1,9 @@
 ---
 source: crates/main/tests/screens/call_view.rs
-assertion_line: 248
+assertion_line: 255
 expression: "snapshot_text(&setup, &grid, &[])"
 ---
-  Shell  awk 'BEGIN { for (i = 1; i < 500; i++) print sprintf("%03d %220s", i, "x"); print "TA" "IL" }'            Esc returns
+  Shell  awk 'BEGIN { for (i = 1; i < 500; i++) print sprintf("%03d %220s", i, "x"); print "TA" "IL" }'
  ── the model's view resumes ──                                                                                                ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  464                                                                                                                             Session status            auto
  465                                                                                                                             [workspace]/w
@@ -44,7 +44,7 @@ expression: "snapshot_text(&setup, &grid, &[])"
  TAIL
  Exit code 0.
  exit 0
- y copies the whole call
+ y copy · ↑↓ scroll · PgUp/PgDn page · Ctrl+F find · Esc close
    ⚠ no_model · No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model.                       ✕
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
