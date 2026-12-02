@@ -1078,3 +1078,4 @@ crates/main/tests/support/mod.rs:18-19	fiber-5272	plan	2026-12-02T08:39:06Z	Amog
 crates/main/tests/support/mod.rs:391-391	fiber-5272	plan	2026-12-02T08:39:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 crates/main/tests/support/mod.rs:392-393	fiber-5272	plan	2026-12-02T08:39:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 docs/testing/running.md:56-56	fiber-5272	plan	2026-12-02T08:39:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
+crates/worktree/src/project_tests.rs	fiber-5307	grant	2026-12-02T08:49:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5307-submodule-macos-symlink	
