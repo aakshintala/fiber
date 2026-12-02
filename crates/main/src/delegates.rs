@@ -514,7 +514,12 @@ fn lookup(
     argument: &str,
 ) -> Result<String, String> {
     if let Some(target) = role_target(config, argument) {
-        return resolve_reference(providers, config, &target)
+        let reference = if target.starts_with("fiber:") || !target.contains('/') {
+            target.clone()
+        } else {
+            format!("fiber:{target}")
+        };
+        return resolve_reference(providers, config, &reference)
             .map_err(|reason| format!("Role {argument:?} maps to {target:?}: {reason}"));
     }
     if argument.starts_with("fiber:") {
@@ -718,6 +723,12 @@ fn resolve_reference(
     config: &config::Config,
     reference: &str,
 ) -> Result<String, String> {
+    if let Some(script) = reference
+        .strip_prefix("fiber:scripted/")
+        .filter(|script| !script.is_empty() && !script.contains(':'))
+    {
+        return Ok(format!("scripted/{script}"));
+    }
     let Some(resolved) = providers.delegate_model(reference) else {
         return Err(unknown_model(reference));
     };

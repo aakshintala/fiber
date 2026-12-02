@@ -541,6 +541,19 @@ fn a_role_object_resolves_through_its_model() {
 }
 
 #[test]
+fn a_bare_switched_on_provider_role_resolves() {
+    let (root, providers, _) = stored_rig(json!({"plain": "fake/plain"}), &["work"]);
+    let config = load(
+        &root.path().join("home"),
+        &root.path().join("workspace"),
+        "test",
+        vec!["providers.fake.credential=default".to_owned()],
+    );
+    let resolve = resolver(&providers, &config, "fake/m");
+    assert_eq!((resolve.lookup)("plain").unwrap(), "fake/plain");
+}
+
+#[test]
 fn a_role_to_another_harness_or_unknown_model_is_refused() {
     let (providers, config) = rig(json!({
         "gone": "claude:opus",
@@ -548,16 +561,18 @@ fn a_role_to_another_harness_or_unknown_model_is_refused() {
         "missing": "fiber:fake/nope",
     }));
     let resolve = resolver(&providers, &config, "fake/m");
-    for (name, target) in [
-        ("gone", "claude:opus"),
-        ("bare", "fake/m"),
-        ("missing", "fiber:fake/nope"),
-    ] {
-        assert_eq!(
-            (resolve.lookup)(name).unwrap_err(),
-            format!("Role {name:?} maps to {target:?}: Unknown delegate model {target:?}.")
-        );
-    }
+    assert_eq!(
+        (resolve.lookup)("gone").unwrap_err(),
+        "Role \"gone\" maps to \"claude:opus\": Unknown delegate model \"claude:opus\"."
+    );
+    assert_eq!(
+        (resolve.lookup)("bare").unwrap_err(),
+        "Role \"bare\" maps to \"fake/m\": Unknown delegate model \"fiber:fake/m\"."
+    );
+    assert_eq!(
+        (resolve.lookup)("missing").unwrap_err(),
+        "Role \"missing\" maps to \"fiber:fake/nope\": Unknown delegate model \"fiber:fake/nope\"."
+    );
 }
 
 #[test]

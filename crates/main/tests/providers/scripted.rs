@@ -676,6 +676,8 @@ fn a_delegate_starts_with_a_bare_scripted_role_target() {
             {"tool_calls": [{"name": "delegate_spawn", "arguments": {
                 "description": "child", "prompt": "say hello", "model": "child"
             }}]},
+            {"text": "Parent done."},
+            {"text": "Parent done."},
             {"text": "Parent done."}
         ]}),
     );
@@ -699,9 +701,9 @@ fn a_delegate_starts_with_a_bare_scripted_role_target() {
     assert!(
         run.of("delegate_started")
             .iter()
-            .any(|line| { line["payload"]["model"] == "scripted/child.json" }),
-        "{:?}",
-        run.of("delegate_started")
+            .any(|line| { line["payload"]["model"] == "fiber:scripted/child.json" }),
+        "lines: {:?}",
+        run.lines
     );
 }
 
