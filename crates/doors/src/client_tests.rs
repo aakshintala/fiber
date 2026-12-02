@@ -26,7 +26,7 @@ mod import_tests {
         reason = "test helpers; a failure is the test's"
     )]
 
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -200,6 +200,8 @@ mod import_tests {
     #[track_caller]
     fn bare() {
         with_session(|client, home| {
+            let agents_skills =
+                PathBuf::from(std::env::var_os("HOME").unwrap()).join(".agents/skills");
             send(client, r#"{"id":"imp","command":"import"}"#);
             let result = accepted(client, "imp");
             assert_eq!(
@@ -224,9 +226,10 @@ mod import_tests {
                 assert!(!left["reason"].as_str().unwrap().is_empty());
             }
             assert_eq!(
-                std::fs::read(home.join("skills/review/SKILL.md")).unwrap(),
+                std::fs::read(agents_skills.join("review/SKILL.md")).unwrap(),
                 b"---\nname: review\ndescription: Reviews code.\n---\n\nBody.\n"
             );
+            assert!(!home.join("skills").exists());
             assert_eq!(
                 std::fs::read(home.join("CLAUDE.md")).unwrap(),
                 b"Be kind.\n"
@@ -269,9 +272,11 @@ mod import_tests {
                 ),
                 "{result}"
             );
-            assert!(home.join("import-codex.json").exists());
-            assert!(!home.join("import-claude-code.json").exists());
-            assert!(!home.join("skills/review").exists());
+            let agents_skills =
+                PathBuf::from(std::env::var_os("HOME").unwrap()).join(".agents/skills");
+            assert!(agents_skills.join("plan/SKILL.md").exists());
+            assert!(!home.join("skills").exists());
+            assert!(!agents_skills.join("review").exists());
         });
     }
 
@@ -321,13 +326,17 @@ mod import_tests {
     fn failed() {
         with_session(|client, home| {
             std::fs::create_dir_all(home.join("config.json")).unwrap();
+            let agents_skills =
+                PathBuf::from(std::env::var_os("HOME").unwrap()).join(".agents/skills");
+            assert!(!agents_skills.join("review/SKILL.md").exists());
             send(
                 client,
                 r#"{"id":"imp1","command":"import","args":{"source":"claude-code"}}"#,
             );
             assert_eq!(rejection(&response(client, "imp1")).0, "io_failed");
             assert!(!home.join("import-claude-code.json").exists());
-            assert!(!home.join("skills/review/SKILL.md").exists());
+            assert!(!home.join("skills").exists());
+            assert!(!agents_skills.join("review/SKILL.md").exists());
             std::fs::remove_dir_all(home.join("config.json")).unwrap();
             send(
                 client,
@@ -336,7 +345,8 @@ mod import_tests {
             let result = accepted(client, "imp2");
             assert_eq!(imported(&result).0, vec!["review"]);
             assert!(home.join("import-claude-code.json").exists());
-            assert!(home.join("skills/review/SKILL.md").exists());
+            assert!(agents_skills.join("review/SKILL.md").exists());
+            assert!(!home.join("skills").exists());
         });
     }
 

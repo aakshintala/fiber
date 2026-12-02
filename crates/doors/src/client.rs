@@ -524,6 +524,7 @@ fn import(conn: &mut Conn, id: CommandId, args: &contract::commands::ImportArgs)
         let report = match config::import_source(
             &conn.gate.home,
             &source_home(std::path::Path::new(&home_env), *source),
+            &config::agents_skills_dir(std::path::Path::new(&home_env)),
             *source,
             check.as_ref(),
             clock.as_ref(),
