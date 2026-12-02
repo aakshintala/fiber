@@ -48,13 +48,15 @@ fn an_empty_commit_counts_as_none() {
 
 fn app_for(location: LaunchLocation, commit: Option<&str>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location,
-        version: "0.0.0".to_owned(),
-        commit: commit.map(str::to_owned),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = location;
+        __fiber_test_value.version = "0.0.0".to_owned();
+        __fiber_test_value.commit = commit.map(str::to_owned);
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value
     });
     app.set_size(200, 40);
     app
@@ -186,9 +188,11 @@ fn a_non_string_or_empty_commit_reads_as_absent() {
 #[test]
 fn a_hub_of_the_launchs_own_version_pushes_nothing() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        version: "9.9.9".to_owned(),
-        ..Default::default()
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.version = "9.9.9".to_owned();
+        __fiber_test_value
     });
     app.on_line(readable(json!({"fiber_version": "9.9.9"})));
     assert_eq!(app.outbox.link, Link::Up);
@@ -308,15 +312,17 @@ fn the_reason_names_the_hubs_build_after_a_differing_hello() {
 }
 
 fn status(id: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(id.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::SessionStatus;
+        __fiber_test_value.session_id = contract::SessionId(id.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 

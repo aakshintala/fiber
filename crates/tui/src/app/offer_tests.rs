@@ -362,15 +362,17 @@ fn source_escape_closes_the_source_and_keeps_the_offer() {
 fn pagedown_reaches_a_long_files_end_with_the_rail_and_panel_shown() {
     let mut app = with_source();
     app.set_size(120, 30);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".into(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value
     });
     app.attach(contract::SessionId(S_A.into()));
     app.chrome.show_rail();
@@ -888,16 +890,18 @@ fn wheel_over_offer_source_scrolls_the_source_not_the_conversation() {
 /// An app on home in `/w` at 160x40, attached, with a delegates panel.
 fn panel_app() -> App {
     let mut app = App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: vec!["delegates".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = vec!["delegates".to_owned()];
+        __fiber_test_value
     });
     app.attach(contract::SessionId(S_A.to_owned()));
     app.set_size(160, 40);

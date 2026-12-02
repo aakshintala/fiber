@@ -29,13 +29,15 @@ fn now() -> std::time::Instant {
 /// and `openai` and `zeta` not installed.
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        __fiber_test_value
     });
     app.set_size(100, 30);
     app.set_configure(seam as Arc<dyn Configure>);
@@ -472,11 +474,13 @@ fn remote_case_in(
         let remote = Arc::new(crate::remote::Remote::new(seam, "/client".into(), router));
         let mut app = App::new(workspace.map(PathBuf::from));
         if workspace.is_none() {
-            app.set_home(Launch {
-                location: crate::LaunchLocation::Remote {
+            app.set_home({
+                let mut __fiber_test_value = crate::app::testkit::launch();
+                __fiber_test_value = Default::default();
+                __fiber_test_value.location = crate::LaunchLocation::Remote {
                     hub: "box".to_owned(),
-                },
-                ..Default::default()
+                };
+                __fiber_test_value
             });
         }
         app.set_size(100, 30);

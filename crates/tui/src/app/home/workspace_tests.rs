@@ -13,22 +13,24 @@ use std::path::PathBuf;
 
 /// The launch home opens: local /w with the model chip set.
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = true;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value
     }
 }
 
@@ -68,15 +70,16 @@ fn refused(id: &str, message: &str) -> Line {
 
 /// A live `session_status` for `session`, named `name`, in `workspace`.
 fn live(session: &str, name: &str, workspace: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::SessionStatus;
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = json!({
             "name": name,
             "workspace": workspace,
             "project": "-w",
@@ -89,7 +92,8 @@ fn live(session: &str, name: &str, workspace: &str) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -288,12 +292,14 @@ fn answer(app: &mut App, id: &str, names: &[&str], path: &str) {
 
 fn remote() -> App {
     let mut app = home_with(80, 24, launch());
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value
     });
     app
 }
@@ -1434,13 +1440,15 @@ fn no_workspace_never_reads_the_working_directory() {
     for dir in [&first, &second] {
         std::env::set_current_dir(dir.path()).unwrap_or_else(|err| panic!("chdir: {err}"));
         let mut app = App::new(None);
-        app.set_home(Launch {
-            location: crate::LaunchLocation::Remote {
+        app.set_home({
+            let mut __fiber_test_value = crate::app::testkit::launch();
+            __fiber_test_value = Default::default();
+            __fiber_test_value.location = crate::LaunchLocation::Remote {
                 hub: "box".to_owned(),
-            },
-            version: "0.0.1".to_owned(),
-            logo_glyph: "⌇".to_owned(),
-            ..Default::default()
+            };
+            __fiber_test_value.version = "0.0.1".to_owned();
+            __fiber_test_value.logo_glyph = "⌇".to_owned();
+            __fiber_test_value
         });
         app.set_size(80, 24);
         // A remote launch carries no directory, so a construction that

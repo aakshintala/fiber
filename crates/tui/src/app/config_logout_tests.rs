@@ -15,7 +15,6 @@ use super::super::{App, Effect};
 use crate::Configure;
 use crate::configure::{ConfigureError, LogoutRow};
 use crate::configure_fake::Fake;
-use crate::home::Launch;
 use crate::keys::{Key, Mouse, MouseKind};
 use crate::swapped::Spot;
 
@@ -71,14 +70,11 @@ fn dim(name: &str, label: &str, origin: &str) -> LogoutRow {
 /// An app on home at 80x26 in `/w`, with `seam`.
 fn home(seam: Arc<Fake>) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    app.set_home(launch);
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 26);
     app

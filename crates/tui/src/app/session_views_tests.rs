@@ -26,14 +26,16 @@ const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 
 fn home_attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["session".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.panel_cards = vec!["session".to_owned()];
+        __fiber_test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -916,14 +918,16 @@ fn the_narrow_context_segment_opens_the_view_and_keeps_the_draft() {
 
 fn files_attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.panel_cards = vec!["changed_files".to_owned()];
+        __fiber_test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -1223,14 +1227,16 @@ fn escape_in_the_file_list_closes_it() {
 #[test]
 fn choosing_a_file_while_disconnected_says_not_connected_and_sends_nothing() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.panel_cards = vec!["changed_files".to_owned()];
+        __fiber_test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(120, 35);
@@ -2446,16 +2452,18 @@ fn notes_attached(bullets: &[&str]) -> App {
     // reference the view reads.
     let notes: &'static str = Box::leak(notes.into_boxed_str());
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        version: "9.9.9".to_owned(),
-        release_notes: notes,
-        panel_cards: vec!["session".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.version = "9.9.9".to_owned();
+        __fiber_test_value.release_notes = notes;
+        __fiber_test_value.panel_cards = vec!["session".to_owned()];
+        __fiber_test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(80, 24);
@@ -2787,14 +2795,16 @@ fn a_rejected_numstat_query_keeps_the_card_figures() {
 
 fn files_attached_in(root: &std::path::Path, width: u16, height: u16) -> App {
     let mut app = App::new(root.to_path_buf());
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: root.to_path_buf(),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.panel_cards = vec!["changed_files".to_owned()];
+        __fiber_test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(width, height);
@@ -3123,14 +3133,16 @@ fn a_cell_click_on_open_in_editor_runs_the_same_path_as_ctrl_g() {
 #[test]
 fn ctrl_g_on_the_list_while_offline_still_opens_the_local_file() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.panel_cards = vec!["changed_files".to_owned()];
+        __fiber_test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(120, 35);
@@ -3150,12 +3162,14 @@ fn ctrl_g_on_the_list_while_offline_still_opens_the_local_file() {
 /// Changed files' paths live on the hub.
 fn files_remote() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.panel_cards = vec!["changed_files".to_owned()];
+        __fiber_test_value
     });
     let router = crate::remote::Router::new();
     let seam: std::sync::Arc<dyn crate::Configure> =
@@ -3202,12 +3216,14 @@ fn files_remote_scripted() -> (App, RemoteScript) {
     let router = crate::remote::Router::new();
     let seam: Arc<dyn crate::Configure> = Arc::new(crate::configure_fake::Fake::new(Vec::new()));
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        panel_cards: vec!["changed_files".to_owned()],
-        ..Default::default()
+        };
+        __fiber_test_value.panel_cards = vec!["changed_files".to_owned()];
+        __fiber_test_value
     });
     app.attach(SessionId(SESSION.to_owned()));
     app.set_size(120, 35);

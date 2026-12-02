@@ -26,29 +26,32 @@ const DELEGATE_B: &str = "s_eeeeeeeeeeeeeeee";
 
 /// One envelope of another session.
 fn other_line(session: &str, kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 
 /// A session `command_rejected` for `id` from `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::CommandRejected;
+        __fiber_test_value.session_id = SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = [
             ("command_id".to_owned(), Value::String(id.to_owned())),
             ("code".to_owned(), Value::String(code.to_owned())),
             (
@@ -57,7 +60,8 @@ fn session_refused(session: &str, id: &str, code: &str) -> Line {
             ),
         ]
         .into_iter()
-        .collect(),
+        .collect();
+        __fiber_test_value
     })
 }
 
@@ -1144,18 +1148,20 @@ fn completed_job_keeps_its_output_and_loses_its_stop() {
     let _ = open(&mut app, "j_2");
     assert!(app.item_open());
     let started = wall_ms(&clock).saturating_sub(11_000);
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::JobCompleted,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: started.saturating_add(5_000),
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"job_id": "j_2", "status": "completed"})
+    app.on_line(Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::JobCompleted;
+        __fiber_test_value.session_id = SessionId(SESSION.to_owned());
+        __fiber_test_value.ts = started.saturating_add(5_000);
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = json!({"job_id": "j_2", "status": "completed"})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        __fiber_test_value
     }));
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("completed")));

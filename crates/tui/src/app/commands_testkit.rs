@@ -36,14 +36,16 @@ pub(crate) fn painted(
 /// no session.
 pub(crate) fn connected() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value
     });
     let hello = contract::HubLine {
         kind: HubEventKind::HubHello,
@@ -292,13 +294,15 @@ pub(crate) fn remote_search_app(
     router.set_feed(tx, crate::link::Credits::new(64));
     let mut app = connected();
     // An empty workspace is none: no hub search runs for it.
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from(workspace),
             project: String::new(),
             git: false,
-        },
-        ..Default::default()
+        };
+        __fiber_test_value
     });
     // A session on screen, so `@` opens the mention panel in its input box.
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));

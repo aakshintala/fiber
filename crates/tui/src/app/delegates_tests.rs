@@ -6,12 +6,12 @@
 
 use super::super::{App, Effect, SessionView};
 use crate::app::panel::Spot as PanelSpot;
-use crate::home::{Launch, Spot as HomeSpot};
+use crate::home::Spot as HomeSpot;
 use crate::keys::{Key, Mouse, MouseKind};
 use crate::link::Line;
 use crate::mouse::TargetId;
+use contract::HubEventKind;
 use contract::JobId;
-use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use serde_json::{Value, json};
@@ -23,17 +23,14 @@ const DELEGATE: &str = "s_dddddddddddddddd";
 /// An app with home state, attached at 160 by 40, drawing `names`.
 fn panel_app(names: &[&str]) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: names.iter().map(|name| (*name).to_owned()).collect(),
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    launch.panel_share = 21.0;
+    launch.rail_share = 15.0;
+    launch.panel_cards = names.iter().map(|name| (*name).to_owned()).collect();
+    app.set_home(launch);
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(160, 40);
     app
@@ -41,16 +38,9 @@ fn panel_app(names: &[&str]) -> App {
 
 /// One envelope of the attached session.
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    let mut envelope = crate::app::testkit::envelope(SESSION, kind, payload);
+    envelope.action_id = Some(contract::ActionId("a_1".to_owned()));
+    Line::Session(envelope)
 }
 
 /// Folds Fiber delegates `j_1` to `j_<n>`.
@@ -228,17 +218,14 @@ const CARDS: [&str; 5] = ["session", "changed_files", "delegates", "jobs", "quot
 /// An app on home at 80x24, drawing the default cards.
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
-    });
+    let mut launch = crate::app::testkit::launch();
+    launch.hover = false;
+    launch.version = String::new();
+    launch.model = None;
+    launch.panel_share = 21.0;
+    launch.rail_share = 15.0;
+    launch.panel_cards = CARDS.map(str::to_owned).to_vec();
+    app.set_home(launch);
     app.set_size(80, 24);
     app
 }
@@ -290,16 +277,11 @@ fn live(session: &str, state: Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "session_status",
+        payload,
+    ))
 }
 
 /// A delegate's `session_status` in `state`, naming its parent.
@@ -316,16 +298,11 @@ fn delegate_status(session: &str, parent: &str, state: Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "session_status",
+        payload,
+    ))
 }
 
 /// The home rows' keys.
@@ -428,16 +405,11 @@ fn ack_open(app: &mut App, out: &[Value]) {
 fn session_accepted(session: &str, id: &str) -> Line {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload,
-    })
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "command_accepted",
+        Value::Object(payload),
+    ))
 }
 
 /// A session `command_rejected` for `id` from `session`.
@@ -447,22 +419,15 @@ fn session_refused(session: &str, id: &str) -> Line {
 
 /// A session `command_rejected` for `id` from `session` with `code`.
 fn session_refused_with(session: &str, id: &str, code: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
-            ("command_id".to_owned(), Value::String(id.to_owned())),
-            ("code".to_owned(), Value::String(code.to_owned())),
-            ("message".to_owned(), Value::String("no".to_owned())),
-        ]
-        .into_iter()
-        .collect(),
-    })
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "command_rejected",
+        json!({
+            "command_id": id,
+            "code": code,
+            "message": "no",
+        }),
+    ))
 }
 
 /// Folds a started job `job` with `description` on the attached session.

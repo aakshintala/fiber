@@ -11,15 +11,17 @@ use crate::app::Target;
 /// A durable line numbered `seq`.
 fn envelope(seq: &mut u64, kind: &str, action: Option<&str>, payload: Value) -> Envelope {
     *seq += 1;
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts: 1_000 + *seq,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| ActionId(id.to_owned())),
-        seq: Some(Seq(*seq - 1)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        __fiber_test_value.ts = 1_000 + *seq;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = action.map(|id| ActionId(id.to_owned()));
+        __fiber_test_value.seq = Some(Seq(*seq - 1));
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     }
 }
 

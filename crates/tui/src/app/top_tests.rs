@@ -131,15 +131,16 @@ fn hello() -> Line {
 /// A working session's status, so the quit question has someone to ask
 /// about.
 fn working() -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::SessionStatus;
+        __fiber_test_value.session_id = SessionId(SESSION.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = json!({
             "name": "fix the parser", "workspace": "/w", "project": "-w",
             "state": "streaming", "since": 0, "started": 0, "calls": 0,
             "delegates": 0, "jobs": 0, "clients": 0, "model": "test/model",
@@ -148,7 +149,8 @@ fn working() -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -156,16 +158,18 @@ fn working() -> Line {
 /// working.
 pub(in crate::app) fn home_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = true;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value
     });
     app.set_size(80, 24);
     let lines = app.on_line(hello());
@@ -211,15 +215,17 @@ pub(in crate::app) fn long_names() -> ImportedNames {
 
 /// A session line of `kind` from the attached session.
 fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = SessionId(SESSION.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -1183,12 +1189,14 @@ fn hub_hello() -> Line {
 /// and Esc cannot close it.
 fn remote_home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value
     });
     app.set_size(80, 24);
     app

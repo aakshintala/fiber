@@ -23,22 +23,24 @@ const C: &str = "s_cccccccccccccccc";
 const D: &str = "s_dddddddddddddddd";
 
 fn launch() -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        __fiber_test_value.hover = true;
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value.thinking = None;
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.keys = crate::KeysSetup::default();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value.panel_cards = Vec::new();
+        __fiber_test_value
     }
 }
 
@@ -55,15 +57,16 @@ fn live(session: &str, name: &str) -> Line {
 
 /// A live `session_status` at an explicit watermark.
 fn live_since(session: &str, name: &str, since: u64) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::SessionStatus;
+        __fiber_test_value.session_id = SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = json!({
             "name": name,
             "workspace": "/w",
             "project": "-w",
@@ -76,7 +79,8 @@ fn live_since(session: &str, name: &str, since: u64) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        __fiber_test_value
     })
 }
 

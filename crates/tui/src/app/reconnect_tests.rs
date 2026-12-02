@@ -23,18 +23,20 @@ const S_B: &str = "s_bbbbbbbbbbbbbbbb";
 /// An app on home at 80x24.
 fn home() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        version: "0.0.1".to_owned(),
-        logo_glyph: "⌇".to_owned(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        ..Default::default()
+        };
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value.version = "0.0.1".to_owned();
+        __fiber_test_value.logo_glyph = "⌇".to_owned();
+        __fiber_test_value.rail_share = 15.0;
+        __fiber_test_value.panel_share = 21.0;
+        __fiber_test_value
     });
     app.set_size(80, 24);
     app
@@ -270,15 +272,17 @@ fn hub(kind: &str, payload: Value) -> Line {
 
 /// A line from `session` of `kind` with `payload` at `seq`.
 fn from(session: &str, kind: &str, seq: Option<u64>, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: seq.map(|_| contract::ActionId("a_m".to_owned())),
-        seq: seq.map(contract::Seq),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId(session.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = seq.map(|_| contract::ActionId("a_m".to_owned()));
+        __fiber_test_value.seq = seq.map(contract::Seq);
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 

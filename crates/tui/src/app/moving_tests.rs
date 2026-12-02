@@ -25,16 +25,18 @@ const WALL: u64 = 1_700_000_000_000;
 /// panel showing the default cards so the Session card paints.
 fn app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        panel_cards: ["session", "changed_files", "delegates", "jobs", "quota"]
+        };
+        __fiber_test_value.panel_cards = ["session", "changed_files", "delegates", "jobs", "quota"]
             .map(str::to_owned)
-            .to_vec(),
-        ..Default::default()
+            .to_vec();
+        __fiber_test_value
     });
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.set_size(80, 24);
@@ -278,15 +280,17 @@ fn elapsed_holds_across_a_page_cut_in_a_long_running_turn() {
 
 /// One session envelope with its durable sequence number.
 fn seq_line(kind: &str, action: Option<&str>, payload: Value, ts: u64, seq: contract::Seq) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: Some(seq),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
+        __fiber_test_value.ts = ts;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        __fiber_test_value.seq = Some(seq);
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 

@@ -299,14 +299,16 @@ fn fresh() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     // A home with a model chosen, so Enter sends a `start` instead of
     // opening the model picker.
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut __fiber_test_value = crate::app::testkit::launch();
+        __fiber_test_value = Default::default();
+        __fiber_test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        __fiber_test_value.model = Some("test/model".to_owned());
+        __fiber_test_value
     });
     app
 }
@@ -568,15 +570,17 @@ fn a_second_wait_replaces_the_first_across_variants() {
 
 /// One session envelope from [`SESSION`], with no action id.
 fn session_envelope(kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = None;
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     })
 }
 
@@ -678,15 +682,17 @@ fn find_numbered(
     payload: serde_json::Value,
     commands: bool,
 ) {
-    let line = crate::link::Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(*seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let line = crate::link::Line::Session({
+        let mut __fiber_test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        __fiber_test_value.kind = contract::events::EventKind::from_name(kind);
+        __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
+        __fiber_test_value.ts = 0;
+        __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+        __fiber_test_value.turn_id = None;
+        __fiber_test_value.action_id = None;
+        __fiber_test_value.seq = Some(contract::Seq(*seq));
+        __fiber_test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        __fiber_test_value
     });
     let mut rest = Vec::new();
     let mut asked = Vec::new();
@@ -701,18 +707,22 @@ fn find_numbered(
     assert!(rest.is_empty(), "{rest:?}");
     if commands {
         assert_eq!(asked.len(), 1, "{asked:?}");
-        let answer = crate::link::Line::Session(contract::Envelope {
-            kind: contract::events::EventKind::from_name("command_accepted"),
-            session_id: contract::SessionId(SESSION.to_owned()),
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: None,
-            payload: json!({"command_id": asked[0]["id"], "result": {"commands": []}})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+        let answer = crate::link::Line::Session({
+            let mut __fiber_test_value =
+                crate::app::testkit::envelope("", "", serde_json::json!({}));
+            __fiber_test_value.kind = contract::events::EventKind::from_name("command_accepted");
+            __fiber_test_value.session_id = contract::SessionId(SESSION.to_owned());
+            __fiber_test_value.ts = 0;
+            __fiber_test_value.schema_version = contract::SCHEMA_VERSION;
+            __fiber_test_value.turn_id = None;
+            __fiber_test_value.action_id = None;
+            __fiber_test_value.seq = None;
+            __fiber_test_value.payload =
+                json!({"command_id": asked[0]["id"], "result": {"commands": []}})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+            __fiber_test_value
         });
         assert!(app.on_line(answer).is_empty());
     } else {
