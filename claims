@@ -599,3 +599,4 @@ crates/doors/src/client_tests.rs:193-194	fiber-5278	plan	2026-12-02T12:40:49Z	Am
 crates/doors/src/client_tests.rs:372-373	fiber-5278	plan	2026-12-02T12:40:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 docs/configuration.md:784-786	fiber-5278	plan	2026-12-02T12:40:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 docs/errors.md:104-104	fiber-5278	plan	2026-12-02T12:40:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+crates/main/tests/commands/resume.rs	fiber-5309	grant	2026-12-02T12:41:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/refactor/5309-resume-test-helpers	
