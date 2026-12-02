@@ -694,3 +694,5 @@ docs/invocation.md	fiber-5361	grant	2026-12-02T21:48:18Z	Amoghs-MacBook-Pro:/Use
 scripts/bug-red	fiber-5367	grant	2026-12-02T21:49:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
 scripts/test-bug-red	fiber-5367	grant	2026-12-02T21:49:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
 docs/workflow.md	fiber-5367	grant	2026-12-02T21:49:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5367-bug-red-doesn-t-implement-the	
+crates/main/src/shutdown.rs	fiber-5361	plan	2026-12-02T21:55:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
+crates/support/src/group.rs	fiber-5361	plan	2026-12-02T21:55:22Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flywheel	
