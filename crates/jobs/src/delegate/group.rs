@@ -23,7 +23,10 @@ static SENT: Mutex<Vec<(u32, Signal)>> = Mutex::new(Vec::new());
 /// of 1 or less before any syscall: a group already gone reads as done.
 fn send(pgid: u32, signal: Signal) {
     #[cfg(test)]
-    support::lock(&SENT).push((pgid, signal));
+    {
+        super::run::record_group_timeline(pgid, format!("signal_attempt signal={signal:?}"));
+        support::lock(&SENT).push((pgid, signal));
+    }
     match support::group::signal(pgid, signal) {
         Ok(()) | Err(_) => {}
     }
@@ -59,20 +62,55 @@ pub(crate) fn reap_locked(child: &mut Child, listing: &mut Option<Listing>) -> O
     // Non-blocking: `None` while the leader still runs.
     let status = child.try_wait().ok().flatten();
     #[cfg(test)]
-    if status.is_some()
-        && let Some(hook) = super::run::take_after_child_reap()
+    let after_reap = status
+        .is_some()
+        .then(super::run::take_after_child_reap)
+        .flatten();
+    #[cfg(test)]
     {
-        hook();
+        drop(live);
+        if let Some(hook) = after_reap {
+            hook();
+        }
+        let mut live = support::group::live();
+        return reap_group(status, listing, &mut live, child);
     }
+    #[cfg(not(test))]
+    reap_group(status, listing, &mut live, child)
+}
+
+fn reap_group(
+    status: Option<ExitStatus>,
+    listing: &mut Option<Listing>,
+    live: &mut support::group::Live,
+    child: &Child,
+) -> Option<ExitStatus> {
     let pgid = match listing.as_ref() {
         Some(listing) => listing.pgid(),
         None => return status,
     };
-    if !support::group::alive(pgid) {
+    #[cfg(test)]
+    if let Some(status) = &status {
+        super::run::record_group_timeline(
+            pgid,
+            format!("leader_exit_reaped pid={} status={status:?}", child.id()),
+        );
+    }
+    let alive = support::group::alive(pgid);
+    if !alive {
+        #[cfg(test)]
+        super::run::record_group_timeline(pgid, "group_empty_after_reap");
         if let Some(listing) = listing.take() {
             live.unlist(listing);
         }
+        #[cfg(test)]
+        {
+            super::run::record_group_timeline(pgid, "group_retired after_reap");
+            super::run::forget_group_timeline(pgid);
+        }
     } else if status.is_some() {
+        #[cfg(test)]
+        super::run::record_group_timeline(pgid, "group_nonempty_after_leader_reap");
         send(pgid, Signal::KILL);
     }
     status
@@ -91,6 +129,11 @@ pub(crate) fn retire_if_empty(listing: &mut Option<Listing>) -> bool {
     }
     if let Some(listing) = listing.take() {
         live.unlist(listing);
+    }
+    #[cfg(test)]
+    {
+        super::run::record_group_timeline(pgid, "group_retired");
+        super::run::forget_group_timeline(pgid);
     }
     true
 }
