@@ -16,6 +16,7 @@
 )]
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -265,7 +266,7 @@ pub(crate) struct Keepers(pub(crate) PathBuf);
 impl Drop for Keepers {
     fn drop(&mut self) {
         for session in log::started_sessions(&self.0) {
-            kill_matching_detached(&format!("keeper --id {}", session.id.0));
+            kill_matching_detached(&format!("fiber-keeper {}", session.id.0));
         }
     }
 }
@@ -313,36 +314,29 @@ impl Setup {
     }
 
     fn install_test_provider(&self) {
-        let extension = self.home().join("extensions/fake");
-        write_json(
-            &extension.join("extension.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": ["http://127.0.0.1:1/v1"]}}),
-        );
-        write_json(
-            &extension.join("providers/fake.json"),
-            &json!({"name": "fake", "credential": {"env": "FIBER_TEST_FAKE_KEY"}, "models": [{"id": "m", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1", "context_window": 100000}]}),
-        );
-        // Updates revisit the recorded source, which must outlive the installed copy.
+        let server = ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
+        self.provider(&server);
+        let url = "http://127.0.0.1:1/v1";
         let source = self.root.path().join("test-provider");
-        fs::create_dir_all(source.join("providers")).unwrap();
-        fs::copy(
-            extension.join("extension.json"),
-            source.join("extension.json"),
-        )
-        .unwrap();
-        fs::copy(
-            extension.join("providers/fake.json"),
-            source.join("providers/fake.json"),
-        )
-        .unwrap();
-        write_json(
-            &extension.join(".fiber.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "requested": true, "source": {"path": source}}),
-        );
-        write_json(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
-        );
+        for extension in [self.home().join("extensions/fake"), source.clone()] {
+            let manifest_path = extension.join("extension.json");
+            let mut manifest: Value =
+                serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+            manifest["providers"]["fake"][0] = json!(url);
+            write_json(&manifest_path, &manifest);
+        }
+        self.update_test_provider_model("base_url", json!(url));
+    }
+
+    fn update_test_provider_model(&self, field: &str, value: Value) {
+        for path in [
+            self.home().join("extensions/fake/providers/fake.json"),
+            self.root.path().join("test-provider/providers/fake.json"),
+        ] {
+            let mut provider: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            provider["models"][0][field] = value.clone();
+            write_json(&path, &provider);
+        }
     }
 
     pub(crate) fn home(&self) -> PathBuf {
@@ -356,7 +350,7 @@ impl Setup {
     /// Installs a provider `fake` with model `m` on `openai-responses` at the
     /// fake server, and makes `fake/m` the configured model.
     pub(crate) fn provider(&self, server: &ProviderServer) {
-        let source = self.root.path().join("src");
+        let source = self.root.path().join("test-provider");
         write_json(
             &source.join("extension.json"),
             &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
@@ -388,40 +382,39 @@ impl Setup {
     /// provider with deferral on, and the no-deferral case with it off.
     /// Existing callers of [`Setup::provider`] are unchanged.
     pub(crate) fn provider_with_deferral(&self, server: &ProviderServer, deferred: bool) {
-        let mut model = json!({"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000});
+        self.provider(server);
         if deferred {
-            model["deferred_tools"] = json!(true);
+            self.update_test_provider_model("deferred_tools", json!(true));
         }
-        let source = self.root.path().join("src");
-        write_json(
-            &source.join("extension.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
-        );
-        write_json(
-            &source.join("providers/fake.json"),
-            &json!({
-                "name": "fake",
-                "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-                "models": [model]
-            }),
-        );
-        let request = extensions::Request::Path(source);
-        install_with_retry(
-            &self.home(),
-            self.deadline.start_wait(),
-            &request,
-            "0.0.0",
-            None,
-        );
-        write_json(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
-        );
     }
 
     /// One `fiber` invocation with `args`: the environment every test
-    /// runs under. Stdio is piped; the caller decides how to wait.
+    /// runs under. Session spawns are refused under a Fiber session
+    /// ancestor. Stdio is piped; the caller decides how to wait.
     pub(crate) fn fiber(&self, args: &[&str]) -> Command {
+        if args.first() == Some(&"session") {
+            let pid = support::peer::Pid(std::process::id());
+            let walk = support::peer::walk_ancestors(
+                pid,
+                &support::peer::KernelProcessRead,
+                |argv| {
+                    argv.first().is_some_and(|arg| {
+                        std::path::Path::new(std::ffi::OsStr::from_bytes(arg)).file_name()
+                            == Some(std::ffi::OsStr::new("fiber"))
+                    }) && argv.get(1).is_some_and(|arg| arg == b"session")
+                },
+                |_| false,
+            );
+            let walk = walk.unwrap_or_else(|incomplete| {
+                panic!("Could not inspect ancestor pid {}", incomplete.pid.0)
+            });
+            if let Some(ancestor) = walk.matched_pids.first() {
+                panic!(
+                    "Run the suite from a shell outside any Fiber session. Ancestor pid: {}",
+                    ancestor.0
+                );
+            }
+        }
         let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
         command
             .args(args)
@@ -1361,20 +1354,6 @@ pub(crate) fn session_logs_tail(sessions: &Path) -> String {
         .join("\n")
 }
 
-/// Asserts a session-socket timeout dump: the received lines before the
-/// stderr section, the stderr snapshot section, then the session-log tail
-/// holding a `session_started` line. The three acceptance tests share it.
-#[track_caller]
-pub(crate) fn assert_timeout_dump(message: &str) {
-    let head = message.split("fiber stderr:").next().unwrap_or_default();
-    assert!(head.contains("command_accepted"), "{message}");
-    assert!(message.contains("fiber stderr:"), "{message}");
-    let tail_header = "session log tail (events.jsonl, last 20 lines):";
-    assert!(message.contains(tail_header), "{message}");
-    let tail = message.split(tail_header).nth(1).unwrap_or_default();
-    assert!(tail.contains("\"kind\":\"session_started\""), "{message}");
-}
-
 /// The timeout message: the old first line naming `what` and `got`, then
 /// the stderr snapshot (or the still-running marker when nothing was
 /// captured yet), then the session-log tail.
@@ -1399,7 +1378,7 @@ pub(crate) fn timeout_message(what: &str, got: &[Value], stderr: &str, log_tail:
 /// dump cannot push the diagnostics past the CI output cap. The empty
 /// marker never says the session is still running: the socket already
 /// closed.
-pub(crate) fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
+fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
     let stderr = if stderr.is_empty() {
         "(no stderr captured)"
     } else {

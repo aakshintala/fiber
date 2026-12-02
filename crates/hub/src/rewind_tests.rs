@@ -771,7 +771,7 @@ fn a_relayed_rewind_starts_and_redirects_before_the_next_command() {
     );
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let old = id(1);
     let next = id(2);
     // The old session's log already ends `rewound`: the redirect reads it
@@ -2362,7 +2362,7 @@ fn a_relayed_change_workspace_starts_and_redirects_before_the_next_command() {
     );
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let old = id(1);
     let next = id(2);
     // The old session's log already ends `moved`: the redirect reads it

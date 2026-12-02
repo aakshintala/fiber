@@ -222,10 +222,8 @@ impl Loop {
             self.write_taken(taken, None, None)?;
         }
         if let Some(finished) = delegate {
-            let event = super::calls::job_event(
-                &self.log,
-                contract::jobs::JobRecord::DelegateFinished(finished),
-            );
+            let event =
+                super::calls::job_event(contract::jobs::JobRecord::DelegateFinished(finished));
             self.write(&event, None, None)?;
         }
         self.write(&Event::JobCompleted(completed), None, None)?;

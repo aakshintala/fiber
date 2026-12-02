@@ -1243,6 +1243,44 @@ fn global_config(setup: &Setup) -> Value {
 }
 
 #[test]
+fn muse_login_names_invalid_models_once_and_keeps_valid_model_selectable() {
+    let setup = Setup::new_with_fl_root();
+    let server = ProviderServer::start([Response::status(
+        200,
+        r#"{"data":[{"id":"muse-valid","context_window":1000},{"id":"muse-no-context"},{"id":"muse-bad-search","context_window":1000,"web_search":"web_search_20250305"}]}"#,
+    )])
+    .unwrap();
+    install_package(&setup, "muse");
+    let lua = setup.home().join("extensions/muse/providers/muse.lua");
+    let source = fs::read_to_string(&lua).unwrap();
+    let source = source
+        .replace("https://api.meta.ai/v1/models", &server.url())
+        .replace(
+            "base_url = \"https://api.meta.ai/v1\",",
+            "base_url = \"https://api.meta.ai/v1\", context_window = item.context_window, web_search = item.web_search,",
+        );
+    fs::write(&lua, source).unwrap();
+    let mut run = setup.on_terminal(&["login", "muse"]);
+    run.screen.wait_for("Key for muse: ");
+    run.screen.type_text(&format!("{KEY}\n"));
+    let shown = run.screen.wait_for("Reviewer, by number or name: ");
+    for id in ["muse-no-context", "muse-bad-search"] {
+        assert!(shown.contains(id), "rejection names {id}: {shown:?}");
+    }
+    // `docs/errors.md`, "Registry" promises one notice when a pass finds several problems of one code.
+    assert_eq!(shown.matches("left out").count(), 1, "{shown:?}");
+    assert!(!shown.contains("lists no models"), "{shown:?}");
+    assert!(
+        shown.contains("muse-valid"),
+        "valid model is selectable: {shown:?}"
+    );
+    run.screen.type_text("muse-valid\n");
+    run.screen.wait_for("fiber: reviewer muse muse-valid");
+    assert_eq!(run.finish().code(), Some(0));
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
 fn opencode_go_login_asks_with_nothing_preselected_and_saves_the_pick() {
     let setup = Setup::new_with_fl_root();
     install_package(&setup, "opencode");
@@ -1459,7 +1497,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
         "{:?}",
         go.screen.seen
     );
-    go.screen.type_text("1\n");
+    go.screen.type_text("beam-free\n");
     go.screen.wait_for("fiber: reviewer opencode-go");
     assert_eq!(go.finish().code(), Some(0));
     // The shared directory's `default` label is taken: the second login

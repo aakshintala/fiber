@@ -13,7 +13,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::process::Child;
+use std::process::{Child, Command, Stdio};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -41,6 +41,53 @@ fn configured() -> Setup {
     );
     setup
 }
+
+#[test]
+fn keeper_binary_entrypoint() {
+    let setup = Setup::new();
+    let binary = env!("CARGO_BIN_EXE_fiber-keeper");
+    let mut command = Command::new(binary);
+    command
+        .arg("s_0123456789abcdef")
+        .env("FIBER_HOME", setup.home())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = run_to_exit(
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        "fiber-keeper entrypoint",
+        command,
+    );
+    // With no session log, the existing runtime returns its ordinary I/O
+    // failure; Fiber's CLI would instead reject this positional argument.
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "fiber-keeper did not reach its runtime: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn keeper_binary_rejects_a_session_id_that_could_escape_the_home() {
+    let binary = env!("CARGO_BIN_EXE_fiber-keeper");
+    let mut command = Command::new(binary);
+    command
+        .arg("../outside")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = run_to_exit(
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        "fiber-keeper rejects an invalid session id",
+        command,
+    );
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+}
+
 fn probe(
     connect: impl FnOnce() -> std::io::Result<UnixStream>,
     last: &Mutex<Option<String>>,
@@ -371,7 +418,7 @@ pub(super) fn wait_for_refuse_only_socket(
                 .clone(),
             &path,
             &keeper_state_at_expiry(
-                &format!("keeper --id {id}"),
+                &format!("fiber-keeper {id}"),
                 setup,
                 id,
                 kill_marker.as_deref(),
@@ -461,7 +508,7 @@ fn fixture_for(
     );
     let seed = complete_lines(&String::from_utf8(seed.stdout).unwrap());
     let id = seed[0]["session_id"].as_str().unwrap().to_owned();
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let marker = format!(
         "keeper-job-{}",
@@ -540,13 +587,14 @@ i=0
 while [ $i -lt 24 ]; do emit $i; i=$((i + 1)); done
 echo $$ > "{first}"
 cat "{gate}"
-while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); echo $i > "{receipt}"; done
+while [ ! -f "{stop}" ]; do emit $i; i=$((i + 1)); printf '%s\n' "$i" > "{receipt_tmp}"; mv -f "{receipt_tmp}" "{receipt}"; done
 echo $i > "{final_count}"
 "#,
                 first = ready.path().display(),
                 gate = gate.display(),
                 stop = stop.display(),
                 receipt = receipt.display(),
+                receipt_tmp = format!("{}.tmp", receipt.display()),
                 final_count = final_count.display(),
             ),
         )
@@ -1382,8 +1430,18 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
-    two.serving.crash();
+    // The resumed serving socket reports the scripted turn's completion
+    // before the snapshot used to bound the takeover.
+    two.serving
+        .until("the serving scripted turn to end", |line| {
+            line["kind"] == "turn_completed"
+        });
+    // Take the snapshot while the serving process is still alive: the only
+    // post-snapshot `keeper_bound` can then come from the takeover after crash.
+    // Waiting below for that marker proves the append completed before reading
+    // the takeover tail.
     let crashed_log = fs::read(dir.join("events.jsonl")).unwrap();
+    two.serving.crash();
     // Two keepers race for the lock and either may win. The label names the
     // winner once it holds the lock, and the socket accepts once it serves.
     let holder = dir.clone();
@@ -2342,6 +2400,14 @@ fn keeper_handover_flood_exact_output_and_rss() {
         "the verdict restores the held job"
     );
     let serving_receipt = fixture.receipt.clone();
+    fakes::wait_until(
+        "the producer to publish a receipt before the first frame",
+        setup.deadline.start_wait(),
+        {
+            let serving_receipt = serving_receipt.clone();
+            move || published(&serving_receipt).is_some()
+        },
+    );
     let at_signal = published(&serving_receipt).expect("the receipt at the first frame");
     fakes::wait_until(
         "further whole-chunk progress past the first frame",
@@ -2690,7 +2756,7 @@ fn fabricated_expiry(body: &str, cutoff: Option<&str>, socket: bool) -> String {
                 .unwrap();
         }
     }
-    keeper_state_at_expiry(&format!("keeper --id {id}"), &setup, id, marker.as_deref())
+    keeper_state_at_expiry(&format!("fiber-keeper {id}"), &setup, id, marker.as_deref())
 }
 
 #[test]
@@ -2876,7 +2942,7 @@ fn keeper_case_truncated_no_start_falls_back() {
     fs::write(dir.join("events.jsonl"), &body).unwrap();
     assert!(body.len() > SESSION_LOG_TAIL_CAP, "the window is truncated");
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(marker.as_path()),
@@ -2956,7 +3022,7 @@ fn record_scan_subsecond_gap_reads_indeterminate() {
     let body = takeover_record("session_started", 0, 1) + &takeover_record("keeper_started", 1, ts);
     fs::write(dir.join("events.jsonl"), &body).unwrap();
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(marker.as_path()),
@@ -2993,7 +3059,7 @@ fn record_scan_truncated_tail_lone_bound() {
         "the start falls outside the window"
     );
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(marker.as_path()),
@@ -3005,7 +3071,7 @@ fn record_scan_truncated_tail_lone_bound() {
     let stale = setup.home().join("stale_probe");
     fs::write(&stale, "2001").unwrap();
     let state = keeper_state_at_expiry(
-        &format!("keeper --id {id}"),
+        &format!("fiber-keeper {id}"),
         &setup,
         id,
         Some(stale.as_path()),
@@ -3050,7 +3116,7 @@ fn keeper_case_cap_truncation_matrix() {
         let marker = kill_marker_file(&setup, id);
         assert_eq!(fs::read_to_string(&marker).unwrap(), "1023");
         let state = keeper_state_at_expiry(
-            &format!("keeper --id {id}"),
+            &format!("fiber-keeper {id}"),
             &setup,
             id,
             Some(marker.as_path()),
@@ -3126,7 +3192,7 @@ fn keeper_dead_at_expiry_with_no_takeover_names_never_spawned_died_before_openin
     // is certain, not raced.
     let setup = configured();
     let id = "s_0123456789abcdef";
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let workspace = setup.workspace();
     let mut command = setup.fiber(&[
@@ -3502,7 +3568,7 @@ fn keeper_bound_holds_job_in_bound_without_resume() {
 fn a_session_with_no_command_starts_no_keeper() {
     let setup = configured();
     let id = "s_0123456789abcdef";
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let workspace = setup.workspace();
     let mut command = setup.fiber(&[

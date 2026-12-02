@@ -406,7 +406,12 @@ Measured on October 1, 2026 with one OpenCode key (`research/opencode-probe`).
   `openai-completions` requests, as the OpenAI provider does on every
   request; its `anthropic-messages` requests carry no `store` key.
 
-Which thinking level each Go and Zen model takes is probed in [research/opencode-thinking](../research/opencode-thinking/README.md).
+Most OpenCode Go and Zen thinking rows are backed by probes in
+[research/opencode-thinking](../research/opencode-thinking/README.md). The Go
+rows for `beam-contributor`, `hy4-flash` and `step-5` instead follow the
+models.dev catalog because there is no probe measurement for them: the first
+two use its advertised reasoning options, while `step-5` has none in its own
+OpenCode Go entry.
 
 ### Bedrock Invoke wire facts
 
@@ -928,8 +933,8 @@ static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the
 whole-document parse the streaming projection replaces.
 
-The load reports each `model_invalid` once per reason and each
-`model_omitted` once per marked entry; a later admission on the same registry
+The load reports at most one counted `model_invalid` notice per discovery pass
+and each `model_omitted` once per marked entry; a later admission on the same registry
 reports only what the registry has not already reported.
 
 #### Which models exist, and what Fiber knows about them
@@ -939,9 +944,11 @@ package whose vendor has a listing endpoint declares a `models()` that calls it
 with the person's credential, except OpenRouter, whose models endpoint needs no
 key: `anthropic`, `openai`, `gemini`, `codex`, `muse` and `databricks` use the
 person's credential; `openrouter` sends none, avoiding needless credential
-exposure. It keeps the models that output text and call
-tools, judged by the vendor's fields where it has them and by models.dev
-otherwise. A package whose vendor has no listing endpoint, and every package
+exposure. It keeps the models that output text and call tools, judged by the
+vendor's fields where it has them and by models.dev otherwise. For Muse, the
+`models()` list leaves out these three known non-chat model ids:
+`muse-voice-transcribe-1.0`, `muse-image-1.0` and `sam-3.1`.
+A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).
 

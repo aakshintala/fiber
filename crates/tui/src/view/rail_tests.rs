@@ -4,7 +4,7 @@
 use super::{cannot_attach, draw, elapsed, groups, has_x, tone, word};
 use crate::app::App;
 use crate::app::rail::Spot;
-use crate::home::{Launch, Left, Row, State};
+use crate::home::{Left, Row, State};
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
 use crate::stroke::{Code, Mods, Stroke};
@@ -54,16 +54,23 @@ fn row(key: u64, project: &str, workspace: &str, spend: f64, left: Option<Left>)
 /// a 200x40 screen, with the wall time set.
 fn app(share: f64) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/Users/you/work/fiber"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: share,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = share;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(SessionId(A.to_owned()));
     app.set_size(200, 40);
@@ -85,15 +92,17 @@ fn status(session: &str, fields: Value) -> Line {
     for (key, value) in fields.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::SessionStatus,
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::SessionStatus;
+        test_value.session_id = SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -699,8 +708,7 @@ fn the_header_counts_one_exited_session_beside_the_spend() {
     );
 }
 
-// debt: kept as the multi-exit header edge case; the one-count test does not
-// pin the two-count rendering.
+// debt: the header's exited-count rendering changes; add a two-exit assertion then.
 /// Two exits read "2 ✓": the count has no singular form.
 #[test]
 fn the_header_counts_two_exited_sessions() {
@@ -1364,16 +1372,23 @@ fn rail_scrolled() {
 #[test]
 fn on_home_no_rail_is_drawn() {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.set_size(200, 40);
     for session in [A, B, C] {
@@ -1435,16 +1450,23 @@ fn session_card_with_n_waiting() {
     // At 160 columns a 48-column rail does not fit beside the 34-column
     // panel and the conversation's 84.
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/Users/you/work/fiber"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 30.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 30.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(SessionId(A.to_owned()));
     app.set_size(160, 40);

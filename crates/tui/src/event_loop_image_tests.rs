@@ -56,15 +56,16 @@ fn loop_with_viewer(
         payload: serde_json::Map::new(),
     }));
     app.attach(contract::SessionId(SESSION.to_owned()));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"input": [{
+    app.on_line(Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"input": [{
             "type": "message", "source": "driver",
             "content": [
                 {"type": "text", "text": "look"},
@@ -75,7 +76,8 @@ fn loop_with_viewer(
         }]})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }));
     let (ours, theirs) = UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
     let screen =
@@ -274,15 +276,16 @@ fn a_failed_viewer_draws_the_notice() {
 /// A turn whose prompt pasted a JPEG image: drawn inline while the
 /// converter is available.
 fn turn_started_jpeg() -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::TurnStarted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({"input": [{
+    {
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({"input": [{
             "type": "message", "source": "driver",
             "content": [
                 {"type": "text", "text": "look"},
@@ -293,7 +296,8 @@ fn turn_started_jpeg() -> contract::Envelope {
         }]})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }
 }
 
@@ -319,15 +323,22 @@ fn converting_loop() -> (
         schema_version: contract::SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        inline_images: true,
-        fiber: Some(PathBuf::from("/fiber")),
-        ..Default::default()
+        };
+        test_value.inline_images = true;
+        test_value.fiber = Some(PathBuf::from("/fiber"));
+        test_value
     });
     app.set_graphics();
     app.set_cell((10, 20));
@@ -715,22 +726,29 @@ fn sixel_with_an_out_of_bound_cell_keeps_the_pixels() {
 fn logo_app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_size(80, 24);
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "v9.9.9".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "\u{2307}".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "v9.9.9".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "\u{2307}".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app
 }

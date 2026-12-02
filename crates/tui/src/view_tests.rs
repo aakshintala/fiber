@@ -69,15 +69,17 @@ fn session_line(
     payload: serde_json::Value,
     action: Option<&str>,
 ) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -533,7 +535,7 @@ fn a_long_draft_shows_its_end() {
     let rows: Vec<&str> = shown.lines().collect();
     assert_eq!(rows.get(7).map(|row| row.chars().count()), Some(60));
     assert!(rows.get(7).is_some_and(|row| row.starts_with("⋮▌ › a")));
-    assert_eq!(rows.get(8).copied(), Some(" ▌   aaaaaaaaaaaaaaaend█"));
+    assert_eq!(rows.get(8).copied(), Some(" ▌   aaaaaaaaaaaaaaaend"));
 }
 
 #[test]
@@ -1042,15 +1044,15 @@ fn a_short_column_keeps_the_input_line_last() {
     // first, and the badge with the conversation. The edged input box
     // takes the notice's row before the hint's.
     let shown = |height| text(&column_stack(&app, 20, height).0);
-    assert_eq!(shown(1), "▌ › █\n");
-    assert_eq!(shown(2), "  ⚠ connection_fa… ✕\n▌ › █\n");
+    assert_eq!(shown(1), "▌ ›\n");
+    assert_eq!(shown(2), "  ⚠ connection_fa… ✕\n▌ ›\n");
     assert_eq!(
         shown(3),
-        "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ › █\n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
+        "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ ›\n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
     );
     assert_eq!(
         shown(4),
-        "  ⚠ connection_fa… ✕\n▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ › █\n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
+        "  ⚠ connection_fa… ✕\n▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n▌ ›\n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n"
     );
 }
 
@@ -1063,10 +1065,10 @@ fn the_overlay_never_covers_the_input_line() {
     app.on_key(Key::PageUp, now);
     app.on_line(delta("s_aaaaaaaaaaaaaaaa", "a_1", "streamed"));
     assert!(app.has_new());
-    assert_eq!(text(&column_stack(&app, 30, 1).0), "▌ › █\n");
+    assert_eq!(text(&column_stack(&app, 30, 1).0), "▌ ›\n");
     assert_eq!(
         text(&column_stack(&app, 30, 2).0),
-        " ▐ ↓ New messages below · End┃\n▌ › █\n"
+        " ▐ ↓ New messages below · End┃\n▌ ›\n"
     );
 }
 
@@ -1079,20 +1081,17 @@ fn a_short_column_drops_the_badge_after_the_hint() {
     app.connect_failed("lost".to_owned());
     app.on_key(Key::CtrlC, now);
     let shown = |height| text(&column_stack(&app, 40, height).0);
-    assert_eq!(shown(1), "▌ › █\n");
-    assert_eq!(
-        shown(2),
-        "  ⚠ connection_failed · lost           ✕\n▌ › █\n"
-    );
+    assert_eq!(shown(1), "▌ ›\n");
+    assert_eq!(shown(2), "  ⚠ connection_failed · lost           ✕\n▌ ›\n");
     // The input box's edges take the rows the hint and the badge lose.
     assert_eq!(
         shown(3),
-        format!("{}\n▌ › █\n{}\n", "▄".repeat(40), "▀".repeat(40))
+        format!("{}\n▌ ›\n{}\n", "▄".repeat(40), "▀".repeat(40))
     );
     assert_eq!(
         shown(4),
         format!(
-            "  ⚠ connection_failed · lost           ✕\n{}\n▌ › █\n{}\n",
+            "  ⚠ connection_failed · lost           ✕\n{}\n▌ ›\n{}\n",
             "▄".repeat(40),
             "▀".repeat(40)
         )
@@ -1101,7 +1100,7 @@ fn a_short_column_drops_the_badge_after_the_hint() {
     assert_eq!(
         shown(7),
         format!(
-            "  ⚠ 1 approvals waiting · click to reope\n  ⚠ connection_failed · lost           ✕\n{}\n▌ › █\n▌{}\n▌auto                ctx ▆▆▆▆▆▆▆▆ — · —\n{}\n",
+            "  ⚠ 1 approvals waiting · click to reope\n  ⚠ connection_failed · lost           ✕\n{}\n▌ ›\n▌{}\n▌auto                ctx ▆▆▆▆▆▆▆▆ — · —\n{}\n",
             "▄".repeat(40),
             "─".repeat(38),
             "▀".repeat(40)
@@ -1258,7 +1257,7 @@ fn a_draft_wider_than_the_screen_wraps() {
     );
     assert_eq!(
         rows.get(8).copied(),
-        Some(format!(" ▌   {}█", "w".repeat(15)).as_str())
+        Some(format!(" ▌   {}", "w".repeat(15)).as_str())
     );
     assert_eq!(cursor_at(&app), Some(Position::new(20, 8)));
 }
@@ -1281,15 +1280,17 @@ fn the_cursor_hides_while_the_panel_is_open() {
 
 /// One session envelope at `ts` milliseconds.
 fn at(kind: &str, action: Option<&str>, ts: u64, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+        test_value.ts = ts;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -1641,14 +1642,21 @@ fn ledger_with_an_inline_image() {
     // row, then its caption line (`docs/tui.md`, "Images").
     let mut app = empty();
     attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        inline_images: true,
-        ..Default::default()
+        };
+        test_value.inline_images = true;
+        test_value
     });
     app.set_graphics();
     app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "look at this"));
@@ -1693,14 +1701,21 @@ fn clicking_a_placeholder_opens_the_image_in_the_viewer() {
         payload: serde_json::Map::new(),
     }));
     attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        inline_images: true,
-        ..Default::default()
+        };
+        test_value.inline_images = true;
+        test_value
     });
     app.set_graphics();
     app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "look at this"));
@@ -1784,14 +1799,21 @@ fn prompt_bubble_with_inline_image() {
         payload: serde_json::Map::new(),
     }));
     attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        inline_images: true,
-        ..Default::default()
+        };
+        test_value.inline_images = true;
+        test_value
     });
     app.set_graphics();
     app.on_line(session_line(
@@ -2319,13 +2341,20 @@ fn notices_above_the_working_line() {
 /// line shows.
 fn running(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_size(width, height);
     attach(&mut app, S_A);
@@ -2896,6 +2925,9 @@ fn a_scrolled_off_item_resumes_without_restarting() {
 #[test]
 fn a_swapped_view_suppresses_calls_until_it_closes() {
     let (mut app, fake) = animated_summary();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     let t0 = fakes::clock::FakeClock::new().origin();
     // The full conversation paint draws frame 0 and asks its next frame.
     let area = Rect::new(0, 0, WIDTH, 40);
@@ -4223,13 +4255,20 @@ fn input_with_an_image_token() {
 /// An app on home with no session, as `/settings` finds it.
 fn home_app() -> App {
     let mut app = empty();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app
 }
@@ -4237,6 +4276,9 @@ fn home_app() -> App {
 #[test]
 fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
     let mut app = home_app();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.open_config_view(crate::app::ConfigView::Settings);
     let (hovered, _) = pointed(&mut app, WIDTH, HEIGHT, Some((WIDTH - 1, 0)));
     // The whole top row is the one close target, so the hover lifts
@@ -4255,6 +4297,9 @@ fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
 #[test]
 fn a_focus_the_view_does_not_draw_is_not_drawn_on_it() {
     let mut app = home_app();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
     app.drawn(&targets);
     app.on_key(Key::BackTab, fakes::clock::FakeClock::new().now());

@@ -369,6 +369,231 @@ fn returned(next: (Next, Unsent)) -> Result<Value, Error> {
     }
 }
 
+fn abandoned_notices<'a>(
+    events: impl IntoIterator<Item = &'a contract::events::Event>,
+) -> Vec<&'a contract::events::Notice> {
+    events
+        .into_iter()
+        .filter_map(|event| {
+            let contract::events::Event::Notice(notice) = event else {
+                return None;
+            };
+            (notice.code == contract::ErrorCode::ExtensionAbandoned).then_some(notice)
+        })
+        .collect()
+}
+
+fn assert_abandoned_notice(shared: &Shared, name: &str, callback: &str) {
+    let notices = abandoned_notices(shared.router.emitted_events());
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some(name));
+    assert_eq!(
+        notices[0].message,
+        format!(
+            "Extension `{name}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+        )
+    );
+}
+
+struct HeldModule {
+    entered: mpsc::Receiver<String>,
+    opened: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+    done: mpsc::Receiver<()>,
+    writer: thread::JoinHandle<()>,
+}
+
+impl HeldModule {
+    fn release(self) {
+        match self.release.send(()) {
+            Ok(()) | Err(mpsc::SendError(())) => {}
+        }
+        Deadline::after(Duration::from_secs(10))
+            .recv(&self.done)
+            .expect("the held module writer did not finish");
+        self.writer.join().unwrap();
+    }
+}
+
+/// A required Lua module whose FIFO read stays in C until the test releases
+/// its writer. The load observer signals before the read starts.
+fn held_module(dir: &Path, name: &str) -> HeldModule {
+    let path = dir.join(format!("go_{name}.lua"));
+    fakes::fifo(&path);
+    let (entered_tx, entered) = mpsc::channel();
+    crate::lua::observe_load(
+        path.canonicalize().unwrap(),
+        Box::new(move || {
+            let thread = thread::current().name().unwrap_or("<unnamed>").to_owned();
+            match entered_tx.send(thread) {
+                Ok(()) | Err(mpsc::SendError(_)) => {}
+            }
+        }),
+    );
+    let (release, release_rx) = mpsc::channel();
+    let (opened_tx, opened) = mpsc::channel();
+    let (done_tx, done) = mpsc::channel();
+    let writer = thread::spawn(move || {
+        let held = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        opened_tx.send(()).unwrap();
+        match release_rx.recv() {
+            Ok(()) | Err(mpsc::RecvError) => {}
+        }
+        drop(held);
+        match done_tx.send(()) {
+            Ok(()) | Err(mpsc::SendError(())) => {}
+        }
+    });
+    HeldModule {
+        entered,
+        opened,
+        release,
+        done,
+        writer,
+    }
+}
+
+struct StuckCommand {
+    _dir: fakes::TempDir,
+    extension: Arc<LuaExtension>,
+    clock: Arc<FakeClock>,
+    emitter: Arc<fakes::Recorder>,
+    module: HeldModule,
+    result: mpsc::Receiver<Result<String, Error>>,
+    caller: thread::JoinHandle<()>,
+    asked: Instant,
+}
+
+fn stuck_command(tag: &str) -> StuckCommand {
+    let dir = extension(
+        tag,
+        r#"
+        fiber.command("spin", { timeout = 50, run = function()
+            setmetatable({}, { __gc = function() require("go_spin") end })
+            collectgarbage()
+        end })
+        fiber.command("later", { timeout = 1000, run = function() return "later" end })
+        "#,
+    );
+    let module = held_module(dir.path(), "spin");
+    let clock = FakeClock::new();
+    let extension = Arc::new(LuaExtension::new(
+        "ext",
+        dir.path(),
+        dir.path(),
+        clock.clone(),
+    ));
+    let emitter = Arc::new(fakes::Recorder::default());
+    extension.set_emit(Arc::clone(&emitter) as Arc<dyn contract::emit::Emit>);
+    let asked = clock.now();
+    let (result_tx, result) = mpsc::channel();
+    let caller_extension = Arc::clone(&extension);
+    let caller =
+        thread::spawn(
+            move || match result_tx.send(caller_extension.command("spin", "")) {
+                Ok(()) | Err(mpsc::SendError(_)) => {}
+            },
+        );
+    assert_eq!(
+        Deadline::after(Duration::from_secs(10))
+            .recv(&module.entered)
+            .expect("the finalizer never entered the held module"),
+        "lua ext"
+    );
+    Deadline::after(Duration::from_secs(10))
+        .recv(&module.opened)
+        .expect("the finalizer never blocked in the module read");
+    StuckCommand {
+        _dir: dir,
+        extension,
+        clock,
+        emitter,
+        module,
+        result,
+        caller,
+        asked,
+    }
+}
+
+fn abandon_stuck_command(stuck: StuckCommand) -> StuckCommand {
+    let timeout = stuck.asked.checked_add(Duration::from_millis(50)).unwrap();
+    assert!(
+        stuck
+            .clock
+            .await_parked(timeout, Deadline::after(Duration::from_secs(10)))
+    );
+    stuck.clock.advance_when_parked(
+        Some(timeout),
+        Some(stuck.caller.thread().id()),
+        Duration::from_millis(50),
+        &Deadline::after(Duration::from_secs(10)),
+    );
+    let error = Deadline::after(Duration::from_secs(10))
+        .recv(&stuck.result)
+        .expect("the callback caller did not return at its timeout")
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::Timeout { callback, timeout_ms: 50, .. } if callback == "spin"),
+        "{error:?}"
+    );
+
+    let abandon_at = timeout.checked_add(GRACE).unwrap();
+    assert!(
+        stuck
+            .clock
+            .await_parked(abandon_at, Deadline::after(Duration::from_secs(10))),
+        "the independent abandon watch did not park at its grace deadline"
+    );
+    stuck.clock.advance_when_parked(
+        Some(abandon_at),
+        None,
+        GRACE,
+        &Deadline::after(Duration::from_secs(10)),
+    );
+    assert!(until(&stuck.extension.hub, |shared| matches!(
+        &shared.phase,
+        Phase::Stopped(hub::StopReason::Abandoned { callback, .. }) if callback == "spin"
+    )));
+    stuck
+}
+
+/// An abandoned callback emits its notice at grace without another hub call.
+#[test]
+fn a_stuck_callback_without_a_later_call_emits_one_abandoned_notice() {
+    let stuck = abandon_stuck_command(stuck_command("stuck-callback-no-later-call"));
+    let events = stuck.emitter.events();
+    let notices = abandoned_notices(events.iter());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        "Extension `ext` was abandoned: `spin` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+    );
+    stuck.module.release();
+}
+
+/// A later judge sees the stopped phase and does not emit a second notice.
+#[test]
+fn a_later_call_after_the_abandon_wake_emits_only_one_notice() {
+    let stuck = abandon_stuck_command(stuck_command("stuck-callback-later-call"));
+    let error = stuck.extension.command("later", "").unwrap_err();
+    assert!(
+        matches!(&error, Error::Abandoned { callback, .. } if callback == "spin"),
+        "{error:?}"
+    );
+    let events = stuck.emitter.events();
+    let notices = abandoned_notices(events.iter());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        "Extension `ext` was abandoned: `spin` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+    );
+    stuck.module.release();
+}
+
 /// An instant `ms` before `now`, on one fake clock's origin.
 fn ago(now: Instant, ms: u64) -> Instant {
     now.checked_sub(Duration::from_millis(ms)).unwrap()
@@ -413,6 +638,276 @@ fn every_call_waiting_on_an_abandoned_registration_gets_abandoned() {
     }
     assert!(matches!(shared.phase, Phase::Stopped(_)));
     assert!(shared.queue.is_empty() && shared.calls.is_empty());
+}
+
+#[test]
+fn an_abandoned_entry_script_emits_one_notice() {
+    let at = now();
+    let mut shared = in_phase(Phase::Registering {
+        abandon_at: Some(ago(at, 1)),
+    });
+    let (gate, unsent) = shared.gate("ext", at);
+    assert!(matches!(
+        gate,
+        hub::Gate::Stopped(Error::Abandoned { callback, .. }) if callback == "init.lua"
+    ));
+    drop(unsent);
+    assert_abandoned_notice(&shared, "ext", "init.lua");
+}
+
+#[test]
+fn an_abandoned_entry_script_after_dispose_emits_no_notice() {
+    let at = now();
+    let mut shared = in_phase(Phase::Registering {
+        abandon_at: Some(ago(at, 1)),
+    });
+    shared.router.dispose();
+    let (gate, unsent) = shared.gate("ext", at);
+    assert!(matches!(
+        gate,
+        hub::Gate::Stopped(Error::Abandoned { callback, .. }) if callback == "init.lua"
+    ));
+    drop(unsent);
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+}
+
+#[test]
+fn an_abandoned_provider_load_emits_one_notice() {
+    let at = now();
+    let mut shared = ready(&[]);
+    shared.loads.insert(
+        "p".to_owned(),
+        hub::ProviderLoad::Running {
+            abandon_at: Some(ago(at, 1)),
+        },
+    );
+    let error = returned(shared.judge_load("ext", "p", at, at)).unwrap_err();
+    assert!(
+        matches!(&error, Error::Abandoned { callback, .. } if callback == "providers/p.lua"),
+        "{error:?}"
+    );
+    assert!(matches!(
+        shared.phase,
+        Phase::Stopped(hub::StopReason::Abandoned { .. })
+    ));
+    assert_abandoned_notice(&shared, "ext", "providers/p.lua");
+}
+
+#[test]
+fn a_queued_call_abandons_only_after_the_vm_has_collected_for_grace() {
+    let at = now();
+    let callback = "`__gc` after `boom`";
+    for (elapsed, abandoned) in [(999, false), (1000, true), (1001, true)] {
+        let mut shared = ready(&[("ok", 50)]);
+        let asked = ago(at, 100);
+        shared.collecting = Some((ago(at, elapsed), "boom".to_owned()));
+        let id = shared.push(command("ok"), Value::Null, asked);
+        let error = returned(shared.judge("ext", id, &command("ok"), asked, at)).unwrap_err();
+        if abandoned {
+            assert!(
+                matches!(&error, Error::Abandoned { callback: got, .. } if got == callback),
+                "{error:?}"
+            );
+            assert!(matches!(
+                shared.phase,
+                Phase::Stopped(hub::StopReason::Abandoned { .. })
+            ));
+            assert_abandoned_notice(&shared, "ext", callback);
+        } else {
+            assert!(
+                matches!(&error, Error::Timeout { callback: got, timeout_ms: 50, .. } if got == "ok"),
+                "{error:?}"
+            );
+            assert!(matches!(shared.phase, Phase::Ready(_)));
+            assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+        }
+    }
+
+    let mut shared = ready(&[("ok", 50)]);
+    let asked = ago(at, 100);
+    let id = shared.push(command("ok"), Value::Null, asked);
+    let error = returned(shared.judge("ext", id, &command("ok"), asked, at)).unwrap_err();
+    assert!(
+        matches!(&error, Error::Timeout { callback, timeout_ms: 50, .. } if callback == "ok"),
+        "{error:?}"
+    );
+    assert!(matches!(shared.phase, Phase::Ready(_)));
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+}
+
+#[test]
+fn an_expired_provider_load_removal_preserves_a_distinct_queued_provider() {
+    let at = now();
+    let elapsed = u64::try_from(LOAD_TIMEOUT.as_millis()).unwrap_or(u64::MAX) + 1;
+    let asked = ago(at, elapsed);
+    let mut shared = ready(&[]);
+    shared
+        .loads
+        .insert("expired".to_owned(), hub::ProviderLoad::Queued { asked });
+    shared.loads.insert(
+        "still-queued".to_owned(),
+        hub::ProviderLoad::Queued { asked: at },
+    );
+    shared
+        .pending_loads
+        .extend(["expired".to_owned(), "still-queued".to_owned()]);
+
+    let (next, unsent) = shared.judge_load("ext", "expired", asked, at);
+    drop(unsent);
+    assert!(matches!(next, Next::Return(Err(Error::Timeout { .. }))));
+    assert_eq!(
+        shared.pending_loads,
+        std::collections::VecDeque::from(["still-queued".to_owned()])
+    );
+}
+
+#[test]
+fn buffering_an_event_without_an_emitter_does_not_enter_the_emitting_window() {
+    use hub::Window;
+    let hub = Hub::new(FakeClock::new());
+    let entered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let observed = Arc::clone(&entered);
+    hub.pause_at_windows(Arc::new(move |_, at| {
+        if at == Window::Emitting {
+            observed.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }));
+    let event = contract::events::Event::ExtensionUi(contract::events::ExtensionUi {
+        extension: "ext".to_owned(),
+        ui: contract::events::Ui::Status {
+            status: "buffered".to_owned(),
+        },
+    });
+
+    hub.emit(event.clone());
+
+    assert!(!entered.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(
+        hub.lock()
+            .router
+            .emitted_events()
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![event]
+    );
+}
+
+#[test]
+fn a_queued_provider_load_abandons_only_after_the_vm_has_collected_for_grace() {
+    let at = now();
+    let callback = "`__gc` after `boom`";
+    let asked = ago(at, 3000);
+    for (elapsed, abandoned) in [(999, false), (1000, true), (1001, true)] {
+        let mut shared = ready(&[]);
+        shared.collecting = Some((ago(at, elapsed), "boom".to_owned()));
+        shared
+            .loads
+            .insert("p".to_owned(), hub::ProviderLoad::Queued { asked });
+        let error = returned(shared.judge_load("ext", "p", asked, at)).unwrap_err();
+        if abandoned {
+            assert!(
+                matches!(&error, Error::Abandoned { callback: got, .. } if got == callback),
+                "{error:?}"
+            );
+            assert!(matches!(
+                shared.phase,
+                Phase::Stopped(hub::StopReason::Abandoned { .. })
+            ));
+            assert_abandoned_notice(&shared, "ext", callback);
+        } else {
+            assert!(
+                matches!(
+                    &error,
+                    Error::Timeout { callback: got, .. } if got == "providers/p.lua"
+                ),
+                "{error:?}"
+            );
+            assert!(matches!(shared.phase, Phase::Ready(_)));
+            assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_call_queued_behind_a_stuck_collect_abandons_and_emits_one_notice() {
+    let dir = extension(
+        "stuck-collect",
+        r#"
+        fiber.command("boom", { timeout = 1000, run = function()
+            setmetatable({}, { __gc = function()
+                require("go_gc")
+                while true do end
+            end })
+            error("boom")
+        end })
+        fiber.command("ok", { timeout = 50, run = function() return "ok" end })
+        "#,
+    );
+    let collecting = go_module(dir.path(), "gc");
+    let clock = FakeClock::new();
+    let ext = Arc::new(LuaExtension::new(
+        "ext",
+        dir.path(),
+        dir.path(),
+        clock.clone(),
+    ));
+    let emitter = Arc::new(fakes::Recorder::default());
+    ext.set_emit(Arc::clone(&emitter) as Arc<dyn contract::emit::Emit>);
+
+    let error = ext.command("boom", "").unwrap_err();
+    assert!(error.to_string().contains("boom"), "{error:?}");
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&collecting)
+            .expect("the finalizer never entered collection"),
+        "lua ext"
+    );
+
+    // The caller parks at its timeout before the fake clock advances from `asked`.
+    let asked = clock.now();
+    let (result_tx, result_rx) = mpsc::channel();
+    let caller = Arc::clone(&ext);
+    let _caller_thread = thread::spawn(move || result_tx.send(caller.command("ok", "")));
+    let timeout = asked.checked_add(Duration::from_millis(50)).unwrap();
+    assert!(
+        clock.await_parked(timeout, Deadline::after(Duration::from_secs(15))),
+        "the queued call did not park at its timeout"
+    );
+    // `await_parked` proves the caller's exact timeout park before this late wake.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "late wake past a park proven at its exact instant just before (docs/testing.md, \"Waits and timeouts\", comment 6261259790)"
+    )]
+    clock.advance(GRACE + Duration::from_millis(50));
+
+    let error = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result_rx)
+        .expect("the queued call did not return after collection grace")
+        .unwrap_err();
+    let callback = "`__gc` after `boom`";
+    assert!(
+        matches!(&error, Error::Abandoned { callback: got, .. } if got == callback),
+        "{error:?}"
+    );
+    let events = emitter.events();
+    let notices = abandoned_notices(events.iter());
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        format!(
+            "Extension `ext` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+        )
+    );
+
+    let stored = ext.command("ok", "").unwrap_err();
+    assert!(
+        matches!(&stored, Error::Abandoned { callback: got, .. } if got == callback),
+        "{stored:?}"
+    );
 }
 
 /// A queued call fails on its own timeout from when it was asked, leaves
@@ -538,6 +1033,7 @@ fn a_running_call_past_its_grace_abandons_the_vm() {
         shared.abandon.as_ref().is_some_and(|watch| watch.id == id),
         "the Timeout arms the abandon watch"
     );
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
     shared.calls.insert(
         id,
         Progress::Started {
@@ -551,6 +1047,111 @@ fn a_running_call_past_its_grace_abandons_the_vm() {
         shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { .. })
     ));
+    let notices = abandoned_notices(shared.router.emitted_events());
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].extension.as_deref(), Some("ext"));
+    assert_eq!(
+        notices[0].message,
+        "Extension `ext` was abandoned: `spin` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+    );
+}
+
+fn run_abandon_watch(hub: &Hub, id: u64, target: &Target, deadline: Instant) {
+    let worker = {
+        let shared = hub.lock();
+        shared
+            .schedule_abandon_watch("ext", id, target, Some(deadline))
+            .expect("the abandon watch should start")
+    };
+    worker.join().unwrap();
+}
+
+fn overdue_abandon_deadline(now: Instant) -> Instant {
+    now.checked_sub(GRACE + Duration::from_millis(1)).unwrap()
+}
+
+/// A stale watch for another call cannot abandon this extension.
+#[test]
+fn an_abandon_watch_requires_the_same_call_id() {
+    let clock = FakeClock::new();
+    let deadline = overdue_abandon_deadline(clock.now());
+    let target = command("spin");
+    let hub = Hub::new(clock);
+    {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Ready(CallbackTimeouts::default());
+        shared.abandon = Some(hub::AbandonWatch {
+            id: 2,
+            target: target.clone(),
+            deadline: Some(deadline),
+        });
+    }
+
+    run_abandon_watch(&hub, 1, &target, deadline);
+
+    let shared = hub.lock();
+    assert!(matches!(&shared.phase, Phase::Ready(_)));
+    assert_eq!(shared.abandon.as_ref().map(|watch| watch.id), Some(2));
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+}
+
+/// A stale watch with a different timeout cannot abandon this extension.
+#[test]
+fn an_abandon_watch_requires_the_same_deadline() {
+    let clock = FakeClock::new();
+    let deadline = overdue_abandon_deadline(clock.now());
+    let later_deadline = deadline.checked_add(Duration::from_millis(1)).unwrap();
+    let target = command("spin");
+    let hub = Hub::new(clock);
+    {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Ready(CallbackTimeouts::default());
+        shared.abandon = Some(hub::AbandonWatch {
+            id: 1,
+            target: target.clone(),
+            deadline: Some(later_deadline),
+        });
+    }
+
+    run_abandon_watch(&hub, 1, &target, deadline);
+
+    let shared = hub.lock();
+    assert!(matches!(&shared.phase, Phase::Ready(_)));
+    assert_eq!(
+        shared.abandon.as_ref().and_then(|watch| watch.deadline),
+        Some(later_deadline)
+    );
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
+}
+
+/// A watch that loses a race with stopping cannot replace the stored reason.
+#[test]
+fn an_abandon_watch_does_not_replace_a_stopped_reason() {
+    let clock = FakeClock::new();
+    let deadline = overdue_abandon_deadline(clock.now());
+    let target = command("spin");
+    let hub = Hub::new(clock);
+    {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Stopped(hub::StopReason::Stopped);
+        shared.abandon = Some(hub::AbandonWatch {
+            id: 1,
+            target: target.clone(),
+            deadline: Some(deadline),
+        });
+    }
+
+    run_abandon_watch(&hub, 1, &target, deadline);
+
+    let shared = hub.lock();
+    assert!(matches!(
+        &shared.phase,
+        Phase::Stopped(hub::StopReason::Stopped)
+    ));
+    assert!(shared.abandon.is_some());
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
 }
 
 /// Every waiter on a stopped extension gets the error that stopped it, at
@@ -689,6 +1290,37 @@ fn dropping_the_extension_stops_it() {
         hub.lock().phase,
         Phase::Stopped(hub::StopReason::Stopped)
     ));
+}
+
+#[test]
+fn dropping_a_vm_with_a_looping_finalizer_does_not_block_the_caller() {
+    let dir = extension(
+        "drop-looping-finalizer",
+        r#"
+        closing = true
+        held = setmetatable({}, { __gc = function()
+            if closing then require("go_close") while true do end end
+        end })
+        fiber.command("start", { timeout = 1000, run = function() return "started" end })
+        fiber.command("disable", { timeout = 1000, run = function() closing = false return "disabled" end })
+        fiber.command("answer", { timeout = 1000, run = function() return "answered" end })
+        "#,
+    );
+    let closed = go_module(dir.path(), "close");
+    let ext = LuaExtension::new("ext", dir.path(), dir.path(), FakeClock::new());
+    assert_eq!(ext.command("start", "").unwrap(), "started");
+    drop(ext);
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&closed)
+            .expect("the finalizer never ran on the extension thread"),
+        "lua ext"
+    );
+
+    let fresh = LuaExtension::new("ext", dir.path(), dir.path(), FakeClock::new());
+    assert_eq!(fresh.command("disable", "").unwrap(), "disabled");
+    assert_eq!(fresh.command("answer", "").unwrap(), "answered");
+    drop(fresh);
 }
 
 /// A mixed fixture's provider registration is the last block of its script.
@@ -923,15 +1555,17 @@ fn the_thread_quits_after_the_running_callback_once_stopped() {
 /// registered observer before it opens the file; the observer reports that
 /// and `require` reads an empty module, so the code runs on. Nothing stays
 /// blocked in it. Each name is used once per VM, because `require` caches.
-#[allow(clippy::unwrap_used, reason = "a test helper; a failure is the test's")]
-fn go_module(dir: &Path, name: &str) -> mpsc::Receiver<()> {
+fn go_module(dir: &Path, name: &str) -> mpsc::Receiver<String> {
     let path = dir.join(format!("go_{name}.lua"));
     std::fs::File::create(&path).unwrap();
     let (tx, rx) = mpsc::channel();
     crate::lua::observe_load(
         path.canonicalize().unwrap(),
-        Box::new(move || match tx.send(()) {
-            Ok(()) | Err(mpsc::SendError(())) => {}
+        Box::new(move || {
+            let thread = thread::current().name().unwrap_or("<unnamed>").to_owned();
+            match tx.send(thread) {
+                Ok(()) | Err(mpsc::SendError(_)) => {}
+            }
         }),
     );
     rx
@@ -1009,11 +1643,9 @@ fn an_abandoned_vm_wakes_every_queued_and_parked_waiter() {
         let (what, result) = wait.recv(&rx).expect("waited for a waiter to return");
         seen.insert(what, result.unwrap_err());
     }
-    assert!(
-        matches!(seen["sign"], Error::Abandoned { .. }),
-        "{:?}",
-        seen["sign"]
-    );
+    let Error::Abandoned { callback, .. } = &seen["sign"] else {
+        panic!("sign did not abandon: {:?}", seen["sign"])
+    };
     for what in ["park", "models", "queued"] {
         assert!(
             matches!(seen[what], Error::Stopped { .. }),
@@ -1021,6 +1653,9 @@ fn an_abandoned_vm_wakes_every_queued_and_parked_waiter() {
             seen[what]
         );
     }
+    let shared = ext.hub.lock();
+    assert_abandoned_notice(&shared, "ext", callback);
+    drop(shared);
     assert!(!ext.is_running());
 }
 
@@ -1545,12 +2180,16 @@ fn a_running_hook_past_its_grace_abandons_the_vm() {
         shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { .. })
     ));
+    assert_abandoned_notice(&shared, "ext", "before_message");
     let next = shared.push(hook("before_message"), Value::Null, at);
     let err = returned(shared.judge("ext", next, &hook("before_message"), at, at)).unwrap_err();
     assert!(
         matches!(&err, Error::Abandoned { callback, .. } if callback == "before_message"),
         "{err:?}"
     );
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
+    assert_eq!(abandoned_notices(shared.router.emitted_events()).len(), 1);
 }
 
 /// A hook that outruns its caller's `Timeout` is abandoned by the next call
@@ -1587,6 +2226,7 @@ fn a_timed_out_hook_still_running_past_its_grace_abandons_on_the_next_call() {
         shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { .. })
     ));
+    assert_abandoned_notice(&shared, "ext", "before_message");
 }
 
 /// A parked hook at its deadline still waits out its grace: only a hook on

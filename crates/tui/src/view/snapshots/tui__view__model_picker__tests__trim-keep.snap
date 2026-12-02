@@ -5,7 +5,7 @@ expression: "screen(&app, 80, 16)"
   Models  /model                                                     Esc returns
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-   Type to search █
+   Type to search
    0 models                                                      ⟳ refresh all
    opencode
        1 model needs workspace: run `fiber login opencode`

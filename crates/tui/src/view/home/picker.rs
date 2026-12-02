@@ -194,12 +194,13 @@ pub(super) fn draw_typed_picker(
         let focused = overall(row).is_some_and(|at| Some(at) == focus);
         match row {
             TypedRow::Typed => {
-                let (_, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
+                let (symbol, style) =
+                    crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
                 body.push(overlay::Row {
                     spans: vec![
                         Span::styled("› ".to_owned(), info),
                         Span::raw(cut(&typed.text, text)),
-                        Span::styled("█".to_owned(), style),
+                        Span::styled(symbol, style),
                     ],
                     right: Vec::new(),
                     targets: Vec::new(),

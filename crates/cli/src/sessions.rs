@@ -421,7 +421,7 @@ impl From<HubLine> for HubAnswer {
 /// `None` for any other line. A rejection without a usable code is
 /// `io_failed`; one without a message names the command.
 pub(crate) fn answer_of(line: &HubLine, id: &str, command: &str) -> Option<Result<Value, Failure>> {
-    // debt: a later #923 part deletes this wrapper once hub_status returns `CliError`.
+    // debt: delete this wrapper once `hub_status` returns `CliError`.
     matched(HubAnswer::from(line.clone()), id, || command.to_owned())
         .map(|r| r.map_err(Failure::from))
 }
@@ -512,17 +512,6 @@ pub(crate) fn request_value(
             return answered;
         }
     }
-}
-
-/// The `Failure` wrapper over [`request_value`] for the callers outside
-/// the sessions family, which still return `Failure`.
-pub(crate) fn request(
-    read: &mut BufReader<UnixStream>,
-    command_id: &str,
-    command: HubCommand,
-) -> Result<Value, Failure> {
-    // debt: a later #923 part deletes this wrapper once hub_pair, hub_token, hub_refresh and hub_list return `CliError`.
-    request_value(read, command_id, command).map_err(Failure::from)
 }
 
 fn print_ids(out: &mut dyn Write, ids: &[SessionId]) -> Result<(), CliError> {

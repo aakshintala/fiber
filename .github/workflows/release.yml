@@ -3,7 +3,7 @@ name: Release
 # docs/releasing.md, "Cutting a release", and docs/ci.md, "Releases". A push
 # to main that changes the fiber version builds the three target archives
 # from that commit, runs the release gate against those exact artifacts,
-# signs and notarises the macOS binary, then creates the GitHub Release as
+# signs and notarises both macOS binaries, then creates the GitHub Release as
 # a draft and publishes it last, which is what creates the tag `v<version>`.
 # No step creates a tag before every earlier step has passed: a failure
 # leaves only a draft, which the failure step deletes, so a failed release
@@ -212,10 +212,19 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-about
-      - name: Build the release binary
+      - name: Build the release binaries
         env:
           FIBER_RELEASE_BUILD: "1"
-        run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber
+        run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber --bin fiber-keeper
+      - name: Verify Linux arm64 release binary is static PIE and starts
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          binary="target/${{ matrix.target }}/release/fiber"
+          description=$(file "$binary")
+          printf '%s\n' "$description"
+          printf '%s\n' "$description" | grep -Fq 'pie executable'
+          printf '%s\n' "$description" | grep -Fq 'static-pie linked'
+          "$binary" --version
       - name: Generate THIRD-PARTY-NOTICES
         run: |
           # The notices template lives at the repository root (about.hbs):
@@ -226,7 +235,7 @@ jobs:
           # empty or schema-drifted render fails the release here, not silently.
           [ -s "$notices" ] || { printf 'release: %s\n' "cargo-about wrote an empty notices file." >&2; exit 1; }
           grep -q "Apache-2.0" "$notices" || { printf 'release: %s\n' "the notices file names no Apache-2.0 licence." >&2; exit 1; }
-      - name: Sign and notarise the macOS binary
+      - name: Sign and notarise the macOS binaries
         if: runner.os == 'macOS'
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -235,11 +244,11 @@ jobs:
           APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
           APPSTORE_API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
         run: |
-          binary="target/${{ matrix.target }}/release/fiber"
+          bindir="target/${{ matrix.target }}/release"
           keychain="$RUNNER_TEMP/release.keychain-db"
           clean() {
             security delete-keychain "$keychain" 2> /dev/null || true
-            rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/api-key.p8" "$RUNNER_TEMP/signed.zip"
+            rm -rf "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/api-key.p8" "$RUNNER_TEMP/signed.zip" "$RUNNER_TEMP/signed"
           }
           trap clean EXIT
           [ -n "$MACOS_CERTIFICATE_P12" ] || { printf 'release: %s\n' "the release environment holds no macOS certificate." >&2; exit 1; }
@@ -253,8 +262,12 @@ jobs:
           security list-keychains -d user -s "$keychain" "$(security list-keychains -d user | tr -d '"')"
           identity=$(security find-identity -v -p codesigning "$keychain" | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
           [ -n "$identity" ] || { printf 'release: %s\n' "the keychain holds no Developer ID Application identity." >&2; exit 1; }
-          codesign --sign "$identity" --options runtime --timestamp --force -v "$binary"
-          (cd "$(dirname "$binary")" && ditto -c -k --keepParent "$(basename "$binary")" "$RUNNER_TEMP/signed.zip")
+          for binary in "$bindir/fiber" "$bindir/fiber-keeper"; do
+            codesign --sign "$identity" --options runtime --timestamp --force -v "$binary"
+          done
+          mkdir "$RUNNER_TEMP/signed"
+          cp -p "$bindir/fiber" "$bindir/fiber-keeper" "$RUNNER_TEMP/signed/"
+          (cd "$RUNNER_TEMP" && ditto -c -k --keepParent signed "$RUNNER_TEMP/signed.zip")
           xcrun notarytool submit "$RUNNER_TEMP/signed.zip" --key "$RUNNER_TEMP/api-key.p8" --key-id "$APPSTORE_API_KEY_ID" --issuer "$APPSTORE_API_ISSUER_ID" --wait
       - name: Pack the target archive
         run: |
@@ -336,10 +349,19 @@ jobs:
             found && /^version = "/{ gsub(/"/, ""); print $3; exit }
           ' Cargo.lock)
           [ "$lock_version" = "$VERSION" ] || { printf 'release: %s\n' "Cargo.lock holds $lock_version for package main, not $VERSION; refusing to build 0.0.0." >&2; exit 1; }
-      - name: Build the release binary
+      - name: Build the release binaries
         env:
           FIBER_RELEASE_BUILD: "1"
-        run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber
+        run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber --bin fiber-keeper
+      - name: Verify Linux arm64 release binary is static PIE and starts
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        run: |
+          binary="target/${{ matrix.target }}/release/fiber"
+          description=$(file "$binary")
+          printf '%s\n' "$description"
+          printf '%s\n' "$description" | grep -Fq 'pie executable'
+          printf '%s\n' "$description" | grep -Fq 'static-pie linked'
+          "$binary" --version
       - name: Generate THIRD-PARTY-NOTICES
         run: |
           # The notices template lives at the repository root (about.hbs):
@@ -350,7 +372,7 @@ jobs:
           # empty or schema-drifted render fails the release here, not silently.
           [ -s "$notices" ] || { printf 'release: %s\n' "cargo-about wrote an empty notices file." >&2; exit 1; }
           grep -q "Apache-2.0" "$notices" || { printf 'release: %s\n' "the notices file names no Apache-2.0 licence." >&2; exit 1; }
-      - name: Sign and notarise the macOS binary
+      - name: Sign and notarise the macOS binaries
         if: runner.os == 'macOS'
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -359,11 +381,11 @@ jobs:
           APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
           APPSTORE_API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
         run: |
-          binary="target/${{ matrix.target }}/release/fiber"
+          bindir="target/${{ matrix.target }}/release"
           keychain="$RUNNER_TEMP/release.keychain-db"
           clean() {
             security delete-keychain "$keychain" 2> /dev/null || true
-            rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/api-key.p8" "$RUNNER_TEMP/signed.zip"
+            rm -rf "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/api-key.p8" "$RUNNER_TEMP/signed.zip" "$RUNNER_TEMP/signed"
           }
           trap clean EXIT
           [ -n "$MACOS_CERTIFICATE_P12" ] || { printf 'release: %s\n' "the release environment holds no macOS certificate." >&2; exit 1; }
@@ -377,8 +399,12 @@ jobs:
           security list-keychains -d user -s "$keychain" "$(security list-keychains -d user | tr -d '"')"
           identity=$(security find-identity -v -p codesigning "$keychain" | grep "Developer ID Application" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
           [ -n "$identity" ] || { printf 'release: %s\n' "the keychain holds no Developer ID Application identity." >&2; exit 1; }
-          codesign --sign "$identity" --options runtime --timestamp --force -v "$binary"
-          (cd "$(dirname "$binary")" && ditto -c -k --keepParent "$(basename "$binary")" "$RUNNER_TEMP/signed.zip")
+          for binary in "$bindir/fiber" "$bindir/fiber-keeper"; do
+            codesign --sign "$identity" --options runtime --timestamp --force -v "$binary"
+          done
+          mkdir "$RUNNER_TEMP/signed"
+          cp -p "$bindir/fiber" "$bindir/fiber-keeper" "$RUNNER_TEMP/signed/"
+          (cd "$RUNNER_TEMP" && ditto -c -k --keepParent signed "$RUNNER_TEMP/signed.zip")
           xcrun notarytool submit "$RUNNER_TEMP/signed.zip" --key "$RUNNER_TEMP/api-key.p8" --key-id "$APPSTORE_API_KEY_ID" --issuer "$APPSTORE_API_ISSUER_ID" --wait
       - name: Pack the target archive
         run: |
@@ -1352,48 +1378,15 @@ jobs:
         with:
           name: release-aarch64-unknown-linux-musl
           path: ${{ runner.temp }}/release
-      - name: Run the harness on the release artifacts
+      - name: Extract the release binary
         run: |
           out=$RUNNER_TEMP/bench
           mkdir -p "$out"
           tar -xzf "$RUNNER_TEMP/release/fiber-aarch64-unknown-linux-musl.tar.gz" -C "$out"
-          cargo build -p bench --example bench
-          # The jig ships in the release profile for the target that ships
-          # (docs/performance.md, "Measuring").
-          cargo build --release --target aarch64-unknown-linux-musl -p tui --example paging
-          status=0
-          target/debug/examples/bench --fiber "$out/fiber" --out "$out/head.json" \
-            --only all --idle-secs 60 \
-            --paging target/aarch64-unknown-linux-musl/release/examples/paging \
-            > "$out/harness.log" 2>&1 || status=$?
-          echo "harness=$status" >> "$GITHUB_OUTPUT"
-          [ "$status" -eq 0 ] || echo "the harness exited $status; its log is in the artifact."
-          exit 0
-      - name: Report the benchmarks
-        if: always()
-        run: |
-          out=$RUNNER_TEMP/bench
-          {
-            echo "## Benchmarks (Linux arm64, ${{ needs.preflight.outputs.version }})"
-            echo ""
-            if [ -f "$out/head.json" ]; then
-              echo "CPU: $(jq -r '.cpu // "unknown"' "$out/head.json")"
-              echo "Idle window: $(jq -r '.idle_secs // "unknown"' "$out/head.json") s"
-              echo ""
-              echo "Failures the harness noted:"
-              jq -r '.failures[] // empty' "$out/head.json"
-            else
-              echo "The harness wrote no results file."
-            fi
-            echo ""
-            echo "Reported, never gated (docs/ci.md, \"Releases\")."
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+      - uses: ./.github/actions/linux-arm64-bench
         with:
-          name: benchmarks-linux-arm64-${{ needs.preflight.outputs.version }}
-          path: ${{ runner.temp }}/bench/
-          retention-days: 90
+          fiber-path: ${{ runner.temp }}/bench/fiber
+          label: ${{ needs.preflight.outputs.version }}
 
   benchmark-macos:
     name: Benchmarks (macOS arm64)

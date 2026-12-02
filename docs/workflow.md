@@ -104,26 +104,22 @@ those.
 
 `crates/` and `xtask/`:
 
-- Before a push, for each crate changed: `cargo fmt --check -p <crate>`,
-  `cargo clippy -p <crate> --all-targets -- -D warnings` and
-  `cargo nextest run -p <crate>`, then `cargo xtask signal-sites`,
-  `cargo xtask compiled-in`, `cargo xtask image-isolation`,
-  `cargo xtask tui-isolation`, `cargo xtask crate-edges`,
-  `cargo xtask must-succeed` and
-  `cargo xtask dependency-list`. `main` has no library target, so its clippy and nextest take `--bins --tests` in place of
-  `--all-targets`. `--bins --tests` doesn't build `main`'s examples, the jigs
-  its tests run, and a jig older than its sources is refused
-  (`docs/testing/fakes.md`, "Jigs"). So every `main` nextest run here comes
-  after `cargo build -p main --examples`, with the same environment
-  variables. Each selected package other than `main` builds its examples with
-  `cargo build -p <package> --examples` before its narrowed test run, with the
-  same environment variables. This supplies plain jig binaries: `--all-targets`
-  builds hashed test harnesses instead. `log` shares its name with a dependency,
-  so its clippy, examples build and nextest take `-p log@0.0.0`; `cargo fmt` takes plain `-p log`.
-- A crate whose tests read a doc table, such as `contract`, runs its tests
-  when that doc changes.
-- A change to session, door or hub behaviour that `crates/main/tests`
-  exercises also runs `cargo nextest run -p main --bins --tests`.
+- Local checks are a speedup, not a gate. CI runs the full suite and gates
+  the merge ("The gate"). Before a push, run only the bare subset that
+  catches a broken push early:
+  - For each crate changed: `cargo fmt --check -p <crate>` and
+    `cargo clippy -p <crate> --all-targets -- -D warnings`. `main` has no
+    library target, so its clippy takes `--bins --tests` in place of
+    `--all-targets`. `log` shares its name with a dependency, so its clippy
+    takes `-p log@0.0.0`, while `cargo fmt` takes plain `-p log`.
+  - The tests the diff adds or changes, and the tests of the modules it
+    changes, selected with a nextest filter (`cargo nextest run -p <crate>
+    -E '<filter>'`). There's no whole-crate run and no `main` suite run. A
+    run that selects `main` tests comes after `cargo build -p main
+    --examples`, with the same environment variables, because a jig older
+    than its sources is refused (`docs/testing/fakes.md`, "Jigs").
+  - Nothing else: the `cargo xtask` checks, the full suite and the
+    benchmarks run in CI.
 - Mutation testing runs in CI only, never locally: a mutant that turns a
   process-group id into 1 signals every process the user owns. It runs the
   mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
@@ -133,8 +129,6 @@ those.
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never
   rewritten.
-- To run only these checks for the diff before a push:
-  `scripts/check --rules-by-path --base origin/main`.
 
 `research/tui-prototype/`, which is not a workspace member:
 
@@ -192,7 +186,7 @@ last one.
 `split` tickets come from audit verdicts (`docs/code-quality.md`,
 "Size"). An orchestrator choosing its next ticket takes an open `split`
 ticket whose blockers are closed, and whose file no open pull request
-touches, before any other.
+touches, before any other except a red `main` bug ("Merging").
 
 ## The pull request
 
@@ -349,6 +343,8 @@ resolved, the orchestrator squash-merges the pull request, deletes its
 branch and checks the ticket closed.
 
 A red nightly pauses merges, except for fix pull requests, until a nightly rerun passes (`docs/releasing.md`, "Nightly pre-releases"). A fix pull request is one that fixes the nightly failure; the orchestrator holds merges human-side through the pause — no script enforces it — and reads a fix pull request against the failure before merging it through the pause. Lanes keep planning and building during the pause. A red post-merge backstop does not pause merges (`docs/ci.md`, "The backstop on `main`"): the backstop never blocks a merge.
+
+`main` is fixed forward. Pull request CI runs a subset of the backstop's jobs, so a merge can turn `main` red. Each failure a backstop or nightly shows is a red `main` bug: an open bug issue for that failure. An orchestrator choosing its next ticket takes a red `main` bug before any other ticket. A merged pull request is reverted only when a break-glass merge caused the failure ("Break-glass merge").
 
 ### Break-glass merge
 

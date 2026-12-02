@@ -603,6 +603,19 @@ impl Loop {
         Ok(backfill)
     }
 
+    /// Resolves a mapped delegate session to its log directory: the
+    /// session directory beside the own log. `None` when the own log
+    /// has no parent directory or the delegate directory does not
+    /// exist; callers keep their own missing-directory behavior.
+    fn delegate_log_dir(&self, session: &SessionId) -> Option<PathBuf> {
+        let home = self.log.dir().parent()?;
+        let dir = home.join(&session.0);
+        if !log::dir_exists(&dir) {
+            return None;
+        }
+        Some(dir)
+    }
+
     /// The delegate's `usage_recorded` lines the parent log is missing, in
     /// delegate-log order: each generation's already-copied prefix skipped
     /// by ordered occurrence, never by comparing against the ledger's
@@ -613,13 +626,9 @@ impl Loop {
         session: &SessionId,
         copied: &HashMap<GenerationId, usize>,
     ) -> Result<Vec<UsageRecorded>, Error> {
-        let Some(home) = self.log.dir().parent() else {
+        let Some(dir) = self.delegate_log_dir(session) else {
             return Ok(Vec::new());
         };
-        let dir = home.join(&session.0);
-        if !log::dir_exists(&dir) {
-            return Ok(Vec::new());
-        }
         let mut skipped: HashMap<GenerationId, usize> = HashMap::new();
         let mut missing = Vec::new();
         for line in self.final_usage(&dir)? {
@@ -647,13 +656,9 @@ impl Loop {
 
     /// Whether the delegate's latest run ended with `fiber_exited`.
     fn delegate_ended(&self, session: &SessionId) -> Result<bool, Error> {
-        let Some(home) = self.log.dir().parent() else {
+        let Some(dir) = self.delegate_log_dir(session) else {
             return Ok(false);
         };
-        let dir = home.join(&session.0);
-        if !log::dir_exists(&dir) {
-            return Ok(false);
-        }
         Ok(Self::settle_exit(&self.final_usage(&dir)?, None).is_some())
     }
 
@@ -733,15 +738,10 @@ impl Loop {
                 continue;
             };
             let started = parent_run.started.clone();
-            let Some(home) = self.log.dir().parent() else {
+            let Some(dir) = self.delegate_log_dir(session) else {
                 settled.push(OrphanEnd::Orphaned(orphan.clone()));
                 continue;
             };
-            let dir = home.join(&session.0);
-            if !log::dir_exists(&dir) {
-                settled.push(OrphanEnd::Orphaned(orphan.clone()));
-                continue;
-            }
             let lines = self.final_usage(&dir)?;
             let Some(exited) = Self::settle_exit(&lines, Some(parent_run.count)) else {
                 settled.push(OrphanEnd::Orphaned(orphan.clone()));
@@ -763,13 +763,9 @@ impl Loop {
                 continue;
             };
             let started = parent_run.started.clone();
-            let Some(home) = self.log.dir().parent() else {
+            let Some(dir) = self.delegate_log_dir(session) else {
                 continue;
             };
-            let dir = home.join(&session.0);
-            if !log::dir_exists(&dir) {
-                continue;
-            }
             let lines = self.final_usage(&dir)?;
             let Some(exited) = Self::settle_exit(&lines, Some(parent_run.count)) else {
                 continue;

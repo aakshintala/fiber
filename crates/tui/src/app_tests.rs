@@ -30,14 +30,21 @@ impl App {
 /// `start` instead of opening the model picker.
 fn app() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app
 }
@@ -1960,7 +1967,7 @@ fn shell_row_running_chrome_settles_into_the_noted_row() {
     let (edge, draft) = shell_box_rows(&shell_screen(&app));
     assert!(edge.ends_with("shell"), "running label, got {edge:?}");
     assert!(
-        draft.starts_with("▌ › "),
+        draft.starts_with("▌ ›"),
         "plain prompt while running, got {draft:?}"
     );
     // The answer settles the run before its event draws the row.
@@ -2792,6 +2799,7 @@ fn first_run_import_offer_waits_until_login_and_model_picker_close() {
     // `docs/tui.md`, "First run": the import offer shows on home once, and
     // only after the login overlay and the model picker have closed.
     let mut app = home_app();
+    app.set_configure(Arc::new(Fake::new(Vec::new())));
     app.set_import_offer(true);
     app.open_first_run_login();
     assert!(shell_screen(&app).contains("Log in"));

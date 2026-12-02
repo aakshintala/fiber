@@ -860,7 +860,7 @@ fn a_held_providers_cached_invalid_model_is_not_reported_twice() {
         .unwrap(),
     );
     assert!(catalogue.models.is_empty());
-    // The load reports each `model_invalid` once per reason
+    // The load reports one counted `model_invalid` notice per discovery pass
     // (`docs/model-routing.md`, "Model discovery").
     assert_eq!(catalogue.notices.len(), 1, "{:?}", catalogue.notices);
     assert!(catalogue.notices[0].message.contains("acme/m1"));

@@ -14,15 +14,17 @@ use contract::events::EventKind;
 
 /// One session envelope.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -880,7 +882,12 @@ fn the_hint_never_covers_the_draft_or_the_caret() {
     // row from the box's left here, so the skip is what keeps this cell
     // out of the hint.
     assert_eq!(cursor_row, shown.len() - 1);
-    assert_eq!(buf[(text_x + cursor_col, y)].symbol(), "█");
+    assert_eq!(buf[(text_x + cursor_col, y)].symbol(), " ");
+    assert!(
+        buf[(text_x + cursor_col, y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
 }
 
 #[test]
@@ -949,7 +956,12 @@ fn the_hint_clips_at_a_narrow_right_edge() {
     // The draft's last character and the caret keep their cells: the
     // hint starts past both, at the edge of the text.
     assert_eq!(buf[(6, y)].symbol(), "e");
-    assert_eq!(buf[(7, y)].symbol(), "█");
+    assert_eq!(buf[(7, y)].symbol(), " ");
+    assert!(
+        buf[(7, y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     for (i, ch) in "a queued mes".chars().enumerate() {
         let x = 8 + u16::try_from(i).unwrap_or(u16::MAX);
         assert_eq!(buf[(x, y)].symbol(), ch.to_string().as_str(), "cell {x}");

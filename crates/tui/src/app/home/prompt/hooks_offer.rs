@@ -178,7 +178,9 @@ impl App {
         if self.home.questions.prompt().is_some() {
             return false;
         }
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return false;
+        };
         let Some(line) = self.outbox.start_line(id) else {
             return false;
         };
@@ -265,7 +267,9 @@ impl App {
             }
             _ => return Effect::None,
         };
-        let seam = self.configure_seam();
+        let Some(seam) = self.configure_seam() else {
+            return Effect::None;
+        };
         // A remote without a hub link fails at once, with no job: the
         // worker would only repeat the hub's own refusal to route.
         if self.remote().is_some() && !self.outbox.is_up() {

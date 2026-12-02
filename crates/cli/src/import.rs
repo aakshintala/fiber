@@ -1,7 +1,7 @@
 //! `fiber import <source>` (`docs/configuration.md`, "Importing";
-//! `docs/invocation.md`, "Commands and flags"): copies another harness's
-//! configuration into Fiber home once, printing what landed and what was
-//! left behind with reasons. Names only, never secret values.
+//! `docs/invocation.md`, "Commands and flags"): copies mapped settings into
+//! Fiber home and skills into `~/.agents/skills/` once, printing what landed
+//! and what was left behind with reasons. Names only, never secret values.
 
 use std::io;
 use std::path::Path;
@@ -11,9 +11,9 @@ use contract::clock::Clock;
 
 use crate::{CliError, finish, write_line};
 
-/// Copies another harness's configuration into Fiber home once, printing
-/// what landed and what was left behind with reasons: names only, never
-/// secret values.
+/// Copies mapped settings into Fiber home and skills into
+/// `~/.agents/skills/` once, printing what landed and what was left behind
+/// with reasons: names only, never secret values.
 pub fn import(
     source: ImportSource,
     check: &dyn contract::skills::PersonalSourceCheck,
@@ -37,9 +37,17 @@ fn run(
             "HOME is not set, so the source home cannot be found.",
         )));
     };
+    let home_env = Path::new(&home_env);
+    if !home_env.is_absolute() {
+        return Err(CliError::Forwarded(doors::failure(
+            contract::ErrorCode::IoFailed,
+            "HOME must be an absolute path, so the source home cannot be found.",
+        )));
+    }
     let report = config::import_source(
         &home,
-        &config::source_home(Path::new(&home_env), source),
+        &config::source_home(home_env, source),
+        &config::agents_skills_dir(home_env),
         source,
         check,
         clock,
@@ -120,6 +128,37 @@ mod tests {
             },
         );
         assert_ne!(output.status.code(), Some(0), "{output:?}");
+    }
+
+    /// A relative `HOME` is refused before any import path is derived.
+    #[test]
+    fn relative_home_is_refused() {
+        const CHILD_RELATIVE: &str = "FIBER_CLI_IMPORT_CHILD_RELATIVE";
+        if std::env::var_os(CHILD_RELATIVE).is_some() {
+            let clock = FakeClock::new();
+            std::process::exit(import(
+                ImportSource::Codex,
+                &config::no_personal_sources,
+                clock.as_ref(),
+            ));
+        }
+        let fixture = TempDir::new("fiber-import-cli-relative-home");
+        let output = fakes::rerun_prepared(
+            &format!("{}::relative_home_is_refused", child_name()),
+            &[(CHILD_RELATIVE, "1")],
+            Deadline::after(CHILD_WITHIN),
+            |command| {
+                command
+                    .env("FIBER_HOME", fixture.path().join("home"))
+                    .env("HOME", "relative-home");
+            },
+        );
+        assert_ne!(output.status.code(), Some(0), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("HOME must be an absolute path, so the source home cannot be found."),
+            "{output:?}"
+        );
     }
 
     /// The child's success marker: set, the test runs the entry and

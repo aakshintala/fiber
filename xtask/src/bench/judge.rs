@@ -548,6 +548,10 @@ pub(super) const MEASURED: &[(&str, Check)] = &[
         Check::Memory(&["keeper_rss_kib"]),
     ),
     (
+        "Keeper, one running job, private dirty",
+        Check::Memory(&["keeper_private_dirty_kib"]),
+    ),
+    (
         "`web_fetch` converting a 10 MiB HTML page, the download cap",
         Check::Within {
             row: BUSY,

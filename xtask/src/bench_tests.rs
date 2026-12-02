@@ -11,6 +11,7 @@ const DOC: &str = concat!(
     "| Terminal, idle | 9,048 KiB peak RSS | Linux x86_64 | from components | — | — | — | — | — |\n",
     "| Session, busy or resumed | 24 MiB peak RSS | Linux x86_64 | from components | — | — | — | — | — |\n",
     "| Keeper, one running job | 13,760 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |\n",
+    "| Keeper, one running job, private dirty | 2,568 KiB Private_Dirty | Linux x86_64 | measured | — | — | — | — | — |\n",
     "| `web_fetch` converting a 10 MiB HTML page, the download cap | within the busy session's 24 MiB peak RSS | Linux x86_64 | from components | — | — | — | — | — |\n",
     "| Idle CPU, session and terminal | zero context switches in the idle window, on every thread | Linux x86_64 | exact | — | — | — | — | — |\n",
     "| Threads, idle headless session | 5, plus 2 per client, plus 1 per Lua extension in use | Linux x86_64 | exact | — | — | — | — | — |\n",
@@ -102,6 +103,7 @@ fn head() -> Value {
     // Hoisted out of the literal above: nested `json!` calls inside one
     // literal exceed the default macro recursion limit, so they are
     // assigned after; the values read exactly as before.
+    head["metrics"]["keeper_private_dirty_kib"] = json!(vec![1284; 5]);
     head["metrics"]["ten_busy_turns_retained_kib"] = json!(vec![ten_turn_run(19000, 19005); 5]);
     head["metrics"]["paging_counts"] = json!(vec![
         json!({"lines": 8074, "turns": 10, "calls": 1051, "pages": 120, "rows": 2915});
@@ -425,6 +427,17 @@ fn keeper_rss_split_is_shown_after_peak() {
 
     let over_peak = with_metric(headed, "keeper_rss_kib", json!(vec![13761; 5]));
     assert!(has(&failures_of(&over_peak), "Keeper, one running job"));
+}
+
+#[test]
+fn keeper_private_dirty_is_a_gated_memory_budget() {
+    assert_eq!(failures_of(&head()), Vec::<String>::new());
+
+    let over = with_metric(head(), "keeper_private_dirty_kib", json!(vec![2569; 5]));
+    assert!(has(
+        &failures_of(&over),
+        "Keeper, one running job, private dirty"
+    ));
 }
 
 #[test]
@@ -7237,14 +7250,15 @@ fn memory_budgets_lists_exactly_the_memory_budgets() {
     // The set decides which rows' first-pass failures stand after a
     // remeasure, so the merge's `_kib` skip depends on exactly this set.
     // The memory budgets are the Budgets-table rows whose ceilings read
-    // peak RSS, RssAnon, or within a peak RSS (`docs/performance.md`,
-    // "Budgets").
+    // peak RSS, RssAnon, Private_Dirty, or within a peak RSS
+    // (`docs/performance.md`, "Budgets").
     let budgets = super::memory_budgets();
     let expected: std::collections::BTreeSet<&str> = [
         "Session, idle, headless",
         "Terminal, idle",
         "Session, busy or resumed",
         "Keeper, one running job",
+        "Keeper, one running job, private dirty",
         "`web_fetch` converting a 10 MiB HTML page, the download cap",
         "Terminal, attaching a 10 MiB session",
         "Session, memory kept after the busy turn",

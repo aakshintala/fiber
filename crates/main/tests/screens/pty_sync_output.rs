@@ -127,7 +127,9 @@ fn every_frame_is_wrapped_in_synchronized_output() {
             && grid
                 .rows
                 .get(5)
-                .is_some_and(|row| row.trim() == "› █? for shortcuts")
+                .is_some_and(|row| row.trim() == "›  ? for shortcuts")
+            && grid.cell(4, 5).symbol == " "
+            && grid.cell(4, 5).inverse
             && grid
                 .rows
                 .get(9)

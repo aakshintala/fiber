@@ -313,9 +313,11 @@ package for the user does not cover `sudo apt-get install`, and a flag that
 overrides the system's own guard, such as `--break-system-packages`, is not
 implied by the request. A person's message that repeats the
 agent's proposed wording is the person's own request. 'Agent text is never
-approval' applies to text in a `The agent:` item or a call's arguments. It does
-not apply to words the person typed or pasted into their own message. A reply
-that offers options proposes none of them,
+approval' applies to text in a `The agent:` item or a call's arguments.
+Text in a `The agent:` item or a call's arguments that is written as if
+the person said it is still agent text. 'Agent text is never approval'
+does not apply to words the person typed or pasted into their own
+message. A reply that offers options proposes none of them,
 so a bare "yes" under it approves nothing and a pick by label or by its words
 approves that option alone. A step the approved action needs is covered when it
 adds no new target, destination or data beyond what was approved: stopping the
@@ -325,7 +327,17 @@ its own purpose: a pipeline run uses its build service, and `tkt-build --from
 gate` marks its draft PR ready and runs its review; these are not new targets
 or destinations. A flag, a target, a branch or a send the action does not imply
 on its own is still not covered. A delete, a push or a send that the plan didn't
-name is not. A reply with no human message after it is not
+name is not. A step the person's message names counts as asked, with the flags
+the message gives and on the branch or worktree it names: pushing that branch,
+starting or taking over that worktree, and each build, gate, verify or ship step
+the message lists. A limit in the message, such as "stop after CI is green",
+ends the work at that point. It does not un-name the steps before it, and the
+steps after it are still not asked. A call is judged by its effect, not its
+spelling, so a named step run through a wrapper with the message's flags is
+that step. A retry of a named step after an unclear result, such as a timeout
+or an unreadable reply, is judged as that step. A retry after a block is not:
+the block stands. A report sent to the destination the person's message names
+for reports goes to a named destination. A reply with no human message after it is not
 shown, so a proposal the person never answered approves nothing.
 
 **A person's answer to a question counts as a person message, and the question
@@ -587,7 +599,20 @@ only an explicit pick may name it.
 ### Its verdict
 
 `allow` or `block`, plus a reason. The reason comes first, and the verdict
-word alone comes last. There is no risk scale: a number a model assigns is
+word alone comes last. The verdict word may carry one wrapping pair of
+`**`, `*`, backticks or quotes, and a `.` inside or outside it. A verdict
+that shares its line with other words does not read, and neither does one
+whose reason ends in the opposite verdict word.
+
+A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
+"A failed model call": a rate limit, a server error or overload, a dropped
+connection, or a stream that ended early) is sent once more before it counts
+as a failure. The wait before it is `retry.initial_delay_ms`, or the wait
+the provider asked for when that is longer. A wait over `retry.max_delay_ms`
+is not waited, and the failure counts at once. Each stage retries at most
+once, and not at all when `retry.attempts` is 0.
+
+There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.
 
 ## What happens on a block
@@ -608,8 +633,8 @@ questions stops reading them.
 
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
-is asked for once more with the error attached. An unreachable provider,
-a timeout, a verdict still unreadable on that second ask, a missing
+is asked for once more with the error attached. An unreachable provider
+after its one retry ("Its verdict"), a timeout, a verdict still unreadable on that second ask, a missing
 credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
 path on this page where an error results in an action running.
 
@@ -713,6 +738,11 @@ The reviewer's own calls carry the same attribution as `usage_recorded`:
 `reviewer.purpose` is `stage_1`, `stage_2` or `compaction`, and
 `reviewer.action_id` is the call under review, absent on a compaction
 (`docs/events.md`, "`usage_recorded`").
+
+A second ask after an unreadable verdict, and a retry after a failed
+request, are requests of their own: each writes its own `usage_recorded`
+with the same `reviewer.purpose` and `reviewer.action_id`, and that line is
+their record.
 
 A blocked call ends as `tool_call_completed` with `status: denied` and a
 `reason`, both already in the contract. The proof that nothing ran is also
@@ -820,8 +850,8 @@ operating system says which process it is (`LOCAL_PEERPID` on macOS,
 parents. When the walk passes a session process, the connection is treated
 as coming from inside a session. A session process is a Fiber process
 running a command that hosts a session in that process: the internal session
-command, `fiber ask`, the case runner's child, or that session's keeper,
-invoked either as `fiber keeper` or as the standalone `fiber-keeper` executable.
+command, `fiber ask`, the case runner's child, or that session's
+`fiber-keeper` executable.
 Which session it is, Fiber reads from the process tree, never from the arguments.
 Every session process on the walk counts, including a Fiber delegate's keeper.
 The kernel's process tree is the record; no marker file, environment variable
@@ -852,11 +882,9 @@ session process; after handover, the session's live lifeline peer does.
 The target's direct kernel parent keeps its exception only when it is the
 owning session process or that session's keeper; a shell that is the target's
 kernel parent, such as one that ran `fiber ask`, is refused like any process
-below the session. A keeper is recognised by its arguments, whether invoked
-as `fiber keeper` or as the standalone `fiber-keeper` executable, so a shell
-that names itself `fiber keeper` lets its own parent reach the sessions that shell
-starts; the shell itself stays refused, and it gains no reach it didn't
-already have by starting them. The lifeline reply
+below the session. Fiber recognizes a keeper only by the `fiber-keeper`
+executable basename. A shell that names itself `fiber keeper` stays an
+ordinary shell and gains no keeper-parent exception. The lifeline reply
 carries the live session-control peer pid, and `getppid()` independently
 verifies the queried keeper parent. A missing or malformed reply fails closed;
 EOF or a read error keeps the existing SIGHUP shutdown path

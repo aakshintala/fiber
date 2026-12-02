@@ -308,8 +308,8 @@ impl Store {
         self.with_threshold(quota)
     }
 
-    // debt: 810 lines, extract loader/fetch logic into `quota/{fetch,loader}.rs` at a real
-    // module boundary when those paths are in the writing fence.
+    // debt: 787 lines; extract loader/fetch logic into `quota/{fetch,loader}.rs`
+    // once this file exceeds 800 lines at a real module boundary.
     /// The fetch path: one fetch per label whose key read succeeded,
     /// whatever the cache's age, answering once every fetch it started
     /// has ended (`docs/invocation.md`, "What each command does",
@@ -649,6 +649,7 @@ fn failed(provider: &str, label: &str) -> QuotaInfo {
         windows: None,
         credit: None,
         unreachable: Some(True),
+        reason: Some("provider or credential could not be read".into()),
     }
 }
 
@@ -703,21 +704,31 @@ fn silent(provider: &str, labels: &[String]) -> Vec<Silent> {
 /// timed out with nothing ever fetched. A label reporting no quota stays
 /// absent, as in the cached path.
 fn fetch_row(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
-    match entry {
-        QuotaEntry::Unreachable { last: None } => Some(failed(provider, label)),
-        QuotaEntry::Reported(_)
-        | QuotaEntry::NoQuota
-        | QuotaEntry::Unreachable { last: Some(_) } => info(provider, label, entry),
-    }
+    info(provider, label, entry)
 }
 
 fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
-    let (value, unreachable) = match entry {
-        QuotaEntry::Reported(value) => (value, None),
-        QuotaEntry::Unreachable {
-            last: Some((value, _)),
-        } => (value, Some(True)),
-        QuotaEntry::NoQuota | QuotaEntry::Unreachable { last: None } => return None,
+    let unreachable_fields = |last: Option<(Quota, Duration)>, reason| {
+        (last.map(|(value, _)| value), Some(True), reason)
+    };
+    let (value, unreachable, reason) = match entry {
+        QuotaEntry::Reported(value) => (Some(value), None, None),
+        QuotaEntry::Unreachable { last } => unreachable_fields(last, None),
+        QuotaEntry::UnreachableWithReason { last, reason } => {
+            unreachable_fields(last, Some(reason))
+        }
+        QuotaEntry::NoQuota => return None,
+    };
+    let Some(value) = value else {
+        let reason = reason?;
+        return Some(QuotaInfo {
+            provider: provider.into(),
+            credential: label.into(),
+            windows: None,
+            credit: None,
+            unreachable,
+            reason: Some(reason),
+        });
     };
     let mut info = QuotaInfo {
         provider: provider.into(),
@@ -725,6 +736,7 @@ fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
         windows: None,
         credit: None,
         unreachable,
+        reason,
     };
     match value {
         Quota::Windows(windows) => {
@@ -746,6 +758,7 @@ fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
                             percent_used,
                             reset,
                             resets_at,
+                            window_ms: window.window_ms,
                         }
                     })
                     .collect(),
