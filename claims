@@ -1016,3 +1016,8 @@ crates/main/tests/extension_host/import_offer.rs:66-66	fiber-5116	plan	2026-12-0
 crates/main/tests/main_journeys.rs:3430-3435	fiber-5116	plan	2026-12-02T03:37:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/configuration.md:749-750	fiber-5116	plan	2026-12-02T03:37:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/configuration.md:769-773	fiber-5116	plan	2026-12-02T03:37:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
+crates/tui/src/app/config_skills_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/delegates_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/exit_alias_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/find/scan_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
+crates/tui/src/app/find/state_tests.rs	fiber-5158	grant	2026-12-02T03:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
