@@ -51,7 +51,7 @@ fn scripted_reads_return_configured_values_and_default_the_current_uid_to_zero()
             .collect(),
         ..ScriptedReads::default()
     };
-    let reader = ProcessReadScript::Scripted(Box::new(configured));
+    let reader = ProcessReadScript::scripted(configured);
 
     assert_eq!(reader.current_euid(), Ok(EffectiveUid(81)));
     assert_eq!(reader.euid(PID), Ok(EffectiveUid(82)));
