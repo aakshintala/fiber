@@ -989,7 +989,7 @@ mod attribution_tests {
     fn ask_argv_on_the_caller_walk_marks_the_session_process_pid() {
         let attribution = attribute_peer(
             Ok(support::peer::Pid(10)),
-            &process_read(host_walk(ask_argv())),
+            &fakes::process_read::ProcessReadScript::scripted(host_walk(ask_argv())),
         );
         let Attribution::Local {
             session_process_pids,
@@ -1005,7 +1005,7 @@ mod attribution_tests {
     fn extension_case_argv_on_the_caller_walk_marks_the_session_process_pid() {
         let attribution = attribute_peer(
             Ok(support::peer::Pid(10)),
-            &process_read(host_walk(extension_case_argv())),
+            &fakes::process_read::ProcessReadScript::scripted(host_walk(extension_case_argv())),
         );
         let Attribution::Local {
             session_process_pids,
@@ -1018,10 +1018,6 @@ mod attribution_tests {
     }
 
     type PeerScript = fakes::process_read::ScriptedReads;
-
-    fn process_read(script: PeerScript) -> fakes::process_read::ProcessReadScript {
-        fakes::process_read::ProcessReadScript::Scripted(Box::new(script))
-    }
 
     fn session_argv(id: &str) -> Vec<Vec<u8>> {
         [
@@ -1066,7 +1062,10 @@ mod attribution_tests {
         let Attribution::Local {
             session_process_pids,
             ..
-        } = attribute_peer(Ok(support::peer::Pid(10)), &process_read(read))
+        } = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+        )
         else {
             panic!("a session descendant is a local session-caller peer");
         };
@@ -1101,7 +1100,10 @@ mod attribution_tests {
             ..Default::default()
         };
         assert_eq!(
-            attribute_peer(Ok(support::peer::Pid(10)), &process_read(unreadable)),
+            attribute_peer(
+                Ok(support::peer::Pid(10)),
+                &fakes::process_read::ProcessReadScript::scripted(unreadable)
+            ),
             Attribution::Incomplete {
                 peer_pid: Some(support::peer::Pid(10)),
                 pid: Some(support::peer::Pid(20)),
@@ -1130,7 +1132,10 @@ mod attribution_tests {
             ..Default::default()
         };
         assert_eq!(
-            attribute_peer(Ok(support::peer::Pid(10)), &process_read(unreadable)),
+            attribute_peer(
+                Ok(support::peer::Pid(10)),
+                &fakes::process_read::ProcessReadScript::scripted(unreadable)
+            ),
             Attribution::Incomplete {
                 peer_pid: Some(support::peer::Pid(10)),
                 pid: Some(support::peer::Pid(20)),
@@ -1235,10 +1240,6 @@ mod refusal_tests {
     /// and a missing entry reads as unreadable.
     type Script = fakes::process_read::ScriptedReads;
 
-    fn process_read(script: Script) -> fakes::process_read::ProcessReadScript {
-        fakes::process_read::ProcessReadScript::Scripted(Box::new(script))
-    }
-
     fn session_argv(id: &str) -> Vec<Vec<u8>> {
         [
             "/path/to/fiber",
@@ -1268,7 +1269,7 @@ mod refusal_tests {
     /// The target's walk with no session above it: the target session
     /// itself decides.
     fn plain_target() -> fakes::process_read::ProcessReadScript {
-        process_read(Script {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, support::peer::Pid(1)),
@@ -1292,7 +1293,7 @@ mod refusal_tests {
     /// A target whose direct parent is its keeper, itself a child of the
     /// session process that owns it.
     fn keeper_parent_target(parent: support::peer::Pid) -> fakes::process_read::ProcessReadScript {
-        process_read(Script {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, parent),
@@ -1323,7 +1324,7 @@ mod refusal_tests {
     }
 
     fn host_target(argv: Vec<Vec<u8>>) -> fakes::process_read::ProcessReadScript {
-        process_read(Script {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, HOST),
@@ -1351,7 +1352,7 @@ mod refusal_tests {
     /// The target's direct parent is the peer, but a bare shell parent
     /// does not satisfy the keeper parent-of-parent exception.
     fn parent_target() -> fakes::process_read::ProcessReadScript {
-        process_read(Script {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, PEER),
@@ -1381,7 +1382,7 @@ mod refusal_tests {
 
     /// A keeper-parented target whose keeper's kernel parent is the peer.
     fn keeper_grandparent_target() -> fakes::process_read::ProcessReadScript {
-        process_read(Script {
+        fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, HOST),
@@ -1861,7 +1862,7 @@ mod refusal_tests {
 
     #[test]
     fn a_keeper_below_a_shell_does_not_exempt_its_session_grandparent() {
-        let script = process_read(Script {
+        let script = fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET_PID, HOST),
@@ -1903,7 +1904,7 @@ mod refusal_tests {
         let peer = support::peer::Pid(std::process::id());
         let host = support::peer::Pid(440);
         let init = support::peer::Pid(1);
-        let script = process_read(Script {
+        let script = fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [(peer, host), (host, init), (init, support::peer::Pid(0))]
                 .into_iter()
@@ -1966,7 +1967,7 @@ mod refusal_tests {
 
     #[test]
     fn an_unreadable_target_names_the_target_session() {
-        let script = process_read(Script::default());
+        let script = fakes::process_read::ProcessReadScript::scripted(Script::default());
         let refused = refused(&local(PEER, &[HOST]), &steer(), &other_id(), &script)
             .expect("an unreadable target fails closed");
         assert_eq!(refused.code, contract::ErrorCode::FromSession);
@@ -1975,7 +1976,7 @@ mod refusal_tests {
 
     #[test]
     fn attribute_peer_names_the_unreadable_owner_and_keeps_the_error() {
-        let read = process_read(Script {
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [(PEER, UNREADABLE)].into_iter().collect(),
             ..Default::default()
@@ -2005,7 +2006,7 @@ mod refusal_tests {
 
     #[test]
     fn an_unreadable_owner_walk_fails_closed_with_its_pid() {
-        let read = process_read(Script {
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [(support::peer::Pid(1), support::peer::Pid(0))]
                 .into_iter()

@@ -12,7 +12,12 @@ pub enum ProcessReadScript {
     /// Reports an unrelated process with complete ancestry ending at PID 1.
     #[default]
     Unrelated,
-    /// Reads process details from the supplied per-pid script.
+    /// Reads process details from the supplied per-pid script. The boxed
+    /// table keeps the unrelated default variant compact.
+    #[allow(
+        clippy::large_enum_variant,
+        reason = "keep the default reader variant compact"
+    )]
     Scripted(Box<ScriptedReads>),
 }
 

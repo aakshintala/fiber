@@ -4349,10 +4349,6 @@ fn refresh_with_an_argument_is_invalid_arguments() {
 
 type PeerScript = fakes::process_read::ScriptedReads;
 
-fn process_read(script: PeerScript) -> fakes::process_read::ProcessReadScript {
-    fakes::process_read::ProcessReadScript::Scripted(Box::new(script))
-}
-
 /// Tests for the hub side of the session-socket refusals: the caller
 /// attribution, the three refusals, the keeper parent-of-parent exception
 /// and the incomplete-walk failure, on published relays and on the no-relay
@@ -4364,7 +4360,7 @@ mod session_refusal_tests {
 
     use serde_json::{Value, json};
 
-    use super::{Attribution, PeerScript, Temp, attribute_peer, process_read};
+    use super::{Attribution, PeerScript, Temp, attribute_peer};
     use crate::fake::FakeStarter;
     use crate::relay::{Kept, Relay, Replayed};
 
@@ -4423,7 +4419,7 @@ mod session_refusal_tests {
             let temp = Temp::new();
             let hub = temp.hub(FakeStarter::hang(&temp.dir));
             *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
-                fakes::process_read::ProcessReadScript::Scripted(Box::new(script)),
+                fakes::process_read::ProcessReadScript::scripted(script),
             ));
             let (write, read) = UnixStream::pair().unwrap();
             read.set_read_timeout(Some(super::DEADLINE)).unwrap();
@@ -4838,7 +4834,7 @@ mod session_refusal_tests {
                 command.as_object().unwrap(),
                 &contract::SessionId(OTHER.into()),
                 crate::relay::RelayTarget::Live { pid: TARGET },
-                &process_read(script),
+                &fakes::process_read::ProcessReadScript::scripted(script),
             )
             .is_none(),
             "the owning session's direct client may steer its keeper-parented delegate"
@@ -4857,7 +4853,7 @@ mod session_refusal_tests {
                 stripped,
                 &target,
                 crate::relay::RelayTarget::SyntheticReplay,
-                &process_read(read),
+                &fakes::process_read::ProcessReadScript::scripted(read),
             )
             .is_none()
         );
@@ -5063,7 +5059,7 @@ mod session_refusal_tests {
                 stripped,
                 &target,
                 crate::relay::RelayTarget::SyntheticReplay,
-                &process_read(read),
+                &fakes::process_read::ProcessReadScript::scripted(read),
             )
             .is_none()
         );
@@ -5316,7 +5312,7 @@ mod session_refusal_tests {
         let temp = Temp::new();
         let hub = temp.hub(FakeStarter::hang(&temp.dir));
         *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
-            fakes::process_read::ProcessReadScript::Scripted(Box::new(script)),
+            fakes::process_read::ProcessReadScript::scripted(script),
         ));
         let mut client = super::Client::connect(&hub);
         client.hello();
@@ -5558,7 +5554,10 @@ mod session_refusal_tests {
 
     #[test]
     fn ask_argv_on_the_caller_walk_marks_the_session_process_pid() {
-        let attribution = attribute_peer(Ok(support::peer::Pid(10)), &process_read(ask_walk()));
+        let attribution = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(ask_walk()),
+        );
         let Attribution::Local {
             session_process_pids,
             ..
@@ -5574,7 +5573,10 @@ mod session_refusal_tests {
         let mut walk = ask_walk();
         walk.argvs
             .insert(support::peer::Pid(20), extension_case_argv());
-        let attribution = attribute_peer(Ok(support::peer::Pid(10)), &process_read(walk));
+        let attribution = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(walk),
+        );
         let Attribution::Local {
             session_process_pids,
             ..
