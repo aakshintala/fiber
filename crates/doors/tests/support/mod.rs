@@ -22,7 +22,7 @@ use contract::SessionId;
 use contract::clock::Clock;
 use contract::events::{
     Empty, Event, ExtensionsLoaded, FiberExited, LoadedExtension, Notice, SessionState,
-    SessionStatus, ToolInfo,
+    SessionStatus, ToolInfo, ToolSource, ToolState,
 };
 use contract::shapes::{Tokens, Usage};
 use doors::{Session, mint};
@@ -34,6 +34,16 @@ use serde_json::Value;
 
 pub(crate) fn started() -> Event {
     Event::AssistantMessageStarted(Empty {})
+}
+
+pub(crate) fn tool() -> ToolInfo {
+    ToolInfo {
+        name: "read".into(),
+        source: ToolSource::Builtin,
+        state: ToolState::Full,
+        bytes: 12,
+        tokens: None,
+    }
 }
 
 /// Appends one durable step to the session's log.

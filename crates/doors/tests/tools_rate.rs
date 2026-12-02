@@ -16,8 +16,7 @@ use std::sync::Arc;
 
 use contract::clock::Clock;
 use contract::events::{
-    CacheLifetime, Event, PreambleBuilt, PreambleReason, SentTool, ToolInfo, ToolSource, ToolState,
-    UsageRecorded,
+    CacheLifetime, Event, PreambleBuilt, PreambleReason, SentTool, UsageRecorded,
 };
 use contract::shapes::Tokens;
 use contract::{ActionId, GenerationId, SessionId};
@@ -27,16 +26,6 @@ use fakes::clock::FakeClock;
 use log::Log;
 use serde_json::Value;
 use support::*;
-
-fn tool() -> ToolInfo {
-    ToolInfo {
-        name: "read".into(),
-        source: ToolSource::Builtin,
-        state: ToolState::Full,
-        bytes: 12,
-        tokens: None,
-    }
-}
 
 /// A first own request of `input` uncached tokens and `written` written to
 /// the 5-minute cache, over 500 bytes.

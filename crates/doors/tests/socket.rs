@@ -28,7 +28,7 @@ use contract::emit::Emit;
 use contract::events::{
     CacheLifetime, CommandInfo, CommandResult, Event, InputItem, NamedBy, PreambleBuilt,
     PreambleReason, QueuedMessage, SentTool, SessionNamed, SkillInfo, SkillSource, SteeringQueue,
-    ToolInfo, ToolSource, ToolState, TurnStarted, UsageRecorded,
+    TurnStarted, UsageRecorded,
 };
 use contract::extension::Drive;
 use contract::inbox::{Ack, Answer, Delivery, Message, Rejection};
@@ -861,16 +861,6 @@ fn tools_and_history_answer_while_the_inbox_is_unread() {
         );
         Ok(())
     });
-}
-
-fn tool() -> ToolInfo {
-    ToolInfo {
-        name: "read".into(),
-        source: ToolSource::Builtin,
-        state: ToolState::Full,
-        bytes: 12,
-        tokens: None,
-    }
 }
 
 #[test]
