@@ -855,6 +855,18 @@ fn a_resume_exited_of_an_empty_log_is_session_not_found() {
 }
 
 #[test]
+fn a_resumed_process_that_exits_without_a_report_logs_ack_cause() {
+    let temp = Temp::new();
+    temp.recorded();
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = temp.hub_log();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(SECRET), "no private detail in the log: {log}");
+}
+
+#[test]
 fn a_resumed_process_that_exits_first_is_refused_with_its_failure() {
     let temp = Temp::new();
     temp.recorded();
