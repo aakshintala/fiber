@@ -1,6 +1,6 @@
 # Getting help
 
-Run `fiber doctor` when a session will not start ([fiber doctor](doctor.md)).
+Run `fiber doctor` when a session will not start ([fiber doctor](doctor.md); [Commands and flags](../invocation.md)).
 
 ## Logs and crash reports
 
