@@ -993,3 +993,5 @@ docs/architecture.md:270-271	fiber-3705	plan	2026-12-02T06:29:49Z	Amoghs-MacBook
 docs/events.md:566-567	fiber-3705	plan	2026-12-02T06:29:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 crates/main/tests/support/mod.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
 crates/main/tests/session_turns/session_command.rs	fiber-5272	grant	2026-12-02T06:52:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5272-spawner-ancestor	
+crates/main/tests/commands/delete.rs	fiber-5156	grant	2026-12-02T07:05:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p2-commands	
+crates/main/tests/commands/setup.rs	fiber-5156	grant	2026-12-02T07:05:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5156-p2-commands	
