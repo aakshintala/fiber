@@ -114,6 +114,11 @@ One archive per target, each with a checksum file beside it:
 | Linux x86_64 | `fiber-x86_64-unknown-linux-musl.tar.gz` |
 | Linux arm64 | `fiber-aarch64-unknown-linux-musl.tar.gz` |
 
+Both Linux musl release binaries are position-independent executables (PIE),
+so address-space layout randomisation remains enabled. They are statically
+linked against musl, so one file runs on any Linux distribution, including
+Alpine and ones with an older glibc.
+
 Each archive holds the `fiber` binary and `THIRD-PARTY-NOTICES`, the notices
 file `docs/dependencies.md` requires. The `fiber` binary is shipped stripped,
 using `strip = "symbols"` in `[profile.release]` in `Cargo.toml`, so its size
