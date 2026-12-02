@@ -555,9 +555,10 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     let empty = Setup::new();
     empty.install_data("acme", &[]);
     let choices = empty.choices("acme");
-    assert!(choices.notices.contains(
-        &"`acme` lists no models; the credential stays, with no reviewer set.".to_owned()
-    ));
+    assert_eq!(
+        choices.notices,
+        ["`acme` lists no models; the credential stays, with no reviewer set."],
+    );
 }
 
 #[test]
