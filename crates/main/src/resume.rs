@@ -272,34 +272,25 @@ pub(crate) fn ask_resume(
     };
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
-    // One memo serves the lookup and launch-project check below, so every
-    // session in one workspace runs the identity once.
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let id = match log::resolve_in(&candidates, &resuming.selector, &in_project) {
+    let id = match crate::open::resolve_project_sessions(
+        &home,
+        &project,
+        &resuming.selector,
+        &in_project,
+    ) {
         Ok(id) => id,
-        Err(error) => return ask_failed(failed(error.code(), error)),
+        Err(error) => return ask_failed(error),
     };
     let Some(sessions) = candidates
         .into_iter()
-        .find(|sessions| recorded_session_matches(sessions, &id, &in_project))
+        .find(|sessions| log::SessionDir::new(sessions, &id).path().is_dir())
     else {
         return ask_failed(failed(
             ErrorCode::SessionNotFound,
-            format!("No session matches `{}`.", resuming.selector),
+            format!("No session `{}`.", id.0),
         ));
     };
-    // The recorded worktree may be gone: the lookup above reads the
-    // recorded repository, but a resume runs in the recorded workspace, so
-    // the launch project is re-applied to it here, unless the missing
-    // worktree is recreated from its repository first. A session outside
-    // this project is refused exactly as an unknown id: the log is
-    // untouched, no lock is taken and nothing attaches.
-    let dir = log::SessionDir::new(&sessions, &id);
-    let recorded = recorded_worktree(dir.path());
-    if resume_refused(recorded.as_ref(), dir.path(), &in_project) {
-        let e = log::Error::NotFound(sessions.clone());
-        return ask_failed(failed(e.code(), e));
-    }
     // A resume that attaches to a live session names the crash file by the
     // session it attaches to, as the TUI does.
     log::crash::attach(&id);
@@ -345,66 +336,8 @@ pub(crate) fn ask_resume(
     )
 }
 
-/// Whether the named session directory exists and records a workspace
-/// accepted by the launch-project predicate.
-fn recorded_session_matches(
-    sessions: &Path,
-    id: &SessionId,
-    in_project: &dyn Fn(&str) -> bool,
-) -> bool {
-    let dir = log::SessionDir::new(sessions, id);
-    dir.path().is_dir() && in_launch_project(dir.path(), in_project)
-}
-
-/// Whether the session in `dir` runs in the launch project: its recorded
-/// workspace passes the predicate the lookup applied, so both share one
-/// memo. A missing log, or a first line that fails to read or parse as
-/// `session_started`, is refused the same way; the lookup just accepted it,
-/// so that is unreachable short of a concurrent delete.
-fn in_launch_project(dir: &Path, in_project: &dyn Fn(&str) -> bool) -> bool {
-    let Ok(lines) = log::lines(dir) else {
-        return false;
-    };
-    let mut lines = lines;
-    let Some(Ok(line)) = lines.next() else {
-        return false;
-    };
-    let Ok(Some(Event::SessionStarted(started))) = Event::from_envelope(&line) else {
-        return false;
-    };
-    if let Some(recorded) = started.worktree.as_ref() {
-        let path = Path::new(&recorded.path);
-        match std::fs::symlink_metadata(path) {
-            Ok(_) => {
-                if let Some(repository) = recorded.repository.as_deref()
-                    && worktree::project(path) != worktree::project(Path::new(repository))
-                {
-                    return false;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return false,
-        }
-    }
-    let identity = started
-        .worktree
-        .as_ref()
-        .and_then(|worktree| worktree.repository.as_deref())
-        .unwrap_or(started.workspace.as_str());
-    in_project(identity)
-}
-
-/// Refuses only when the worktree cannot be recreated and its recorded
-/// workspace is outside the launch project. Recreation requires a recorded
-/// repository and a worktree path absent with `NotFound`.
-fn resume_refused(
-    recorded: Option<&Worktree>,
-    dir: &Path,
-    in_project: &dyn Fn(&str) -> bool,
-) -> bool {
-    !recreatable(recorded) && !in_launch_project(dir, in_project)
-}
-
+/// Returns success when the session's stdout failure was only a broken pipe;
+/// otherwise reports the underlying error.
 fn attach_stdout_exit_code(source: io::Error) -> i32 {
     match doors::stdout_write_outcome(source) {
         Ok(()) => 0,
@@ -445,23 +378,13 @@ pub(crate) fn session_resume(
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let sessions = candidates
-        .into_iter()
-        .find(|sessions| recorded_session_matches(sessions, &id, &in_project));
-    let sessions = sessions.or_else(|| {
-        if workspace.exists() {
-            return None;
-        }
-        log::find_logged_session_matching(&home, &id, &|started| {
-            started.workspace.as_deref().is_some_and(|recorded| {
-                crate::workspace_match::recorded_workspace_matches(
-                    recorded,
-                    &workspace.to_string_lossy(),
-                )
-            })
-        })
-        .and_then(|(_, dir)| dir.parent().map(Path::to_path_buf))
-    });
+    let sessions = match crate::open::resolve_project_sessions(&home, &project, &id.0, &in_project)
+    {
+        Ok(_) => candidates
+            .into_iter()
+            .find(|sessions| log::SessionDir::new(sessions, &id).path().is_dir()),
+        Err(_) => None,
+    };
     let Some(sessions) = sessions else {
         return ask_failed(failed(
             ErrorCode::SessionNotFound,
@@ -693,9 +616,8 @@ fn resumed_session(
 }
 
 /// The first line's `session_started` worktree, when it records one. Any
-/// read or parse failure is none: the lookup already matched this session
-/// into the launch project, so that is unreachable short of a concurrent
-/// delete.
+/// read or parse failure is none; the caller opens the selected session's
+/// log and lets resume startup report its own refusal.
 fn recorded_worktree(dir: &Path) -> Option<Worktree> {
     let lines = log::lines(dir).ok()?;
     let mut lines = lines;
@@ -704,21 +626,6 @@ fn recorded_worktree(dir: &Path) -> Option<Worktree> {
     match Event::from_envelope(&line) {
         Ok(Some(Event::SessionStarted(started))) => started.worktree,
         Ok(_) | Err(_) => None,
-    }
-}
-
-/// Whether the recorded worktree is recreated: its repository is recorded
-/// and its path is gone. Anything else, a present path, another lookup
-/// error or no recorded repository, resumes where the worktree is, with
-/// no recreation. A dangling symlink at the path exists.
-fn recreatable(recorded: Option<&Worktree>) -> bool {
-    match recorded {
-        Some(worktree) => {
-            worktree.repository.is_some()
-                && std::fs::symlink_metadata(Path::new(&worktree.path))
-                    .is_err_and(|source| source.kind() == std::io::ErrorKind::NotFound)
-        }
-        None => false,
     }
 }
 

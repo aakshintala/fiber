@@ -959,60 +959,6 @@ fn a_signal_during_the_recreating_add_leaves_nothing() {
 }
 
 #[test]
-fn ask_resume_of_a_worktree_replaced_by_another_repository_is_session_not_found() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([write_call("note.txt", "hi\n"), hello(), hello()]).unwrap();
-    setup.provider(&server);
-    init_repo(setup.deadline, &setup.workspace());
-
-    let first = first_run(&setup);
-    assert!(first.path.join("note.txt").is_file());
-    // The first run's end keeps its lock file beside the kept worktree:
-    // remove it, so what follows pins only what the refused resume
-    // creates, which is nothing.
-    fs::remove_file(lock_of(&first.path)).unwrap();
-    // The kept worktree replaced by another repository: present, but in
-    // no project the launch knows.
-    fs::remove_dir_all(&first.path).unwrap();
-    fs::create_dir(&first.path).unwrap();
-    init_repo(setup.deadline, &first.path);
-    let (_, before, _) = session_log(&setup, &first.id);
-
-    let out = run_to_exit(
-        setup.deadline,
-        "`fiber ask --resume` of a replaced worktree to exit",
-        ask_command(
-            &setup,
-            &setup.workspace(),
-            &[],
-            &["ask", "--resume", &first.id, "x"],
-        ),
-    );
-    assert_eq!(out.status.code(), Some(1));
-    let refused = lines(&out);
-    assert_eq!(kinds(&refused), ["fiber_exited"]);
-    let last = refused.last().unwrap();
-    assert_eq!(last.get("session_id"), None);
-    assert_eq!(last["payload"]["error"]["code"], "session_not_found");
-    assert_eq!(session_log(&setup, &first.id).1, before);
-    // The other repository is untouched, and no lock was taken.
-    assert_eq!(
-        fs::read_to_string(first.path.join("file.txt")).unwrap(),
-        "x"
-    );
-    assert!(
-        git(
-            setup.deadline,
-            &first.path,
-            &["branch", "--list", "fiber/*"]
-        )
-        .is_empty()
-    );
-    assert!(!lock_of(&first.path).exists());
-    assert_eq!(server.requests().len(), 2);
-}
-
-#[test]
 fn ask_resume_of_a_kept_worktree_runs_in_it() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
