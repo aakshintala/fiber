@@ -27,10 +27,14 @@ def normalize_cmdline(command_line):
     return command_line.replace(bytes([0]), b' ').decode(errors='replace')
 
 
-def procfs_snapshot(home):
+def procfs_snapshot(home, proc_root=Path('/proc')):
     """Return process metrics for processes whose environment names this home."""
     found = []
-    for entry in Path('/proc').iterdir():
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return found
+    for entry in entries:
         if not entry.name.isdigit():
             continue
         pid = int(entry.name)
@@ -485,6 +489,9 @@ def self_test():
     child_calls = [call for step in child_fixture for call in step['tool_calls']]
     assert len(nested_calls) + 3 * len(child_calls) == NESTED_REVIEWER_RESPONSES
     assert procfs_snapshot('/definitely/not/a/fiber/home') == []
+    with tempfile.TemporaryDirectory(prefix='fiber-missing-procfs-') as procfs_tmp:
+        missing_procfs = Path(procfs_tmp) / 'proc'
+        assert procfs_snapshot('/definitely/not/a/fiber/home', missing_procfs) == []
     one_hub = [{'pid': 10, 'cmdline': 'fiber hub serve'}, {'pid': 11, 'cmdline': 'fiber'}]
     validate_terminal_topology(one_hub, {11}, ['fiber'])
     for hubs in ([], [{'pid': 10, 'cmdline': 'fiber hub serve'}, {'pid': 12, 'cmdline': 'fiber hub serve'}]):
