@@ -203,17 +203,9 @@ fn text_of(buf: &Buffer, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
-/// The reversed cells in `buf` within its drawn dimensions.
-fn inverse_cells(buf: &Buffer, width: u16, height: u16) -> Vec<(u16, u16)> {
-    (0..height)
-        .flat_map(|y| (0..width).map(move |x| (x, y)))
-        .filter(|(x, y)| buf[(*x, *y)].modifier.contains(Modifier::REVERSED))
-        .collect()
-}
-
 /// The one blank, undimmed end cursor in the drawn panel.
 fn end_cursor(buf: &Buffer, width: u16, height: u16) -> (u16, u16) {
-    let cells = inverse_cells(buf, width, height);
+    let cells = crate::theme::inverse_cells(buf, width, height);
     assert_eq!(cells.len(), 1, "one end cursor");
     let at = cells[0];
     assert_eq!(buf[at].symbol(), " ");

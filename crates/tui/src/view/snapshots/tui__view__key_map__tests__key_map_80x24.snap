@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/view/key_map_tests.rs
+assertion_line: 86
 expression: "whole_screen(&app, 80, 24)"
 ---
 

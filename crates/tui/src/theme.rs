@@ -369,6 +369,22 @@ pub(crate) struct Theme {
     colours: [Shade; ROLES],
 }
 
+#[cfg(test)]
+pub(crate) fn inverse_cells(
+    buf: &ratatui::buffer::Buffer,
+    width: u16,
+    height: u16,
+) -> Vec<(u16, u16)> {
+    (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .filter(|(x, y)| {
+            buf[(*x, *y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .collect()
+}
+
 impl Theme {
     /// The built-in dark theme (`docs/tui.md`, "Themes").
     pub(crate) const DARK: Theme = Theme {
@@ -464,23 +480,35 @@ impl Theme {
         ],
     };
 
+    /// The text and surface colours after the real look paint pass.
+    #[cfg(test)]
+    pub(crate) fn past_end_cursor_colors(&self) -> (Color, Color) {
+        let setting = if self.shade(Role::Background) == Shade::Rgb((0xff, 0xff, 0xff)) {
+            crate::look::ThemeSetting::Light
+        } else {
+            crate::look::ThemeSetting::Dark
+        };
+        let (look, notice) = crate::look::Look::new(setting, &|name| {
+            (name == "COLORTERM").then(|| "truecolor".to_owned())
+        });
+        assert!(notice.is_none());
+        let area = ratatui::layout::Rect::new(0, 0, 1, 1);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        buf[(0, 0)].set_style(
+            Style::new()
+                .fg(Role::Text.color())
+                .bg(Role::Surface.color()),
+        );
+        look.paint(&mut buf);
+        (buf[(0, 0)].fg, buf[(0, 0)].bg)
+    }
+
     /// The shade `role` takes.
     pub(crate) fn shade(&self, role: Role) -> Shade {
         self.colours
             .get(usize::from(role as u8))
             .copied()
             .unwrap_or(Shade::Terminal)
-    }
-
-    /// The text and surface colours the past-end cursor reverses on this theme.
-    #[cfg(test)]
-    pub(crate) fn past_end_cursor_colors(&self) -> (Color, Color) {
-        let painted = |role| match self.shade(role) {
-            Shade::Terminal => Color::Reset,
-            Shade::Dim => Color::Reset,
-            Shade::Rgb((r, g, b)) => Color::Rgb(r, g, b),
-        };
-        (painted(Role::Text), painted(Role::Surface))
     }
 
     /// Reads a theme file (`docs/tui.md`, "Themes"): an object with

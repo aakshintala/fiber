@@ -531,14 +531,20 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
         !code.is_empty(),
         "focus_notice needs a non-empty notice code"
     );
+    run.wait_screen("the notice row", |grid| grid.contents.contains(code));
     let from = run.output().len();
-    let mut grid = run.wait_screen("the notice row", |grid| grid.contents.contains(code));
     run.wait_bytes(from, FRAME_END, "the notice frame");
-    let before = reversed_cells(&grid);
-    // The input cursor is reversed too; wait for Tab to move the focus,
-    // not for that existing cursor to satisfy the focus predicate.
+    // The input cursor is reversed too; wait for Tab to reverse the
+    // notice row, not for another reversed cell to satisfy the predicate.
     run.write(b"\x1b[Z");
-    grid = run.wait_screen("a focused row", |next| reversed_cells(next) != before);
+    let mut grid = run.wait_screen("a focused row", |next| {
+        [code, "▣ completed"].iter().any(|needle| {
+            next.text_at(needle).is_some_and(|(_, y)| {
+                let (cols, _) = next.size();
+                (0..cols).any(|x| next.cell(x, y).inverse)
+            })
+        })
+    });
     let (_, rows) = grid.size();
     for _ in 0..=rows {
         let y = u16::try_from(
@@ -554,9 +560,13 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
         let Some(key) = notice_step(&row) else {
             return;
         };
+        let before: Vec<bool> = (0..cols).map(|x| grid.cell(x, y).inverse).collect();
         run.write(key);
-        let before = reversed_cells(&grid);
-        grid = run.wait_screen("the focus moved", |next| reversed_cells(next) != before);
+        grid = run.wait_screen("the focus moved", |next| {
+            next.text_at(code).is_some_and(|(_, next_y)| {
+                (0..cols).any(|x| next.cell(x, next_y).inverse != before[usize::from(x)])
+            })
+        });
     }
     panic!(
         "the focus walk reached no notice row carrying {code}; screen:\n{}",

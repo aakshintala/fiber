@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/view_tests.rs
+assertion_line: 2026
 expression: "sized(&mut app, 80, 24)"
 ---
 

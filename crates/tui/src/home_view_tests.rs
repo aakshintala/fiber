@@ -931,14 +931,7 @@ fn the_cursor_marks_the_last_fitting_row_and_sheds_below_it() {
         let area = Rect::new(0, 0, 80, height);
         let mut buf = Buffer::empty(area);
         home_only(&app, area, &mut buf);
-        let at: Vec<(u16, u16)> = (0..height)
-            .flat_map(|y| (0..80).map(move |x| (x, y)))
-            .filter(|(x, y)| {
-                buf[(*x, *y)]
-                    .modifier
-                    .contains(ratatui::style::Modifier::REVERSED)
-            })
-            .collect();
+        let at = crate::theme::inverse_cells(&buf, 80, height);
         if drawn {
             assert_eq!(at, vec![(5, 3)], "height {height}");
             assert_eq!(buf[at[0]].symbol(), " ");
@@ -959,14 +952,7 @@ fn a_cursor_on_the_areas_bottom_edge_draws_nothing() {
     let area = Rect::new(0, 0, 80, 6);
     let mut buf = Buffer::empty(area);
     home_only(&app, area, &mut buf);
-    let cursors: Vec<(u16, u16)> = (0..6)
-        .flat_map(|y| (0..80).map(move |x| (x, y)))
-        .filter(|(x, y)| {
-            buf[(*x, *y)]
-                .modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        })
-        .collect();
+    let cursors = crate::theme::inverse_cells(&buf, 80, 6);
     assert!(cursors.is_empty(), "{cursors:?}");
 }
 
