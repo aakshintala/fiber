@@ -3009,6 +3009,27 @@ fn a_slow_git_read_does_not_block_status_lines() {
     }
 }
 
+#[test]
+fn status_stop_returns_a_branch_reader_spawn_error() {
+    let (error_tx, error_rx) = std::sync::mpsc::channel();
+    error_tx
+        .send(std::io::Error::other("spawn failure"))
+        .unwrap();
+    let (closing, _closing_rx) = std::sync::mpsc::channel();
+    let status = super::Status {
+        injector: dead_injector(),
+        closing,
+        git_child: Arc::new(super::GitChild::default()),
+        thread: std::thread::spawn(|| {}),
+        git_spawn_error_rx: error_rx,
+    };
+
+    assert!(matches!(
+        status.stop(),
+        Err(crate::Error::StatusGitSpawn(message)) if message.contains("spawn failure")
+    ));
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn branch_reader_thread_exits_after_its_result_is_folded() {
