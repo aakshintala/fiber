@@ -1023,3 +1023,4 @@ crates/main/tests/hub_daemon/keeper.rs:549-550	fiber-4351	plan	2026-12-02T05:31:
 crates/main/tests/hub_daemon/keeper.rs:1385-1385	fiber-4351	plan	2026-12-02T05:31:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:1386-1387	fiber-4351	plan	2026-12-02T05:31:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
 crates/main/tests/hub_daemon/keeper.rs:2344-2345	fiber-4351	plan	2026-12-02T05:31:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4351-keeper-read-races	
+crates/main/tests/extension_host/tui_extensions.rs	fiber-4672	plan	2026-12-02T05:37:03Z	box:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	5295
