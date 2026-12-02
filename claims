@@ -772,14 +772,6 @@ crates/tui/src/app/keyboard.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7
 crates/tui/src/app/model_picker.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/event_loop.rs	fiber-5146	plan	2026-12-02T04:27:02Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/app/config_views_tests.rs	fiber-5146	grant	2026-12-02T04:36:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5146-recording-fake-out	
-crates/tui/src/app/home/open_at.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/tui/src/app/home.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/tui/src/app/outbox.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/tui/src/event_loop.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/tui/src/event_loop/hub.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/hub/src/resume.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/hub/src/connection.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/hub/src/relay.rs	fiber-5235	grant	2026-12-02T04:39:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
 crates/tui/src/app/testkit.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/app/commands_testkit.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/app/items/testkit.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
@@ -996,8 +988,6 @@ crates/loop/src/status_tests.rs:2473-2474	fiber-3705	plan	2026-12-02T05:45:58Z	A
 crates/loop/src/status_tests.rs:2494-2495	fiber-3705	plan	2026-12-02T05:45:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 docs/architecture.md:270-271	fiber-3705	plan	2026-12-02T05:45:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
 docs/events.md:566-567	fiber-3705	plan	2026-12-02T05:45:58Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3705-status-branch-off-path	
-crates/hub/src/resume_tests.rs:903-904	fiber-5235	plan	2026-12-02T06:00:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
-crates/tui/src/event_loop/attach_tests.rs:7785-7786	fiber-5235	plan	2026-12-02T06:00:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-bind-timeout-refusal	
 crates/loop/src/calls.rs:31-31	fiber-5112	plan	2026-12-02T06:03:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/loop/src/calls.rs:871-872	fiber-5112	plan	2026-12-02T06:03:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
 crates/loop/src/calls.rs:1042-1042	fiber-5112	plan	2026-12-02T06:03:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5112-reviewer-wrapped-retry	
