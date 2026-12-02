@@ -172,7 +172,10 @@ fn reply(peer: &mut UnixStream, value: serde_json::Value) {
     peer.write_all(b"\n").unwrap();
 }
 fn started(peer: &mut UnixStream, id: &str) {
-    reply(peer, serde_json::json!({"started":{"id":id,"pgid":4242}}));
+    reply(
+        peer,
+        serde_json::json!({"started":{"id":id,"pgid":4242,"start_time":1}}),
+    );
 }
 
 #[test]
