@@ -2109,6 +2109,7 @@ mod tests {
         assert!(!fixture.home().join("import-claude-code.json").exists());
 
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+        // `docs/configuration.md`, "Importing": kept entries are imported in name order.
         assert_eq!(report.imported.skills, ["review"]);
         assert!(fixture.skills_dir().join("review/SKILL.md").exists());
         assert!(fixture.home().join("import-claude-code.json").exists());
