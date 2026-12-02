@@ -2985,3 +2985,59 @@ fn a_slow_git_read_does_not_block_status_lines() {
         );
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn branch_reader_thread_exits_after_its_result_is_folded() {
+    let root = fakes::TempDir::new("status-git-thread-lifetime");
+    let log = Arc::new(
+        log::Log::create(
+            root.path(),
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let status = super::start(
+        &log,
+        Fold::new(
+            "-w".to_owned(),
+            "/w".to_owned(),
+            "fake/m".to_owned(),
+            None,
+            Box::new(Vec::new),
+            Box::new(|| {
+                Some(Git {
+                    branch: Some("trunk".into()),
+                })
+            }),
+            Box::new(|| 0),
+        ),
+    )
+    .expect("an observer");
+
+    let status_log = Arc::clone(&log);
+    fakes::wait_until(
+        "the branch result to be folded",
+        Deadline::after(DEADLINE),
+        move || {
+            status_log.latest("session_status").is_some_and(|line| {
+                line.payload.get("git").and_then(|git| git.get("branch")) == Some(&json!("trunk"))
+            })
+        },
+    );
+    fakes::wait_until(
+        "the status-git thread to exit",
+        Deadline::after(DEADLINE),
+        || {
+            std::fs::read_dir("/proc/self/task")
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .filter_map(|entry| std::fs::read_to_string(entry.path().join("comm")).ok())
+                .all(|name| name.trim() != "status-git")
+        },
+    );
+    status.stop();
+}
