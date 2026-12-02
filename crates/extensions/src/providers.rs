@@ -260,6 +260,7 @@ fn leave_out_invalid_detailed(
     let mut kept = Vec::new();
     for model in models.drain(..) {
         let model_id = model.id.clone();
+        // debt: single-string-per-rule unification, any wording change to a reason.
         let rejection = |message, reason| ProviderDiscoveryNotice {
             notice: Notice {
                 code: ErrorCode::ModelInvalid,
@@ -1053,6 +1054,7 @@ impl Providers {
             .iter()
             .any(|notice| notice.code == ErrorCode::ModelInvalid);
         let combined_notices = self.filter_recorded(&name, combined);
+        // debt: single-suppression-result unification, any change to either suppression path.
         let suppress_invalid = has_invalid
             && !combined_notices
                 .iter()
