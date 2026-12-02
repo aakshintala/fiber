@@ -17,6 +17,35 @@
         "input": 0,
         "output": 0
       },
+      "id": "beam-contributor",
+      "input": [
+        "text"
+      ],
+      "max_output_tokens": 131072,
+      "name": "Beam Contributor",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
       "id": "beam-free",
       "input": [
         "text"
@@ -390,6 +419,33 @@
       ],
       "max_output_tokens": 65536,
       "name": "Hy4",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "off",
+        "high"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.003,
+        "input": 0.07,
+        "output": 0.281
+      },
+      "id": "hy4-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 65536,
+      "name": "Hy4 flash",
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
@@ -845,6 +901,30 @@
         "input": 1,
         "output": 2.7
       },
+      "id": "step-5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 65536,
+      "name": "Step 5",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": []
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.1,
+        "input": 1,
+        "output": 2.7
+      },
       "id": "step-5-preview",
       "input": [
         "text",
@@ -863,6 +943,10 @@
   ],
   "models_dev": {
     "pins": {
+      "beam-contributor": [
+        "compat",
+        "subscription"
+      ],
       "beam-free": [
         "compat",
         "subscription"
@@ -908,6 +992,10 @@
         "subscription"
       ],
       "hy4": [
+        "compat",
+        "subscription"
+      ],
+      "hy4-flash": [
         "compat",
         "subscription"
       ],
@@ -964,6 +1052,10 @@
         "subscription"
       ],
       "qwen3.8-max": [
+        "compat",
+        "subscription"
+      ],
+      "step-5": [
         "compat",
         "subscription"
       ],
