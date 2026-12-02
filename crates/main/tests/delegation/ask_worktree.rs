@@ -754,7 +754,7 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
 }
 
 #[test]
-fn ask_resume_without_a_recorded_repository_is_session_not_found() {
+fn ask_resume_without_a_recorded_repository_is_missing_workspace() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
@@ -762,8 +762,8 @@ fn ask_resume_without_a_recorded_repository_is_session_not_found() {
 
     let first = first_run(&setup);
     assert!(!first.path.exists());
-    // The recorded worktree without its repository: the lookup falls
-    // back to the removed workspace, which matches no project.
+    // The keyed directory finds the session, which is refused because its
+    // recorded workspace is missing.
     let (events, before, _) = session_log(&setup, &first.id);
     let mut rewritten: Value =
         serde_json::from_slice(before.split(|byte| *byte == b'\n').next().unwrap()).unwrap();
@@ -787,11 +787,14 @@ fn ask_resume_without_a_recorded_repository_is_session_not_found() {
         ),
     );
     assert_eq!(out.status.code(), Some(1));
-    let refused = lines(&out);
-    assert_eq!(kinds(&refused), ["fiber_exited"]);
-    let last = refused.last().unwrap();
-    assert_eq!(last.get("session_id"), None);
-    assert_eq!(last["payload"]["error"]["code"], "session_not_found");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(&format!(
+            "{}: No such file or directory",
+            first.path.display()
+        )),
+        "{:?}",
+        out.stderr
+    );
     assert_eq!(fs::read(&events).unwrap(), copied);
     assert!(!first.path.exists());
     assert!(!lock_of(&first.path).exists());
