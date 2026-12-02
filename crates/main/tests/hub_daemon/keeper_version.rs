@@ -121,7 +121,7 @@ fn a_resume_against_a_newer_keeper_declines_naming_its_version_then_recovers() {
     );
     let seed = complete_lines(&String::from_utf8(seed.stdout).unwrap());
     let id = seed[0]["session_id"].as_str().unwrap();
-    let keeper_pattern = format!("keeper --id {id}");
+    let keeper_pattern = format!("fiber-keeper {id}");
     let keeper_watchdog = Watchdog::matching(&keeper_pattern);
     let marker = format!(
         "keeper-version-{}",

@@ -256,6 +256,10 @@ fn settled_threads_read_the_canned_peak() {
                 tx.send(Event::Read("status")).unwrap_or(());
                 Ok(STATUS.to_owned())
             },
+            || {
+                tx.send(Event::Read("private dirty")).unwrap_or(());
+                Ok(324)
+            },
         )
     });
     let origin = driven.clock.origin();
@@ -266,12 +270,14 @@ fn settled_threads_read_the_canned_peak() {
     let drain = Deadline::after(Duration::from_secs(30));
     driven.read(&drain, "threads");
     driven.read(&drain, "status");
+    driven.read(&drain, "private dirty");
     assert_eq!(
         driven.done(&drain).expect("settled threads read the peak"),
         vec![
             ("keeper_rss_kib", json!(10840)),
             ("keeper_rss_anon_kib", json!(4100)),
             ("keeper_rss_file_kib", json!(4800)),
+            ("keeper_private_dirty_kib", json!(324)),
         ],
     );
 }
@@ -295,6 +301,7 @@ fn a_missing_or_malformed_rss_split_keeps_the_peak() {
                     tx.send(Event::Read("status")).unwrap_or(());
                     Ok(status)
                 },
+                || Ok(324),
             )
         });
         let origin = driven.clock.origin();
@@ -307,7 +314,10 @@ fn a_missing_or_malformed_rss_split_keeps_the_peak() {
         driven.read(&drain, "status");
         assert_eq!(
             driven.done(&drain).expect("split is diagnostic"),
-            vec![("keeper_rss_kib", json!(10840))],
+            vec![
+                ("keeper_rss_kib", json!(10840)),
+                ("keeper_private_dirty_kib", json!(324)),
+            ],
         );
     }
 }
@@ -326,6 +336,7 @@ fn a_status_without_a_peak_errs() {
                 tx.send(Event::Read("status")).unwrap_or(());
                 Ok("Name:\tfiber\nState:\tS (sleeping)\n".to_owned())
             },
+            || Ok(324),
         )
     });
     let origin = driven.clock.origin();
