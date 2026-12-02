@@ -390,6 +390,9 @@ def main():
     parser.add_argument('--output', type=Path, help='raw JSONL samples (required for a measurement run)')
     parser.add_argument('--measured-commit', help='source commit used to build the binary (default: current HEAD)')
     parser.add_argument('--repetitions', type=int, default=REPETITIONS)
+    parser.add_argument('--scenario', choices=('delegates', 'nested', 'background', 'terminals'),
+                        help='run only this scenario family')
+    parser.add_argument('--count', type=int, help='run one size within --scenario')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
     if args.self_test:
@@ -408,6 +411,12 @@ def main():
     scenarios += [('nested', 3)]
     scenarios += [('background', n) for n in (0, 1, 5, 10, 20)]
     scenarios += [('terminals', n) for n in (1, 5, 10)]
+    if args.scenario:
+        scenarios = [(name, count) for name, count in scenarios if name == args.scenario]
+    if args.count is not None:
+        scenarios = [(name, count) for name, count in scenarios if count == args.count]
+    if not scenarios:
+        parser.error('--scenario and --count select no workload from the measurement matrix')
     output = validate_external_path(args.output, repo)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text('')
