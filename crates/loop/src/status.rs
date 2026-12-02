@@ -1061,19 +1061,7 @@ fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
     let injector = watcher.injector();
     injector.push_kept(control(LIVE));
     let git_injector = injector.clone();
-    let (git_requests, git_request_rx) = mpsc::channel::<()>();
     let (git_result_tx, git_results) = mpsc::channel::<Option<Git>>();
-    let _reader = Builder::new()
-        .name("status-git".to_owned())
-        .spawn(move || {
-            while git_request_rx.recv().is_ok() {
-                if git_result_tx.send(read_git()).is_err() {
-                    break;
-                }
-                git_injector.push_kept(control(GIT));
-            }
-        })
-        .ok()?;
     let (closing, requests) = mpsc::channel::<Published>();
     let thread = match Builder::new().name("status".to_owned()).spawn(move || {
         let mut observer = Observer {
@@ -1082,8 +1070,12 @@ fn start(log: &Arc<Log>, mut fold: Fold) -> Option<Status> {
             live: false,
             last: None,
             requests,
-            git_requests,
             git_results,
+            git_result_tx,
+            git_injector,
+            read_git: Arc::new(Mutex::new(read_git)),
+            git_reader: None,
+            git_refresh_pending: false,
         };
         follow(&mut watcher, &mut observer);
     }) {
@@ -1139,8 +1131,12 @@ struct Observer {
     live: bool,
     last: Option<SessionStatus>,
     requests: mpsc::Receiver<Published>,
-    git_requests: mpsc::Sender<()>,
     git_results: mpsc::Receiver<Option<Git>>,
+    git_result_tx: mpsc::Sender<Option<Git>>,
+    git_injector: Injector,
+    read_git: Arc<Mutex<Branch>>,
+    git_reader: Option<JoinHandle<()>>,
+    git_refresh_pending: bool,
 }
 
 impl Observer {
@@ -1255,18 +1251,44 @@ impl Observer {
         Flow::Go
     }
 
-    fn request_git(&self) {
-        match self.git_requests.send(()) {
-            Ok(()) | Err(_) => {}
+    fn request_git(&mut self) {
+        if self.git_reader.is_some() {
+            self.git_refresh_pending = true;
+            return;
         }
+        let read_git = Arc::clone(&self.read_git);
+        let result_tx = self.git_result_tx.clone();
+        let injector = self.git_injector.clone();
+        self.git_reader = Builder::new()
+            .name("status-git".to_owned())
+            .spawn(move || {
+                let result = (read_git
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner))(
+                );
+                if result_tx.send(result).is_ok() {
+                    injector.push_kept(control(GIT));
+                }
+            })
+            .ok();
     }
 
-    /// Folds one branch-read result. Equal values leave the status untouched.
+    /// Folds one branch-read result and reaps its transient worker.
     fn git_result(&mut self) -> bool {
-        match self.git_results.try_recv() {
-            Ok(git) => self.fold.git(git),
-            Err(_) => false,
+        let Ok(git) = self.git_results.try_recv() else {
+            return false;
+        };
+        if let Some(reader) = self.git_reader.take() {
+            match reader.join() {
+                Ok(()) | Err(_) => {}
+            }
         }
+        let changed = self.fold.git(git);
+        if self.git_refresh_pending {
+            self.git_refresh_pending = false;
+            self.request_git();
+        }
+        changed
     }
 
     /// Emits the fold's status when it differs from the last one emitted.
@@ -1289,6 +1311,11 @@ impl Observer {
 impl Drop for Observer {
     fn drop(&mut self) {
         self.fold.git_child.stop();
+        if let Some(reader) = self.git_reader.take() {
+            match reader.join() {
+                Ok(()) | Err(_) => {}
+            }
+        }
     }
 }
 
