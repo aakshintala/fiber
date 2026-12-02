@@ -186,10 +186,13 @@ pub fn leave_out_invalid(
     extension: &str,
     models: &mut Vec<ModelData>,
 ) -> Vec<Notice> {
-    combine_model_invalid(leave_out_invalid_detailed(provider, extension, models))
+    combine_model_invalid(
+        provider,
+        leave_out_invalid_detailed(provider, extension, models),
+    )
 }
 
-fn combine_model_invalid(notices: Vec<ProviderDiscoveryNotice>) -> Vec<Notice> {
+fn combine_model_invalid(provider: &str, notices: Vec<ProviderDiscoveryNotice>) -> Vec<Notice> {
     let mut combined = Vec::new();
     let mut invalid = Vec::new();
     let mut ids = BTreeSet::new();
@@ -219,19 +222,28 @@ fn combine_model_invalid(notices: Vec<ProviderDiscoveryNotice>) -> Vec<Notice> {
     if !invalid.is_empty() {
         let items = invalid
             .iter()
-            .flat_map(|(_, reasons)| reasons.iter().cloned())
+            .flat_map(|(id, reasons)| {
+                reasons.iter().map(move |reason| {
+                    let prefix = format!("The model `{provider}/{id}` ");
+                    let detail = reason.strip_prefix(&prefix).unwrap_or(reason);
+                    let detail = if detail == "declares no `context_window`." {
+                        "has no `context_window`."
+                    } else {
+                        detail
+                    };
+                    format!("`{provider}/{id}` {detail}")
+                })
+            })
             .collect::<Vec<_>>()
             .join("; ");
-        let provider = invalid
-            .first()
-            .and_then(|(id, _)| id.split_once('/').map(|(provider, _)| provider))
-            .unwrap_or("provider");
+        let noun = if invalid.len() == 1 {
+            "model"
+        } else {
+            "models"
+        };
         let notice = Notice {
             code: ErrorCode::ModelInvalid,
-            message: format!(
-                "{} models of `{provider}` failed validation and were left out of the model list: {items}",
-                invalid.len()
-            ),
+            message: format!("{} invalid {noun}: {items}", invalid.len()),
             extension: invalid_extension,
         };
         combined.insert(first_invalid.unwrap_or(combined.len()), notice);
@@ -727,7 +739,10 @@ impl Providers {
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
     ) -> Vec<Notice> {
-        combine_model_invalid(self.admit_detailed(provider, extension, models, catalog))
+        combine_model_invalid(
+            provider,
+            self.admit_detailed(provider, extension, models, catalog),
+        )
     }
 
     fn admit_detailed(
@@ -907,7 +922,10 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<Notice> {
-        combine_model_invalid(self.add_lua_detailed(extension, provider, config, run, env))
+        combine_model_invalid(
+            provider.name(),
+            self.add_lua_detailed(extension, provider, config, run, env),
+        )
     }
 
     /// Adds provider models as [`Providers::add_lua`], returning each notice

@@ -1138,8 +1138,8 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
 
 /// Installs a provider `fake` with five models in distinct states: `m-ok`
 /// is valid and configured, `m-nocontext` and `m-nocontext2` declare no
-/// `context_window` (`model_invalid`, first message naming `m-nocontext`),
-/// and `m-host` and `m-host2` name the `workspace` placeholder whose
+/// `context_window` (`model_invalid`, combined into one counted notice naming
+/// both models), and `m-host` and `m-host2` name the `workspace` placeholder whose
 /// setting value is not a host (`model_unconfigured`, first message naming
 /// `m-host`). Each pair groups into one notice row with its count, which
 /// is what the journey asserts (`docs/tui.md`, "Notices").
@@ -1269,10 +1269,8 @@ fn each_model_picker_notice_code_shown_as_itself() {
             );
             run.ready();
             dismiss_first_run_offer(&mut run);
-            // Each wait names its code and its first model, which survive
-            // the 120-column truncation that cuts the message's tail. Each
-            // pair groups into one row: the bulk lead counts both, and the
-            // first item names the first model (`docs/tui.md`, "Notices").
+            // The two rejected models share one counted discovery notice;
+            // the wider picker keeps both ids visible in its single row.
             let screen = run.wait_screen("the model_unconfigured notice", |grid| {
                 shows(grid, "model_unconfigured") && shows(grid, "fake/m-host")
             });
@@ -1315,13 +1313,13 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 .collect();
             assert_eq!(flagged.len(), 1, "one model_invalid row: {:?}", screen.rows);
             assert!(
-                flagged[0].contains("2 `model_invalid` notices"),
+                flagged[0].contains("2 invalid models"),
                 "the pair's count: {:?}",
                 screen.rows
             );
             assert!(
-                flagged[0].contains("fake/m-nocontext"),
-                "the first model: {:?}",
+                flagged[0].contains("fake/m-nocontext") && flagged[0].contains("fake/m-nocontext2"),
+                "both rejected ids: {:?}",
                 screen.rows
             );
             assert!(

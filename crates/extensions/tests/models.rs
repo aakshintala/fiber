@@ -1773,7 +1773,7 @@ fn a_cached_invalid_model_is_left_out_with_a_notice() {
         providers.resolve("acme/bad").unwrap_err(),
         Error::UnknownModel { .. }
     ));
-    // The load reports each `model_invalid` once per reason
+    // The load reports one counted `model_invalid` notice per discovery pass
     // (`docs/model-routing.md`, "Model discovery").
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
@@ -1838,8 +1838,8 @@ fn a_disabled_process_package_warm_cache_names_an_invalid_model_once() {
             let setup = Setup::new();
             // A disabled process package: its provider data still loads,
             // but no `add_lua` ever follows, so the load's notice is the
-            // only one. The load reports each `model_invalid` once per
-            // reason (`docs/model-routing.md`, "Model discovery").
+            // only one. The load reports one counted `model_invalid` notice
+            // per discovery pass (`docs/model-routing.md`, "Model discovery").
             let mut m = manifest("acme");
             m["process"] = json!({"program": "run", "exit_timeout_ms": 0});
             let mut generated = provider("acme", &["bad"]);
@@ -2178,7 +2178,7 @@ fn counted_model_invalid_reports_each_rejected_model_and_reason() {
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
     let message = &notices[0].message;
-    assert!(message.contains("3"), "{message}");
+    assert!(message.contains("3 invalid models"), "{message}");
     for expected in [
         "acme/extra",
         "`tools`",
@@ -2211,7 +2211,7 @@ fn repeated_set_models_suppresses_the_counted_invalid_notice() {
     assert_eq!(first.len(), 1, "{first:?}");
     assert_eq!(first[0].code, ErrorCode::ModelInvalid);
     assert!(
-        first[0].message.contains("2 models"),
+        first[0].message.contains("2 invalid models"),
         "{}",
         first[0].message
     );
@@ -2246,7 +2246,7 @@ fn leave_out_invalid_filters_a_model_list_like_models_returns() {
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
     let message = &notices[0].message;
-    assert!(message.contains("1 model"), "{message}");
+    assert!(message.contains("1 invalid model"), "{message}");
     assert!(
         message.contains("acme/bad") && message.contains("`tools`"),
         "{message}"
