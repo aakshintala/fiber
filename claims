@@ -933,3 +933,12 @@ crates/main/tests/main_journeys.rs:3430-3435	fiber-5116	plan	2026-12-02T00:56:27
 docs/configuration.md:749-750	fiber-5116	plan	2026-12-02T00:56:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/configuration.md:769-773	fiber-5116	plan	2026-12-02T00:56:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/main/tests/hub_daemon/keeper.rs	fiber-4351	plan	2026-12-02T01:18:58Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/extensions/src/lua/hub.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/extensions/src/lua/router.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/extensions/src/lua_tests.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/contract/src/codes.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/tui/src/notices.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/tui/src/notices_tests.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+crates/jobs/src/delegate/message/mod.rs	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+docs/errors.md	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
+docs/tui.md	fiber-4672	plan	2026-12-02T01:28:18Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber-worktrees/flywheel	
