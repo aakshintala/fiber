@@ -960,15 +960,20 @@ impl App {
             return;
         }
         let session = envelope.session_id.clone();
-        let seam = self.configure_seam();
         let Ok(workspace) = self.reviewer_binding(&session) else {
             return;
         };
-        let Ok(notes) = seam.reviewer_notes(&workspace) else {
-            return;
+        let notes_empty = match self.configure_seam() {
+            None => true,
+            Some(seam) => match seam.reviewer_notes(&workspace) {
+                Ok(notes) => {
+                    notes.global.text.trim().is_empty() && notes.project.text.trim().is_empty()
+                }
+                Err(_) => return,
+            },
         };
         self.first_block_notice_done.insert(session);
-        if !(notes.global.text.trim().is_empty() && notes.project.text.trim().is_empty()) {
+        if !notes_empty {
             return;
         }
         self.push_notice(ErrorCode::ReviewerSetup, FIRST_BLOCK_NOTICE.to_owned());

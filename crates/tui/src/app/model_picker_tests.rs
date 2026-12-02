@@ -152,6 +152,9 @@ fn first_run_single_logged_out_provider_opens_login_overlay() {
     use crate::catalogue::LoggedOutProvider;
 
     let mut app = home();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.defer_first_run();
     let mut listed = catalogue();
     listed.logged_out.push(LoggedOutProvider {
@@ -171,6 +174,9 @@ fn first_run_all_providers_logged_out_opens_login_overlay() {
     use crate::catalogue::LoggedOutProvider;
 
     let mut app = home();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
     app.defer_first_run();
     let mut listed = three();
     listed.logged_out.push(LoggedOutProvider {

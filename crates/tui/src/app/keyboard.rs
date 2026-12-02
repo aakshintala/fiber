@@ -496,10 +496,10 @@ impl App {
         if edits.is_empty() {
             return Effect::None;
         }
-        let saved = self
-            .configure_seam()
-            .save_keys(&edits)
-            .map_err(|error| error.message);
+        let saved = match self.configure_seam() {
+            Some(seam) => seam.save_keys(&edits).map_err(|error| error.message),
+            None => Err(super::config_views::UNAVAILABLE.to_owned()),
+        };
         match saved {
             Ok(()) => {
                 self.keyboard.keys = next;
