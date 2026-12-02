@@ -1460,7 +1460,7 @@ fn a_command_connected_past_the_exiting_socket_is_resumed_and_relayed() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut first = Client::connect(&hub);
     let mut second = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
@@ -1523,7 +1523,7 @@ fn a_command_written_before_the_teardown_needs_no_resume() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
     client.send("c_1", "reply");
@@ -1584,7 +1584,7 @@ fn a_stale_write_with_no_session_to_resume_is_refused_with_the_resume_code() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
     client.send("c_1", "reply");
@@ -1628,7 +1628,7 @@ fn a_retry_on_a_stale_resumed_socket_is_refused_closing() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (connected, release) = pause_between_connect_and_write(&hub);
     // Shut the resumed session's socket down before the retry writes:
@@ -2075,7 +2075,7 @@ fn a_reconnect_sends_the_subscription_again_before_the_command() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "subscribe");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2109,7 +2109,7 @@ fn a_connection_that_never_subscribed_gets_no_replay() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     assert_eq!(client.acknowledged("the reply"), "c_1");
@@ -2153,7 +2153,7 @@ fn a_command_answered_closing_after_fiber_exited_reaches_the_resumed_session() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     // The exiting process still accepts on its socket: the hub waits.
@@ -2188,7 +2188,7 @@ fn two_commands_answered_closing_reach_one_resumed_session() {
     let starter = FakeStarter::bind_hold_and_append_started(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Holds the relay thread on its first answer until both commands
     // reached the dying process, so the second answer re-routes while the
@@ -2247,7 +2247,7 @@ fn a_command_read_while_a_reroute_opens_follows_it_on_one_connection() {
     let starter = FakeStarter::bind_hold_and_append_started(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     // The first answer re-routed: its entry is gone at base, so the next
@@ -2301,7 +2301,7 @@ fn a_command_whose_write_to_the_exiting_relay_fails_follows_the_rerouted_one() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Parks the relay thread on the first answer, before it settles, so
     // the next command's write lands on the exiting relay.
@@ -2353,7 +2353,7 @@ fn answers_buffered_before_a_failed_write_are_still_read() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Parks the relay thread on its first line: all three commands are
     // written to the exiting relay, and their answers wait in its kernel
@@ -2417,7 +2417,7 @@ fn commands_held_behind_a_failed_reroute_are_each_refused_in_order() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let until = temp.clock.origin() + HELD_POLL;
@@ -2481,7 +2481,7 @@ fn closing_before_fiber_exited_is_passed_on() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let line = client.next("the rejection");
@@ -2507,7 +2507,7 @@ fn a_rejection_that_is_not_closing_after_fiber_exited_is_passed_on() {
     );
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "prompt");
     let line = client.next("the rejection");
@@ -2528,7 +2528,7 @@ fn an_exiting_process_that_never_ends_is_session_held_past_the_bound() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     for k in 1..=polls() {
@@ -2580,7 +2580,7 @@ fn a_resume_replays_the_level_the_connection_last_changed_to() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "summary");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2658,7 +2658,7 @@ fn a_rejected_change_leaves_the_replayed_level_unchanged() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "summary");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2692,7 +2692,7 @@ fn a_rejected_first_subscribe_is_not_replayed_on_resume() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "bogus");
     let rejected = client.next("the rejection");
@@ -2718,7 +2718,7 @@ fn a_subscribe_accepted_after_a_rejected_one_is_replayed() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "bogus");
     let rejected = client.next("the rejection");
@@ -2792,7 +2792,7 @@ fn a_lowered_level_is_replayed() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.subscribe("c_1", "full");
     assert_eq!(client.acknowledged("the subscribe"), "c_1");
@@ -2936,7 +2936,7 @@ fn a_command_for_an_exiting_delegate_is_refused_at_once() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     // No shutdown wait: the refusal comes before any poll on the clock.
@@ -2962,7 +2962,7 @@ fn an_accepted_subscribe_is_replayed(prior: Option<&str>) {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (accepted, reply) = if let Some(level) = prior {
         client.subscribe("c_1", level);
@@ -3071,7 +3071,7 @@ fn the_last_queued_command_holds_the_relay_until_its_queue_is_empty() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let until = temp.clock.origin() + HELD_POLL;
@@ -3141,7 +3141,7 @@ fn a_client_that_leaves_drops_the_queue_and_passes_nothing_on() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     client.send("c_1", "reply");
     let until = temp.clock.origin() + HELD_POLL;
@@ -3203,7 +3203,7 @@ fn an_acknowledgement_is_forwarded_before_the_next_queued_command_passes_on() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // Parks the relay thread on its first line: both commands are written
     // to the exiting relay, and their answers wait in its kernel buffer.
@@ -3291,7 +3291,7 @@ fn a_command_routed_while_its_relay_drains_is_passed_on() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of c_1's acknowledgement, which runs on the relay
     // thread: hand the test the relays and arm a signal for the top of
@@ -3807,7 +3807,7 @@ fn a_full_subscribe_bypasses_a_live_relay_for_an_exited_delegate() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     let (relays_tx, relays_rx) = mpsc::channel();
     *crate::connection::lock(&hub.before_forward) = Some(Box::new(move |_, relays| {
@@ -4043,7 +4043,7 @@ fn a_cut_command_write_is_indeterminate_on_first_attach() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of the subscribe's acknowledgement, which runs on
     // the relay thread: hand the test the relays, as the stranded-command
@@ -4096,7 +4096,7 @@ fn a_zero_byte_command_write_is_retried_after_a_clean_exit() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of the subscribe's acknowledgement, which runs on
     // the relay thread: hand the test the relays, as the stranded-command
@@ -4164,7 +4164,7 @@ fn cut_write_case(last: Option<&str>, cut: CutAt) {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     *crate::connection::lock(&hub.test_read) =
-        Some(Arc::new(fakes::process_read::ProcessReadScript));
+        Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let mut client = Client::connect(&hub);
     // In the forward of the subscribe's acknowledgement, which runs on
     // the relay thread: hand the test the relays, as the stranded-command
