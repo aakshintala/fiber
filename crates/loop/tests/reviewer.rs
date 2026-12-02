@@ -3695,3 +3695,66 @@ fn a_cancel_during_a_batch_retry_wait_sends_no_stage_2() {
     assert!(review.is_empty());
     assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
 }
+
+/// A batch whose pre-sent stage-2 reply does not read is asked for once
+/// more before write-back: five requests, and both calls allow.
+#[test]
+fn an_unreadable_batch_stage_2_is_asked_for_once_more() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    })
+    .answerable(false);
+    let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
+        Scripted::text("check"),
+        Scripted::text("maybe ZQX-BATCH-S2"),
+        Scripted::text("first reason\nallow"),
+        Scripted::text("second reason\nallow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(reviewer.requests().len(), 5);
+    assert_eq!(tool.ran().len(), 2);
+    let resolved: Vec<_> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["decision"], "allow");
+    assert_eq!(resolved[0].payload["reason"], "first reason");
+    assert_eq!(resolved[1].payload["decision"], "allow");
+    assert_eq!(resolved[1].payload["reason"], "second reason");
+    let expected = [
+        vec!["stage_1", "stage_2", "stage_2"],
+        vec!["stage_1", "stage_2"],
+    ];
+    for (n, resolved) in resolved.iter().enumerate() {
+        let id = resolved.action_id.as_ref().unwrap().0.clone();
+        let at = lines.iter().position(|l| l == *resolved).unwrap();
+        let purposes: Vec<_> = lines[..at]
+            .iter()
+            .filter(|l| {
+                l.kind() == EventKind::UsageRecorded
+                    && l.payload["model"] == REVIEWER_MODEL
+                    && l.payload["reviewer"]["action_id"] == json!(id)
+            })
+            .map(|l| {
+                l.payload["reviewer"]["purpose"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(purposes, expected[n], "call {n}");
+    }
+}
