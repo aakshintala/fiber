@@ -31,8 +31,6 @@ const LIFTED_TURN: Colour = Colour::Rgb(36, 36, 43);
 /// frame drew after the key the test just wrote (the binary brackets
 /// every frame in mode 2026; `crates/main/tests/support/pty.rs` only
 /// snapshots whole frames).
-const FRAME_END: &[u8] = b"\x1b[?2026l";
-
 /// The row's symbols, one per cell.
 #[track_caller]
 fn row_text(screen: &Grid, y: u16) -> String {
@@ -214,28 +212,22 @@ fn links_and_the_image_line_take_the_link_look() {
     // a link. The walk's length derives from the stop set the frame
     // draws: every click target is a focus stop (`docs/tui.md`, "Moving through the conversation"), so step until the focused link's
     // hint shows, at most one Down per drawn row. A new segment adds
-    // its own stop and the walk takes it without recounting. Every key
-    // waits for the frame the previous key drew: the output offset is
-    // taken before the write and the frame-end marker proves a frame
-    // drew after that key, so no key is written on a stale grid
+    // its own stop and the walk takes it without recounting. Each grid
+    // comes from `wait_screen`, so no key is written on a stale grid
     // (`docs/testing/screens.md`, "Screens"). The focused link sits on
     // `surface_raised` with the dim hint under it.
-    // settled: image-line wait frame; no input since.
-    let mut from = run.output().len();
     run.write(b"\x1b[Z");
-    run.wait_bytes(from, FRAME_END, "the conversation frame");
-    // settled: the `FRAME_END` marker proves the conversation frame finished.
-    let mut screen = run.screen();
+    let mut screen = run.wait_screen("the conversation link hint", |screen| {
+        (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
+    });
     for _ in 0..48 {
         if (0..48).any(|y| row_text(&screen, y).contains("Enter opens · y copies")) {
             break;
         }
-        // settled: walk wait frame; no input since.
-        from = run.output().len();
         run.write(b"\x1b[B");
-        run.wait_bytes(from, FRAME_END, "the walk frame");
-        // settled: the `FRAME_END` marker proves the walk frame finished.
-        screen = run.screen();
+        screen = run.wait_screen("the focused link hint", |screen| {
+            (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
+        });
     }
     let screen = run.wait_screen("the focused link", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
@@ -342,26 +334,20 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
     // The existing test's derived walk: Shift+Tab reaches the
     // conversation, then down the drawn stops until the focused
     // link's hint shows, at most one Down per drawn row (the 48-row
-    // grid). Every key waits for the frame the previous key drew: the
-    // output offset is taken before the write and the frame-end marker
-    // proves a frame drew after that key, so no key is written on a
-    // stale grid (`docs/testing/screens.md`, "Screens").
-    // settled: reply wait frame; turn_finished wrote nothing.
-    let mut from = run.output().len();
+    // grid). Each grid comes from `wait_screen`, so no key is written
+    // on a stale grid (`docs/testing/screens.md`, "Screens").
     run.write(b"\x1b[Z");
-    run.wait_bytes(from, FRAME_END, "the conversation frame");
-    // settled: the `FRAME_END` marker proves the conversation frame finished.
-    let mut screen = run.screen();
+    let mut screen = run.wait_screen("the conversation link hint", |screen| {
+        (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
+    });
     for _ in 0..48 {
         if (0..48).any(|y| row_text(&screen, y).contains("Enter opens · y copies")) {
             break;
         }
-        // settled: walk wait frame; no input since.
-        from = run.output().len();
         run.write(b"\x1b[B");
-        run.wait_bytes(from, FRAME_END, "the walk frame");
-        // settled: the `FRAME_END` marker proves the walk frame finished.
-        screen = run.screen();
+        screen = run.wait_screen("the focused link hint", |screen| {
+            (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
+        });
     }
     let screen = run.wait_screen("the focused link", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
