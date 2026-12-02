@@ -557,9 +557,6 @@ crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap	f
 docs/tui.md	fiber-5190	plan	2026-12-02T10:06:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 crates/tui/src/	fiber-5197	plan	2026-12-02T10:16:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md	fiber-5197	plan	2026-12-02T10:16:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
-docs/performance.md	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
-docs/ci.md	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
-.github/workflows/release.yml	fiber-5131	grant	2026-12-02T10:27:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/chore/5131-arm64-benchmarks	
 xtask/src/models_dev_tests.rs	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 providers/opencode/providers/opencode-zen.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 providers/gemini/providers/gemini.json	fiber-5211	plan	2026-12-02T10:41:35Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
