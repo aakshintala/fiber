@@ -75,7 +75,11 @@ def prepare_home(home):
 
 
 def prepare_scripted_reviewer(home, workspace):
-    (home / 'config.json').write_text('{"reviewer":{"model":"scripted/reviewer.json"}}\n')
+    (home / 'config.json').write_text(json.dumps({
+        'reviewer': {'model': 'scripted/reviewer.json'},
+        'roles': {'measurement_child': 'scripted/child.json',
+                  'measurement_nested': 'scripted/nested.json'},
+    }, separators=(',', ':')) + '\n')
     write_fixture(workspace / 'reviewer.json', [{'text': 'allow'}])
 
 
@@ -92,14 +96,14 @@ def driver_steps(kind, count, workspace):
         # Keep each delegate alive until the measurement ends; never cap the count.
         calls = [scripted_tool('delegate_spawn', {
             'description': f'measurement child {i}', 'prompt': 'Stay alive until the second fragment; then reply done.',
-            'model': 'scripted/child.json', 'isolation': 'none',
+            'model': 'measurement_child', 'isolation': 'none',
         }) for i in range(count)]
         return [{'tool_calls': calls},
                 {'text': ['measuring', 'done'], 'every_ms': FINAL_WAIT_MS}]
     elif kind == 'nested':
         calls = [scripted_tool('delegate_spawn', {
             'description': f'nested parent {i}', 'prompt': 'Start three children.',
-            'model': 'scripted/nested.json', 'isolation': 'none',
+            'model': 'measurement_nested', 'isolation': 'none',
         }) for i in range(3)]
     else:
         if count == 0:
@@ -180,7 +184,7 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
         write_fixture(workspace / 'nested.json', [
             {'tool_calls': [scripted_tool('delegate_spawn', {
                 'description': f'nested child {i}', 'prompt': 'Reply done.',
-                'model': 'scripted/child.json', 'isolation': 'none',
+                'model': 'measurement_child', 'isolation': 'none',
             }) for i in range(3)]},
             {'text': 'done'},
         ])
@@ -465,9 +469,28 @@ def self_test():
         assert (rule_home / 'rules').read_text() == '{"decision":"allow","tool":"shell","prefix":"sleep 90"}\n'
         rule_workspace = rule_root / 'workspace'
         rule_workspace.mkdir()
+        write_fixture(rule_workspace / 'nested.json', [
+            {'tool_calls': [scripted_tool('delegate_spawn', {
+                'description': f'nested child {i}', 'prompt': 'Reply done.',
+                'model': 'measurement_child', 'isolation': 'none',
+            }) for i in range(3)]},
+        ])
         prepare_scripted_reviewer(rule_home, rule_workspace)
-        assert json.loads((rule_home / 'config.json').read_text()) == {'reviewer': {'model': 'scripted/reviewer.json'}}
+        assert json.loads((rule_home / 'config.json').read_text()) == {
+            'reviewer': {'model': 'scripted/reviewer.json'},
+            'roles': {'measurement_child': 'scripted/child.json',
+                      'measurement_nested': 'scripted/nested.json'},
+        }
         assert json.loads((rule_workspace / 'reviewer.json').read_text()) == {'steps': [{'text': 'allow'}]}
+        assert all(call['arguments']['model'] == 'measurement_child'
+                   for call in driver_steps('delegates', 1, rule_workspace)[0]['tool_calls'])
+        assert all(call['arguments']['model'] == 'measurement_nested'
+                   for call in driver_steps('nested', 3, rule_workspace)[0]['tool_calls'])
+        nested_fixture_calls = [call for step in json.loads(
+            (rule_workspace / 'nested.json').read_text())['steps']
+            for call in step.get('tool_calls', [])]
+        assert all(call['arguments']['model'] == 'measurement_child'
+                   for call in nested_fixture_calls)
     finally:
         import shutil
         shutil.rmtree(rule_root)
