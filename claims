@@ -640,3 +640,9 @@ docs/errors.md:435-436	fiber-4672	plan	2026-12-02T13:40:15Z	roundhouse-7010-plus
 docs/extensions.md:279-279	fiber-4672	plan	2026-12-02T13:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
 docs/extensions.md:1762-1763	fiber-4672	plan	2026-12-02T13:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
 docs/tui.md:1857-1858	fiber-4672	plan	2026-12-02T13:40:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4672-abandon-stuck-collect	
+crates/contract/src/keeper.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+crates/main/src/keeper_child.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+crates/main/src/keeper.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+crates/main/src/keeper_child_tests.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+crates/fakes-contract/src/command_host.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
+crates/jobs/tests/delegate_early_failure.rs	fiber-5281	plan	2026-12-02T13:44:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5281-jobs-timing-flake	
