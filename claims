@@ -515,3 +515,6 @@ crates/main/tests/tool_calls/approve.rs:35-36	fiber-5363	plan	2026-12-02T23:48:1
 crates/main/tests/tool_calls/sandbox.rs:38-39	fiber-5363	plan	2026-12-02T23:48:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/search.rs:33-34	fiber-5363	plan	2026-12-02T23:48:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/tools.rs:51-51	fiber-5363	plan	2026-12-02T23:48:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
+crates/tui/src/look.rs	fiber-5366	grant	2026-12-02T23:50:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+crates/tui/src/screen.rs	fiber-5366	grant	2026-12-02T23:50:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+crates/tui/src/screen_tests.rs	fiber-5366	grant	2026-12-02T23:50:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
