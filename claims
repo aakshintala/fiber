@@ -817,10 +817,6 @@ crates/loop/prompt/reviewer.md	fiber-5305	plan	2026-12-02T08:51:06Z	roundhouse-7
 crates/loop/src/prompt_tests.rs	fiber-5305	plan	2026-12-02T08:51:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5305-reviewer-guard-override	
 providers/muse/providers/muse.lua	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
 crates/extensions/tests/models.rs	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
-crates/cli/src/import.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
-crates/doors/src/client.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
-crates/doors/src/client_tests.rs	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
-docs/configuration.md	fiber-5278	grant	2026-12-02T09:09:48Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
 xtask/src/models_dev_table.rs	fiber-5211	grant	2026-12-02T09:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5211-model-catalog-update	
 providers/opencode/providers/opencode-go.json	fiber-5211	grant	2026-12-02T09:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5211-model-catalog-update	
 xtask/tests/models-dev.json	fiber-5211	grant	2026-12-02T09:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5211-model-catalog-update	
@@ -1070,3 +1066,11 @@ crates/main/tests/providers/model_switch.rs:2269-2288	fiber-5157	plan	2026-12-02
 crates/main/tests/providers/model_switch.rs:2289-2290	fiber-5157	plan	2026-12-02T10:02:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/providers/model_switch.rs:2291-2291	fiber-5157	plan	2026-12-02T10:02:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/support/mod.rs:2441-2442	fiber-5157	plan	2026-12-02T10:02:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
+crates/cli/src/import.rs:39-40	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+crates/cli/src/import.rs:42-43	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+crates/cli/src/import.rs:125-126	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+crates/doors/src/client.rs:512-513	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+crates/doors/src/client_tests.rs:193-194	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+crates/doors/src/client_tests.rs:460-461	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+docs/configuration.md:784-785	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
+docs/errors.md:104-104	fiber-5278	plan	2026-12-02T10:05:03Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5278-5116-review-followups	
