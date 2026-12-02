@@ -1212,16 +1212,30 @@ impl Providers {
             .iter()
             .any(|notice| notice.code == ErrorCode::ModelInvalid);
         let combined_notices = self.filter_recorded(&name, combined);
-        // debt: single-suppression-result unification, any change to either suppression path.
         let suppress_invalid = has_invalid
             && !combined_notices
                 .iter()
                 .any(|notice| notice.code == ErrorCode::ModelInvalid);
-        let notices = self
-            .filter_recorded_detailed(&name, admitted)
+        let mut pending = combined_notices
+            .iter()
+            .filter(|notice| notice.code != ErrorCode::ModelInvalid)
+            .cloned()
+            .collect::<Vec<_>>();
+        let notices = admitted
             .into_iter()
             .filter(|discovery| {
-                !suppress_invalid || discovery.notice.code != ErrorCode::ModelInvalid
+                if discovery.notice.code == ErrorCode::ModelInvalid {
+                    return !suppress_invalid;
+                }
+                if let Some(position) = pending
+                    .iter()
+                    .position(|notice| notice == &discovery.notice)
+                {
+                    pending.swap_remove(position);
+                    true
+                } else {
+                    false
+                }
             })
             .collect::<Vec<_>>();
         // The addenda resolve against the Lua extension's package
