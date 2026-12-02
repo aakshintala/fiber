@@ -2518,6 +2518,74 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
     assert_eq!(observer.fold.status().jobs, 1);
 }
 
+fn observer_with_git_requests() -> (super::Observer, std::sync::mpsc::Receiver<()>) {
+    let fold = Fold::new(
+        "-w".to_owned(),
+        "/w".to_owned(),
+        "fake/m".to_owned(),
+        None,
+        Box::new(Vec::new),
+        Box::new(|| None),
+        Box::new(|| 0),
+    );
+    let (_request_tx, requests) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<()>>();
+    let (git_requests, git_request_rx) = std::sync::mpsc::channel::<()>();
+    let (_git_result_tx, git_results) = std::sync::mpsc::channel::<Option<Git>>();
+    (
+        super::Observer {
+            fold,
+            log: std::sync::Weak::new(),
+            live: false,
+            last: None,
+            requests,
+            git_requests,
+            git_results,
+        },
+        git_request_rx,
+    )
+}
+
+#[test]
+fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
+    let (mut observer, git_requests) = observer_with_git_requests();
+    let historical = envelope(
+        "turn_started",
+        1001,
+        Some("t_1"),
+        None,
+        Some(1),
+        &prompt("historical prompt"),
+    );
+
+    assert!(matches!(observer.line(&historical), super::Flow::Go));
+    assert!(!observer.live, "the observer has not reached LIVE");
+    assert!(matches!(
+        git_requests.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+}
+
+#[test]
+fn a_live_non_turn_started_line_does_not_request_a_git_refresh() {
+    let (mut observer, git_requests) = observer_with_git_requests();
+    let live = envelope("status_live", 1001, None, None, None, &json!({}));
+
+    assert!(matches!(observer.line(&live), super::Flow::Gone));
+    assert!(observer.live, "LIVE made the observer live");
+    assert_eq!(
+        git_requests.try_recv(),
+        Ok(()),
+        "LIVE requests an initial refresh"
+    );
+
+    let unrelated = envelope("step_started", 1002, Some("t_1"), None, Some(1), &json!({}));
+    let _ = observer.line(&unrelated);
+    assert!(matches!(
+        git_requests.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+}
+
 /// Runs an observer with the selected branch read held until the test releases it.
 fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
     use contract::events::{Event, InputItem, TurnCompleted, TurnOutcome, TurnStarted};
