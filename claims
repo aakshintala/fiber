@@ -271,8 +271,6 @@ crates/tui/src/view/steering_queue_tests.rs	fiber-5158	plan	2026-12-02T05:14:40Z
 crates/tui/src/view/working_line_tests.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/window/images_tests.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
 crates/tui/src/window/usage_tests.rs	fiber-5158	plan	2026-12-02T05:14:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-tui-test-builders	
-providers/muse/providers/muse.lua	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
-crates/extensions/tests/models.rs	fiber-5242	grant	2026-12-02T09:03:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
 crates/main/tests/providers/model_switch.rs:26-27	fiber-5157	plan	2026-12-02T10:02:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/providers/model_switch.rs:374-404	fiber-5157	plan	2026-12-02T10:02:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/providers/model_switch.rs:405-406	fiber-5157	plan	2026-12-02T10:02:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
