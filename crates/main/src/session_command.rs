@@ -712,10 +712,16 @@ struct Assembly {
     supervised: bool,
     case_attended: bool,
     case_inputs: Option<CaseInputs>,
-    log: Option<Arc<Log>>,
-    folded: Option<r#loop::Resumed>,
-    handover: Option<crate::keeper::Handover>,
-    fresh: Option<FreshSeed>,
+    seed: Seed,
+}
+
+enum Seed {
+    Resume {
+        log: Arc<Log>,
+        folded: Box<r#loop::Resumed>,
+        handover: Option<crate::keeper::Handover>,
+    },
+    Fresh(Box<FreshSeed>),
 }
 
 /// One function assembles every session after its [`Parts`] are built:
@@ -799,10 +805,11 @@ pub(crate) fn assemble_session(
                 // drives it (`docs/permissions.md`, "Supervised sessions").
                 case_attended: true,
                 case_inputs: None,
-                log: Some(log),
-                folded: Some(folded),
-                handover,
-                fresh: None,
+                seed: Seed::Resume {
+                    log,
+                    folded: Box::new(folded),
+                    handover,
+                },
             }
         }
         fresh @ Start::New { .. }
@@ -893,15 +900,12 @@ pub(crate) fn assemble_session(
                 supervised,
                 case_attended,
                 case_inputs,
-                log: None,
-                folded: None,
-                handover: None,
-                fresh: Some(FreshSeed {
+                seed: Seed::Fresh(Box::new(FreshSeed {
                     parent,
                     rewound,
                     worktree,
                     inherited,
-                }),
+                })),
             }
         }
     };
@@ -915,11 +919,13 @@ pub(crate) fn assemble_session(
         supervised,
         case_attended,
         case_inputs,
-        log,
-        mut folded,
-        handover,
-        fresh,
+        seed,
     } = assembly;
+    let mut seed = seed;
+    let log = match &seed {
+        Seed::Resume { log, .. } => Some(Arc::clone(log)),
+        Seed::Fresh(_) => None,
+    };
     // The session directory's log: the opening message's environment
     // names it.
     prompt_inputs.session_log = dir.events().display().to_string();
@@ -1123,12 +1129,14 @@ pub(crate) fn assemble_session(
     // The jobs a keeper still runs are this session's again: recorded
     // in the registry, whose inbox is wired, and no longer candidates
     // for `orphaned`. Their runners start just before the first turn.
-    let handed = match (handover, folded.as_mut()) {
-        (Some(handover), Some(folded)) => match handover.running().is_empty() {
-            // Nothing running to take back: a match, not a negated guard,
-            // whose flipped-on mutant no test can catch.
-            true => None,
-            false => {
+    let handed = match &mut seed {
+        Seed::Resume {
+            folded, handover, ..
+        } if handover
+            .as_ref()
+            .is_some_and(|handover| !handover.running().is_empty()) =>
+        {
+            if let Some(handover) = handover.take() {
                 match crate::keeper_restore::take(&keeper, &jobs, &dir, handover, &clock, folded) {
                     Ok(handed) => Some(handed),
                     Err(error) => {
@@ -1139,11 +1147,13 @@ pub(crate) fn assemble_session(
                         ));
                     }
                 }
+            } else {
+                None
             }
-        },
+        }
         // A keeper with nothing left to hand over has released the
         // log and exits.
-        _ => None,
+        Seed::Resume { .. } | Seed::Fresh(_) => None,
     };
     session.repository_code(Arc::clone(&offer) as Arc<dyn contract::repository::RepositoryCode>);
     session.images(Arc::clone(&session_servers.images));
@@ -1241,9 +1251,9 @@ pub(crate) fn assemble_session(
     let reads = switching.reads();
     if let Some(code) = shutdown::start(signals, &cancel, &session, jobs.clone(), reads) {
         servers.stop();
-        return combine_close_result(
+        return close_result(
             Ok(code),
-            close(
+            (
                 session,
                 log,
                 &home,
@@ -1256,7 +1266,7 @@ pub(crate) fn assemble_session(
     }
     // Only a resume writes its opening before the turn: the loop it
     // continues was built by the earlier process.
-    if folded.is_some() {
+    if matches!(&seed, Seed::Resume { .. }) {
         match signals.commit(|| {
             r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true)
                 .and_then(|()| crate::session_extensions::written(&log, &current.get()))
@@ -1271,9 +1281,9 @@ pub(crate) fn assemble_session(
         }) {
             Err(code) => {
                 servers.stop();
-                return combine_close_result(
+                return close_result(
                     Ok(code),
-                    close(
+                    (
                         session,
                         log,
                         &home,
@@ -1286,9 +1296,9 @@ pub(crate) fn assemble_session(
             }
             Ok(Err(e)) => {
                 servers.stop();
-                return combine_close_result(
+                return close_result(
                     Err(failed(e.code(), e)),
-                    close(
+                    (
                         session,
                         log,
                         &home,
@@ -1320,12 +1330,12 @@ pub(crate) fn assemble_session(
         && let Err(error) = handed.finish()
     {
         servers.stop();
-        return combine_close_result(
+        return close_result(
             Err(failed(
                 ErrorCode::IoFailed,
                 format!("The keeper did not finish handing over its jobs: {error}."),
             )),
-            close(
+            (
                 session,
                 log,
                 &home,
@@ -1385,22 +1395,20 @@ pub(crate) fn assemble_session(
                 tools: r#loop::capped(tools, &caps),
                 permissions,
             };
-            let started = match (folded, fresh) {
-                (Some(folded), None) => {
+            let started = match seed {
+                Seed::Resume { folded, .. } => {
                     // A resume that fails leaves no loop to take the summary from:
                     // the earlier process's open requests still reach the exit.
                     *slot = Some(folded.exit_seed());
-                    Loop::resume(loop_session, folded)
+                    Loop::resume(loop_session, *folded)
                 }
-                (
-                    None,
-                    Some(FreshSeed {
+                Seed::Fresh(fresh) => {
+                    let FreshSeed {
                         parent,
                         rewound,
                         worktree,
                         inherited,
-                    }),
-                ) => {
+                    } = *fresh;
                     // The commit writes the session's first lines together, so a
                     // signal recorded before them writes nothing: `Loop::start`
                     // writes `session_started`, which `fiber_started` follows
@@ -1442,7 +1450,6 @@ pub(crate) fn assemble_session(
                         Ok(started) => started,
                     }
                 }
-                _ => unreachable!("one start assembles exactly one seed"),
             };
             finish(
                 started.map(|looped| {
@@ -1507,9 +1514,9 @@ pub(crate) fn assemble_session(
         }
     }
     servers.stop();
-    combine_close_result(
+    close_result(
         Ok(code),
-        close(
+        (
             session,
             log,
             &home,
@@ -1604,6 +1611,23 @@ fn close(
     hub::append_exited(home, dir, workspace, status, clock).unwrap_or(());
     drop(log);
     copy_result
+}
+
+fn close_result(
+    result: Result<i32, Failure>,
+    inputs: (
+        Session,
+        Arc<Log>,
+        &Path,
+        &Path,
+        &Path,
+        &dyn contract::clock::Clock,
+        &crate::keeper::Host,
+    ),
+) -> Result<i32, Failure> {
+    let (session, log, home, dir, workspace, clock, keeper) = inputs;
+    let copy_result = close(session, log, home, dir, workspace, clock, keeper);
+    combine_close_result(result, copy_result)
 }
 
 fn combine_close_result(
