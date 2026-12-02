@@ -124,10 +124,7 @@ pub(crate) fn module_tests(
         };
         for binary in index.binaries_for(path) {
             for test in &binary.tests {
-                if in_module(&test.name, &module)
-                    || (path.starts_with("xtask/src/select/")
-                        && test.name == "bug_filter_prints_the_filter_and_packages")
-                {
+                if in_module(&test.name, &module) {
                     selected.push(test.clone());
                 }
             }

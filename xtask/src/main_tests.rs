@@ -24,7 +24,7 @@ fn changed_test_diff_contains_tracked_and_untracked_changes() {
     git(&["commit", "-qm", "fixture"]);
     fs::write(root.join("tracked.rs"), "fn after() {}\n").expect("tracked edit");
     fs::write(root.join("added.rs"), "#[test] fn added() {}\n").expect("untracked addition");
-    let diff = changed_test_diff_at(&root, "HEAD").expect("actual working diff");
+    let diff = changed_test_diff(&root, "HEAD").expect("actual working diff");
     assert!(diff.contains("-fn before() {}"));
     assert!(diff.contains("+fn after() {}"));
     assert!(diff.contains("+++ b/added.rs"));

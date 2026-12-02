@@ -212,15 +212,16 @@ has_call clippy --all-targets --manifest-path research/tui-prototype/Cargo.toml 
 has_call test --manifest-path research/tui-prototype/Cargo.toml
 rm -r "$work/fixture/research"
 
-# Empty/docs-only selection runs the docs check and no crate or test command.
+# Docs-only selection runs the docs check and no crate or test command. See
+# docs/workflow.md, "Rules by path".
 run_rules docs docs
 for command in rules-tests fmt clippy nextest build; do
   if grep -Fq "$(printf 'CALL\t%s\t' "$command")" "$CARGO_TRACE"; then
     fail "docs-only selection ran cargo $command"
   fi
 done
-[ "$(grep -Fc "$(printf 'CALL\txtask\tselect\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run xtask selection once"
-[ "$(grep -Fc "$(printf 'CALL\txtask\tcheck-docs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run check-docs"
-[ "$(grep -Fc "$(printf 'CALL\txtask\tci-needs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run the documented docs check"
+[ "$(grep -Fc "$(printf 'CALL\txtask\tselect\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run xtask selection once" # docs/workflow.md, "Rules by path"
+[ "$(grep -Fc "$(printf 'CALL\txtask\tcheck-docs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run check-docs" # docs/workflow.md, "Rules by path"
+[ "$(grep -Fc "$(printf 'CALL\txtask\tci-needs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run the documented docs check" # docs/workflow.md, "Rules by path"
 
 echo "test-check-rules-by-path: ok"

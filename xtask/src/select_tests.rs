@@ -1555,48 +1555,6 @@ fn binary_entry_sources_map_only_main_and_mod_to_the_binary_root() {
 }
 
 #[test]
-fn rules_test_filter_includes_the_cli_filter_order_test_for_selector_changes() {
-    use crate::test_index::{TestBinary, TestIndex};
-
-    let mut members = members();
-    members.insert(
-        "xtask".to_owned(),
-        Member {
-            dir: "xtask".to_owned(),
-            version: "0.0.0".to_owned(),
-            deps: Vec::new(),
-            normal_deps: Vec::new(),
-            library: true,
-            unrun_tests: Vec::new(),
-        },
-    );
-    let make_test = |name: &str| TestRef {
-        package: "xtask".to_owned(),
-        binary: Some("cli".to_owned()),
-        name: name.to_owned(),
-        unit: false,
-    };
-    let index = TestIndex::from_fixtures(vec![(
-        "xtask/src/select/test_filter.rs".to_owned(),
-        TestBinary {
-            tests: vec![
-                make_test("bug_filter_prints_the_filter_and_packages"),
-                make_test("unrelated_cli_test"),
-            ],
-        },
-    )]);
-    let selected = super::test_filter::module_tests(
-        &["xtask/src/select/test_filter.rs".to_owned()],
-        &members,
-        &index,
-    );
-    assert_eq!(
-        selected,
-        vec![make_test("bug_filter_prints_the_filter_and_packages")]
-    );
-}
-
-#[test]
 fn rules_test_filter_selects_only_the_changed_module_tests() {
     use crate::test_index::{TestBinary, TestIndex};
 
