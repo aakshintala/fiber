@@ -1761,10 +1761,10 @@ and each process extension is restarted. Both are handed their current state aga
   stay declared, and every call to them fails with code `extension_unavailable`.
   Fiber shows one [`extension_abandoned` notice](errors.md#registry). The
   abandoned thread may continue using CPU until Fiber restarts. If Fiber
-  abandons a provider during a credential refresh, its VM may keep holding the
-  credential file's lock until then, so other sessions waiting to refresh that
-  credential stay blocked. A process extension is not interrupted: Fiber stops
-  waiting, and its late reply is dropped.
+  abandons a provider during a credential refresh, its VM keeps holding the
+  credential file's lock until its thread ends, so other sessions waiting to
+  refresh that credential stay blocked. A process extension is not interrupted:
+  Fiber stops waiting, and its late reply is dropped.
 - **It allocates without bound.** A per-extension memory cap turns this into an
   error in that extension's VM, not an out-of-memory kill of the process. A
   process extension's memory is its own process's.

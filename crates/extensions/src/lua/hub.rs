@@ -784,24 +784,11 @@ impl Shared {
             None => asked.checked_add(LOAD_TIMEOUT),
         };
         if expired(until, now) {
-            let collecting = self.collecting.as_ref().and_then(|(since, target)| {
-                expired((*since).checked_add(GRACE), now)
-                    .then(|| format!("`__gc` after `{target}`"))
-            });
-            if let Some(callback) = collecting {
-                self.pending_loads.retain(|queued| queued != provider);
-                self.loads.remove(provider);
-                let reason = StopReason::Abandoned {
-                    extension: name.to_owned(),
-                    callback: callback.clone(),
-                };
-                let error = reason.error(name);
-                self.emit_abandoned_notice(name, &callback);
-                let unsent = self.abandon(reason);
-                return (Next::Return(Err(error)), unsent);
-            }
             self.pending_loads.retain(|queued| queued != provider);
             self.loads.remove(provider);
+            if let Some((error, unsent)) = self.abandon_stuck_collect(name, now) {
+                return (Next::Return(Err(error)), unsent);
+            }
             return (
                 Next::Return(Err(Error::Timeout {
                     extension: name.to_owned(),
@@ -1058,18 +1045,7 @@ impl Shared {
         if !running {
             // Queued or parked, not on the thread: failing it leaves the VM up
             // unless the thread has remained stuck in collection through grace.
-            let collecting = self.collecting.as_ref().and_then(|(since, target)| {
-                expired((*since).checked_add(GRACE), now)
-                    .then(|| format!("`__gc` after `{target}`"))
-            });
-            if let Some(callback) = collecting {
-                let reason = StopReason::Abandoned {
-                    extension: name.to_owned(),
-                    callback: callback.clone(),
-                };
-                let error = reason.error(name);
-                self.emit_abandoned_notice(name, &callback);
-                let unsent = self.abandon(reason);
+            if let Some((error, unsent)) = self.abandon_stuck_collect(name, now) {
                 return (Next::Return(Err(error)), unsent);
             }
             return (
@@ -1100,6 +1076,22 @@ impl Shared {
                 Progress::Done(result)
             };
         }
+    }
+
+    /// Abandons a VM whose collection has held up a queued caller through
+    /// grace. Emits the notice before stopping the VM.
+    fn abandon_stuck_collect(&mut self, name: &str, now: Instant) -> Option<(Error, Unsent)> {
+        let callback = self.collecting.as_ref().and_then(|(since, target)| {
+            expired((*since).checked_add(GRACE), now).then(|| format!("`__gc` after `{target}`"))
+        })?;
+        let reason = StopReason::Abandoned {
+            extension: name.to_owned(),
+            callback: callback.clone(),
+        };
+        let error = reason.error(name);
+        self.emit_abandoned_notice(name, &callback);
+        let unsent = self.abandon(reason);
+        Some((error, unsent))
     }
 
     /// Emits the one notice for an abandon before the phase changes. The

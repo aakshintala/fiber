@@ -369,11 +369,11 @@ fn returned(next: (Next, Unsent)) -> Result<Value, Error> {
     }
 }
 
-fn abandoned_notices(shared: &Shared) -> Vec<&contract::events::Notice> {
-    shared
-        .router
-        .emitted_events()
-        .iter()
+fn abandoned_notices<'a>(
+    events: impl IntoIterator<Item = &'a contract::events::Event>,
+) -> Vec<&'a contract::events::Notice> {
+    events
+        .into_iter()
         .filter_map(|event| {
             let contract::events::Event::Notice(notice) = event else {
                 return None;
@@ -384,7 +384,9 @@ fn abandoned_notices(shared: &Shared) -> Vec<&contract::events::Notice> {
 }
 
 fn assert_abandoned_notice(shared: &Shared, name: &str, callback: &str) {
-    let notices = abandoned_notices(shared);
+    let notices = abandoned_notices(shared.router.emitted_events());
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].extension.as_deref(), Some(name));
     assert_eq!(
@@ -463,9 +465,13 @@ fn an_abandoned_entry_script_after_dispose_emits_no_notice() {
         abandon_at: Some(ago(at, 1)),
     });
     shared.router.dispose();
-    let (_, unsent) = shared.gate("ext", at);
+    let (gate, unsent) = shared.gate("ext", at);
+    assert!(matches!(
+        gate,
+        hub::Gate::Stopped(Error::Abandoned { callback, .. }) if callback == "init.lua"
+    ));
     drop(unsent);
-    assert!(abandoned_notices(&shared).is_empty());
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
 }
 
 #[test]
@@ -516,7 +522,7 @@ fn a_queued_call_abandons_only_after_the_vm_has_collected_for_grace() {
                 "{error:?}"
             );
             assert!(matches!(shared.phase, Phase::Ready(_)));
-            assert!(abandoned_notices(&shared).is_empty());
+            assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
         }
     }
 
@@ -529,7 +535,7 @@ fn a_queued_call_abandons_only_after_the_vm_has_collected_for_grace() {
         "{error:?}"
     );
     assert!(matches!(shared.phase, Phase::Ready(_)));
-    assert!(abandoned_notices(&shared).is_empty());
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
 }
 
 #[test]
@@ -563,7 +569,7 @@ fn a_queued_provider_load_abandons_only_after_the_vm_has_collected_for_grace() {
                 "{error:?}"
             );
             assert!(matches!(shared.phase, Phase::Ready(_)));
-            assert!(abandoned_notices(&shared).is_empty());
+            assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
         }
     }
 }
@@ -603,24 +609,22 @@ fn a_call_queued_behind_a_stuck_collect_abandons_and_emits_one_notice() {
         "lua ext"
     );
 
-    // Age the stuck collection before this call starts. The fake-clock
-    // advance helper must not move past the waiter's named park.
-    clock.sleep(GRACE);
+    // The caller parks at its timeout before the fake clock advances from `asked`.
     let asked = clock.now();
     let (result_tx, result_rx) = mpsc::channel();
     let caller = Arc::clone(&ext);
-    let caller_thread = thread::spawn(move || result_tx.send(caller.command("ok", "")));
+    let _caller_thread = thread::spawn(move || result_tx.send(caller.command("ok", "")));
     let timeout = asked.checked_add(Duration::from_millis(50)).unwrap();
     assert!(
         clock.await_parked(timeout, Deadline::after(Duration::from_secs(15))),
         "the queued call did not park at its timeout"
     );
-    clock.advance_when_parked(
-        Some(timeout),
-        Some(caller_thread.thread().id()),
-        Duration::from_millis(50),
-        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-    );
+    // `await_parked` proves the caller's exact timeout park before this late wake.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "late wake past a park proven at its exact instant just before (docs/testing.md, \"Waits and timeouts\", comment 6261259790)"
+    )]
+    clock.advance(GRACE + Duration::from_millis(50));
 
     let error = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&result_rx)
@@ -632,15 +636,9 @@ fn a_call_queued_behind_a_stuck_collect_abandons_and_emits_one_notice() {
         "{error:?}"
     );
     let events = emitter.events();
-    let notices: Vec<_> = events
-        .iter()
-        .filter_map(|event| {
-            let contract::events::Event::Notice(notice) = event else {
-                return None;
-            };
-            (notice.code == contract::ErrorCode::ExtensionAbandoned).then_some(notice)
-        })
-        .collect();
+    let notices = abandoned_notices(events.iter());
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].extension.as_deref(), Some("ext"));
     assert_eq!(
@@ -780,7 +778,7 @@ fn a_running_call_past_its_grace_abandons_the_vm() {
         shared.abandon.as_ref().is_some_and(|watch| watch.id == id),
         "the Timeout arms the abandon watch"
     );
-    assert!(abandoned_notices(&shared).is_empty());
+    assert!(abandoned_notices(shared.router.emitted_events()).is_empty());
     shared.calls.insert(
         id,
         Progress::Started {
@@ -794,7 +792,9 @@ fn a_running_call_past_its_grace_abandons_the_vm() {
         shared.phase,
         Phase::Stopped(hub::StopReason::Abandoned { .. })
     ));
-    let notices = abandoned_notices(&shared);
+    let notices = abandoned_notices(shared.router.emitted_events());
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].extension.as_deref(), Some("ext"));
     assert_eq!(
@@ -1836,7 +1836,9 @@ fn a_running_hook_past_its_grace_abandons_the_vm() {
         matches!(&err, Error::Abandoned { callback, .. } if callback == "before_message"),
         "{err:?}"
     );
-    assert_eq!(abandoned_notices(&shared).len(), 1);
+    // `docs/extensions.md`, "When an extension misbehaves": Fiber shows one
+    // `extension_abandoned` notice.
+    assert_eq!(abandoned_notices(shared.router.emitted_events()).len(), 1);
 }
 
 /// A hook that outruns its caller's `Timeout` is abandoned by the next call
