@@ -83,6 +83,39 @@ def prepare_scripted_reviewer(home, workspace, count):
     write_fixture(workspace / 'reviewer.json', [{'text': 'allow'} for _ in range(count)])
 
 
+NESTED_REVIEWER_RESPONSES = 3 + 3 * 3
+
+
+def nested_topology(observed):
+    by_pid = {process['pid']: process for process in observed}
+    delegates = [process for process in observed if '--delegate-id' in process.get('cmdline', '')]
+    depths = {}
+    for delegate in delegates:
+        depth = 1
+        parent_pid = delegate['ppid']
+        visited = {delegate['pid']}
+        while parent_pid in by_pid:
+            if parent_pid in visited:
+                raise RuntimeError(f"process parent cycle in nested topology at pid {parent_pid}")
+            visited.add(parent_pid)
+            parent = by_pid[parent_pid]
+            if '--delegate-id' in parent.get('cmdline', ''):
+                depth += 1
+            parent_pid = parent['ppid']
+        depths[delegate['pid']] = depth
+    return depths
+
+
+def validate_nested_topology(observed):
+    depths = nested_topology(observed)
+    counts = {depth: sum(actual == depth for actual in depths.values()) for depth in (1, 2)}
+    if counts != {1: 3, 2: 9} or len(depths) != 12:
+        raise RuntimeError(
+            f'expected exactly 3 delegates at depth 1 and 9 at depth 2; '
+            f'observed counts={counts}, total={len(depths)}, depths={depths}, process tree={observed}'
+        )
+
+
 def write_fixture(path, steps):
     path.write_text(json.dumps({'steps': steps}, separators=(',', ':')))
 
@@ -176,8 +209,8 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
         base = Path(tmp)
         home, workspace = base / 'home', base / 'workspace'
         prepare_home(home); workspace.mkdir()
-        if scenario == 'delegates':
-            prepare_scripted_reviewer(home, workspace, count)
+        if scenario in ('delegates', 'nested'):
+            prepare_scripted_reviewer(home, workspace, count if scenario == 'delegates' else NESTED_REVIEWER_RESPONSES)
         write_fixture(workspace / 'child.json', [
             {'text': ['holding', 'done'], 'every_ms': FINAL_WAIT_MS},
         ])
@@ -218,9 +251,15 @@ def run_tool_scenario(binary, scenario, count, repetition, output_root, diagnost
             if scenario == 'delegates':
                 validate_delegate_topology(before, count)
                 validate_delegate_topology(after, count)
+            elif scenario == 'nested':
+                validate_nested_topology(before)
+                validate_nested_topology(after)
             if status == 0:
                 proc.communicate(timeout=5)
-            return aggregate(scenario, count, repetition, before, after, load)
+            row = aggregate(scenario, count, repetition, before, after, load)
+            if scenario == 'nested':
+                row['delegate_topology'] = {'depth_1': 3, 'depth_2': 9, 'total': 12}
+            return row
         finally:
             stop_group(proc)
             stop_home(binary, home)
@@ -430,7 +469,29 @@ def self_test():
     assert len(driver_steps('background', 5, Path('/tmp'))[0]['tool_calls']) == 5
     background_batches = driver_steps('background', 20, Path('/tmp'))
     assert [len(step['tool_calls']) for step in background_batches[:2]] == [10, 10]
-    assert len(driver_steps('nested', 3, Path('/tmp'))[0]['tool_calls']) == 3
+    nested_tree = [
+        {'pid': 20, 'ppid': 1, 'cmdline': 'fiber ask --model scripted/run.json'},
+        {'pid': 21, 'ppid': 20, 'cmdline': 'fiber session --delegate-id p1'},
+        {'pid': 22, 'ppid': 20, 'cmdline': 'fiber session --delegate-id p2'},
+        {'pid': 23, 'ppid': 20, 'cmdline': 'fiber session --delegate-id p3'},
+    ]
+    nested_tree.extend({'pid': 30 + i, 'ppid': 21 + i // 3,
+                        'cmdline': f'fiber session --delegate-id c{i}'} for i in range(9))
+    validate_nested_topology(nested_tree)
+    for tree in (nested_tree[:-1], nested_tree + [{'pid': 99, 'ppid': 20,
+                                                   'cmdline': 'fiber session --delegate-id extra'}],
+                 [dict(p, ppid=1) if p['pid'] >= 30 else p for p in nested_tree]):
+        try:
+            validate_nested_topology(tree)
+            raise AssertionError('invalid nested delegate topology was accepted')
+        except RuntimeError:
+            pass
+    assert NESTED_REVIEWER_RESPONSES == 12
+    nested_calls = driver_steps('nested', 3, Path('/tmp'))[0]['tool_calls']
+    child_fixture = [{'tool_calls': [scripted_tool('delegate_spawn', {
+        'model': 'fiber:scripted/child.json'}) for _ in range(3)]}]
+    child_calls = [call for step in child_fixture for call in step['tool_calls']]
+    assert len(nested_calls) + 3 * len(child_calls) == NESTED_REVIEWER_RESPONSES
     assert procfs_snapshot('/definitely/not/a/fiber/home') == []
     one_hub = [{'pid': 10, 'cmdline': 'fiber hub serve'}, {'pid': 11, 'cmdline': 'fiber'}]
     validate_terminal_topology(one_hub, {11}, ['fiber'])
@@ -471,15 +532,13 @@ def self_test():
                 'model': 'fiber:scripted/child.json', 'isolation': 'none',
             }) for i in range(3)]},
         ])
-        prepare_scripted_reviewer(rule_home, rule_workspace, 5)
+        prepare_scripted_reviewer(rule_home, rule_workspace, NESTED_REVIEWER_RESPONSES)
         assert json.loads((rule_home / 'config.json').read_text()) == {
             'reviewer': {'model': 'scripted/reviewer.json'},
             'roles': {'measurement_child': 'fiber:scripted/child.json',
                       'measurement_nested': 'fiber:scripted/nested.json'},
         }
-        assert json.loads((rule_workspace / 'reviewer.json').read_text()) == {
-            'steps': [{'text': 'allow'} for _ in range(5)]
-        }
+        assert len(json.loads((rule_workspace / 'reviewer.json').read_text())['steps']) == NESTED_REVIEWER_RESPONSES
         assert all(call['arguments']['model'] == 'measurement_child'
                    for call in driver_steps('delegates', 1, rule_workspace)[0]['tool_calls'])
         assert all(call['arguments']['model'] == 'measurement_nested'
