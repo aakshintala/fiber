@@ -362,7 +362,6 @@ crates/tui/src/app/keyboard.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-
 crates/tui/src/view/model_picker.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 docs/tui.md	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/main/tests/screens/overlay_scroll.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
-crates/tui/src/app/config_views_tests.rs	fiber-5400	grant	2026-12-03T02:14:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5400-folder-browser-private-var	
 crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
