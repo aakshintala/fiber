@@ -99,7 +99,14 @@ fn arm64_static_pie_selection_follows_release_paths_and_verdict_names_job() {
     );
     assert!(selected.jobs["arm64_static_pie"]);
 
-    for path in ["Cargo.toml", ".github/workflows/release.yml"] {
+    for path in [
+        "Cargo.toml",
+        "crates/main/Cargo.toml",
+        "xtask/Cargo.toml",
+        "rust-toolchain.toml",
+        ".github/workflows/release.yml",
+        ".github/workflows/ci.yml",
+    ] {
         let plan = plan_with_changed_paths(
             plan(
                 "docs",
@@ -117,6 +124,55 @@ fn arm64_static_pie_selection_follows_release_paths_and_verdict_names_job() {
             &[changed(path, Some("content"))],
         );
         assert!(plan.jobs["arm64_static_pie"], "{path}");
+    }
+
+    for path in [
+        "README.md",
+        "research/Cargo.toml",
+        "research/prototype/Cargo.toml",
+    ] {
+        let unselected = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, Some("content"))],
+        );
+        assert!(!unselected.jobs["arm64_static_pie"], "{path}");
+    }
+
+    for path in [
+        ".cargo/config.toml",
+        "crates/main/Cargo.toml",
+        "rust-toolchain.toml",
+        ".github/workflows/ci.yml",
+    ] {
+        let unselected = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, None)],
+        );
+        assert!(!unselected.jobs["arm64_static_pie"], "deleted: {path}");
     }
 
     let unselected = plan_with_changed_paths(

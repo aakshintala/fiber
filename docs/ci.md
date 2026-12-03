@@ -27,10 +27,11 @@ file containing `target_os`, and `scripts_self_test_macos` when its diff
 touches `scripts/`; the latter two run on the macOS arm64 runner
 ("On every pull request that changes code")). The `arm64_static_pie` job
 runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
-`Cargo.toml`, or `.github/workflows/release.yml`. It builds the
-release binary, checks that it is a static PIE, launches it, and runs the
-paging jig. This pull-request check does not replace the release and nightly
-launch checks in `release.yml`.
+`Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/ci.yml`,
+`.github/workflows/release.yml`, or a workspace `Cargo.toml` outside
+`research/`. It builds the release binary, checks that it is a static PIE,
+launches it, and runs the paging jig. This pull-request check does not replace
+the release and nightly launch checks in `release.yml`.
 Each macOS job holds one macOS slot against the 5-slot cap while it runs; no
 Linux-side job changes. The scripts job is selected only for pull requests
 with a path under `scripts/`, never on the backstop. A pull request that fixes
@@ -130,11 +131,12 @@ A pull request runs only what its diff can affect.
 - A diff that changes `Cargo.lock`, any `Cargo.toml`, `rust-toolchain.toml`,
   anything under `.github/` or `scripts/`, `clippy.toml`, `deny.toml`,
   `.cargo/config.toml` or `.config/nextest.toml` runs everything. The
-  `arm64_static_pie` job is selected only for `.cargo/config.toml`, the root
-  `Cargo.toml`, or `.github/workflows/release.yml`; the
-  selection chooses whether that job runs. These files are matched outside
-  `research/`, which is not part of the workspace: a manifest there is a
-  docs file.
+  `arm64_static_pie` job is selected only for present changed paths matching
+  `.cargo/config.toml`, the root `Cargo.toml`, `rust-toolchain.toml`,
+  `.github/workflows/ci.yml`, `.github/workflows/release.yml`, or a workspace
+  `Cargo.toml` outside `research/`; the selection chooses whether that job
+  runs. These files are matched outside `research/`, which is not part of the
+  workspace: a manifest there is a docs file.
 - A file a crate compiles in runs that crate alone, not the crates that
   depend on it. This covers Markdown anywhere, and any file outside the
   crate. A change to `docs/events.md`, `docs/errors.md` or

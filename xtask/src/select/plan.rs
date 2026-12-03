@@ -364,8 +364,16 @@ pub(crate) fn plan_with_changed_paths(
         });
     let arm64_static_pie = pull_request
         && changed_paths.iter().any(|entry| {
-            matches!(entry.path.as_str(), ".cargo/config.toml" | "Cargo.toml")
-                || entry.path.starts_with(".github/workflows/release")
+            let selected_path = matches!(
+                entry.path.as_str(),
+                ".cargo/config.toml"
+                    | "Cargo.toml"
+                    | "rust-toolchain.toml"
+                    | ".github/workflows/release.yml"
+                    | ".github/workflows/ci.yml"
+            ) || (entry.path.ends_with("/Cargo.toml")
+                && !entry.path.starts_with("research/"));
+            selected_path && matches!(entry.state, PathState::Present(_))
         });
     plan.jobs.insert("arm64_static_pie", arm64_static_pie);
     plan.jobs.insert("clippy_macos", clippy_macos);
