@@ -88,7 +88,7 @@ impl TempDir {
     /// Creates `<parent>/<prefix>-<8 lowercase hex digits>` and records its
     /// creating process in sibling `<dir>.fiber-owner-pid`. Before creation,
     /// matching directories and markers owned by this uid are removed when
-    /// their owner has exited and no process holds the directory. A
+    /// their owner has exited and no process holds the directory. Put a
     /// directory that holds a socket or a Fiber home a `fiber` process runs
     /// in under a short parent such as `/tmp`: socket paths are limited to
     /// SUN_LEN bytes.
@@ -316,8 +316,19 @@ fn restore_modes(path: &Path) {
 /// expired bound returns the first scan at once, so a post-bound fake clock
 /// never waits.
 fn wait_for_holders(path: &Path, clock: &dyn Clock, start: Instant, bound: Duration) -> Vec<u32> {
+    wait_for_holders_with_scan(path, clock, start, bound, holder_pids)
+}
+
+fn wait_for_holders_with_scan(
+    path: &Path,
+    clock: &dyn Clock,
+    start: Instant,
+    bound: Duration,
+    mut scan_holders: impl FnMut(&Path) -> io::Result<Vec<u32>>,
+) -> Vec<u32> {
     loop {
-        let holders = holder_pids(path);
+        // A failed scan still means nothing to wait for on drop.
+        let holders = scan_holders(path).unwrap_or_default();
         if holders.is_empty() {
             return holders;
         }
@@ -346,13 +357,11 @@ fn pause() {
 /// working directory, executable image or (Linux only) open file resolves
 /// under it. Vanished or unreadable processes are skipped, so a process
 /// that exits mid-scan never fails it.
-fn holder_pids(path: &Path) -> Vec<u32> {
-    let Ok(dir) = fs::canonicalize(path) else {
-        return Vec::new();
-    };
+fn holder_pids(path: &Path) -> io::Result<Vec<u32>> {
+    let dir = fs::canonicalize(path)?;
     let own = std::process::id();
     let mut holders = Vec::new();
-    for pid in candidate_pids() {
+    for pid in candidate_pids()? {
         if !scanned_pid(pid, own) {
             continue;
         }
@@ -361,7 +370,7 @@ fn holder_pids(path: &Path) -> Vec<u32> {
         }
     }
     holders.sort();
-    holders
+    Ok(holders)
 }
 
 /// Whether `pid` is even a scan candidate: an id of 1 or less reaches
@@ -373,17 +382,16 @@ fn scanned_pid(pid: u32, own: u32) -> bool {
 
 /// Every pid the scan filters: the `/proc` entries naming one.
 #[cfg(target_os = "linux")]
-fn candidate_pids() -> Vec<u32> {
-    let Ok(entries) = fs::read_dir("/proc") else {
-        return Vec::new();
-    };
+fn candidate_pids() -> io::Result<Vec<u32>> {
+    let entries = fs::read_dir("/proc")?;
     let mut pids = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry?;
         if let Some(pid) = parse_pid(&entry.file_name()) {
             pids.push(pid);
         }
     }
-    pids
+    Ok(pids)
 }
 
 /// The pid a `/proc` entry names: all digits, fitting in a pid.
@@ -422,8 +430,15 @@ fn holds(dir: &Path, pid: u32) -> bool {
 #[cfg(target_os = "macos")]
 // Mutants run on Linux, where it is not compiled.
 #[cfg_attr(false, mutants::skip)]
-fn candidate_pids() -> Vec<u32> {
-    support::peer::all_pids()
+fn candidate_pids() -> io::Result<Vec<u32>> {
+    let pids = support::peer::all_pids();
+    if pids.is_empty() {
+        // macOS always has at least PID 1; all_pids uses an empty list for
+        // syscall failures, so it cannot be a complete scan.
+        Err(io::Error::other("macOS process scan returned no pids"))
+    } else {
+        Ok(pids)
+    }
 }
 
 /// Whether `pid` holds `dir`: its working directory or executable image
@@ -509,13 +524,33 @@ fn sweep_directory_with_uids(
     directory_uid: u32,
     marker_uid: u32,
 ) {
+    sweep_directory_with_uids_and_scan(
+        path,
+        marker,
+        current_uid,
+        directory_uid,
+        marker_uid,
+        holder_pids,
+    );
+}
+
+fn sweep_directory_with_uids_and_scan(
+    path: &Path,
+    marker: &Path,
+    current_uid: u32,
+    directory_uid: u32,
+    marker_uid: u32,
+    scan_holders: impl FnOnce(&Path) -> io::Result<Vec<u32>>,
+) {
     if !same_euid(directory_uid, current_uid) || !same_euid(marker_uid, current_uid) {
         return;
     }
     let Some(pid) = owner_pid(marker, current_uid) else {
         return;
     };
-    if sweep_must_keep_directory(pid_alive(pid), || !holder_pids(path).is_empty()) {
+    if sweep_must_keep_directory(pid_alive(pid), || {
+        scan_holders(path).map_or(true, |holders| !holders.is_empty())
+    }) {
         return;
     }
     if remove(path) {

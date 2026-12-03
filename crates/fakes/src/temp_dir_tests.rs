@@ -349,6 +349,41 @@ fn sweep_skips_foreign_uid_directories_and_markers() {
 }
 
 #[test]
+fn sweep_keeps_a_directory_when_the_process_scan_fails() {
+    let parent = TempDir::new("sweep-scan-failure-parent");
+    let stale = parent.path().join("sweep-scan-failure-stale");
+    fs::create_dir(&stale).unwrap();
+    let marker = owner_marker_path(&stale);
+    let owner = Command::new("true").spawn().unwrap();
+    let owner_pid = owner.id();
+    assert!(
+        crate::wait_output(owner, "the stale directory owner")
+            .status
+            .success()
+    );
+    fs::write(&marker, owner_pid.to_string()).unwrap();
+
+    let current_uid = rustix::process::geteuid().as_raw();
+    let mut scanned = false;
+    super::sweep_directory_with_uids_and_scan(
+        &stale,
+        &marker,
+        current_uid,
+        current_uid,
+        current_uid,
+        |path| {
+            assert_eq!(path, stale);
+            scanned = true;
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        },
+    );
+
+    assert!(scanned, "the exited owner did not reach the process scan");
+    assert!(stale.is_dir(), "a failed process scan swept the directory");
+    assert!(marker.exists(), "a failed process scan removed the marker");
+}
+
+#[test]
 fn owner_marker_pid_rejects_zero_and_one() {
     let parent = TempDir::new("owner-pid-lower-bound");
     let marker = parent.path().join("owned.fiber-owner-pid");
@@ -372,6 +407,18 @@ fn owner_marker_pid_rejects_values_above_the_process_id_range() {
     fs::write(&marker, max.to_string()).unwrap();
     assert_eq!(super::owner_pid(&marker, current), Some(max));
     fs::write(&marker, (max + 1).to_string()).unwrap();
+    assert_eq!(super::owner_pid(&marker, current), None);
+}
+
+#[test]
+fn owner_marker_pid_rejects_a_symlink_marker() {
+    let parent = TempDir::new("owner-pid-symlink");
+    let target = parent.path().join("target");
+    let marker = parent.path().join("owned.fiber-owner-pid");
+    fs::write(&target, "2").unwrap();
+    std::os::unix::fs::symlink(&target, &marker).unwrap();
+
+    let current = rustix::process::geteuid().as_raw();
     assert_eq!(super::owner_pid(&marker, current), None);
 }
 
@@ -974,10 +1021,27 @@ fn an_expired_bound_returns_the_live_holders_without_waiting() {
 }
 
 #[test]
+fn a_failed_holder_scan_returns_no_holders_for_the_drop_wait() {
+    let dir = TempDir::new("holder-scan-failure");
+    let clock = FakeClock::new();
+    let start = clock.now();
+    let mut scanned = false;
+
+    let holders =
+        super::wait_for_holders_with_scan(dir.path(), &*clock, start, MUST_SUCCEED_WITHIN, |_| {
+            scanned = true;
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        });
+
+    assert!(scanned, "the drop wait did not attempt a process scan");
+    assert!(holders.is_empty(), "a failed scan was treated as a holder");
+}
+
+#[test]
 fn the_test_process_itself_is_never_a_holder() {
     let dir = TempDir::new("self-hold");
     let _held = fs::File::create(dir.path().join("held")).unwrap();
-    let holders = super::holder_pids(dir.path());
+    let holders = super::holder_pids(dir.path()).unwrap();
     assert!(
         !holders.contains(&std::process::id()),
         "the scan listed the test process itself: {holders:?}"
@@ -1000,7 +1064,7 @@ fn scanned_pid_refuses_small_ids_and_the_test_itself() {
 #[test]
 fn linux_candidate_scan_includes_the_test_process_id() {
     let own = std::process::id();
-    let candidates = super::candidate_pids();
+    let candidates = super::candidate_pids().unwrap();
     assert!(
         candidates.contains(&own),
         "the /proc scan omitted its actual process id {own}: {candidates:?}"
