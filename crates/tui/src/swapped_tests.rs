@@ -324,7 +324,11 @@ fn surface_selection_separates_action_controls_without_focusing_the_gap() {
     assert_eq!(rows_height(&plain, 7), 3);
     let mut plain_buf = Buffer::empty(area);
     render(&plain, area, &mut plain_buf, &mut Vec::new());
-    assert_eq!(text(&plain_buf, 3), "  row 1");
+    let text_start = crate::text::to_u16(super::INSET + super::GUTTER);
+    assert_eq!(
+        text(&plain_buf, 3),
+        format!("{}row 1", " ".repeat(usize::from(text_start)))
+    );
 }
 
 #[test]
