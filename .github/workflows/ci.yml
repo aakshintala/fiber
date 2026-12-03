@@ -203,7 +203,37 @@ jobs:
               --runs "$runs_file" --jobs "$jobs_dir")
           fi
           args+=(--lookup-ok "$lookup_ok" --pr-body "$PR_BODY")
-          cargo xtask plan "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+          # Add three minutes for Part 1's Linux provisioning while respecting
+          # GitHub's 360-minute job limit. Check ordinary, boundary and capped
+          # inputs so a change to this branch cannot silently break the bound.
+          add_part1_timeout() {
+            local minutes="$1"
+            minutes=$((minutes + 3))
+            if (( minutes > 360 )); then
+              minutes=360
+            fi
+            printf '%s\n' "$minutes"
+          }
+          add_plan_timeout() {
+            local line="$1"
+            if [[ "$line" == shard_timeout=* ]]; then
+              local minutes="${line#shard_timeout=}"
+              line="shard_timeout=$(add_part1_timeout "$minutes")"
+            fi
+            printf '%s' "$line"
+          }
+          adjust_plan() {
+            while IFS= read -r line; do
+              printf '%s\n' "$(add_plan_timeout "$line")"
+            done <<< "$1"
+          }
+          [[ "$(add_part1_timeout 40)" == 43 ]]
+          [[ "$(add_part1_timeout 357)" == 360 ]]
+          [[ "$(add_part1_timeout 358)" == 360 ]]
+          [[ "$(add_part1_timeout 360)" == 360 ]]
+          [[ "$(adjust_plan $'mode=docs\nshard_timeout=40')" == $'mode=docs\nshard_timeout=43' ]]
+          plan=$(cargo xtask plan "${args[@]}")
+          adjust_plan "$plan" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Linux x86_64 checks
@@ -297,9 +327,11 @@ jobs:
     # list and the rerun; the bound is twice that cold total, rounded up
     # (docs/ci.md, "Job time limits"). Interim until the new steps have
     # twenty runs of history behind them.
-    # debt: 80-minute ceiling; trigger: first Linux cache-miss provisioning
-    # measurement, then raise this by twice that duration, rounded up.
-    timeout-minutes: 80
+    # The Linux cache-miss build of Part 1 took 81 s (run 47045235513); add
+    # twice that duration, rounded up (RULING-4481-7).
+    # debt: 83-minute ceiling; trigger: twenty runs with the added setup, then
+    # retune to twice its measured cold total, rounded up.
+    timeout-minutes: 83
     env:
       BASE: ${{ needs.select.outputs.base }}
     # Whether the leg's final list is non-empty; flake_decide downloads
@@ -812,10 +844,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Backstop medians 21m on arm64 and 36m on macOS over the recent runs;
     # twice each, rounded up (docs/ci.md, "Job time limits").
-    # debt: 45m Linux arm64 and 72m macOS ceilings; trigger: first cache-miss
-    # provisioning measurements for both OSes, then raise each by twice its
-    # OS duration, rounded up.
-    timeout-minutes: ${{ matrix.runner == 'macos-26' && 72 || 45 }}
+    # The Linux arm64 bound adds 3 minutes for twice the Part 1 cache miss
+    # (81 s, run 47045235513), rounded up. Provisional, macOS not yet measured;
+    # Linux 81 s from run 47045235513, see #5427.
+    # debt: 77-minute macOS ceiling; trigger: first macOS cache-miss
+    # provisioning measurement, then raise by twice that duration, rounded up.
+    timeout-minutes: ${{ matrix.runner == 'macos-26' && 77 || 48 }}
     env:
       BASE: ${{ needs.select.outputs.base }}
     steps: *test-steps
@@ -886,9 +920,11 @@ jobs:
     # Too little history for the twice-the-median rule: a generous bound
     # (docs/ci.md, "Job time limits"); the pilot's recorded times set the
     # real bound.
-    # debt: 45-minute ceiling; trigger: first Linux cache-miss provisioning
-    # measurement, then raise this by twice that duration, rounded up.
-    timeout-minutes: 45
+    # Part 1's Linux cache-miss build took 81 s (run 47045235513); add twice
+    # that duration, rounded up (RULING-4481-7).
+    # debt: 48-minute ceiling; trigger: twenty runs with Part 1 provisioning,
+    # then retune to twice the measured median, rounded up.
+    timeout-minutes: 48
     permissions:
       contents: read
       issues: read
@@ -1350,9 +1386,11 @@ jobs:
     # the 16-shard cap makes, gets 40 minutes per 15 of its mutants, rounded
     # up, at most 360 minutes, GitHub's limit for a job. The selection
     # computes it (`cargo xtask plan`).
-    # debt: current shard-timeout ceiling; trigger: first Linux cache-miss
-    # provisioning measurement, then raise each shard bound by twice that
-    # duration, rounded up.
+    # Each Linux shard adds 3 minutes for twice Part 1's measured cache miss
+    # (81 s, run 47045235513), rounded up. At 358 minutes or more, retain
+    # GitHub's 360-minute job limit.
+    # debt: current shard-timeout ceiling; trigger: twenty runs with Part 1
+    # provisioning, then retune the shard limits from their measured durations.
     timeout-minutes: ${{ fromJSON(needs.select.outputs.shard_timeout || '40') }}
     env:
       BASE: ${{ needs.select.outputs.base }}
@@ -1460,9 +1498,11 @@ jobs:
     # 2026-11-14): 10m24s in run 42546310961 (median 4.6 min). Run
     # 42403359939's ten-package red commit took 10m48s; about twice that
     # is 25 minutes.
-    # debt: 25-minute ceiling; trigger: first Linux cache-miss provisioning
-    # measurement, then raise this by twice that duration, rounded up.
-    timeout-minutes: 25
+    # The Linux cache-miss build of Part 1 took 81 s (run 47045235513); add
+    # twice that duration, rounded up (RULING-4481-7).
+    # debt: 28-minute ceiling; trigger: twenty runs with Part 1 provisioning,
+    # then retune to twice the slowest red-commit leg, rounded up.
+    timeout-minutes: 28
     outputs:
       status: ${{ steps.red.outputs.status }}
     env:
@@ -1491,9 +1531,11 @@ jobs:
     # Slowest macOS leg in the 7 days after #4376 (214 runs, to
     # 2026-11-14): 20m43s in run 42907824464 (median 6.7 min); about twice
     # that is 45 minutes.
-    # debt: 45-minute ceiling; trigger: first macOS cache-miss provisioning
-    # measurement, then raise this by twice that duration, rounded up.
-    timeout-minutes: 45
+    # Provisional, macOS not yet measured; Linux 81 s from run 47045235513,
+    # see #5427.
+    # debt: 50-minute macOS ceiling; trigger: first macOS cache-miss
+    # provisioning measurement, then raise by twice that duration, rounded up.
+    timeout-minutes: 50
     outputs:
       status: ${{ steps.red.outputs.status }}
     env:
