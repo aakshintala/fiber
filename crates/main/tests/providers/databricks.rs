@@ -779,8 +779,9 @@ fn request_tags_hub_overrides_are_session_local() {
     let second = r#"providers.databricks.request_tags={"run":"r2","source":"mine"}"#;
     let mut invalid = Vec::new();
     let cache_path = setup.home().join("cache/models/databricks.json");
+    // #4901, RULING-4901-5: preserve discovery-cache state in failures for the intermittent no_model rejection.
     let dump = format!(
-        "cache_before_c_two={}\nmodel_cache_after_c_one={:?}",
+        "cache_before_c_two={}\nread_model_cache_after_c_one={:?}",
         std::fs::read_to_string(cache_path)
             .unwrap_or_else(|error| format!("<cache read failed: {error}>")),
         config::read_model_cache(&setup.home(), "databricks")
