@@ -6,6 +6,9 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
 ```
 ~/.fiber/                         Fiber home
   config.json                     global configuration (docs/configuration.md)
+  layout                          Fiber home layout version, currently 2
+  import-claude-code.json         receipt for a Claude Code import
+  import-codex.json               receipt for a Codex import
   config/<extension>.json         an extension's global settings
   rules                           global standing rules
   AGENTS.md                       global instruction file (docs/system-prompt.md)
@@ -14,6 +17,7 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
   projects/<key>/                 one per project
     sessions/<id>/                events.jsonl, session.lock, artifacts/
     history.jsonl                 prompt history, append-only
+    legacy-key                    identity marker during legacy-key migration
     rules                         this project's standing rules
     SYSTEM.md, APPEND_SYSTEM.md   this project's system prompt files
     config.json                   this project's configuration
@@ -95,8 +99,11 @@ path is hashed. So `/a-b` and `/a/b`, whose slugs are both `-a-b`, have
 different keys. Fiber lazily migrates the running identity's plain
 `projects/<slug>/` directory to its key without replacing or merging a target;
 a `layout` file at Fiber home records version `2`, and a missing file means
-version 1. Migration leaves a pre-existing mixed legacy directory wholly with
-the first identity that claims it, because its files have no recorded identity.
+version 1. Any present value other than `2` fails with `unsupported Fiber home
+layout`. During migration, `legacy-key` records which identity claims a legacy
+project directory; migration leaves a pre-existing mixed legacy directory
+wholly with the first identity that claims it, because its files have no
+recorded identity.
 Distinct keys keep future project data separate. Session selectors and history
 lookup retain legacy reachability only through derived candidate directories
 and recorded workspace/repository checks; they do not scan other projects.
@@ -691,6 +698,10 @@ place, because every reader already sees it.
 One writer at a time per session, via `session.lock`, is `docs/events.md`.
 
 ## Upgrades and versioning
+
+The import receipts at Fiber home record completed Claude Code and Codex
+imports. A later run for the same source uses its receipt instead of reading
+the source again (`docs/configuration.md`, "Importing").
 
 Coordination files that are created on demand and carry no data, such as a worktree's `.lock` file, do not change the layout, and binaries that do not know one skip it. The `layout` file at the top of Fiber home contains `2`; a missing file means layout 1. Each project migrates lazily when that identity starts, even when the marker is already `2`; startup never scans every project. `fiber update` changes only the Fiber binary, `extensions/` and `docs/`; it never touches sessions, config, rules, approvals, pinned copies, credentials or extension data. It replaces the binary by renaming a new file over it, so a running
 session keeps the file it launched from. How the binary is fetched and

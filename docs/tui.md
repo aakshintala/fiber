@@ -674,7 +674,8 @@ design:
   no footer.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
-  rules yet. Rules appear when you allow a call always.").
+  rules yet. Rules appear when you allow a call always."). `/rules` uses that
+  sentence when a scope has no rules; allowing a call always adds one.
 - **A click** on a row does what Enter does on it.
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
@@ -1288,7 +1289,8 @@ install still running.
         an entry opens the browser at that entry. With no home folder, the
         sandbox lists' browser doesn't open, and with no repository the
         `repository_extensions` browser doesn't. In either case the row says
-        so.
+        so. A remote launch has no local browser roots, so these path browsers
+        do not open there.
       - For `hub.allowed_origins`, Enter on "+ Add" opens a field with
         "https://fiber.example.ts.net" dim in it as the example, and Enter
         on an entry opens a field holding its text. The field accepts an origin
@@ -2874,6 +2876,7 @@ question or a finished turn, whether or not it is on screen, the terminal:
   WezTerm, by `TERM_PROGRAM`, `TERM` or `KITTY_WINDOW_ID`, and no tmux or
   screen in between (`TMUX` and `STY` unset), since a multiplexer swallows the
   escape. The text is "Fiber: <name> needs you: <summary>", or
+  "Fiber: <name> needs you" when the waiting summary is empty, or
   "Fiber: <name> finished", with the session's name, or its id when it has
   none, cut to 60 characters, the summary cut to 120, and control characters
   dropped.
