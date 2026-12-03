@@ -2065,6 +2065,35 @@ fn baseline_covers_shared_state_once_and_each_worktree_pointer_and_fiber() {
 }
 
 #[test]
+fn baseline_covers_submodule_and_nested_git_metadata() {
+    let repo = fakes::git::repo("fiber-protected-nested-git");
+    let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
+    let modules = common.join("modules").join("nested");
+    std::fs::create_dir_all(modules.join("hooks")).expect("module hooks created");
+    std::fs::write(modules.join("config"), b"[core]\n").expect("module config written");
+    std::fs::write(common.join("config.worktree"), b"[core]\n").expect("worktree config written");
+    let nested = repo.path().join("nested-repository");
+    std::fs::create_dir_all(&nested).expect("nested repository directory created");
+    std::fs::write(nested.join(".git"), b"gitdir: ../.git/modules/nested\n")
+        .expect("nested git entry written");
+
+    let entries = baseline::snapshot(repo.path()).expect("repository snapshot");
+    let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    for protected in [
+        modules.join("config"),
+        modules.join("hooks"),
+        common.join("config.worktree"),
+        nested.join(".git"),
+    ] {
+        assert!(
+            paths.contains(&protected.to_str().expect("path is UTF-8")),
+            "protected Git metadata is recorded: {}, got {paths:?}",
+            protected.display()
+        );
+    }
+}
+
+#[test]
 fn a_call_from_another_worktree_reuses_the_same_baseline() {
     let repo = fakes::git::repo("fiber-protected-shared");
     let other = linked(repo.path(), "wt1");
