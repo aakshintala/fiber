@@ -106,7 +106,7 @@ fn stdout_stop_control_drain_propagates_writer_errors_without_stopping_session()
             .expect("the session log remains usable after its copy fails");
         opened
             .session
-            .close(opened.log, |_| {})
+            .close(opened.log, support::ignore_directory_decision)
             .expect("the session closes normally after the copy fails");
     }
 }
@@ -848,7 +848,9 @@ fn close_joins_a_reader_that_is_still_connected() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     {
@@ -1278,7 +1280,9 @@ fn a_blocked_writer_holds_close_until_the_grace_passes() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -2063,7 +2067,9 @@ fn a_shell_registered_after_close_is_cancelled() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -2819,7 +2825,9 @@ fn close_cancels_a_running_driver_shell_and_waits_for_its_answer() {
     let (done_tx, done) = mpsc::channel();
     let gate = Arc::clone(&session.gate);
     thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -2945,7 +2953,9 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     Deadline::after(DEADLINE)
@@ -4401,7 +4411,9 @@ fn the_state_setter_does_nothing_once_close_begins() {
     let log = opened.log;
     let (done_tx, done) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         let _ignored = done_tx.send(());
     });
     Deadline::after(DEADLINE)
@@ -5222,7 +5234,9 @@ fn close_prints_durable_lines_dropped_before_stop() {
     let (done_tx, done_rx) = mpsc::channel();
     let closing = Arc::clone(&log);
     thread::spawn(move || {
-        session.close(closing, |_| {}).unwrap_or(());
+        session
+            .close(closing, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     drop(log);
@@ -6369,7 +6383,9 @@ fn acks_for<'a>(lines: &'a [Value], id: &str) -> Vec<&'a Value> {
 fn close_on_thread(session: Session, log: Arc<Log>) -> (thread::ThreadId, mpsc::Receiver<()>) {
     let (done_tx, done) = mpsc::channel();
     let closer = thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     (closer.thread().id(), done)

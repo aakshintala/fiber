@@ -103,7 +103,9 @@ fn real_sessions_answer_twice_with_their_latest_summary_and_parent() {
                     Ok(())
                 })
                 .unwrap();
-            session.close(log, |_| {}).unwrap_or(());
+            session
+                .close(log, support::ignore_directory_decision)
+                .unwrap_or(());
             done.send(()).unwrap();
         });
         Deadline::after(fakes::deadline::WAIT).recv_or_fail(&started, "session serving");

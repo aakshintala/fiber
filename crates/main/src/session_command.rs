@@ -1906,7 +1906,7 @@ fn close(
         drop(log);
     });
     #[cfg(test)]
-    pause_before_row();
+    pause_after_close();
     copy_result
 }
 
@@ -1929,19 +1929,20 @@ fn combine_close_result(
 /// returns, when its socket has closed and before the test probes the lock
 /// and exited row. Compiles to nothing outside tests.
 #[cfg(test)]
-static BEFORE_ROW: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
+static AFTER_CLOSE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
 
-/// Tests only: arms the close regression's post-socket hook.
+/// Tests only: arms the close regression's post-close hook.
 #[cfg(test)]
-pub(crate) fn pause_before_row_arm(hook: impl FnOnce() + Send + 'static) {
-    *support::lock(&BEFORE_ROW) = Some(Box::new(hook));
+pub(crate) fn pause_after_close_arm(hook: impl FnOnce() + Send + 'static) {
+    *support::lock(&AFTER_CLOSE) = Some(Box::new(hook));
 }
 
 #[cfg(test)]
-fn pause_before_row() {
+fn pause_after_close() {
     // Taken then run without the lock held: a blocking hook must not
     // stop another thread arming the seam.
-    let hook = support::lock(&BEFORE_ROW).take();
+    let hook = support::lock(&AFTER_CLOSE).take();
     if let Some(hook) = hook {
         hook();
     }

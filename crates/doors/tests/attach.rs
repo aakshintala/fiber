@@ -64,7 +64,9 @@ fn close(log: Arc<Log>, inbox: Receiver<(Result<(), Failure>, Session)>) -> Resu
         .expect("waited for the inbox thread to finish");
     let (done, finished) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log, |_| {}).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         match done.send(()) {
             Ok(()) | Err(_) => {}
         }

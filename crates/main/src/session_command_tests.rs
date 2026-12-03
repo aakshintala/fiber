@@ -193,7 +193,7 @@ fn an_isolated_fork_adopts_before_reading_its_point() {
 /// `session_left` boundary, and its exited row is already visible.
 #[test]
 fn close_releases_the_session_lock_before_session_left() {
-    use super::{close, combine_close_result, pause_before_row_arm};
+    use super::{close, combine_close_result, pause_after_close_arm};
     use contract::SessionId;
     use doors::Session;
 
@@ -224,7 +224,7 @@ fn close_releases_the_session_lock_before_session_left() {
     let keeper = crate::keeper::Host::idle(Arc::clone(&timed));
     let (paused_tx, paused_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();
-    pause_before_row_arm(move || {
+    pause_after_close_arm(move || {
         paused_tx.send(()).unwrap();
         release_rx.recv().unwrap();
     });
@@ -243,9 +243,10 @@ fn close_releases_the_session_lock_before_session_left() {
     });
     fakes::Deadline::after(Duration::from_secs(10))
         .recv(&paused_rx)
-        .expect("the close reaches the post-socket pause");
-    // This seam follows the session socket closing. The lock must already
-    // be free and the exited row published before the Hub observes that end.
+        .expect("the close reaches the post-close pause");
+    // The session lock is the archive/row ordering boundary: an archive can
+    // acquire it only after the exited row has been published. At this
+    // post-socket seam, both the row and the free lock must be visible.
     let lock_free = matches!(
         ::log::try_hold(&dir).expect("probe the session lock after close"),
         ::log::Hold::Held(_)
