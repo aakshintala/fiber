@@ -1317,46 +1317,71 @@ fn macos_prepare_failure_names_the_unresolvable_root() {
     );
 }
 
-/// The profile carries every write grant, every read deny and the git
-/// protections, while no dynamic path text reaches the Seatbelt source.
+/// The profile carries exactly the registered submodule and worktree
+/// protections, without following an unregistered nested repository.
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_profile_denies_nested_git_metadata() {
+fn macos_profile_denies_registered_git_metadata_only() {
     let fixture = MacosFixture::new();
-    let common = fixture.workspace.join(".git");
-    let module = common.join("modules/acme/module");
-    std::fs::create_dir_all(module.join("hooks")).expect("create submodule metadata");
-    std::fs::write(module.join("HEAD"), "ref: refs/heads/main\n").expect("write module HEAD");
-    let worktree_gitdir = common.join("worktrees/linked");
-    std::fs::create_dir_all(&worktree_gitdir).expect("create linked gitdir");
-    std::fs::write(worktree_gitdir.join("HEAD"), "ref: refs/heads/main\n")
-        .expect("write linked HEAD");
+    let repo = fakes::git::repo("fiber-macos-registered-git");
+    let module = add_registered_submodule(repo.path());
+    let other = linked(repo.path(), "wt-config");
+    let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
+    let pointer = std::fs::read_to_string(other.join(".git")).expect("worktree pointer reads");
+    let worktree_gitdir =
+        super::pointer_gitdir(&other, &pointer).expect("worktree gitdir resolves");
+    std::fs::write(common.join("config.worktree"), "[core]\n").expect("write main worktree config");
     std::fs::write(worktree_gitdir.join("config.worktree"), "[core]\n")
-        .expect("write linked config");
-    let nested = fixture.workspace.join("nested");
-    std::fs::create_dir_all(&nested).expect("create nested repository");
-    std::fs::write(nested.join(".git"), "gitdir: ../.git/modules/acme/module\n")
-        .expect("write nested git entry");
+        .expect("write linked worktree config");
+    std::fs::write(module.join("config.worktree"), "[core]\n")
+        .expect("write submodule worktree config");
 
-    let prepared = prepare(&fixture.settings, &fixture.workspace, None)
+    let unregistered_module = common.join("modules/unregistered");
+    std::fs::create_dir_all(unregistered_module.join("hooks"))
+        .expect("create unregistered module metadata");
+    std::fs::write(unregistered_module.join("HEAD"), "ref: refs/heads/main\n")
+        .expect("write unregistered module HEAD");
+    std::fs::write(unregistered_module.join("config"), "[core]\n")
+        .expect("write unregistered module config");
+    let unregistered_repo = repo.path().join("loose");
+    std::fs::create_dir_all(&unregistered_repo).expect("create unregistered nested repository");
+    std::fs::write(
+        unregistered_repo.join(".git"),
+        format!("gitdir: {}\n", unregistered_module.display()),
+    )
+    .expect("write unregistered git entry");
+
+    let prepared = prepare(&fixture.settings, repo.path(), None)
         .expect("profile with protected Git metadata builds");
     let paths: Vec<&str> = prepared
         .bindings
         .iter()
         .map(|(_, path)| path.as_str())
         .collect();
-    for path in [
+    let registered = [
         common.join("config.worktree"),
+        worktree_gitdir.join("config.worktree"),
         module.join("config"),
         module.join("hooks"),
         module.join("config.worktree"),
-        worktree_gitdir.join("config.worktree"),
-        nested.join(".git"),
-    ] {
+        repo.path().join("submodule/.git"),
+        other.join("submodule/.git"),
+    ];
+    for path in registered {
         assert!(
             paths.contains(&path.to_str().expect("path is UTF-8")),
-            "Seatbelt binds protected Git metadata: {}, got {paths:?}",
+            "Seatbelt binds registered Git metadata: {}, got {paths:?}",
             path.display()
+        );
+    }
+    for unregistered in [
+        unregistered_module.join("config"),
+        unregistered_repo.join(".git"),
+    ] {
+        assert!(
+            !paths.contains(&unregistered.to_str().expect("path is UTF-8")),
+            "Seatbelt does not bind unregistered metadata: {}, got {paths:?}",
+            unregistered.display()
         );
     }
     assert!(
@@ -1369,6 +1394,38 @@ fn macos_profile_denies_nested_git_metadata() {
             .profile
             .contains("(deny file-write* (subpath (param \"FIBER_GIT_PROTECTED_")
     );
+}
+
+/// A registered submodule with missing optional metadata still gets literal
+/// denies for its named paths, and profile generation handles NotFound.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_profile_handles_missing_submodule_metadata() {
+    let fixture = MacosFixture::new();
+    let repo = fakes::git::repo("fiber-macos-missing-git-metadata");
+    let module = add_registered_submodule(repo.path());
+    let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
+    std::fs::remove_dir_all(common.join("modules")).expect("remove optional module metadata");
+
+    let prepared = prepare(&fixture.settings, repo.path(), None)
+        .expect("missing optional metadata does not abort profile generation");
+    let paths: Vec<&str> = prepared
+        .bindings
+        .iter()
+        .map(|(_, path)| path.as_str())
+        .collect();
+    for path in [
+        repo.path().join("submodule/.git"),
+        module.join("config"),
+        module.join("hooks"),
+        module.join("config.worktree"),
+    ] {
+        assert!(
+            paths.contains(&path.to_str().expect("path is UTF-8")),
+            "missing registered metadata still gets a deny: {}, got {paths:?}",
+            path.display()
+        );
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2124,6 +2181,29 @@ fn linked(repo: &std::path::Path, name: &str) -> std::path::PathBuf {
     path
 }
 
+/// Adds and commits one real gitlink so its metadata is registered with Git.
+fn add_registered_submodule(repo: &std::path::Path) -> std::path::PathBuf {
+    let source = fakes::git::repo("fiber-submodule-source");
+    fakes::git::git(
+        repo,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            "--name",
+            "acme",
+            source.path().to_str().expect("source path is UTF-8"),
+            "submodule",
+        ],
+    );
+    fakes::git::git(repo, &["commit", "--quiet", "-m", "register submodule"]);
+    std::fs::canonicalize(repo.join(".git"))
+        .expect("common git dir resolves")
+        .join("modules/acme")
+}
+
 #[test]
 fn baseline_covers_shared_state_once_and_each_worktree_pointer_and_fiber() {
     let repo = fakes::git::repo("fiber-protected-baseline");
@@ -2187,40 +2267,68 @@ fn baseline_covers_shared_state_once_and_each_worktree_pointer_and_fiber() {
 }
 
 #[test]
-fn baseline_covers_submodule_and_nested_git_metadata() {
-    let repo = fakes::git::repo("fiber-protected-nested-git");
+fn baseline_covers_registered_submodule_and_worktree_git_metadata_only() {
+    let repo = fakes::git::repo("fiber-protected-registered-git");
+    let module = add_registered_submodule(repo.path());
     let other = linked(repo.path(), "wt-config");
     let pointer = std::fs::read_to_string(other.join(".git")).expect("worktree pointer reads");
     let worktree_gitdir =
         super::pointer_gitdir(&other, &pointer).expect("worktree gitdir resolves");
-    std::fs::write(worktree_gitdir.join("config.worktree"), b"[core]\n")
-        .expect("worktree config written");
     let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
-    let modules = common.join("modules").join("nested");
-    std::fs::create_dir_all(modules.join("hooks")).expect("module hooks created");
-    std::fs::write(modules.join("HEAD"), b"ref: refs/heads/main\n").expect("module HEAD written");
-    std::fs::write(modules.join("config"), b"[core]\n").expect("module config written");
-    std::fs::write(common.join("config.worktree"), b"[core]\n").expect("worktree config written");
-    let nested = repo.path().join("nested-repository");
-    std::fs::create_dir_all(&nested).expect("nested repository directory created");
-    std::fs::write(nested.join(".git"), b"gitdir: ../.git/modules/nested\n")
-        .expect("nested git entry written");
+    std::fs::write(common.join("config.worktree"), b"[core]\n")
+        .expect("main worktree config written");
+    std::fs::write(worktree_gitdir.join("config.worktree"), b"[core]\n")
+        .expect("linked worktree config written");
+    std::fs::write(module.join("config.worktree"), b"[core]\n")
+        .expect("submodule worktree config written");
+
+    let unregistered_module = common.join("modules/unregistered");
+    std::fs::create_dir_all(unregistered_module.join("hooks"))
+        .expect("create unregistered module metadata");
+    std::fs::write(unregistered_module.join("HEAD"), b"ref: refs/heads/main\n")
+        .expect("write unregistered module HEAD");
+    std::fs::write(unregistered_module.join("config"), b"[core]\n")
+        .expect("write unregistered module config");
+    let unregistered_repo = repo.path().join("loose");
+    std::fs::create_dir_all(&unregistered_repo).expect("create unregistered nested repository");
+    std::fs::write(
+        unregistered_repo.join(".git"),
+        format!("gitdir: {}\n", unregistered_module.display()),
+    )
+    .expect("write unregistered git entry");
 
     let entries = baseline::snapshot(repo.path()).expect("repository snapshot");
     let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
-    for protected in [
-        modules.join("config"),
-        modules.join("hooks"),
+    let registered = [
+        module.join("config"),
+        module.join("hooks"),
+        module.join("config.worktree"),
         common.join("config.worktree"),
         worktree_gitdir.join("config.worktree"),
-        nested.join(".git"),
-    ] {
+        repo.path().join("submodule/.git"),
+        other.join("submodule/.git"),
+    ];
+    for path in registered {
         assert!(
-            paths.contains(&protected.to_str().expect("path is UTF-8")),
-            "protected Git metadata is recorded: {}, got {paths:?}",
-            protected.display()
+            paths.contains(&path.to_str().expect("path is UTF-8")),
+            "registered Git metadata is recorded: {}, got {paths:?}",
+            path.display()
         );
     }
+    for unregistered in [
+        unregistered_module.join("config"),
+        unregistered_repo.join(".git"),
+    ] {
+        assert!(
+            !paths.contains(&unregistered.to_str().expect("path is UTF-8")),
+            "unregistered metadata is out of scope: {}, got {paths:?}",
+            unregistered.display()
+        );
+    }
+    assert!(
+        !paths.contains(&module.to_str().expect("path is UTF-8")),
+        "the whole metadata directory is never a snapshot target"
+    );
 }
 
 #[test]

@@ -173,7 +173,11 @@ impl Ws {
     }
 
     fn send_bytes(&self, bytes: &[u8]) {
-        lock(&self.write).write_all(bytes).unwrap();
+        self.try_send_bytes(bytes).unwrap();
+    }
+
+    fn try_send_bytes(&self, bytes: &[u8]) -> std::io::Result<()> {
+        lock(&self.write).write_all(bytes)
     }
 
     fn text(&self, message: &str) {
@@ -1113,7 +1117,7 @@ fn an_oversized_first_message_closes_1009() {
 }
 
 #[test]
-fn a_large_message_after_authentication_closes_1009() {
+fn a_large_in_limit_message_after_authentication_is_accepted() {
     let temp = Temp::new();
     let clock = FakeClock::new();
     let (port, _hub, _got, _done) = serve_with_port(&temp, Vec::new(), clock);
@@ -1121,10 +1125,32 @@ fn a_large_message_after_authentication_closes_1009() {
     let client = helloed(port, None);
     let accepted = authenticate(&client, "c1", "t0k3n");
     assert_eq!(accepted["kind"], "command_accepted");
-    let big = format!("\"{}\"", "a".repeat(1_048_576));
-    client.send_bytes(&masked(0x1, big.as_bytes()));
+    let big = format!("\"{}\"", "a".repeat(1_048_574));
+    let bytes = masked(0x1, big.as_bytes());
+    let _ = client.try_send_bytes(&bytes);
+    let rejected = text_of(&client, "the in-limit malformed-message answer");
+    assert_eq!(rejected["kind"], "command_rejected");
+    assert_eq!(rejected["payload"]["code"], "malformed");
+
+    client.text(r#"{"id":"c2","command":"status"}"#);
+    let status = text_of(&client, "the status after the large in-limit message");
+    assert_eq!(status["payload"]["command_id"], "c2");
+}
+
+#[test]
+fn an_authenticated_message_over_max_line_closes_1009() {
+    let temp = Temp::new();
+    let clock = FakeClock::new();
+    let (port, _hub, _got, _done) = serve_with_port(&temp, Vec::new(), clock);
+    pair_device(&temp.dir, "phone", "t0k3n");
+    let client = helloed(port, None);
+    let accepted = authenticate(&client, "c1", "t0k3n");
+    assert_eq!(accepted["kind"], "command_accepted");
+    let over_limit = format!("\"{}\"", "a".repeat(support::framing::MAX_LINE - 1));
+    let bytes = masked(0x1, over_limit.as_bytes());
+    let _ = client.try_send_bytes(&bytes);
     assert_eq!(
-        client.next("the oversized-message close"),
+        client.next("the over-limit message close"),
         Item::Close(1009, String::new())
     );
     assert_eq!(client.next("the end"), Item::Eof);
