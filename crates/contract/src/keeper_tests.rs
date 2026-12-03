@@ -27,7 +27,7 @@ fn every_session_line_round_trips_byte_for_byte() {
 #[test]
 fn every_keeper_line_round_trips_byte_for_byte() {
     let lines = [
-        r#"{"started":{"id":"call_1","pgid":4242}}"#,
+        r#"{"started":{"id":"call_1","pgid":4242,"start_time":123}}"#,
         r#"{"failed":{"id":"call_1","error":"No such file or directory (os error 2)"}}"#,
         r#"{"output":{"id":"call_1","stream":"out","bytes":"aGkK"}}"#,
         r#"{"output":{"id":"call_1","stream":"err","bytes":"/w=="}}"#,

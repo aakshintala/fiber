@@ -2435,7 +2435,19 @@ pub(crate) fn run_to_exit(
     };
     assert!(
         !fakes::group_alive(group),
-        "{what} left a process in its group behind"
+        "{what} left a process in its group behind:\n{}",
+        Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid=,pgid=,stat=,command="])
+            .output()
+            .map(|listing| {
+                let group = group.to_string();
+                String::from_utf8_lossy(&listing.stdout)
+                    .lines()
+                    .filter(|row| row.split_whitespace().nth(2) == Some(group.as_str()))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_else(|error| format!("could not list processes: {error}"))
     );
     watchdog.stand_down(deadline.cleanup_phase());
     output
