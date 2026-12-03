@@ -438,3 +438,8 @@ xtask/tests/cli.rs:550-550	fiber-5343	plan	2026-12-03T16:46:09Z	roundhouse-7010-
 xtask/tests/cli.rs:570-570	fiber-5343	plan	2026-12-03T16:46:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
 xtask/tests/cli.rs:580-580	fiber-5343	plan	2026-12-03T16:46:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
 xtask/tests/cli.rs:603-603	fiber-5343	plan	2026-12-03T16:46:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
+crates/doors/tests/socket.rs	fiber-3692	grant	2026-12-03T16:47:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+crates/doors/tests/sessions.rs	fiber-3692	grant	2026-12-03T16:47:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+crates/doors/tests/doors.rs	fiber-3692	grant	2026-12-03T16:47:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+crates/doors/tests/connect_jig.rs	fiber-3692	grant	2026-12-03T16:47:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+crates/doors/tests/attach.rs	fiber-3692	grant	2026-12-03T16:47:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
