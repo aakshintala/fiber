@@ -95,7 +95,13 @@ fn stop_stops_the_session_and_the_hub_and_the_session_resumes() {
 
     let prefix = &session[..8];
     let second = setup.stop_ask(&["ask", "--resume", prefix, "two"]);
-    assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
+    assert_eq!(
+        second.code,
+        Some(0),
+        "stderr: {}; {}",
+        second.stderr,
+        session_diagnostics(&setup, &session)
+    );
     assert_eq!(second.session_id(), session);
     guard.wait_gone();
 }
@@ -257,6 +263,68 @@ fn read_pid(path: &std::path::Path, deadline: Deadline) -> u32 {
     pid_from_contents(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// Captures lock-holder and socket state for failed resume and keeper-socket assertions.
+fn session_diagnostics(setup: &Setup, id: &str) -> String {
+    let lock = fs::read_to_string(session_dir(setup, id).join("session.lock"));
+    let label = lock.as_ref().ok().map(|contents| contents.trim());
+    let lock_text = match &lock {
+        Ok(contents) => format!("{:?}", contents.trim()),
+        Err(error) => format!("<unreadable: {error}>"),
+    };
+    let holder_pid = label.and_then(|label| {
+        label
+            .strip_prefix("keeper ")
+            .unwrap_or(label)
+            .parse::<u32>()
+            .ok()
+    });
+    let holder = holder_pid.map_or_else(
+        || "unavailable".to_owned(),
+        |pid| format!("pid {pid}: {:?}", fakes::process_row(pid)),
+    );
+    format!(
+        "session.lock={lock_text}, holder_process={holder}, socket_path_exists={}",
+        setup.session_socket(id).exists()
+    )
+}
+
+/// Adds the last connect error and lock-holder snapshot when waiting for the
+/// keeper socket to accept times out.
+fn wait_for_keeper_socket(setup: &Setup, id: &str) {
+    let deadline = setup.deadline;
+    let socket = setup.session_socket(id);
+    let last_error = Arc::new(Mutex::new(None::<String>));
+    let observed_error = Arc::clone(&last_error);
+    let result =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fakes::wait_until("the keeper socket to accept", deadline, move || {
+                match UnixStream::connect(&socket) {
+                    Ok(_) => true,
+                    Err(error) => {
+                        *observed_error.lock().unwrap() = Some(error.to_string());
+                        false
+                    }
+                }
+            });
+        }));
+    if let Err(panic) = result {
+        let wait = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("keeper socket wait failed");
+        let last_error = last_error
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "no connect error recorded".to_owned());
+        panic!(
+            "{wait}; last connect error: {last_error}; {}",
+            session_diagnostics(setup, id)
+        );
+    }
+}
+
 #[test]
 fn pid_from_contents_handles_boundary_contents() {
     assert_eq!(pid_from_contents(""), None);
@@ -382,10 +450,7 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     std::mem::forget(crash_guard);
     crash_watchdog.stand_down(setup.deadline.cleanup_phase());
     // The keeper takes the crashed socket over without killing the job.
-    let keeper_socket = setup.session_socket(&crash_id);
-    fakes::wait_until("the keeper socket to accept", setup.deadline, move || {
-        UnixStream::connect(&keeper_socket).is_ok()
-    });
+    wait_for_keeper_socket(&setup, &crash_id);
     assert!(fakes::group_alive(job), "the keeper-held job still runs");
 
     let output = run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
@@ -487,10 +552,7 @@ fn stop_with_a_hub_stops_a_session_and_a_keeper_holding_a_job() {
     assert!(!reap(crash, setup.deadline).success(), "the kill lands");
     std::mem::forget(crash_guard);
     crash_watchdog.stand_down(setup.deadline.cleanup_phase());
-    let keeper_socket = setup.session_socket(&crash_id);
-    fakes::wait_until("the keeper socket to accept", setup.deadline, move || {
-        UnixStream::connect(&keeper_socket).is_ok()
-    });
+    wait_for_keeper_socket(&setup, &crash_id);
     assert!(fakes::group_alive(job), "the keeper-held job still runs");
     drop(client);
 

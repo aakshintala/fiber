@@ -1214,7 +1214,14 @@ fn a_rewind_to_a_pre_move_point_reads_across_projects() {
     wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
     let log = session_log_path(&setup, &next);
     let output = delete(&setup, &layout.repo_b, &next);
-    assert!(output.status.success(), "delete the leaf: {output:?}");
+    assert!(
+        output.status.success(),
+        "delete the leaf: {output:?}\nlock label: {:?}\nlast log line: {:?}",
+        log.parent().and_then(log::lock_label),
+        fs::read_to_string(&log)
+            .ok()
+            .and_then(|text| text.lines().last().map(str::to_owned))
+    );
     assert!(!log.exists(), "the leaf's log is gone");
     hubbed.finish();
 }

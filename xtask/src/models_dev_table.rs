@@ -464,8 +464,6 @@ const OPENCODE_GO: Package = Package {
         // the route enumerates low, medium, high and xhigh as the
         // supported values (max 400s).
         ("iceman-contributor-free", LOW_MEDIUM_HIGH_XHIGH, None),
-        // research/opencode-thinking/raw/go-kimi-k2.7-code.json
-        ("kimi-k2.7-code", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://platform.moonshot.ai/docs/guide/use-reasoning-effort:
         // K3 configures reasoning effort with top-level `reasoning_effort`,
         // supporting low, high and max with a max default.
@@ -723,10 +721,6 @@ const OPENCODE_ZEN: Package = Package {
         // 200s, including `off`); Zen answers `Endpoint is unavailable`
         // (research/opencode-thinking/raw/zen-kimi-k2.6.json).
         ("kimi-k2.6", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/go-kimi-k2.7-code.json (minimal
-        // through max 200); Zen answers `Endpoint is unavailable`
-        // (research/opencode-thinking/raw/zen-kimi-k2.7-code.json).
-        ("kimi-k2.7-code", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://platform.moonshot.ai/docs/guide/use-reasoning-effort:
         // K3 configures reasoning effort with top-level `reasoning_effort`,
         // supporting low, high and max with a max default.

@@ -86,7 +86,11 @@ impl Setup {
         let root = fakes::TempDir::new("fl");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs the provider `name`, reading the stored credential
@@ -1497,7 +1501,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
         "{:?}",
         go.screen.seen
     );
-    go.screen.type_text("beam-free\n");
+    go.screen.type_text("beam-contributor\n");
     go.screen.wait_for("fiber: reviewer opencode-go");
     assert_eq!(go.finish().code(), Some(0));
     // The shared directory's `default` label is taken: the second login
@@ -1522,7 +1526,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
     let config = global_config(&setup);
     assert_eq!(
         config["providers"]["opencode-go"]["reviewer_model"],
-        json!("beam-free"),
+        json!("beam-contributor"),
         "the first provider's pick stands: {config}"
     );
     assert_eq!(

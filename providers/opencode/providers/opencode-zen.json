@@ -7,33 +7,6 @@
     {
       "base_url": "https://opencode.ai/zen/v1",
       "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true
-      },
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "beam-free",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 131072,
-      "name": "Beam Free",
-      "protocol": "openai-completions",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
         "cache_key_header": "x-opencode-session"
       },
       "context_window": 1000000,
@@ -1705,35 +1678,6 @@
         "cache_key_header": "x-opencode-session",
         "max_tokens": true
       },
-      "context_window": 262144,
-      "cost": {
-        "cache_read": 0.19,
-        "input": 0.95,
-        "output": 4
-      },
-      "id": "kimi-k2.7-code",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 262144,
-      "name": "Kimi K2.7 Code",
-      "protocol": "openai-completions",
-      "thinking_levels": [
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true
-      },
       "context_window": 1048576,
       "cost": {
         "cache_read": 0.3,
@@ -2132,9 +2076,6 @@
   ],
   "models_dev": {
     "pins": {
-      "beam-free": [
-        "compat"
-      ],
       "claude-fable-5": [
         "compat"
       ],
@@ -2306,9 +2247,6 @@
         "compat"
       ],
       "grok-build-0.1": [
-        "compat"
-      ],
-      "kimi-k2.7-code": [
         "compat"
       ],
       "kimi-k3": [

@@ -77,32 +77,58 @@ pub(crate) fn envelope(
     kind: &str,
     payload: serde_json::Value,
 ) -> contract::Envelope {
+    envelope_with_metadata(
+        EventKind::from_name(kind),
+        contract::SessionId(session.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        payload.as_object().cloned().unwrap_or_default(),
+    )
+}
+
+/// A session envelope with the supplied event metadata and payload.
+pub(crate) fn envelope_with_metadata(
+    kind: EventKind,
+    session_id: contract::SessionId,
+    ts: u64,
+    turn_id: Option<contract::TurnId>,
+    action_id: Option<contract::ActionId>,
+    seq: Option<contract::Seq>,
+    payload: serde_json::Map<String, serde_json::Value>,
+) -> contract::Envelope {
     contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
+        kind,
+        session_id,
+        ts,
         schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+        turn_id,
+        action_id,
+        seq,
+        payload,
     }
 }
 
 /// An idle `session_status` for `session`.
 pub(crate) fn status(session: &str) -> Line {
-    Line::Session(envelope(
+    Line::Session(status_with_state(session, "idle"))
+}
+
+/// A `session_status` envelope for `session` in `state`.
+pub(crate) fn status_with_state(session: &str, state: &str) -> contract::Envelope {
+    envelope(
         session,
         "session_status",
         json!({
             "name": "fix the parser", "workspace": "/w", "project": "-w",
-            "state": "idle", "started": 0, "calls": 0, "since": 0,
+            "state": state, "started": 0, "calls": 0, "since": 0,
             "spend": {"tokens": {"input": 1, "cache_read": 0,
                 "cache_write": {}, "output": 2},
                 "cost": 0.0, "subscription_cost": 0.0},
             "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
         }),
-    ))
+    )
 }
 
 /// An app on home at `w` by `h`, launched with `launch`: home first, then
