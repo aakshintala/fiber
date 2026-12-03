@@ -120,25 +120,32 @@ cd "$top"
 [ "$rc" -eq 1 ] || { cat "$tmp/out2.txt" >&2; fail "no-test red commit exited $rc, want 1"; }
 grep -Fq "no main-only proof section" "$tmp/out2.txt" || { cat "$tmp/out2.txt" >&2; fail "no-test red commit does not name the missing main-only proof section"; }
 
-# A well-formed main-only marker is reported as evidence without needing the
-# GitHub CLI. Restrict PATH to the commands this branch needs; no gh is present.
+# A well-formed main-only marker is reported as evidence without invoking
+# the GitHub CLI. Restrict PATH to the commands this branch needs and install
+# a gh stub that records any attempted call.
 mkdir -p "$tmp/bin-main"
 for tool in bash git grep jq mkdir mktemp rm sed; do
   tool_path=$(command -v "$tool") || fail "cannot find $tool for the main-only PATH"
   ln -s "$tool_path" "$tmp/bin-main/$tool"
 done
 ln -s "$tmp/bin/cargo" "$tmp/bin-main/cargo"
-[ ! -e "$tmp/bin-main/gh" ] || fail "main-only PATH unexpectedly contains gh"
+cat >"$tmp/bin-main/gh" <<EOF
+#!/bin/bash
+: >"$tmp/gh-called"
+EOF
+chmod +x "$tmp/bin-main/gh"
 printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=123 head-run=456 -->"}}\n' >"$tmp/event-main.json"
 : >"$tmp/github-output-main.txt"
 cd "$repo2"
 GITHUB_EVENT_PATH="$tmp/event-main.json" GITHUB_OUTPUT="$tmp/github-output-main.txt" PATH="$tmp/bin-main" "$bug_red" --report "$base2" "$head2" >"$tmp/out-main.txt" 2>&1 || {
   cat "$tmp/out-main.txt" >&2
-  fail "well-formed main-only proof was rejected without gh"
+  fail "well-formed main-only proof was rejected"
 }
+[ ! -e "$tmp/gh-called" ] || fail "main-only proof invoked gh"
 grep -Fxq 'status=main-only' "$tmp/github-output-main.txt" || fail "main-only proof was not reported"
 grep -Fq 'main-only job Release build; base run 123; head run 456' "$tmp/out-main.txt" || { cat "$tmp/out-main.txt" >&2; fail "main-only success does not name its job and both runs"; }
 "$bug_red" --collect main-only main-only >"$tmp/out-collect-main.txt" 2>&1 || { cat "$tmp/out-collect-main.txt" >&2; fail "agreed main-only results were rejected"; }
+grep -Fq 'both legs confirm a well-formed main-only marker; the reviewer checks the runs' "$tmp/out-collect-main.txt" || { cat "$tmp/out-collect-main.txt" >&2; fail "main-only collector claims to have checked the runs"; }
 rc=0
 "$bug_red" --collect main-only 0 >"$tmp/out-collect-main-mixed.txt" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || { cat "$tmp/out-collect-main-mixed.txt" >&2; fail "disagreeing main-only results exited $rc, want 1"; }

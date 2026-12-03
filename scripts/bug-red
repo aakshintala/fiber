@@ -74,7 +74,7 @@ if [ "${1-}" = --collect ]; then
     exit 1
   fi
   if [ "$linux_status" = main-only ] || [ "$macos_status" = main-only ]; then
-    agree_or_disagree main-only "main-only job failed at base and passed at head"
+    agree_or_disagree main-only "a well-formed main-only marker; the reviewer checks the runs"
   fi
   if [ "$linux_status" = docs ] || [ "$macos_status" = docs ]; then
     agree_or_disagree docs "pull request changes only docs"

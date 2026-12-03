@@ -257,7 +257,7 @@ Without both, the failure belongs to the pull request.
 
 Every pull request gets one review, after the gate passes. The reviewer is
 given the diff, the ticket, the docs it cites, `GLOSSARY.md` and
-`docs/code-quality.md`, and checks two things:
+`docs/code-quality.md`, and checks three things:
 
 - Spec: the diff does what the ticket and its `docs/<area>.md` pages say.
 - Standards: the items in `docs/code-quality.md`, "What a reviewer checks".
