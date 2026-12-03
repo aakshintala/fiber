@@ -409,13 +409,13 @@ pub(super) fn render(
         title: "Rewind".to_owned(),
         command: "/rewind".to_owned(),
         rows,
-        body_layout: crate::swapped::BodyLayout::Shared,
+        body_layout: crate::swapped::BodyLayout::ExistingInset,
         list: list.gutter_surface(),
         below,
         field: None,
         footer: "↑↓ move · Enter open/send · Space follows Enter · Esc close".to_owned(),
         chrome: Some(Chrome {
-            top: Vec::new(),
+            top: vec![Vec::new()],
             draft: None,
             footer: vec![
                 ("↑↓".to_owned(), Ink::Bold(Role::Text).style()),

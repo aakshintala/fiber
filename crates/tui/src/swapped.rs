@@ -479,6 +479,18 @@ pub(crate) enum BodyLayout {
     Shared,
     /// The original full-width body without the extra blank row.
     Existing,
+    /// The existing two-column inset without shared spacing or truncation.
+    ExistingInset,
+}
+
+impl BodyLayout {
+    fn is_shared(self) -> bool {
+        self == Self::Shared
+    }
+
+    fn has_inset(self) -> bool {
+        matches!(self, Self::Shared | Self::ExistingInset)
+    }
 }
 
 /// One frame of a view, as the app builds it.
@@ -562,7 +574,7 @@ fn has_control_gap(frame: &Frame) -> bool {
 /// The rows a view of `height` shows for `frame`: the height less the
 /// header, fixed rows, both body gaps, the lines below, the field and footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let gap = usize::from(frame.body_layout == BodyLayout::Shared);
+    let gap = usize::from(frame.body_layout.is_shared());
     let fixed = 2
         + gap
         + top_rows(frame)
@@ -710,14 +722,14 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
     }
     let shown = rows_height(frame, usize::from(area.height));
     let mut noted = Vec::new();
-    let inset = if frame.body_layout == BodyLayout::Shared {
+    let inset = if frame.body_layout.has_inset() {
         INSET
     } else {
         0
     };
     let inset_u16 = crate::text::to_u16(inset);
     let inset_width = crate::text::to_u16(inset.saturating_mul(2));
-    let gap = u16::from(frame.body_layout == BodyLayout::Shared);
+    let gap = u16::from(frame.body_layout.is_shared());
     let mut y = area
         .y
         .saturating_add(1)
@@ -734,7 +746,7 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         let Some(cells) = frame.rows.get(at) else {
             continue;
         };
-        let gutter = has_action(cells);
+        let gutter = frame.list.is_gutter() || has_action(cells);
         let x = area.x.saturating_add(inset_u16).saturating_add(if gutter {
             crate::text::to_u16(GUTTER)
         } else {
@@ -746,7 +758,7 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
             y,
             x,
             end: right,
-            text: if frame.body_layout == BodyLayout::Shared {
+            text: if frame.body_layout.is_shared() {
                 visible_cells(cells, room)
             } else {
                 legacy_cells(cells, room)
@@ -843,14 +855,14 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         targets,
     );
     let shown = rows_height(frame, usize::from(area.height));
-    let inset = if frame.body_layout == BodyLayout::Shared {
+    let inset = if frame.body_layout.has_inset() {
         INSET
     } else {
         0
     };
     let inset_u16 = crate::text::to_u16(inset);
     let inset_width = crate::text::to_u16(inset.saturating_mul(2));
-    let gap = u16::from(frame.body_layout == BodyLayout::Shared);
+    let gap = u16::from(frame.body_layout.is_shared());
     let footer = area.bottom().saturating_sub(1);
     let mut y = area.y.saturating_add(1);
     if let Some(chrome) = &frame.chrome {
@@ -900,7 +912,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             area.width.saturating_sub(inset_width),
             1,
         );
-        let actionable = has_action(cells);
+        let actionable = has_action(cells) || frame.body_layout == BodyLayout::ExistingInset;
         let focused_action = frame
             .rows
             .get(frame.list.selected())
@@ -936,7 +948,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         });
         for (text, spot, ink) in cells {
             let room = usize::from(line.right().saturating_sub(x));
-            let visible = if frame.body_layout == BodyLayout::Shared {
+            let visible = if frame.body_layout.is_shared() {
                 cut_cell(text, room, *ink)
             } else {
                 text.clone()
@@ -1091,7 +1103,7 @@ pub(crate) fn body_width(width: usize) -> usize {
 /// Display rows include visual group gaps only under the shared layout;
 /// the logical row indices keep click targets and selection tied to the model.
 fn visible_rows(frame: &Frame) -> Vec<Option<usize>> {
-    if frame.body_layout == BodyLayout::Existing {
+    if !frame.body_layout.is_shared() {
         return (0..frame.rows.len()).map(Some).collect();
     }
     display_rows(frame)
@@ -1129,7 +1141,9 @@ fn cut_cell(text: &str, width: usize, ink: Ink) -> String {
     }
     match ink {
         Ink::Path(_) | Ink::BoldPath(_) => cut_path_middle(text, width),
-        _ => crate::text::cut(text, width, "…"),
+        Ink::Plain | Ink::Heading | Ink::Muted | Ink::Role(_) | Ink::Bold(_) | Ink::Marked(_) => {
+            crate::text::cut(text, width, "…")
+        }
     }
 }
 
@@ -1224,7 +1238,7 @@ fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
         .get(inline.row)
         .is_some_and(|cells| has_action(cells)) as usize
         * GUTTER;
-    let inset = if frame.body_layout == BodyLayout::Shared {
+    let inset = if frame.body_layout.has_inset() {
         INSET
     } else {
         0

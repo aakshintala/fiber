@@ -533,6 +533,34 @@ fn existing_body_layout_keeps_full_width_and_does_not_add_a_blank_row() {
 }
 
 #[test]
+fn existing_inset_layout_preserves_rewind_focus_and_copy_geometry() {
+    use crate::app::Effect;
+
+    let area = Rect::new(0, 0, 20, 4);
+    let mut shown = frame(1);
+    shown.body_layout = crate::swapped::BodyLayout::ExistingInset;
+    shown.list = List::default().gutter_surface();
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![vec![("row".to_owned(), None, Ink::Plain)]];
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 1), "  ›  row");
+    assert_eq!(buf[(2, 1)].bg, Role::Surface.color());
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Row(0)) && target.rect == Rect::new(2, 1, 16, 1)
+    }));
+
+    let mut app = app();
+    assert_eq!(
+        drag_over(&mut app, &shown, 20, 4, (4, 1), (6, 1)),
+        Effect::Copy("row".to_owned())
+    );
+}
+
+#[test]
 fn the_frame_draws_the_header_rows_below_and_footer() {
     let area = Rect::new(0, 0, 40, 6);
     let mut buf = Buffer::empty(area);

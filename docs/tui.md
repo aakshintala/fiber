@@ -663,8 +663,9 @@ rows use muted, padded labels. Values use
 ids and paths use `info`, git branches use `secondary`, fractions use a small
 bar filled in `accent` over `rule`, and failures use `error`. Long values stay
 on one row: swapped views cut paths in the middle and names at the end. The
-rail above still cuts paths from the left. `/skills`, `/quota`, `/rewind` and
-`/usage` keep their existing body layouts and value truncation. Only rows with
+rail above still cuts paths from the left. `/skills`, `/quota` and `/usage`
+keep their existing body layouts and value truncation; `/rewind` keeps its
+existing inset and value truncation. Only rows with
 an action can take focus. The focused action uses a bold accent `› ` in a
 two-column gutter on the `surface` tint, without a selection bar. Views with
 no row actions have no focused row.
