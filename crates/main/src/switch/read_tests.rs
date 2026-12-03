@@ -588,6 +588,74 @@ fn a_leader_that_exits_while_its_descendant_holds_stdout_times_out_and_the_group
     pre.stand_down(fakes::Deadline::after(DEADLINE));
 }
 
+#[test]
+fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() {
+    let root = fakes::TempDir::new("fiber-read-credential-escaped-stdout");
+    let ready = Ready::new(root.path());
+    let token = root.path().join("credential-stdout-holder");
+    let timeout = Duration::from_secs(30);
+    let clock = Arc::new(FakeClock::new());
+    let deadline = clock.origin() + timeout;
+    let reads = Arc::new(Reads::default());
+    let (noted, is_noted) = mpsc::channel();
+    reads.note_completions(noted);
+    let script = format!(
+        "echo $$ > '{}'; perl -e 'setpgrp(0,0); open my $f, \">\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' '{}' '{}' & wait",
+        ready.path().display(),
+        ready.path().display(),
+        token.display()
+    );
+    let pre = fakes::Watchdog::matching(&token.display().to_string());
+    let finished = credential_on_thread(&reads, sh(&script), timeout, &clock);
+    let pgid = ready.wait(Deadline::after(DEADLINE))[0];
+    let outside_group = ready.wait(Deadline::after(DEADLINE))[0];
+    let group_watchdog = fakes::Watchdog::group(pgid);
+    let outside_watchdog = fakes::Watchdog::group(outside_group);
+    clock
+        .mark_parked(deadline, fakes::Deadline::after(DEADLINE))
+        .expect("the credential read waits at its deadline");
+
+    assert!(
+        fakes::kill_group(pgid, "KILL").unwrap(),
+        "the child group was killed"
+    );
+    assert!(
+        fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
+        "the credential group is gone"
+    );
+    let timely = Deadline::after(Duration::from_secs(2)).recv(&finished);
+    let returned_before_holder_exit = timely.is_ok();
+
+    match fakes::kill_group(outside_group, "KILL") {
+        Ok(_) | Err(_) => {}
+    }
+    assert!(
+        fakes::group_empties(outside_group, fakes::Deadline::after(DEADLINE)),
+        "the outside stdout holder is gone"
+    );
+    let result = match timely {
+        Ok(result) => result,
+        Err(_) => Deadline::after(DEADLINE)
+            .recv_or_fail(&finished, "the credential read after holder cleanup"),
+    };
+    let notes = Deadline::after(DEADLINE);
+    notes.recv_or_fail(&is_noted, "the credential leader reaper");
+    notes.recv_or_fail(&is_noted, "the credential stdout reader");
+    assert_eq!(
+        clock.now(),
+        clock.origin(),
+        "the test did not advance its fake clock"
+    );
+    group_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    outside_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    pre.stand_down(fakes::Deadline::after(DEADLINE));
+    assert!(
+        returned_before_holder_exit,
+        "the credential read returns before the outside process closes stdout"
+    );
+    assert!(result.is_err(), "group death with a held pipe is an error");
+}
+
 /// The timeout kill re-kills a group that survives the first SIGKILL until
 /// no process is left in it: the script answers the first two probes alive
 /// — a fork landing inside the kernel kill walk — and SRCH only after the

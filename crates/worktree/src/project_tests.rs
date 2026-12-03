@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use super::{project, resolve_project};
 use fakes::Deadline;
+use fakes::children::Ready;
 use fakes::git::git;
 
 /// A re-run child's own bound: it fires before the parent's wait, so the
@@ -306,6 +307,121 @@ fn project_matches_git_outside_a_repository() {
     let path = temp.path().join("plain");
     fs::create_dir_all(&path).unwrap();
     assert_eq!(resolve_project(&path).path, git_common_dir(&path));
+}
+
+#[test]
+fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
+    const CHILD: &str = "FIBER_WORKTREE_PIPE_HOLDER_CHILD";
+    const REPO: &str = "FIBER_WORKTREE_PIPE_HOLDER_REPO";
+    const READY: &str = "FIBER_WORKTREE_PIPE_HOLDER_READY";
+    const TOKEN: &str = "FIBER_WORKTREE_PIPE_HOLDER_TOKEN";
+    if std::env::var(CHILD).is_ok() {
+        let repo = PathBuf::from(std::env::var(REPO).unwrap());
+        let ready_path = PathBuf::from(std::env::var(READY).unwrap());
+        let token = std::env::var(TOKEN).unwrap();
+        let ready = Ready::at(&ready_path, &|| RERUN_WITHIN);
+        let expected = fs::canonicalize(&repo).unwrap();
+        let pre = fakes::Watchdog::matching(&token);
+        let (done, finished) = std::sync::mpsc::channel();
+        let resolver = std::thread::spawn(move || {
+            done.send(resolve_project(&repo)).unwrap_or(());
+        });
+        let git_group = ready.wait(Deadline::after(RERUN_WITHIN))[0];
+        let outside_group = ready.wait(Deadline::after(RERUN_WITHIN))[0];
+        let git_watchdog = fakes::Watchdog::group(git_group);
+        let outside_watchdog = fakes::Watchdog::group(outside_group);
+        let timely = Deadline::after(Duration::from_secs(5)).recv(&finished);
+        let returned_before_cleanup = timely.is_ok();
+
+        match fakes::kill_group(outside_group, "KILL") {
+            Ok(_) | Err(_) => {}
+        }
+        assert!(
+            fakes::group_empties(outside_group, Deadline::after(RERUN_WITHIN)),
+            "the escaping stdout holder is gone"
+        );
+        match fakes::kill_group(git_group, "KILL") {
+            Ok(_) | Err(_) => {}
+        }
+        assert!(
+            fakes::group_empties(git_group, Deadline::after(RERUN_WITHIN)),
+            "the fake git group is gone"
+        );
+        let resolved = match timely {
+            Ok(resolved) => resolved,
+            Err(_) => Deadline::after(RERUN_WITHIN)
+                .recv_or_fail(&finished, "the probe after holder cleanup"),
+        };
+        assert_eq!(resolved.path, expected);
+        assert!(!resolved.in_repository);
+        fakes::within(
+            "the resolver thread",
+            Deadline::after(RERUN_WITHIN),
+            move || {
+                resolver.join().unwrap();
+            },
+        );
+        outside_watchdog.stand_down(Deadline::after(RERUN_WITHIN));
+        git_watchdog.stand_down(Deadline::after(RERUN_WITHIN));
+        pre.stand_down(Deadline::after(RERUN_WITHIN));
+        assert!(
+            returned_before_cleanup,
+            "the git probe returned before its stdout holder ended"
+        );
+        return;
+    }
+
+    fakes::within(
+        "a_git_probe_returns_fallback_when_an_outside_process_holds_stdout",
+        Deadline::after(RERUN_OUTER),
+        || {
+            let temp = fakes::TempDir::new("worktree-project-pipe-holder");
+            let repo = temp.path().join("repo");
+            fs::create_dir_all(repo.join("git-metadata")).unwrap();
+            symlink("git-metadata", repo.join(".git")).unwrap();
+            let bin = temp.path().join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            let ready = temp.path().join("ready.fifo");
+            fakes::fifo(&ready);
+            let token = temp.path().join("outside-git-stdout-holder");
+            let stub = bin.join("git");
+            fs::write(
+                &stub,
+                "#!/bin/sh\necho $$ > \"$FIBER_WORKTREE_PIPE_HOLDER_READY\"\nperl -e 'setpgrp(0,0); open my $f, \">\", $ARGV[0] or die $!; print {$f} \"$$\\n\"; close $f; sleep 600' \"$FIBER_WORKTREE_PIPE_HOLDER_READY\" \"$FIBER_WORKTREE_PIPE_HOLDER_TOKEN\" &\nexit 1\n",
+            )
+            .unwrap();
+            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+            let path = format!(
+                "{}:{}",
+                bin.to_str().unwrap(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let repo_text = repo.to_str().unwrap();
+            let ready_text = ready.to_str().unwrap();
+            let token_text = token.to_str().unwrap();
+            let name = module_path!().split_once("::").unwrap().1;
+            let out = fakes::rerun_prepared(
+                &format!(
+                    "{name}::a_git_probe_returns_fallback_when_an_outside_process_holds_stdout"
+                ),
+                &[
+                    (CHILD, "1"),
+                    (REPO, repo_text),
+                    (READY, ready_text),
+                    (TOKEN, token_text),
+                    ("PATH", path.as_str()),
+                ],
+                Deadline::after(RERUN_WITHIN),
+                |_| {},
+            );
+            assert!(
+                out.status.success(),
+                "the probe must return the fallback:\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        },
+    );
 }
 
 #[test]
