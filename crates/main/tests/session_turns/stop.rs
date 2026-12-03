@@ -263,7 +263,7 @@ fn read_pid(path: &std::path::Path, deadline: Deadline) -> u32 {
     pid_from_contents(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// What the session's lock holder and socket looked like when a stop wait failed.
+/// Captures lock-holder and socket state for failed resume and keeper-socket assertions.
 fn session_diagnostics(setup: &Setup, id: &str) -> String {
     let lock = fs::read_to_string(session_dir(setup, id).join("session.lock"));
     let label = lock.as_ref().ok().map(|contents| contents.trim());
@@ -288,8 +288,10 @@ fn session_diagnostics(setup: &Setup, id: &str) -> String {
     )
 }
 
-/// Adds the last connect error and lock-holder snapshot to keeper bind timeouts.
-fn wait_for_keeper_socket(setup: &Setup, id: &str, deadline: Deadline) {
+/// Adds the last connect error and lock-holder snapshot when waiting for the
+/// keeper socket to accept times out.
+fn wait_for_keeper_socket(setup: &Setup, id: &str) {
+    let deadline = setup.deadline;
     let socket = setup.session_socket(id);
     let last_error = Arc::new(Mutex::new(None::<String>));
     let observed_error = Arc::clone(&last_error);
@@ -448,7 +450,7 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     std::mem::forget(crash_guard);
     crash_watchdog.stand_down(setup.deadline.cleanup_phase());
     // The keeper takes the crashed socket over without killing the job.
-    wait_for_keeper_socket(&setup, &crash_id, setup.deadline);
+    wait_for_keeper_socket(&setup, &crash_id);
     assert!(fakes::group_alive(job), "the keeper-held job still runs");
 
     let output = run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
@@ -550,7 +552,7 @@ fn stop_with_a_hub_stops_a_session_and_a_keeper_holding_a_job() {
     assert!(!reap(crash, setup.deadline).success(), "the kill lands");
     std::mem::forget(crash_guard);
     crash_watchdog.stand_down(setup.deadline.cleanup_phase());
-    wait_for_keeper_socket(&setup, &crash_id, setup.deadline);
+    wait_for_keeper_socket(&setup, &crash_id);
     assert!(fakes::group_alive(job), "the keeper-held job still runs");
     drop(client);
 
