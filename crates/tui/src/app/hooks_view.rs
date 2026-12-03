@@ -11,7 +11,7 @@ use crate::{text, theme::Role};
 /// the source and the point-or-kinds truncate to the room that is left.
 pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
     let body = if rows.is_empty() {
-        vec![(vec![("No hooks".to_owned(), None, Ink::Muted)])]
+        vec![(vec![("No hooks.".to_owned(), None, Ink::Muted)])]
     } else {
         let width = usize::from(width);
         rows.iter().map(|row| row_cells(row, width)).collect()

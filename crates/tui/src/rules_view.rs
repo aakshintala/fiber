@@ -353,15 +353,6 @@ fn build(sections: Option<&(RulesSection, RulesSection)>) -> Vec<Item> {
     items
 }
 
-/// One rule's text: `allow shell:git status`, with `(any)` for an empty
-/// prefix, then ` · added 2d ago in s_01`. The age reads from `wall_ms`;
-/// without it the time is the UTC minute added. An absent `added` or
-/// session, or a time past what can be shown, is left out.
-#[cfg(test)]
-fn fields(row: &RuleRow, wall_ms: Option<u64>) -> String {
-    fields_with_names(row, wall_ms, &HashMap::new())
-}
-
 /// One rule's text using the app's names for sessions when available.
 fn fields_with_names(
     row: &RuleRow,

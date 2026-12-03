@@ -761,7 +761,7 @@ instead.
   in the Delegates card's format. A row opens that item's view; a
   finished row opens its replay. The top row is `Delegates` with
   `/delegates` dim; there is no heading row and no count. With no
-  delegates the view says "No delegates".
+  delegates the view says "No delegates.".
 
 #### The model picker
 
@@ -1098,7 +1098,7 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks`.
+  `", "`, and `watcher`. With none registered, it says `No hooks.`.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this

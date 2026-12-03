@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::{Ctx, Rules, fields};
+use super::{Ctx, Rules, fields_with_names};
 use crate::configure::{Revoked, RuleRow, RulesScope, RulesSection};
 use crate::configure_fake::Fake;
 use crate::keys::{Edit, Key};
@@ -145,6 +145,9 @@ fn lines(rules: &Rules) -> Vec<String> {
         .collect()
 }
 
+/// The empty rules section's note.
+const EMPTY_NOTE: &str = "No rules yet. Rules appear when you allow a call always.";
+
 /// The day, in milliseconds.
 const DAY: u64 = 86_400_000;
 
@@ -166,7 +169,7 @@ fn empty_rules_follow_the_documented_sentence() {
 
     assert_eq!(
         lines(&rules)[1],
-        "No rules yet. Rules appear when you allow a call always."
+        EMPTY_NOTE
     );
 }
 
@@ -276,7 +279,7 @@ fn a_rule_row_shows_decision_tool_prefix_age_and_session() {
             "allow shell:npm test · added 2026-10-07 00:00 UTC in s_01",
         ),
     ] {
-        assert_eq!(fields(&full(), wall), said, "{wall:?}");
+        assert_eq!(fields_with_names(&full(), wall, &HashMap::new()), said, "{wall:?}");
     }
 }
 
@@ -291,11 +294,11 @@ fn an_absent_added_or_session_is_left_out() {
         None,
     );
     assert_eq!(
-        fields(&added_only, Some(ADDED + 2 * DAY)),
+        fields_with_names(&added_only, Some(ADDED + 2 * DAY), &HashMap::new()),
         "ask shell:x · added 2d ago"
     );
     assert_eq!(
-        fields(&added_only, None),
+        fields_with_names(&added_only, None, &HashMap::new()),
         "ask shell:x · added 2026-10-07 00:00 UTC"
     );
     let session_only = row(
@@ -307,7 +310,7 @@ fn an_absent_added_or_session_is_left_out() {
         Some("s_01"),
     );
     assert_eq!(
-        fields(&session_only, Some(1)),
+        fields_with_names(&session_only, Some(1), &HashMap::new()),
         "ask shell:x · added in s_01"
     );
     // Past the latest instant jiff holds, the time is left out; the
@@ -320,7 +323,7 @@ fn an_absent_added_or_session_is_left_out() {
         Some(u64::MAX),
         Some("s_01"),
     );
-    assert_eq!(fields(&past, None), "ask shell:x · added in s_01");
+    assert_eq!(fields_with_names(&past, None, &HashMap::new()), "ask shell:x · added in s_01");
     let past_alone = row(
         1,
         contract::rules::RuleDecision::Ask,
@@ -329,9 +332,9 @@ fn an_absent_added_or_session_is_left_out() {
         Some(u64::MAX),
         None,
     );
-    assert_eq!(fields(&past_alone, None), "ask shell:x");
+    assert_eq!(fields_with_names(&past_alone, None, &HashMap::new()), "ask shell:x");
     // With a wall time, any `added` has an age.
-    assert_eq!(fields(&past, Some(0)), "ask shell:x · added 0s ago in s_01");
+    assert_eq!(fields_with_names(&past, Some(0), &HashMap::new()), "ask shell:x · added 0s ago in s_01");
     let epoch = row(
         1,
         contract::rules::RuleDecision::Ask,
@@ -340,12 +343,12 @@ fn an_absent_added_or_session_is_left_out() {
         Some(0),
         None,
     );
-    assert_eq!(fields(&epoch, Some(DAY)), "ask shell:x · added 1d ago");
+    assert_eq!(fields_with_names(&epoch, Some(DAY), &HashMap::new()), "ask shell:x · added 1d ago");
 }
 
 #[test]
 fn an_empty_prefix_shows_any() {
-    assert_eq!(fields(&hand(), None), "deny shell:(any)");
+    assert_eq!(fields_with_names(&hand(), None, &HashMap::new()), "deny shell:(any)");
 }
 
 #[test]
@@ -356,9 +359,9 @@ fn a_missing_file_says_no_rules() {
         texts(&rules),
         [
             "Global",
-            "No rules yet. Rules appear when you allow a call always.",
+            EMPTY_NOTE,
             "This project",
-            "No rules yet. Rules appear when you allow a call always."
+            EMPTY_NOTE
         ]
     );
 }
@@ -371,7 +374,7 @@ fn a_bad_file_shows_its_error_and_the_other_files_rows() {
         texts(&rules),
         [
             "Global",
-            "No rules yet. Rules appear when you allow a call always.",
+            EMPTY_NOTE,
             "This project",
             "/home/projects/-w/rules:2: bad  Ctrl+G opens it to fix it.",
         ]
@@ -420,7 +423,7 @@ fn up_and_down_move_only_between_rules_and_notes() {
     let mut rules = open(&fake);
     let first = "allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · ✕";
     let second = "deny shell:(any) · ✕";
-    let note = "No rules yet. Rules appear when you allow a call always.";
+    let note = EMPTY_NOTE;
     assert_eq!(selected_text(&rules), first);
     for (key, to) in [
         (Key::Down, second),
@@ -447,7 +450,7 @@ fn a_click_on_a_heading_or_blank_row_selects_nothing() {
         .enumerate()
         .filter(|(_, line)| {
             !line.ends_with('✕')
-                && line.as_str() != "No rules yet. Rules appear when you allow a call always."
+                && line.as_str() != EMPTY_NOTE
         })
         .map(|(at, _)| at)
         .collect();
@@ -458,7 +461,7 @@ fn a_click_on_a_heading_or_blank_row_selects_nothing() {
     }
     let note = lines(&rules)
         .iter()
-        .position(|line| line == "No rules yet. Rules appear when you allow a call always.")
+        .position(|line| line == EMPTY_NOTE)
         .expect("the project's note");
     rules.click(Spot::Row(note), &ctx(&fake));
     assert_eq!(rules.list.selected(), note);
@@ -594,9 +597,9 @@ fn a_revoke_rereads_and_says_it_applies_to_the_next_call() {
         texts(&rules),
         [
             "Global",
-            "No rules yet. Rules appear when you allow a call always.",
+            EMPTY_NOTE,
             "This project",
-            "No rules yet. Rules appear when you allow a call always."
+            EMPTY_NOTE
         ]
     );
 }
@@ -655,7 +658,7 @@ fn revoking_the_last_row_selects_the_new_last() {
     assert_eq!(rules.list.selected(), 4);
     assert_eq!(
         lines(&rules)[4],
-        "No rules yet. Rules appear when you allow a call always."
+        EMPTY_NOTE
     );
 }
 
