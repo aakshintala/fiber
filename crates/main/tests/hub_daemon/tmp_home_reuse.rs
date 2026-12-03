@@ -36,7 +36,7 @@ fn a_hub_does_not_recreate_its_removed_home() {
     let deadline = setup.deadline;
     let hub = hub.lock().unwrap().take().expect("the hub started");
     let group = hub.group;
-    let child = fakes::within("the idle hub to exit", deadline, move || {
+    let mut child = fakes::within("the idle hub to exit", deadline, move || {
         let mut hub = hub;
         hub.child.wait().unwrap();
         hub
