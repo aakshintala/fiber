@@ -449,6 +449,43 @@ fn common_dir_walk_declines_stat_error_without_looping() {
     assert_eq!(result, None);
 }
 
+/// Both public builders isolate the Git process and its descendants from the caller's group.
+#[test]
+fn git_builders_isolate_their_process_groups() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = fakes::TempDir::new("support-git-process-group");
+    let script = temp.path().join("report-groups");
+    fs::write(
+        &script,
+        "#!/bin/sh\npgid=$(ps -o pgid= -p $$ | tr -d '[:space:]')\nchild_pgid=$(sh -c 'ps -o pgid= -p $$' | tr -d '[:space:]')\nprintf '%s %s\\n' \"$pgid\" \"$child_pgid\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let caller = Command::new("ps")
+        .args(["-o", "pgid=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    assert!(caller.status.success());
+    let caller_pgid = String::from_utf8_lossy(&caller.stdout).trim().to_owned();
+
+    for build in [command, hooked_command] {
+        let output = build(script.to_str().unwrap()).output().unwrap();
+        assert!(output.status.success());
+        let groups: Vec<_> = String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(groups.len(), 2, "script reports its and its child's PGID");
+        assert_ne!(groups[0], caller_pgid, "builder child used caller's group");
+        assert_eq!(
+            groups[1], groups[0],
+            "grandchild did not inherit builder's group"
+        );
+    }
+}
+
 /// A nested bare repository stops the upward walk instead of spinning.
 #[test]
 fn common_dir_walk_declines_nested_bare_repository() {

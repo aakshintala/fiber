@@ -970,6 +970,11 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
 - Every extension callback in flight ends, and every `host.exec` process
   group it started gets SIGTERM with the rest: a group still alive 800 ms
   later gets SIGKILL, as a tool call's does.
+- Git commands Fiber starts use their own process group so an orphaned macOS
+  Git helper cannot keep Fiber's group alive. Fiber does not signal that group
+  during shutdown, so the Git command may finish or fail after Fiber exits. The
+  separate group also means terminal Ctrl-C does not reach a running Git
+  command; see [#5361](https://github.com/aakshintala/fiber/issues/5361).
 - A Fiber delegate is a session process, and SIGTERM starts its own shutdown.
   Its parent waits for it to exit, up to the bound, rather than sending
   SIGKILL at 800 ms, so the delegate stops its own commands and writes its
