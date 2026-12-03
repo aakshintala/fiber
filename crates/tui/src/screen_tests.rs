@@ -10,6 +10,7 @@ use crate::theme::Role;
 use contract::events::EventKind;
 use contract::feedback::{FrameShape, RING_DEPTH, ShapeColor, ShapeKind, StyleValue};
 use ratatui::backend::{Backend, CrosstermBackend, TestBackend};
+use ratatui::buffer::CellWidth as _;
 
 #[test]
 fn the_screen_reports_the_tty_size_not_the_backends() {
@@ -546,7 +547,7 @@ fn a_failed_frame_leaves_nothing_behind() {
     assert!(written.bytes().ends_with(b"\x1b[?2026l"));
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ObservedBackground {
     value: String,
     written_since_clear: bool,
@@ -582,17 +583,22 @@ fn crossterm_background_parser_models_clear_all_and_clear_from_cursor() {
     );
 }
 
-/// The background active at a cell after processing Crossterm bytes. The
+/// The background active at each cell after processing Crossterm bytes. The
 /// initial alternate screen and a clear both have terminal-default colour;
 /// `written_since_clear` distinguishes an emitted cell from an untouched one.
-fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> ObservedBackground {
+fn crossterm_background_grid(
+    bytes: &[u8],
+    width: usize,
+    height: usize,
+) -> Vec<Vec<ObservedBackground>> {
+    let default = ObservedBackground {
+        value: "default".to_owned(),
+        written_since_clear: false,
+    };
+    let mut cells = vec![vec![default.clone(); width]; height];
     let mut x = 0usize;
     let mut y = 0usize;
     let mut background = "default".to_owned();
-    let mut found = ObservedBackground {
-        value: background.clone(),
-        written_since_clear: false,
-    };
     let mut at = 0usize;
     while at < bytes.len() {
         if bytes.get(at..at.saturating_add(2)) == Some(b"\x1b[".as_slice()) {
@@ -631,6 +637,10 @@ fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> Ob
                 while let Some(value) = values.get(index).copied() {
                     if value == 0 || value == 49 {
                         background = "default".to_owned();
+                    } else if (40..=47).contains(&value) {
+                        background = format!("48;5;{}", value.saturating_sub(40));
+                    } else if (100..=107).contains(&value) {
+                        background = format!("48;5;{}", value.saturating_sub(92));
                     } else if value == 48 {
                         match values.get(index.saturating_add(1)).copied() {
                             Some(5) => {
@@ -655,31 +665,92 @@ fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> Ob
                     index = index.saturating_add(1);
                 }
             } else if final_byte == b'J' {
-                let clears_target = params == "2" || (params == "0" && target_y >= y);
-                if clears_target {
+                let mode = params.parse::<usize>().unwrap_or(0);
+                for (row_at, row) in cells.iter_mut().enumerate() {
+                    for (column, cell) in row.iter_mut().enumerate() {
+                        let cleared = match mode {
+                            0 => row_at > y || (row_at == y && column >= x),
+                            1 => row_at < y || (row_at == y && column <= x),
+                            2 => true,
+                            _ => false,
+                        };
+                        if cleared {
+                            *cell = default.clone();
+                        }
+                    }
+                }
+                if mode <= 2 {
                     background = "default".to_owned();
-                    found = ObservedBackground {
-                        value: background.clone(),
-                        written_since_clear: false,
-                    };
                 }
             }
             at = end.saturating_add(1);
-        } else {
-            let byte = bytes[at];
-            if (0x20..=0x7e).contains(&byte) || (0xc2..=0xf4).contains(&byte) {
-                if x == target_x && y == target_y {
-                    found = ObservedBackground {
-                        value: background.clone(),
-                        written_since_clear: true,
-                    };
+        } else if bytes.get(at) == Some(&0x1b) {
+            if bytes.get(at.saturating_add(1)) == Some(&b']') {
+                let mut end = at.saturating_add(2);
+                while end < bytes.len() {
+                    if bytes.get(end) == Some(&0x07) {
+                        end = end.saturating_add(1);
+                        break;
+                    }
+                    if bytes.get(end..end.saturating_add(2)) == Some(b"\x1b\\".as_slice()) {
+                        end = end.saturating_add(2);
+                        break;
+                    }
+                    end = end.saturating_add(1);
                 }
-                x = x.saturating_add(1);
+                at = end;
+            } else {
+                at = at.saturating_add(2).min(bytes.len());
+            }
+        } else if let Some(byte) = bytes.get(at).copied().filter(|byte| *byte < 0x20) {
+            match byte {
+                b'\r' => x = 0,
+                b'\n' => y = y.saturating_add(1),
+                b'\x08' => x = x.saturating_sub(1),
+                b'\t' => x = x.saturating_add(8 - x % 8),
+                _ => {}
             }
             at = at.saturating_add(1);
+        } else {
+            let end = bytes
+                .get(at..)
+                .and_then(|tail| tail.iter().position(|byte| *byte == 0x1b || *byte < 0x20))
+                .map_or(bytes.len(), |offset| at.saturating_add(offset));
+            let text = std::str::from_utf8(bytes.get(at..end).unwrap_or_default());
+            if let Ok(text) = text {
+                let text_width = usize::from(text.cell_width());
+                for column in x..x.saturating_add(text_width) {
+                    if let Some(cell) = cells.get_mut(y).and_then(|row| row.get_mut(column)) {
+                        *cell = ObservedBackground {
+                            value: background.clone(),
+                            written_since_clear: true,
+                        };
+                    }
+                }
+                x = x.saturating_add(text_width);
+                at = end;
+            } else {
+                at = at.saturating_add(1);
+            }
         }
     }
-    found
+    cells
+}
+
+/// The background at one cell after processing Crossterm bytes.
+fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> ObservedBackground {
+    let grid = crossterm_background_grid(
+        bytes,
+        target_x.saturating_add(1),
+        target_y.saturating_add(1),
+    );
+    grid.get(target_y)
+        .and_then(|row| row.get(target_x))
+        .cloned()
+        .unwrap_or(ObservedBackground {
+            value: "default".to_owned(),
+            written_since_clear: false,
+        })
 }
 
 fn assert_theme_background_at(
@@ -994,6 +1065,216 @@ fn crossterm_keeps_both_swapped_view_edge_columns_on_the_panel_background() {
     assert!(
         mismatches.is_empty(),
         "swapped-view edge backgrounds: {mismatches:#?}"
+    );
+}
+
+/// The byte stream paints every cell with the background from the frame
+/// that `Screen` drew. This includes the one-column rail/view gap named in
+/// RULING-5366-2, not just sampled blank cells. The themed buffer starts
+/// with `Role::Background`; `Look::paint` resolves every role before the
+/// Crossterm backend writes it (`docs/tui.md`, "Themes"). The sweep also
+/// caught the home pixel logo: `view/logo.rs::draw` uses `Role::Muted` as
+/// the lower half's background for a counter, and `Look::paint_role`
+/// resolves that `Shade::Dim` to `Color::Reset`; the observed default cells
+/// are `Rect { x: 16, y: 0, width: 2, height: 1 }`.
+fn whole_frame_background_mismatches(
+    screen: &Screen<CrosstermBackend<Bytes>>,
+    bytes: &[u8],
+    case: &str,
+    depth: &str,
+    stage: &str,
+) -> Vec<String> {
+    let source = &screen.last().expect("draw cached a frame").0;
+    let mut painted = source.clone();
+    screen.look.paint(&mut painted);
+    let width = source.area.width;
+    let height = source.area.height;
+    let output = crossterm_background_grid(bytes, usize::from(width), usize::from(height));
+    let default = ObservedBackground {
+        value: "default".to_owned(),
+        written_since_clear: false,
+    };
+    let mut mismatches = Vec::new();
+    for y in 0..height {
+        let mut x = 0;
+        while x < width {
+            let expected = background_code(painted[(x, y)].bg);
+            let observed = output
+                .get(usize::from(y))
+                .and_then(|row| row.get(usize::from(x)))
+                .cloned()
+                .unwrap_or_else(|| default.clone());
+            let bad = |expected: &str, observed: &ObservedBackground| {
+                expected == "default"
+                    || observed.value == "default"
+                    || observed.value != expected
+                    || !observed.written_since_clear
+            };
+            if !bad(&expected, &observed) {
+                x = x.saturating_add(1);
+                continue;
+            }
+            let start = x;
+            x = x.saturating_add(1);
+            while x < width {
+                let next_expected = background_code(painted[(x, y)].bg);
+                let next_observed = output
+                    .get(usize::from(y))
+                    .and_then(|row| row.get(usize::from(x)))
+                    .cloned()
+                    .unwrap_or_else(|| default.clone());
+                if next_expected != expected
+                    || next_observed != observed
+                    || !bad(&next_expected, &next_observed)
+                {
+                    break;
+                }
+                x = x.saturating_add(1);
+            }
+            let rect = ratatui::layout::Rect::new(start, y, x.saturating_sub(start), 1);
+            let source_cell = &source[(start, y)];
+            mismatches.push(format!(
+                "{case} {depth}, {stage}: rect {rect:?}, source bg {:?}, symbol {:?}, expected {expected}, got {} (written since clear: {})",
+                source_cell.bg,
+                source_cell.symbol(),
+                observed.value,
+                observed.written_since_clear
+            ));
+        }
+    }
+    mismatches
+}
+
+/// The expected background's Crossterm SGR encoding.
+fn background_code(color: ratatui::style::Color) -> String {
+    use ratatui::style::Color;
+    match color {
+        Color::Reset => "default".to_owned(),
+        Color::Black => "48;5;0".to_owned(),
+        Color::Red => "48;5;1".to_owned(),
+        Color::Green => "48;5;2".to_owned(),
+        Color::Yellow => "48;5;3".to_owned(),
+        Color::Blue => "48;5;4".to_owned(),
+        Color::Magenta => "48;5;5".to_owned(),
+        Color::Cyan => "48;5;6".to_owned(),
+        Color::Gray => "48;5;7".to_owned(),
+        Color::DarkGray => "48;5;8".to_owned(),
+        Color::LightRed => "48;5;9".to_owned(),
+        Color::LightGreen => "48;5;10".to_owned(),
+        Color::LightYellow => "48;5;11".to_owned(),
+        Color::LightBlue => "48;5;12".to_owned(),
+        Color::LightMagenta => "48;5;13".to_owned(),
+        Color::LightCyan => "48;5;14".to_owned(),
+        Color::White => "48;5;15".to_owned(),
+        Color::Indexed(index) => format!("48;5;{index}"),
+        Color::Rgb(red, green, blue) => format!("48;2;{red};{green};{blue}"),
+    }
+}
+
+/// Builds one requested swapped page on either attached or home dispatch.
+fn swapped_background_app(path: &str, attached: bool) -> App {
+    let width = 175;
+    let height = 48;
+    let mut app = crate::app::testkit::home_with(width, height, crate::app::testkit::launch());
+    app.set_configure(
+        std::sync::Arc::new(crate::configure_fake::Fake::new(Vec::new()))
+            as std::sync::Arc<dyn crate::Configure>,
+    );
+    if attached {
+        app.on_line(crate::app::testkit::hello());
+        app.attach(contract::SessionId(crate::app::testkit::SESSION.to_owned()));
+    }
+    match path {
+        "/tools" => {
+            app.open_config_view(crate::app::ConfigView::Tools);
+            assert_eq!(
+                app.config_view_open(),
+                attached,
+                "{path}, attached={attached}"
+            );
+        }
+        "/jobs" => {
+            app.open_session_view(crate::app::SessionView::Jobs);
+            assert_eq!(
+                app.session_view_open(),
+                attached,
+                "{path}, attached={attached}"
+            );
+        }
+        "/rules" => {
+            app.open_config_view(crate::app::ConfigView::Rules);
+            assert!(app.config_view_open(), "{path}, attached={attached}");
+        }
+        _ => panic!("unexpected swapped page {path}"),
+    }
+    assert_eq!(app.on_home(), !attached, "{path}, attached={attached}");
+    app
+}
+
+/// Every cell in the attached and home/no-session routes for `/tools`,
+/// `/jobs` and `/rules` stays on its drawn background at both color depths.
+/// A no-session `/tools` or `/jobs` request leaves the page on home with a
+/// notice; `/rules` can open on home. `NO_COLOR` is intentionally covered by
+/// the separate sampled test above because its documented background is the
+/// terminal default (`docs/tui.md`, "Themes").
+#[test]
+fn crossterm_matches_every_swapped_page_cell_at_both_color_depths() {
+    let mut mismatches = Vec::new();
+    for (depth, vars) in [
+        ("truecolor", &[("COLORTERM", "truecolor")][..]),
+        ("ANSI-256", &[("TERM", "xterm-256color")][..]),
+    ] {
+        for path in ["/tools", "/jobs", "/rules"] {
+            for attached in [true, false] {
+                let case = format!(
+                    "{path}, {}",
+                    if attached {
+                        "attached"
+                    } else {
+                        "home/no-session"
+                    }
+                );
+                let written = Bytes::default();
+                let mut screen = Screen::new(CrosstermBackend::new(written.clone()), 175, 48)
+                    .unwrap_or_else(|err| panic!("screen: {err}"));
+                screen.set_look(look(ThemeSetting::Dark, vars));
+                let mut app = swapped_background_app(path, attached);
+                let mut width = 175;
+                for (pass, stage) in ["first draw", "after repaint", "after resize to 176"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    app.set_size(width, 48);
+                    screen
+                        .draw_with(&mut app, None, crate::view::render)
+                        .unwrap_or_else(|err| panic!("draw {case} {depth} {stage}: {err}"));
+                    mismatches.extend(whole_frame_background_mismatches(
+                        &screen,
+                        &written.0.borrow(),
+                        &case,
+                        depth,
+                        stage,
+                    ));
+                    match pass {
+                        0 => screen
+                            .repaint()
+                            .unwrap_or_else(|err| panic!("repaint {case} {depth}: {err}")),
+                        1 => {
+                            width = 176;
+                            screen
+                                .resize(width, 48)
+                                .unwrap_or_else(|err| panic!("resize {case} {depth}: {err}"));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "Crossterm swapped-page background rectangles:\n{}",
+        mismatches.join("\n")
     );
 }
 
