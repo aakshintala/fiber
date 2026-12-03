@@ -431,7 +431,7 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
         let expected = fs::canonicalize(&repo).unwrap();
         let (done, finished) = mpsc::channel();
         let resolver = thread::spawn(move || {
-            let _ = done.send(resolve_project(&repo));
+            drop(done.send(resolve_project(&repo)));
         });
         let probe = ready.wait(Deadline::after(RERUN_WITHIN))[0];
         let watchdog = fakes::Watchdog::group(probe);

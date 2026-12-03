@@ -2,6 +2,10 @@
 //! otherwise the launch directory itself.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The maximum time the `rev-parse` probe gets to exit.
+const GIT_PROBE_BOUND: Duration = Duration::from_secs(2);
 
 /// A workspace's project and whether git found a repository there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +42,7 @@ pub fn resolve_project(launch: &Path) -> Project {
                 "--path-format=absolute",
                 "--git-common-dir",
             ]);
-            let common = support::git::output(&mut command);
+            let common = support::git::output_bounded(&mut command, GIT_PROBE_BOUND);
             match common {
                 Ok(out) if out.status.success() => (
                     PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n')),
