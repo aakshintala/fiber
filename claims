@@ -332,3 +332,15 @@ crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T09:20:48Z	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T09:20:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/tools/src/shell/sandbox/mod.rs	fiber-5395	grant	2026-12-03T09:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 docs/invocation.md	fiber-5395	grant	2026-12-03T09:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/support/src/peer.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/support/src/peer_tests.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/main/tests/hub_daemon/support_helpers.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/main/tests/support/mod.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/hub/src/rejoin_tests.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/hub/src/connection.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/hub/src/connection_tests.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/hub/src/relay.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/hub/src/relay_tests.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/doors/src/client.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+crates/doors/src/client_tests.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
+docs/permissions.md	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
