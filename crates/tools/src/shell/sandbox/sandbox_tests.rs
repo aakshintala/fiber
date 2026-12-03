@@ -1065,16 +1065,15 @@ fn a_fixture_walk_counts_every_grant_exactly() {
     let dir = fixture();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).expect("create home");
-    for name in ["secret", "first", "second", "third"] {
+    for name in ["secret", "first", "second", "third", "fourth"] {
         std::fs::write(home.join(name), name).expect("write the fixture file");
     }
     let denied = [home.join("secret")];
     let clock = fakes::clock::FakeClock::new();
     let (count, _elapsed) = measure_read_walk(dir.path(), &denied, clock.as_ref());
-    // The walk grants `home`'s three readable siblings and the owner's
-    // marker at the root, but nothing else: the denied entry, its missing
-    // parents and the root's other entries stay out. A mutant returning 0,
-    // 1, 2 or 3 fails here.
+    // The walk grants `home`'s four readable siblings, but nothing else:
+    // the denied entry, its missing parents and the root's other entries
+    // stay out. A mutant returning 0, 1, 2 or 3 fails here.
     assert_eq!(count, 4);
 }
 
