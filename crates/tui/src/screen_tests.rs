@@ -546,6 +546,217 @@ fn a_failed_frame_leaves_nothing_behind() {
     assert!(written.bytes().ends_with(b"\x1b[?2026l"));
 }
 
+/// The background active when Crossterm writes the cell at (`target_x`,
+/// `target_y`), as reconstructed from cursor and SGR bytes. The issue is
+/// terminal output, so this observes the cell rather than searching the
+/// whole stream for a colour that may belong to another row.
+fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> Option<String> {
+    let mut x = 0usize;
+    let mut y = 0usize;
+    let mut background = "default".to_owned();
+    let mut found = None;
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes.get(at..at.saturating_add(2)) == Some(b"\x1b[".as_slice()) {
+            let start = at.saturating_add(2);
+            let end = bytes
+                .get(start..)
+                .and_then(|tail| tail.iter().position(|byte| (0x40..=0x7e).contains(byte)))
+                .map(|offset| start.saturating_add(offset));
+            let Some(end) = end else {
+                break;
+            };
+            let params = std::str::from_utf8(&bytes[start..end]).unwrap_or_default();
+            let final_byte = bytes[end];
+            if final_byte == b'H' || final_byte == b'f' {
+                let mut fields = params.split(';');
+                y = fields
+                    .next()
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .saturating_sub(1);
+                x = fields
+                    .next()
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .saturating_sub(1);
+            } else if final_byte == b'm' {
+                let values: Vec<u16> = if params.is_empty() {
+                    vec![0]
+                } else {
+                    params
+                        .split(';')
+                        .filter_map(|value| value.parse::<u16>().ok())
+                        .collect()
+                };
+                let mut index = 0usize;
+                while let Some(value) = values.get(index).copied() {
+                    if value == 0 || value == 49 {
+                        background = "default".to_owned();
+                    } else if value == 48 {
+                        match values.get(index.saturating_add(1)).copied() {
+                            Some(5) => {
+                                if let Some(colour) = values.get(index.saturating_add(2)) {
+                                    background = format!("48;5;{colour}");
+                                }
+                                index = index.saturating_add(2);
+                            }
+                            Some(2) => {
+                                if let (Some(r), Some(g), Some(b)) = (
+                                    values.get(index.saturating_add(2)),
+                                    values.get(index.saturating_add(3)),
+                                    values.get(index.saturating_add(4)),
+                                ) {
+                                    background = format!("48;2;{r};{g};{b}");
+                                }
+                                index = index.saturating_add(4);
+                            }
+                            Some(_) | None => {}
+                        }
+                    }
+                    index = index.saturating_add(1);
+                }
+            } else if final_byte == b'J' && (params == "2" || params == "0") {
+                if target_y >= y {
+                    found = Some("default".to_owned());
+                }
+            }
+            at = end.saturating_add(1);
+        } else {
+            let byte = bytes[at];
+            if (0x20..=0x7e).contains(&byte) || (0xc2..=0xf4).contains(&byte) {
+                if x == target_x && y == target_y {
+                    found = Some(background.clone());
+                }
+                x = x.saturating_add(1);
+            }
+            at = at.saturating_add(1);
+        }
+    }
+    found
+}
+
+fn assert_theme_background_at(
+    screen: &Screen<CrosstermBackend<Bytes>>,
+    bytes: &[u8],
+    x: usize,
+    y: usize,
+    stage: &str,
+) {
+    let frame = &screen.last().expect("draw cached a frame").0;
+    assert_eq!(
+        frame[(x as u16, y as u16)].bg,
+        Role::Background.color(),
+        "{stage}: source cell ({x}, {y}) carries the page-background role"
+    );
+    let mut painted = frame.clone();
+    screen.look.paint(&mut painted);
+    let expected = screen.look.colour(Role::Background);
+    assert_eq!(
+        painted[(x as u16, y as u16)].bg,
+        expected,
+        "{stage}: Look::paint resolves cell ({x}, {y})"
+    );
+    let got = crossterm_background_at(bytes, x, y).unwrap_or_else(|| {
+        panic!(
+            "{stage}: no byte wrote cell ({x}, {y}); stream={}",
+            bytes.escape_ascii()
+        )
+    });
+    let expected = screen.look.colour(Role::Background);
+    if let ratatui::style::Color::Rgb(r, g, b) = expected {
+        assert_eq!(got, format!("48;2;{r};{g};{b}"), "{stage}: cell ({x}, {y})");
+    } else if let ratatui::style::Color::Indexed(index) = expected {
+        assert_eq!(got, format!("48;5;{index}"), "{stage}: cell ({x}, {y})");
+    } else {
+        assert_eq!(expected, ratatui::style::Color::Reset);
+        assert_eq!(got, "default", "{stage}: NO_COLOR keeps terminal defaults");
+    }
+}
+
+fn assert_swapped_background(
+    screen: &Screen<CrosstermBackend<Bytes>>,
+    bytes: &[u8],
+    width: usize,
+    height: usize,
+    stage: &str,
+) {
+    for y in 1..height {
+        assert_theme_background_at(screen, bytes, 0, y, stage);
+    }
+    for x in 0..width {
+        assert_theme_background_at(screen, bytes, x, 1, stage);
+    }
+}
+
+#[test]
+fn crossterm_paints_the_swapped_page_background_at_each_depth() {
+    for (vars, setting) in [
+        (&[("COLORTERM", "truecolor")][..], ThemeSetting::Dark),
+        (&[("TERM", "xterm-256color")][..], ThemeSetting::Dark),
+        (&[("NO_COLOR", "1")][..], ThemeSetting::Dark),
+    ] {
+        let written = Bytes::default();
+        let mut screen = Screen::new(CrosstermBackend::new(written.clone()), 40, 10)
+            .unwrap_or_else(|err| panic!("screen: {err}"));
+        screen.set_look(look(setting, vars));
+        if !vars.iter().any(|(name, _)| *name == "NO_COLOR") {
+            assert_ne!(
+                screen.look.colour(Role::Background),
+                ratatui::style::Color::Reset,
+                "the test's coloured terminal must resolve the background"
+            );
+        }
+        let mut app = App::new(std::path::PathBuf::from("/w"));
+        app.set_size(40, 10);
+        let frame = crate::swapped::Frame {
+            title: "Running jobs".to_owned(),
+            command: "/jobs".to_owned(),
+            rows: vec![
+                vec![(
+                    "Jobs · 1 running".to_owned(),
+                    None,
+                    crate::swapped::Ink::Heading,
+                )],
+                vec![(
+                    "◆ run a check · j_1".to_owned(),
+                    None,
+                    crate::swapped::Ink::Plain,
+                )],
+            ],
+            joins: Vec::new(),
+            list: crate::swapped::List::default(),
+            gutter_mark: ratatui::style::Style::default(),
+            below: Vec::new(),
+            field: None,
+            footer: String::new(),
+            chrome: None,
+        };
+        let draw = |screen: &mut Screen<CrosstermBackend<Bytes>>, app: &mut App| {
+            screen
+                .draw_with(app, None, |_, area, buf, _| {
+                    let mut targets = Vec::new();
+                    crate::swapped::render(&frame, area, buf, &mut targets);
+                    targets
+                })
+                .unwrap_or_else(|err| panic!("draw: {err}"));
+        };
+        draw(&mut screen, &mut app);
+        assert_swapped_background(&screen, &written.0.borrow(), 40, 10, "first frame");
+        screen
+            .repaint()
+            .unwrap_or_else(|err| panic!("repaint: {err}"));
+        draw(&mut screen, &mut app);
+        assert_swapped_background(&screen, &written.0.borrow(), 40, 10, "repaint");
+        screen
+            .resize(30, 8)
+            .unwrap_or_else(|err| panic!("resize: {err}"));
+        app.set_size(30, 8);
+        draw(&mut screen, &mut app);
+        assert_swapped_background(&screen, &written.0.borrow(), 30, 8, "resize");
+    }
+}
+
 /// Repaint clears the backend and invalidates the cached frame, so the
 /// next draw rewrites whole.
 #[test]
