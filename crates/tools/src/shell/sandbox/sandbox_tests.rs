@@ -26,6 +26,76 @@ use super::{Settings, Unavailable, check_available};
 #[path = "../../../tests/support/sandbox_home.rs"]
 mod sandbox_home;
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches the shell execution inputs"
+)]
+fn execute_for_test(
+    program: &Path,
+    command: &str,
+    workdir: &Path,
+    timeout: Option<Duration>,
+    clock: &dyn contract::clock::Clock,
+    cancel: &dyn contract::tool::Cancel,
+    emit: &dyn contract::emit::Emit,
+    policy: super::super::command::MovePolicy,
+    jobs: Option<&dyn contract::jobs::Jobs>,
+    spill: Option<super::super::command::SpillConfig>,
+    matches: Option<&Path>,
+    sandbox_settings: &Settings,
+    sandbox_workspace: &Path,
+    protection: Option<&super::super::sandbox::protected::ProtectedPaths>,
+) -> Result<super::super::command::Ran, std::io::Error> {
+    super::super::command::execute_inner_with_session(
+        program,
+        command,
+        workdir,
+        timeout,
+        clock,
+        cancel,
+        emit,
+        policy,
+        jobs,
+        spill,
+        matches,
+        sandbox_settings,
+        sandbox_workspace,
+        protection,
+        None,
+        support::group::alive,
+        Path::new("ps"),
+        super::install,
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches the confined shell execution inputs"
+)]
+fn execute_confined_for_test(
+    program: &Path,
+    command: &str,
+    workdir: &Path,
+    timeout: Option<Duration>,
+    clock: &dyn contract::clock::Clock,
+    cancel: &dyn contract::tool::Cancel,
+    emit: &dyn contract::emit::Emit,
+    policy: super::super::command::MovePolicy,
+    jobs: Option<&dyn contract::jobs::Jobs>,
+    spill: Option<super::super::command::SpillConfig>,
+    matches: Option<&Path>,
+    alive: fn(u32) -> bool,
+    ps: &Path,
+    profile: &str,
+    bindings: &[(String, String)],
+) -> Result<super::super::command::Ran, std::io::Error> {
+    super::super::command::execute_confined_with_session(
+        program, command, workdir, timeout, clock, cancel, emit, policy, jobs, spill, matches,
+        alive, ps, profile, bindings, None,
+    )
+}
+
 /// A fixture root under the owner's home, not the temp dir: the sandbox
 /// grants the temp dir as writable, so a deny beneath it would overlap and
 /// report unavailable instead of confining. Every fixture shares the
@@ -325,10 +395,10 @@ impl HomeFixture {
     }
 
     fn confined(&self, command: &str) -> super::super::command::Finished {
-        use super::super::command::{MovePolicy, execute};
+        use super::super::command::MovePolicy;
         let clock = fakes::clock::FakeClock::new();
         let cancel = fakes::CancelToken::new();
-        let ran = execute(
+        let ran = execute_for_test(
             std::path::Path::new("/bin/sh"),
             command,
             &self.home,
@@ -538,7 +608,7 @@ fn a_dangling_link_created_after_setup_stays_unreadable() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_created_missing_deny_stays_unreadable_during_the_call() {
-    use super::super::command::{MovePolicy, execute};
+    use super::super::command::MovePolicy;
     let dir = fixture();
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
@@ -575,7 +645,7 @@ fn a_created_missing_deny_stays_unreadable_during_the_call() {
         move || {
             let clock = fakes::clock::FakeClock::new();
             let cancel = fakes::CancelToken::new();
-            let ran = execute(
+            let ran = execute_for_test(
                 std::path::Path::new("/bin/sh"),
                 &script,
                 &home,
@@ -1147,7 +1217,7 @@ fn macos_deny_inside_write_is_unavailable_with_a_generic_label() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_rejected_profile_runs_nothing_and_fails_closed() {
-    use super::super::command::{MovePolicy, SandboxApply, execute_confined};
+    use super::super::command::{MovePolicy, SandboxApply};
     let dir = fixture();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).expect("create workspace");
@@ -1155,7 +1225,7 @@ fn macos_rejected_profile_runs_nothing_and_fails_closed() {
     let command = format!("touch {}", side_effect.display());
     let clock = fakes::clock::FakeClock::new();
     let cancel = fakes::CancelToken::new();
-    let Err(error) = execute_confined(
+    let Err(error) = execute_confined_for_test(
         std::path::Path::new("/bin/sh"),
         &command,
         &workspace,
@@ -1194,13 +1264,13 @@ fn macos_rejected_profile_runs_nothing_and_fails_closed() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_unavailable_settings_never_reach_spawn() {
-    use super::super::command::{MovePolicy, SandboxApply, execute};
+    use super::super::command::{MovePolicy, SandboxApply};
     let mut fixture = MacosFixture::new();
     let missing = fixture.dir.path().join("missing-write");
     fixture.settings.allow_write.push(missing.clone());
     let clock = fakes::clock::FakeClock::new();
     let cancel = fakes::CancelToken::new();
-    let Err(error) = execute(
+    let Err(error) = execute_for_test(
         std::path::Path::new("/bin/sh"),
         "touch side-effect",
         &fixture.workspace,

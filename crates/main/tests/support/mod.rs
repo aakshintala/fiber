@@ -2401,7 +2401,19 @@ pub(crate) fn run_to_exit(
     };
     assert!(
         !fakes::group_alive(group),
-        "{what} left a process in its group behind"
+        "{what} left a process in its group behind:\n{}",
+        Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid=,pgid=,stat=,command="])
+            .output()
+            .map(|listing| {
+                let group = group.to_string();
+                String::from_utf8_lossy(&listing.stdout)
+                    .lines()
+                    .filter(|row| row.split_whitespace().nth(2) == Some(group.as_str()))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_else(|error| format!("could not list processes: {error}"))
     );
     watchdog.stand_down(deadline.cleanup_phase());
     output
@@ -2469,6 +2481,35 @@ pub(crate) fn first_line(
     };
     serde_json::from_str(&line).unwrap()
 }
+
+/// Event-kind segments shared by model-switch integration tests.
+pub(crate) const MODEL_SWITCH_START: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+];
+
+/// The initial turn setup, including the opening message.
+pub(crate) const OPENING_TURN: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+
+/// A text-only reply after `step_started` and `assistant_message_started`.
+pub(crate) const TEXT_REPLY: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+/// The durable completion kinds following a text reply's `assistant_message_started`.
+pub(crate) const DURABLE_TEXT_REPLY: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
 
 /// The event kinds of a turn answered by [`hello`].
 pub(crate) const HELLO_KINDS: [&str; 15] = [
@@ -2656,22 +2697,39 @@ pub(crate) enum Relation {
 /// rejected as contradictory policies. A counted set-aside kind may be
 /// absent from `expected` to assert its expected count is zero. Only the
 /// documented `job_delta` is excludable; no other kind can be ignored.
+pub(crate) trait EventKind {
+    fn event_kind(&self) -> &str;
+}
+
+impl EventKind for Value {
+    fn event_kind(&self) -> &str {
+        self["kind"].as_str().unwrap()
+    }
+}
+
+impl EventKind for String {
+    fn event_kind(&self) -> &str {
+        self
+    }
+}
+
 #[track_caller]
 pub(crate) fn assert_kinds_multiset(
-    lines: &[Value],
-    expected: &[&str],
+    lines: &[impl EventKind],
+    expected: &[impl AsRef<str>],
     counted_set_aside: &[&str],
     ignore_job_delta: Option<&str>,
     count_doc: &str,
 ) {
     for kind in expected {
-        if *kind == "job_delta" && ignore_job_delta.is_some() {
+        let kind = kind.as_ref();
+        if kind == "job_delta" && ignore_job_delta.is_some() {
             panic!(
                 "contradictory policy: `job_delta` is expected yet excluded ({})",
                 ignore_job_delta.unwrap_or_default()
             );
         }
-        if UNORDERED_KINDS.contains(kind) && !counted_set_aside.contains(kind) {
+        if UNORDERED_KINDS.contains(&kind) && !counted_set_aside.contains(&kind) {
             panic!(
                 "contradictory policy: set-aside kind `{kind}` is expected but not counted; \
                  name it in `counted_set_aside` or drop it ({count_doc})"
@@ -2680,7 +2738,7 @@ pub(crate) fn assert_kinds_multiset(
     }
     let mut actual: Vec<&str> = Vec::with_capacity(lines.len());
     for line in lines {
-        let kind = line["kind"].as_str().unwrap();
+        let kind = line.event_kind();
         if kind == "job_delta" && ignore_job_delta.is_some() {
             continue;
         }
@@ -2691,7 +2749,7 @@ pub(crate) fn assert_kinds_multiset(
     }
     let mut actual_sorted = actual;
     actual_sorted.sort_unstable();
-    let mut expected_sorted = expected.to_vec();
+    let mut expected_sorted: Vec<&str> = expected.iter().map(AsRef::as_ref).collect();
     expected_sorted.sort_unstable();
     assert_eq!(
         actual_sorted, expected_sorted,

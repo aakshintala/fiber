@@ -39,6 +39,9 @@ pub enum Error {
     /// hiding the unfinished jobs (`docs/events.md`, "Change workspace").
     #[error("the inbox closed with jobs still running")]
     InboxClosed,
+    /// The status branch reader could not start.
+    #[error("could not start status-git branch reader: {0}")]
+    StatusGitSpawn(String),
 }
 
 impl Error {
@@ -50,7 +53,7 @@ impl Error {
             Self::RepositoryCode(failure) => failure.code.clone(),
             Self::HookFailed(failure) => failure.code.clone(),
             Self::NotRewound { .. } => ErrorCode::InvalidArguments,
-            Self::InboxClosed => ErrorCode::IoFailed,
+            Self::InboxClosed | Self::StatusGitSpawn(_) => ErrorCode::IoFailed,
         }
     }
 }

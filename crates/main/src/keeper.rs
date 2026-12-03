@@ -651,7 +651,11 @@ impl Client {
     }
     fn reply(&self, reply: FromKeeper) -> io::Result<()> {
         match reply {
-            FromKeeper::Started { id, pgid } => self.retire(&id, Ok(Started { pgid })),
+            FromKeeper::Started {
+                id,
+                pgid,
+                start_time,
+            } => self.retire(&id, Ok(Started { pgid, start_time })),
             FromKeeper::Failed { id, error: failure } => self.retire(&id, Err(error(&id, failure))),
             FromKeeper::Output { id, stream, bytes } => {
                 let bytes = base64::engine::general_purpose::STANDARD

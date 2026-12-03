@@ -157,8 +157,11 @@ fn session_line(kind: &str, payload: serde_json::Value) -> Line {
     })
 }
 
-fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
-    let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+fn settings_app_with_home(
+    seam: Arc<Fake>,
+    workspace: &std::path::Path,
+    home: Option<PathBuf>,
+) -> App {
     let mut app = App::new_with_home(workspace.to_path_buf(), home);
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
@@ -178,6 +181,11 @@ fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
     app.set_configure(seam as Arc<dyn Configure>);
     app.set_size(80, 24);
     app
+}
+
+fn settings_app(seam: Arc<Fake>, workspace: &std::path::Path) -> App {
+    let home = crate::files::Roots::new(workspace.to_path_buf(), std::env::var_os("HOME")).home;
+    settings_app_with_home(seam, workspace, home)
 }
 
 fn browser_fake(sandbox: &str, repository: &str) -> Arc<Fake> {
@@ -211,8 +219,7 @@ fn frame_text(app: &App) -> Vec<String> {
 
 #[test]
 fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
-    let home_root = PathBuf::from(std::env::var_os("HOME").expect("test HOME"));
-    let tree = fakes::TempDir::under(&home_root, "settings-folder-browser");
+    let tree = fakes::TempDir::new("settings-folder-browser");
     let home = tree.path().join("home");
     let workspace = tree.path().join("repo");
     for path in [
@@ -226,20 +233,14 @@ fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     std::fs::write(home.join("note.txt"), "not a folder")
         .unwrap_or_else(|error| panic!("write file: {error}"));
     let seam = browser_fake("[]", "[]");
-    let mut app = settings_app(Arc::clone(&seam), &workspace);
+    let mut app = settings_app_with_home(
+        Arc::clone(&seam),
+        &workspace,
+        Some(tree.path().to_path_buf()),
+    );
     app.open_config_view_on(ConfigView::Settings, Some("sandbox.allow_write"));
     app.on_key(Key::Enter, now());
     app.on_key(Key::Enter, now());
-    let rows = frame_text(&app);
-    let tree_name = tree.path().file_name().unwrap().to_string_lossy();
-    let tree_row = rows
-        .iter()
-        .position(|row| row.contains(tree_name.as_ref()))
-        .expect("temporary tree listed under HOME");
-    for _ in 0..tree_row {
-        app.on_key(Key::Down, now());
-    }
-    app.on_edit(Edit::Right);
     let rows = frame_text(&app);
     let home_row = rows
         .iter()
@@ -269,7 +270,10 @@ fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     }
     app.on_key(Key::Enter, now());
     let writes = seam.writes();
-    let picked = serde_json::json!([home.join("alpha").to_string_lossy()]).to_string();
+    let picked = serde_json::json!([std::fs::canonicalize(home.join("alpha"))
+        .unwrap_or_else(|error| panic!("canonicalize selected folder: {error}"))
+        .to_string_lossy()])
+    .to_string();
     assert_eq!(
         writes
             .last()

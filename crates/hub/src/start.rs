@@ -68,31 +68,8 @@ pub(crate) struct Held {
 /// missing or unreadable log is `session_not_found` and an unreadable
 /// first line is `log_corrupt`. A `continues` start is a new session:
 /// its `supervised` comes only from the new request, never from the old
-/// session.
-/// With `content`, the
-/// prompt is held, not sent: the caller answers first, then sends it with
-/// [`prompt`].
-#[cfg(test)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the start call takes each launch option once"
-)]
-pub(crate) fn run(
-    hub: &Hub,
-    command: &CommandId,
-    workspace: &str,
-    model: Option<&str>,
-    overrides: &[&str],
-    worktree: bool,
-    content: Option<&Value>,
-    continues: Option<&SessionId>,
-    supervised: bool,
-) -> Outcome {
-    run_with_pre_session_exit(
-        hub, command, workspace, model, overrides, worktree, content, continues, supervised, None,
-    )
-}
-
+/// session. With `content`, the prompt is held, not sent: the caller answers
+/// first, then sends it with [`prompt`].
 #[allow(
     clippy::too_many_arguments,
     reason = "the start call takes each launch option once"
@@ -150,7 +127,7 @@ pub(crate) fn run_with_pre_session_exit(
     ) {
         Ok(started) => started,
         Err(error) => {
-            return io_failed(hub, &id, &format!("{error}."));
+            return io_failed(hub, &id, Cause::Spawn, &format!("{error}."), None);
         }
     };
     let socket = hub.home.join("run").join(&id.0);
@@ -170,16 +147,25 @@ pub(crate) fn run_with_pre_session_exit(
             started.kill();
             return Outcome::Rejected(crate::connection::stopping());
         }
-        Bind::TimedOut => {
+        Bind::TimedOut {
+            child_alive,
+            elapsed_ms,
+        } => {
             // The guard releases after the kill below, as on every
             // other unsuccessful arm: a child that outlives the wait
             // must never bind after the stop's scans.
             started.kill();
-            return io_failed(hub, &id, "it did not bind its socket.");
+            return io_failed(
+                hub,
+                &id,
+                Cause::TimedOut,
+                "it did not bind its socket.",
+                Some((child_alive, elapsed_ms)),
+            );
         }
         Bind::Failed(detail) => {
             started.kill();
-            return io_failed(hub, &id, &detail);
+            return io_failed(hub, &id, Cause::BindFailed, &detail, None);
         }
     };
     if let Some(callback) = pre_session_exit {
@@ -218,8 +204,12 @@ pub(crate) enum Bind {
     Connected(UnixStream),
     /// The process exited before its socket accepted.
     Exited,
-    /// [`START_DEADLINE`] passed with the socket missing or refusing.
-    TimedOut,
+    TimedOut {
+        /// Whether the child was alive at the timeout observation.
+        child_alive: bool,
+        /// Elapsed injected-clock milliseconds at the timeout observation.
+        elapsed_ms: u128,
+    },
     /// A sessions stop landed while the socket was missing or refusing:
     /// the starter is killed, the bind refused. Only from the retry
     /// branch, never when the socket accepts.
@@ -238,7 +228,8 @@ pub(crate) fn await_bind(
     started: &dyn crate::Started,
     kept: &dyn Fn() -> bool,
 ) -> Bind {
-    let deadline = hub.clock.now() + START_DEADLINE;
+    let began = hub.clock.now();
+    let deadline = began + START_DEADLINE;
     loop {
         if started.exited().is_some() {
             return Bind::Exited;
@@ -255,7 +246,12 @@ pub(crate) fn await_bind(
                     return Bind::Stopping;
                 }
                 if hub.clock.now() >= deadline {
-                    return Bind::TimedOut;
+                    let child_alive = started.exited().is_none();
+                    let elapsed_ms = hub.clock.now().saturating_duration_since(began).as_millis();
+                    return Bind::TimedOut {
+                        child_alive,
+                        elapsed_ms,
+                    };
                 }
                 hub.clock.sleep(START_POLL);
             }
@@ -275,7 +271,13 @@ fn subscribe_summary(
     hub: &Hub,
 ) -> Result<(), Outcome> {
     if stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).is_err() {
-        return Err(io_failed(hub, id, "its acknowledgement could not be read."));
+        return Err(io_failed(
+            hub,
+            id,
+            Cause::Ack,
+            "its acknowledgement could not be read.",
+            None,
+        ));
     }
     let subscribe_id = mint("c_");
     let subscribe = serde_json::json!({
@@ -420,25 +422,78 @@ fn exited_or_io(hub: &Hub, id: &SessionId, started: &dyn crate::Started) -> Outc
                 Severity::Warn,
                 Some(id),
                 &code_name(&failure.code),
-                &format!("Session {} exited before it answered.", id.0),
+                &child_cause_log_line("exited before it answered", &id.0, &failure.code),
             );
             Outcome::Rejected(Refused {
                 code: failure.code,
                 message: failure.message,
             })
         }
-        None => io_failed(hub, id, "its acknowledgement could not be read."),
+        None => io_failed(
+            hub,
+            id,
+            Cause::Ack,
+            "its acknowledgement could not be read.",
+            None,
+        ),
     }
 }
 
-pub(crate) fn io_failed(hub: &Hub, id: &SessionId, detail: &str) -> Outcome {
-    // The log keeps the code and a fixed sentence: `detail` may hold an
-    // io error, a path, or model text. The rejection keeps what happened.
+pub(crate) fn child_cause_log_line(action: &str, id: &str, code: &ErrorCode) -> String {
+    format!("Session {id} {action}: cause=child_{}.", code_name(code))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Cause {
+    Spawn,
+    Lookup,
+    TimedOut,
+    BindFailed,
+    Ack,
+    FirstPromptHandoff,
+}
+
+impl Cause {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Spawn => "spawn",
+            Self::Lookup => "lookup",
+            Self::TimedOut => "timed_out",
+            Self::BindFailed => "bind_failed",
+            Self::Ack => "ack",
+            Self::FirstPromptHandoff => "first_prompt_handoff",
+        }
+    }
+}
+
+pub(crate) fn failure_log_line(
+    action: &str,
+    id: &SessionId,
+    cause: Cause,
+    timeout: Option<(bool, u128)>,
+) -> String {
+    let timeout = timeout.map_or_else(String::new, |(child_alive, elapsed_ms)| {
+        format!(" child_alive={child_alive} elapsed_ms={elapsed_ms}")
+    });
+    format!(
+        "Session {} could not {action}: cause={}{timeout}.",
+        id.0,
+        cause.as_str()
+    )
+}
+
+pub(crate) fn io_failed(
+    hub: &Hub,
+    id: &SessionId,
+    cause: Cause,
+    detail: &str,
+    timeout: Option<(bool, u128)>,
+) -> Outcome {
     hub.diag.line(
         Severity::Warn,
         Some(id),
         "io_failed",
-        &format!("Session {} could not start.", id.0),
+        &failure_log_line("start", id, cause, timeout),
     );
     Outcome::Rejected(Refused {
         code: ErrorCode::IoFailed,

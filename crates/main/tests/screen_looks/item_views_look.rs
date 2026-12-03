@@ -537,6 +537,7 @@ fn the_delegate_view_matches_the_doc() {
     // header's own top row, so they anchor to it: the panel's session
     // list names the same harness and model on its own rows.
     let card = y_top + 2;
+    // settled: the grid came from the completed item-view screen wait.
     let card_row = &grid.rows[card as usize];
     assert!(
         card_row.contains("harness fiber"),
@@ -547,6 +548,7 @@ fn the_delegate_view_matches_the_doc() {
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .filter(|model| !model.is_empty())
+        // settled: the grid came from the completed item-view screen wait.
         .unwrap_or_else(|| panic!("the model in\n{}", grid.contents))
         .to_owned();
     let model_segment = format!(" · model {model}");
@@ -559,11 +561,14 @@ fn the_delegate_view_matches_the_doc() {
     let seg_end = seg_at + model_segment.chars().count() as u16;
     let (width, _) = grid.size();
     let mut x = seg_end;
+    // settled: the grid came from the completed item-view screen wait.
     while x < width && grid.cell(x, card).bg == SURFACE {
+        // settled: the grid came from the completed item-view screen wait.
         assert_eq!(grid.cell(x, card).symbol, " ", "blank past the model {x}");
         x += 1;
     }
     let calls = y_top + 3;
+    // settled: the grid came from the completed item-view screen wait.
     let calls_row = &grid.rows[calls as usize];
     assert!(
         calls_row.contains("calls · elapsed"),
@@ -574,6 +579,7 @@ fn the_delegate_view_matches_the_doc() {
         .nth(1)
         .and_then(|rest| rest.split(" · session ").next())
         .filter(|elapsed| elapsed.contains('s'))
+        // settled: the grid came from the completed item-view screen wait.
         .unwrap_or_else(|| panic!("the elapsed value in\n{}", grid.contents))
         .to_owned();
     assert!(
@@ -585,6 +591,7 @@ fn the_delegate_view_matches_the_doc() {
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .filter(|id| id.starts_with("s_"))
+        // settled: the grid came from the completed item-view screen wait.
         .unwrap_or_else(|| panic!("the session id in\n{}", grid.contents))
         .to_owned();
     assert_dim(&grid, calls, "calls · elapsed");
@@ -594,13 +601,16 @@ fn the_delegate_view_matches_the_doc() {
     let stop = format!("■ stop {session}");
     let y_stop = y_top + 4;
     assert!(
+        // settled: the grid came from the completed item-view screen wait.
         grid.rows[y_stop as usize].contains(&stop),
         "the stop row:\n{}",
+        // settled: the grid came from the completed item-view screen wait.
         grid.rows[y_stop as usize]
     );
     assert_span_tint(&grid, y_stop, &stop, SURFACE);
     let stop_at = col_at(&grid, y_stop, &stop);
     for (dx, ch) in stop.chars().enumerate() {
+        // settled: the grid came from the completed item-view screen wait.
         let cell = grid.cell(stop_at + dx as u16, y_stop);
         assert_eq!(cell.symbol, ch.to_string(), "cell {}", stop_at + dx as u16);
         assert_eq!(cell.fg, ERROR, "error stop {}", stop_at + dx as u16);
@@ -794,7 +804,7 @@ fn the_job_pty_view_matches_the_doc() {
         "the item view opens",
         |grid| {
             *last.borrow_mut() = Some(grid.rows.clone());
-            grid.contents.contains("Job  ◆ ")
+            grid.contents.contains(&command) && grid.contents.contains("type into the job")
         },
         || {
             item_view_open_lead(
@@ -804,23 +814,33 @@ fn the_job_pty_view_matches_the_doc() {
             )
         },
     );
-    // The status row names the job twice: once in the row, once in the
-    // stop target. The row is short enough to draw whole: no `…` cuts
-    // it, so the finish fold below reads the outcome off the screen.
-    // The live word and elapsed stay pinned by the unit tests.
-    let status = row_with(&grid, "job ");
-    let id = grid.rows[status as usize]
+    // The flat card keeps the id on its first row and the running metadata
+    // on its second. The command remains in the breadcrumb only.
+    let job_row = row_with(&grid, "job ");
+    let id = grid.rows[job_row as usize]
         .split("job ")
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .filter(|id| id.starts_with("j_"))
         .unwrap_or_else(|| panic!("the job id in\n{}", grid.contents))
         .to_owned();
-    let row = &grid.rows[status as usize];
+    assert!(grid.rows[0].contains("Job  /jobs"), "{}", grid.rows[0]);
+    assert!(grid.rows[1].contains(&command), "{}", grid.rows[1]);
+    assert!(!grid.rows[0].contains(&command), "{}", grid.rows[0]);
     assert!(
-        row.contains(&format!("job {id} · head -n 1 ")),
-        "the job row names the job and command:\n{row}"
+        grid.rows[job_row as usize].contains(&format!("job {id}")),
+        "{}",
+        grid.rows[job_row as usize]
     );
+    assert!(
+        !grid.rows[job_row as usize].contains(&command),
+        "the card does not repeat the command:\n{}",
+        grid.rows[job_row as usize]
+    );
+    assert_span_tint(&grid, job_row, &format!("job {id}"), SURFACE);
+
+    let status = job_row.saturating_add(1);
+    let row = &grid.rows[status as usize];
     let running = row
         .split("running ")
         .nth(1)
@@ -828,16 +848,24 @@ fn the_job_pty_view_matches_the_doc() {
         .filter(|elapsed| elapsed.contains('s'))
         .unwrap_or_else(|| panic!("the running time in\n{row}"))
         .to_owned();
+    assert!(row.contains(&format!("running {running}")), "{row}");
+    assert!(!row.contains(&id), "the status row omits the id:\n{row}");
     assert!(
-        row.contains(&format!("running {running}")),
-        "the running time draws:\n{row}"
+        !row.contains(&command),
+        "the status row omits the command:\n{row}"
     );
-    assert_span_tint(&grid, status, &format!("job {id}"), SURFACE);
+    assert_dim(&grid, status, &format!("running {running}"));
     assert_span_tint(&grid, status, &format!("running {running}"), SURFACE);
-    let stop = format!("■ stop {id}");
-    let y_stop = row_with(&grid, &stop);
-    assert_span_tint(&grid, y_stop, &stop, SURFACE);
-    let stop_at = col_at(&grid, y_stop, &stop);
+
+    let stop = "■ stop";
+    let y_stop = row_with(&grid, stop);
+    let stop_row = &grid.rows[y_stop as usize];
+    assert!(
+        !stop_row.contains(&id),
+        "the stop omits the id:\n{stop_row}"
+    );
+    assert_span_tint(&grid, y_stop, stop, SURFACE);
+    let stop_at = col_at(&grid, y_stop, stop);
     for (dx, ch) in stop.chars().enumerate() {
         let cell = grid.cell(stop_at + dx as u16, y_stop);
         assert_eq!(cell.symbol, ch.to_string(), "cell {}", stop_at + dx as u16);
@@ -846,19 +874,25 @@ fn the_job_pty_view_matches_the_doc() {
     for x in stop_at.saturating_sub(3)..stop_at {
         assert!(grid.cell(x, y_stop).dim, "dim separator {x}");
     }
-    // The live-screen line is dim; the screen sits on the `turn` slab
-    // 80 wide.
+    // The live-screen line is dim; a blank row separates it from the
+    // screen's 80-column `turn` slab.
     let live = row_with(&grid, "live screen · 80 columns × 24 rows from attach");
     assert_dim(
         &grid,
         live,
         "live screen · 80 columns × 24 rows from attach",
     );
-    // The slab starts where the status text starts: rows are
-    // full-width, so the rail and panel text shares them.
-    let slab = col_at(&grid, status, &format!("job {id}"));
+    let slab = col_at(&grid, job_row, &format!("job {id}"));
     let (width, _) = grid.size();
     assert!(slab + 80 < width, "the 80-column slab fits");
+    for x in slab..slab + 80 {
+        assert_eq!(
+            grid.cell(x, live + 1).symbol,
+            " ",
+            "blank row before the slab at {x}"
+        );
+        assert_ne!(grid.cell(x, live + 1).bg, TURN, "blank gap at {x}");
+    }
     for y in live + 2..live + 12 {
         for x in slab..slab + 80 {
             assert_eq!(grid.cell(x, y).bg, TURN, "screen tint {x},{y}");

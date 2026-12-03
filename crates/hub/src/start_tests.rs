@@ -103,7 +103,7 @@ fn started_before(
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -113,6 +113,7 @@ fn started_before(
                 content.as_ref(),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -131,7 +132,7 @@ fn started_with_continues(hub: Hub, workspace: String, continues: Option<Session
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -141,6 +142,7 @@ fn started_with_continues(hub: Hub, workspace: String, continues: Option<Session
                 None,
                 continues.as_ref(),
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -164,7 +166,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
-    let Outcome::Accepted { session_id, .. } = run(
+    let Outcome::Accepted { session_id, .. } = run_with_pre_session_exit(
         &hub,
         &CommandId("c_first".to_owned()),
         &workspace,
@@ -174,6 +176,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
         None,
         None,
         false,
+        None,
     ) else {
         panic!("the start admitted before the store binds");
     };
@@ -182,7 +185,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
         "the admitted start bound its socket"
     );
     hub.sessions_stopping.store(true, Ordering::SeqCst);
-    let Outcome::Rejected(refused) = run(
+    let Outcome::Rejected(refused) = run_with_pre_session_exit(
         &hub,
         &CommandId("c_second".to_owned()),
         &workspace,
@@ -192,6 +195,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
         None,
         None,
         false,
+        None,
     ) else {
         panic!("the start after the store is refused");
     };
@@ -330,6 +334,23 @@ fn a_session_that_exits_first_rejects_with_its_fiber_exited() {
     };
     assert_eq!(refused.code, ErrorCode::NoModel);
     assert_eq!(refused.message, "No model is configured.");
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=child_no_model."), "{log}");
+}
+
+#[test]
+fn a_start_that_exits_without_a_report_logs_ack_cause() {
+    const DETAIL: &str = "private starter detail";
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let outcome = started(hub, temp.workspace(), None, false, None);
+    let Outcome::Rejected(refused) = outcome else {
+        panic!("the start without an exit report is rejected");
+    };
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(DETAIL), "no starter detail in the log: {log}");
 }
 
 /// A start that times out kills its starter: the stop arriving just
@@ -341,7 +362,7 @@ fn a_start_that_times_out_kills_its_starter() {
     let starter = FakeStarter::hang(&temp.dir);
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
-    let Outcome::Rejected(refused) = run(
+    let Outcome::Rejected(refused) = run_with_pre_session_exit(
         &hub,
         &CommandId("c_start".to_owned()),
         &workspace,
@@ -351,10 +372,16 @@ fn a_start_that_times_out_kills_its_starter() {
         None,
         None,
         false,
+        None,
     ) else {
         panic!("the start that binds nothing is rejected");
     };
     assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(
+        log.contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{log}"
+    );
     hub.request_stop();
     // Exactly the timed-out session dies; a live child would bind its
     // socket after the scans below, escaping the stop.
@@ -457,7 +484,7 @@ fn a_starter_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("could not start: cause=spawn."));
     assert!(!log.contains(SECRET), "no starter text in the log");
 }
 
@@ -489,11 +516,12 @@ fn an_unexpected_connect_error_keeps_its_detail_out_of_the_log() {
     );
     let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
     assert!(log.contains("\"code\":\"io_failed\""));
-    assert!(log.contains("could not start."));
+    assert!(log.contains("cause=bind_failed."));
     assert!(!log.contains(SECRET), "no path or model text in the log");
+    let detail = refused.message.split_once(": ").unwrap().1;
     assert!(
-        !log.contains("could not start:"),
-        "no connect detail in the log"
+        !log.contains(detail),
+        "no OS connect detail in the log: {detail}"
     );
 }
 
@@ -580,7 +608,7 @@ fn held(temp: &Temp, starter: FakeStarter, content: &Value) -> (Arc<Hub>, Box<He
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &running,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -590,6 +618,7 @@ fn held(temp: &Temp, starter: FakeStarter, content: &Value) -> (Arc<Hub>, Box<He
                 Some(&content),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
