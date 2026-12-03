@@ -2,7 +2,7 @@
 source: crates/tui/src/view/../home_view_tests.rs
 expression: frame.clone()
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
 ▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    7 working · $0.00 live
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █

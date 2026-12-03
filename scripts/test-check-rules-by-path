@@ -102,7 +102,14 @@ if [[ "${1-}" = xtask && "${2-}" = select ]]; then
     printf '%s\n' 'mode=crates' 'packages=log main' 'package_specs=log@0.0.0 main@0.0.0' 'library_specs=log@0.0.0 main@0.0.0' 'extension_packages='
   fi
 elif [[ "${1-}" = xtask && "${2-}" = rules-tests ]]; then
-  if [[ "${RULES_MODE-}" != docs ]]; then
+  if [[ "${RULES_MODE-}" = large ]]; then
+    printf 'log@0.0.0\t'
+    python3 - <<'PY'
+for i in range(4000):
+    print(f'(package(log) & test(=selected_{i:04}))', end=' | ' if i < 3999 else '')
+PY
+    printf '\t'
+  elif [[ "${RULES_MODE-}" != docs ]]; then
     printf '%s\t%s\n' 'log@0.0.0' 'test(=log::cache::selected)' 'main@0.0.0' 'test(=cache::tests::selected)'
   fi
 fi
@@ -193,6 +200,34 @@ if grep -Fq "$(printf 'CALL\tnextest\trun\t--all-targets\t')" "$CARGO_TRACE"; th
 fi
 if grep -Fq 'untouched' "$CARGO_TRACE"; then fail "an unrelated test entered the nextest filter"; fi
 if grep -Fq "$(printf 'CALL\tbuild\t-q\t-p\tfakes\t')" "$CARGO_TRACE"; then fail "rules-by-path built unrelated fakes examples"; fi
+
+# An oversized selection is split only at nextest's top-level union delimiter;
+# the calls retain every expression exactly once and stay below MAX_ARG_STRLEN.
+# An oversized selection runs as several nextest calls; selected expressions
+# run once each, in selector order. See `docs/workflow.md`, "Rules by path".
+: >"$CARGO_TRACE"
+(cd "$work/fixture" && RULES_MODE=large bash scripts/check --rules-by-path --base HEAD) >"$work/large.out" 2>&1 || {
+  cat "$work/large.out" >&2
+  fail "large-filter rules-by-path run failed"
+}
+python3 - "$CARGO_TRACE" <<'PY'
+from pathlib import Path
+import sys
+
+filters = []
+for line in Path(sys.argv[1]).read_text().splitlines():
+    fields = line.split("\t")
+    if len(fields) > 2 and fields[:3] == ["CALL", "nextest", "run"]:
+        filters.append(fields[fields.index("-E") + 1])
+expected = [f"(package(log) & test(=selected_{i:04}))" for i in range(4000)]
+if len(filters) < 2:
+    raise SystemExit("oversized filter was not split into multiple nextest calls")
+if any(len(value.encode()) >= 100_000 for value in filters):
+    raise SystemExit("a nextest filter argument is not safely bounded")
+actual = [item for value in filters for item in value.split(" | ")]
+if actual != expected:
+    raise SystemExit("chunk filters did not preserve every selected expression exactly once")
+PY
 
 # A changed non-workspace prototype still gets its separately documented checks.
 mkdir -p "$work/fixture/research/tui-prototype/src"

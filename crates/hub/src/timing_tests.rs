@@ -1,6 +1,6 @@
 //! Tests for the hub start, resume and replay operation timers
 //! (`docs/state.md`, "What each part holds"): the `hub.session_start` scope
-//! from `start::run` entry through socket bind, the `hub.resume` scope
+//! from `start::run_with_pre_session_exit` entry through socket bind, the `hub.resume` scope
 //! around the whole common reach, and the `hub.subscribe_replay` scope
 //! from a replay write through its acknowledgement. Each test pins one
 //! line per entered operation with exactly `op` and `ms`, and proves
@@ -196,7 +196,7 @@ fn assert_op_line(lines: &[Value], op: &str, ms: u64) {
     assert!(!line.contains(SECRET), "{line}");
 }
 
-/// Runs `start::run` on a thread, received with a wall-clock deadline.
+/// Runs `start::run_with_pre_session_exit` on a thread, received with a wall-clock deadline.
 #[track_caller]
 fn started(
     hub: &Arc<Hub>,
@@ -211,7 +211,7 @@ fn started(
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = start::run(
+            let outcome = start::run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -221,6 +221,7 @@ fn started(
                 content.as_ref(),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -522,7 +523,7 @@ fn a_held_summary_handshake_ends_the_timer_at_bind() {
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = start::run(
+            let outcome = start::run_with_pre_session_exit(
                 &running,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -532,6 +533,7 @@ fn a_held_summary_handshake_ends_the_timer_at_bind() {
                 Some(&content),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -542,7 +544,7 @@ fn a_held_summary_handshake_ends_the_timer_at_bind() {
     );
     // The bind the timer stamps is done, and the acknowledgement it must
     // exclude is still ahead: moving the clock now must change nothing.
-    // No code under test waits on the clock here; start::run is past await_bind and blocks on a socket read for the acknowledgement (ruling 6179406086).
+    // No code under test waits on the clock here; start::run_with_pre_session_exit is past await_bind and blocks on a socket read for the acknowledgement (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
         reason = "no code under test waits on the clock (ruling 6179406086)"

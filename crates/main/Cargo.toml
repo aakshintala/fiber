@@ -27,6 +27,7 @@ dhat = { version = "0.3", optional = true }
 doors = { path = "../doors" }
 extensions = { path = "../extensions" }
 hub = { path = "../hub" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 jobs = { path = "../jobs" }
 log = { path = "../log" }
 loop = { path = "../loop" }

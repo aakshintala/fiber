@@ -112,6 +112,9 @@ those.
     library target, so its clippy takes `--bins --tests` in place of
     `--all-targets`. `log` shares its name with a dependency, so its clippy
     takes `-p log@0.0.0`, while `cargo fmt` takes plain `-p log`.
+  - The selector's selected expressions run once each, in selector order,
+    across the nextest calls for that package. An oversized selection runs
+    as several nextest calls.
   - The tests the diff adds or changes, and the tests of the modules it
     changes, selected with a nextest filter (`cargo nextest run -p <crate>
     -E '<filter>'`). There's no whole-crate run and no `main` suite run. A
@@ -226,9 +229,13 @@ request whose every changed file is a docs file, as "Selection" defines it,
 passes the check with a message saying so: the doc was wrong and the code
 was right, so no test can show the bug. A pull request fixing a break or a
 budget breach that only a main-only job can show, such as a release build
-that fails to compile or the release size, states the cause and that job's
-result at base and head in place of a red commit. Its PR body includes
+that fails to compile or the release size, has its cause and links to the
+main-branch job run that failed at the base and a run that passed at the head
+in its PR body, along with
 `<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-run=<run id> -->`.
+CI checks only that the marker is present and well formed. The reviewer opens
+both runs and confirms the named job failed at the base and passed at the
+head.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
 configuration (`.github/` or a script only CI runs), carries the `test-only`
@@ -250,10 +257,14 @@ Without both, the failure belongs to the pull request.
 
 Every pull request gets one review, after the gate passes. The reviewer is
 given the diff, the ticket, the docs it cites, `GLOSSARY.md` and
-`docs/code-quality.md`, and checks two things:
+`docs/code-quality.md`, and checks three things:
 
 - Spec: the diff does what the ticket and its `docs/<area>.md` pages say.
 - Standards: the items in `docs/code-quality.md`, "What a reviewer checks".
+- Evidence: for a `test-only` pull request, checks the stated root cause and
+evidence. For a main-only proof, opens both linked runs and confirms the
+named job failed at the base and passed at the head; CI checks only the
+marker's presence and shape.
 
 A pull request confined to `research/tui-prototype/` has no review ("Rules
 by path").

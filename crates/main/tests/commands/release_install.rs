@@ -31,6 +31,7 @@ impl Setup {
         Self {
             deadline,
             root: fakes::TempDir::new("fri"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         }
     }
 
