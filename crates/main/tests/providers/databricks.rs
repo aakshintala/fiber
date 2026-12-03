@@ -688,7 +688,13 @@ fn request_tags_invalid_value_uses_default() {
 /// Starts a session through the hub with `overrides` on the glm model,
 /// waits for its turn, closes it and waits for it to exit. Returns the
 /// stream's `config_invalid` notices.
-fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&str]) -> Vec<Value> {
+fn hub_turn(
+    client: &support::Socket,
+    workspace: &str,
+    id: &str,
+    overrides: &[&str],
+    dump: &str,
+) -> Vec<Value> {
     let mut all = vec!["model=databricks/databricks-glm-5.3"];
     all.extend(overrides);
     client.send(
@@ -701,7 +707,7 @@ fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&s
         .to_string(),
     );
     let started = recv_answer(client, id, "the start acknowledgement");
-    assert_eq!(started["kind"], "command_accepted", "{started}");
+    assert_eq!(started["kind"], "command_accepted", "{started}\n{dump}");
     let session = started["payload"]["result"]["session_id"]
         .as_str()
         .expect("the start answers with a session id")
@@ -772,16 +778,17 @@ fn request_tags_hub_overrides_are_session_local() {
     let first = r#"providers.databricks.request_tags={"run":"r1"}"#;
     let second = r#"providers.databricks.request_tags={"run":"r2","source":"mine"}"#;
     let mut invalid = Vec::new();
-    invalid.extend(hub_turn(&client, &workspace, "c_one", &[first]));
     let cache_path = setup.home().join("cache/models/databricks.json");
     let dump = format!(
-        "cache_before_c_two={}\nc_one_models={:?}",
+        "cache_before_c_two={}\nmodel_cache_after_c_one={:?}",
         std::fs::read_to_string(cache_path)
             .unwrap_or_else(|error| format!("<cache read failed: {error}>")),
         config::read_model_cache(&setup.home(), "databricks")
     );
-    invalid.extend(hub_turn(&client, &workspace, "c_two", &[second]));
-    invalid.extend(hub_turn(&client, &workspace, "c_none", &[]));
+    // Keep discovery-cache state in failures: #4901 was an intermittent no_model rejection.
+    invalid.extend(hub_turn(&client, &workspace, "c_one", &[first], &dump));
+    invalid.extend(hub_turn(&client, &workspace, "c_two", &[second], &dump));
+    invalid.extend(hub_turn(&client, &workspace, "c_none", &[], &dump));
     assert!(invalid.is_empty(), "{invalid:?}\n{dump}");
 
     let requests = server.requests();
