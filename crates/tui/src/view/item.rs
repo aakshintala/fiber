@@ -398,9 +398,24 @@ pub(crate) fn draw_footer(area: Rect, buf: &mut Buffer, targets: &mut Vec<Target
     );
     let label_width = crate::text::width("Esc close").min(width);
     if label_width > 0 {
+        // The footer can move up one row between frames. Keep the prior
+        // row clickable only where no drawn row owns its cells.
+        let next_row = area.y.saturating_add(1);
+        let label_right = area.x.saturating_add(to_u16(label_width));
+        let row_below_is_drawn = targets.iter().any(|target| {
+            target.rect.y <= next_row
+                && next_row < target.rect.bottom()
+                && target.rect.x < label_right
+                && area.x < target.rect.right()
+        });
+        let height = if next_row < buf.area.bottom() && !row_below_is_drawn {
+            2
+        } else {
+            1
+        };
         targets.push(Target {
             id: TargetId::Item(Spot::Close),
-            rect: Rect::new(area.x, area.y, to_u16(label_width), 1),
+            rect: Rect::new(area.x, area.y, to_u16(label_width), height),
         });
     }
 }
