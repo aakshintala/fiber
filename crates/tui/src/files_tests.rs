@@ -182,6 +182,8 @@ fn an_empty_or_relative_home_is_no_home() {
 #[track_caller]
 fn seeded(names: &[&str]) -> fakes::TempDir {
     let dir = fakes::TempDir::new("tui-files-base");
+    // The owner marker belongs to TempDir, not the project fixture.
+    std::fs::remove_file(dir.path().join(".fiber-owner-pid")).unwrap();
     for name in names {
         let path = dir.path().join(name);
         if name.ends_with('/') {
@@ -277,6 +279,8 @@ fn a_symlink_to_a_directory_is_a_directory_row() {
 fn a_non_utf8_name_is_listed_lossily() {
     use std::os::unix::ffi::OsStringExt;
     let dir = fakes::TempDir::new("tui-files-lossy");
+    // The owner marker belongs to TempDir, not the file-name fixture.
+    std::fs::remove_file(dir.path().join(".fiber-owner-pid")).unwrap();
     let raw = vec![0x66, 0xFF, 0x6F]; // f, an invalid byte, o
     std::fs::write(dir.path().join(std::ffi::OsString::from_vec(raw)), "x")
         .unwrap_or_else(|err| panic!("{err}"));

@@ -149,6 +149,7 @@ fn a_name_with_a_slash_is_refused() {
         let result = opened(&argv, dir.path(), view(name, b"bytes"));
         assert!(result.is_err(), "{name}");
     }
+    // The owner marker belongs to TempDir, not the viewer output.
     let left: Vec<String> = std::fs::read_dir(dir.path())
         .unwrap_or_else(|err| panic!("read: {err}"))
         .map(|entry| {
@@ -158,6 +159,7 @@ fn a_name_with_a_slash_is_refused() {
                 .to_string_lossy()
                 .into_owned()
         })
+        .filter(|name| name != ".fiber-owner-pid")
         .collect();
     assert!(left.is_empty());
 }
@@ -198,6 +200,7 @@ fn a_second_open_replaces_the_copy_through_a_rename() {
             .unwrap_or_else(|err| panic!("read: {err}")),
         b"second"
     );
+    // The owner marker belongs to TempDir, not the viewer output.
     let left: Vec<String> = std::fs::read_dir(dir.path())
         .unwrap_or_else(|err| panic!("read: {err}"))
         .map(|entry| {
@@ -207,6 +210,7 @@ fn a_second_open_replaces_the_copy_through_a_rename() {
                 .to_string_lossy()
                 .into_owned()
         })
+        .filter(|name| name != ".fiber-owner-pid")
         .collect();
     assert_eq!(left, ["s_aaaaaaaaaaaaaaaa-shot.png"]);
 }

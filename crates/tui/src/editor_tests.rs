@@ -164,6 +164,8 @@ fn names(dir: &Path) -> Vec<String> {
     std::fs::read_dir(dir)
         .unwrap_or_else(|err| panic!("read_dir: {err}"))
         .filter_map(Result::ok)
+        // This marker belongs to the TempDir helper, not the editor output.
+        .filter(|entry| entry.file_name().to_string_lossy() != ".fiber-owner-pid")
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect()
 }
