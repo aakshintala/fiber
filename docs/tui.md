@@ -674,7 +674,8 @@ design:
   no footer.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
-  rules yet. Rules appear when you allow a call always.").
+  rules yet. Rules appear when you allow a call always."). `/rules` uses that
+  sentence when a scope has no rules; allowing a call always adds one.
 - **A click** on a row does what Enter does on it.
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
@@ -760,7 +761,7 @@ instead.
   in the Delegates card's format. A row opens that item's view; a
   finished row opens its replay. The top row is `Delegates` with
   `/delegates` dim; there is no heading row and no count. With no
-  delegates the view says "No delegates".
+  delegates the view says "No delegates.".
 
 #### The model picker
 
@@ -1097,7 +1098,7 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks`.
+  `", "`, and `watcher`. With none registered, it says `No hooks.`.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
@@ -1288,7 +1289,8 @@ install still running.
         an entry opens the browser at that entry. With no home folder, the
         sandbox lists' browser doesn't open, and with no repository the
         `repository_extensions` browser doesn't. In either case the row says
-        so.
+        so. A remote launch has no local browser roots, so these path browsers
+        do not open there.
       - For `hub.allowed_origins`, Enter on "+ Add" opens a field with
         "https://fiber.example.ts.net" dim in it as the example, and Enter
         on an entry opens a field holding its text. The field accepts an origin
@@ -2685,7 +2687,7 @@ later release still applies.
 | `/close [all]`, `/stop [all]` | Stops the session on screen ("Quit"). `/close all` stops every live top-level session on this hub after one question ("Quit"): with no live session and no keeper it says "No sessions to close", and Enter closes exactly the sessions the question counted. |
 | `/archive` | Stops the session and its cascade as `/delete` does, then archives that one session and goes home, asking nothing ("The session list"). |
 | `/delete` | Asks before stopping the session and its cascade, then deletes the exact confirmed set permanently; it never retries a refusal ("The session list"). |
-| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, and prints its path and the issue link; on fallback, it also prints the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
+| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, then opens an overlay with its path and issue link; on fallback, the overlay shows the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
 | `/quit`, `/exit` | Quits ("Quit"). |
 | `/approvals` | Reopens the waiting approvals and questions. |
 | `/?`, `/help` | Opens the key map. |
@@ -2807,6 +2809,25 @@ widening it. Esc goes back to the provider list.
   error naming the key. Footer: "↑↓ move · Enter save · Esc back". Esc
   returns to the provider list writing nothing.
 
+### Feedback report
+
+A successful `/feedback` opens a shared-frame overlay titled `Feedback`. A
+second success refreshes the overlay with the latest result. It stacks above
+Notice and below Picker and ConfigView, and can remain open with ConfigView,
+Picker or Notice. The first line is
+`Wrote {path}.`, followed by `Open this link to file the issue:` and the full
+issue link. Long paths and links wrap across rows while the content fits. The
+footer is `y copy link · Esc close`; `y` copies the complete original link.
+Esc, the ✕ or a click outside the frame closes only the overlay.
+
+When the link cannot carry the full report, the overlay shows `The full report
+was too long for a link: attach the report file.` on its own line under the
+link. The shared frame does not scroll when content is too tall; `y` still
+copies the complete link.
+
+A failed `/feedback` still shows its `feedback` notice and keeps the draft.
+The separate notice for a session with no diagnostic lines also stays unchanged.
+
 ### Logging out
 
 `/logout` logs out from the terminal with the same delete steps as `fiber logout`. It
@@ -2874,6 +2895,7 @@ question or a finished turn, whether or not it is on screen, the terminal:
   WezTerm, by `TERM_PROGRAM`, `TERM` or `KITTY_WINDOW_ID`, and no tmux or
   screen in between (`TMUX` and `STY` unset), since a multiplexer swallows the
   escape. The text is "Fiber: <name> needs you: <summary>", or
+  "Fiber: <name> needs you" when the waiting summary is empty, or
   "Fiber: <name> finished", with the session's name, or its id when it has
   none, cut to 60 characters, the summary cut to 120, and control characters
   dropped.
@@ -2987,8 +3009,9 @@ Every surface drawn over the screen shares one frame: the
 key map, the quit question, the close-all question, the stop question, the
 hooks install offer, the `/delete` question on an attached session, the
 session-list delete question on home, the workspace picker, the `/login`
-overlay, the Ctrl+R panel, a notice's whole text, the import report, the
-`/` and `@` completion panels, and the model picker inside its view.
+overlay, the `/feedback` overlay, the Ctrl+R panel, a notice's whole text,
+the import report, the `/` and `@` completion panels, and the model picker
+inside its view.
 
 - **The frame** is a `surface` slab with a ▄ edge above and a ▀ edge below,
   and no border glyphs. Each row that holds text opens with two blank

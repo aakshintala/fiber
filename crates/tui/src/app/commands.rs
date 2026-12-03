@@ -326,7 +326,7 @@ pub(crate) static TABLE: &[CommandEntry] = &[
     },
     CommandEntry {
         name: "feedback",
-        description: "Writes a feedback report and prints its path and the issue link.",
+        description: "Writes a feedback report and opens an overlay with its path and the issue link.",
         hint: Some("<description>"),
         run: run_feedback,
     },
@@ -1491,13 +1491,7 @@ impl App {
                 if submitted.is_some_and(|sent| self.draft.expand() == sent) {
                     self.draft.clear();
                 }
-                let mut notice = format!("Wrote {}\n{}", done.path.display(), done.link);
-                if done.attach {
-                    notice.push('\n');
-                    notice.push_str(contract::feedback::ATTACH_INSTRUCTION);
-                }
-                self.notices
-                    .push(ErrorCode::Other("feedback".to_owned()), notice);
+                self.open_feedback_overlay(done);
             }
             Err(notice) => {
                 self.feedback_submitted = None;

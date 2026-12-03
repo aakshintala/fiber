@@ -41,3 +41,4 @@ mod stop_cross_version;
 mod stream_closed_notice;
 mod subscribe_read_error;
 mod support_helpers;
+mod tmp_home_reuse;

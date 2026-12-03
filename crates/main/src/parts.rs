@@ -789,6 +789,7 @@ fn parts_inner(
         clock,
         context_window,
     );
+    prompt.time_zone = jiff::tz::TimeZone::system();
     prompt.system = patch.system;
     prompt.append = patch.append;
     prompt.agents_home = agents_home;
