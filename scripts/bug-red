@@ -5,7 +5,8 @@
 # base: it holds the reproducing test and any new signature or test seam the
 # test needs, but not the fix. A test counts as changed when its test file
 # changed in the red commit itself, against its parent; the head is covered
-# by the normal test jobs.
+# by the normal test jobs. A changed scripts/test-* self-test runs at the red
+# commit too, using bash so its executable bit is not part of the contract.
 #
 # Usage: scripts/bug-red BASE [HEAD]
 #        scripts/bug-red --report BASE HEAD
@@ -20,7 +21,8 @@
 # until #3899 step 6, so a plain nextest filter would match none of them.
 # Each leg drops the planned tests its platform does not compile and names
 # them. A plan left empty on both legs fails with the no-match status.
-# --report writes nextest's status class, or `docs`, `journey` or `main-only`
+# --report writes nextest's status class, `script-failed`, `script-passed`,
+# or `docs`, `journey` or `main-only`
 # for the corresponding proof paths, to GITHUB_OUTPUT and lets the collector
 # decide whether this leg passed. --collect accepts a test failure on either
 # platform, but requires a build on both.
@@ -48,6 +50,18 @@ if [ "${1-}" = --collect ]; then
     empty_leg=true
   fi
   if [ "$empty_leg" = true ]; then
+    exit 1
+  fi
+  if [ "$linux_status" = script-failed ] || [ "$macos_status" = script-failed ] || [ "$linux_status" = script-passed ] || [ "$macos_status" = script-passed ]; then
+    if [ "$linux_status" = script-failed ] && [ "$macos_status" = script-failed ]; then
+      echo "bug-red: both legs confirm a red-commit script self-test fails"
+      exit 0
+    fi
+    if [ "$linux_status" = script-passed ] && [ "$macos_status" = script-passed ]; then
+      echo "bug-red: every red-commit script self-test passes, so none shows the bug"
+      exit 1
+    fi
+    echo "bug-red: script self-test result disagrees between legs (linux=$linux_status, macos=$macos_status)"
     exit 1
   fi
   if [ "$linux_status" = main-only ] || [ "$macos_status" = main-only ]; then
@@ -178,6 +192,31 @@ tree=$(mktemp -d)
 list=$(mktemp)
 git worktree add --quiet --detach "$tree" "$red"
 trap 'git worktree remove --force "$tree"; rm -f "$list"' EXIT
+
+# Run self-tests changed in the red commit from its tree. Only added and
+# modified paths count; deleted tests cannot be run. Preserve path boundaries.
+script_tests=()
+while IFS= read -r -d '' f; do
+  case "$f" in
+    scripts/test-*) script_tests+=("$f") ;;
+  esac
+done < <(git diff --name-only --diff-filter=AM -z "$red^" "$red" -- 'scripts/test-*')
+if [ "${#script_tests[@]}" -gt 0 ]; then
+  script_status=0
+  for test_script in "${script_tests[@]}"; do
+    echo "bug-red: running script self-test $test_script at $red"
+    (cd "$tree" && bash "$test_script") || script_status=1
+  done
+  if [ "$script_status" -eq 1 ]; then
+    echo "bug-red: ok, a red-commit script self-test fails at the red commit"
+    report_status script-failed
+    exit 0
+  fi
+  echo "bug-red: every red-commit script self-test passes at the red commit, so none shows the bug"
+  report_status script-passed
+  [ "$report" = true ] || exit 1
+  exit 0
+fi
 
 # Build the red commit into the checkout's persistent target/bug-red dir:
 # reusing one target keeps the compiled dependencies across runs while
