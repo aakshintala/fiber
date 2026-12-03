@@ -19,7 +19,6 @@ use support::clock::Clock;
 /// re-executes. Unset, the test does nothing.
 const CHILD: &str = "temp_dir::tests::child_leaves_a_read_only_directory";
 const CHILD_PREFIX: &str = "FAKES_TEMP_PREFIX";
-const CHILD_PARENT: &str = "FAKES_TEMP_PARENT";
 
 fn set_mode(path: &Path, mode: u32) {
     let mut perms = fs::metadata(path).unwrap().permissions();
@@ -226,11 +225,10 @@ fn a_symlink_is_not_followed_when_modes_are_restored() {
     reason = "the parent test quotes this line in its failure message"
 )]
 fn child_leaves_a_read_only_directory() {
-    let (Ok(prefix), Ok(parent)) = (std::env::var(CHILD_PREFIX), std::env::var(CHILD_PARENT))
-    else {
+    let Ok(prefix) = std::env::var(CHILD_PREFIX) else {
         return;
     };
-    let dir = TempDir::under(Path::new(&parent), &prefix);
+    let dir = TempDir::new(&prefix);
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
     set_mode(&locked, 0o000);
@@ -243,8 +241,8 @@ fn child_leaves_a_read_only_directory() {
 
 #[test]
 fn a_killed_run_leaves_a_directory_a_later_one_does_not_reuse() {
-    let parent = TempDir::new("fk-parent");
-    let mut child = spawn_child(parent.path());
+    let prefix = unique_child_prefix();
+    let mut child = spawn_child(&prefix);
     let leftover = printed_dir(&mut child);
 
     if let Some(running) = child.0.as_mut() {
@@ -283,7 +281,7 @@ fn a_killed_run_leaves_a_directory_a_later_one_does_not_reuse() {
         leftover.display()
     );
 
-    let next = TempDir::under(parent.path(), "fk");
+    let next = TempDir::new(&prefix);
     assert_ne!(next.path(), leftover);
     assert!(next.path().is_dir());
     assert!(
@@ -359,8 +357,8 @@ fn under_leaves_a_pid_one_marker_alone() {
 
 #[test]
 fn a_closed_stdin_lets_the_child_exit_and_clean_up() {
-    let parent = TempDir::new("fk-parent");
-    let mut child = spawn_child(parent.path());
+    let prefix = unique_child_prefix();
+    let mut child = spawn_child(&prefix);
     let leftover = printed_dir(&mut child);
     drop(child.0.as_mut().unwrap().stdin.take());
     let mut exited = child.0.take().unwrap();
@@ -405,12 +403,19 @@ fn a_closed_stdin_lets_the_child_exit_and_clean_up() {
 /// leave it running.
 struct ChildGuard(Option<Child>);
 
-fn spawn_child(parent: &Path) -> ChildGuard {
+fn unique_child_prefix() -> String {
+    let unique = TempDir::new("fk-parent");
+    format!(
+        "fk-{}",
+        unique.path().file_name().unwrap().to_string_lossy()
+    )
+}
+
+fn spawn_child(prefix: &str) -> ChildGuard {
     ChildGuard(Some(
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", CHILD, "--nocapture"])
-            .env(CHILD_PREFIX, "fk")
-            .env(CHILD_PARENT, parent)
+            .env(CHILD_PREFIX, prefix)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
