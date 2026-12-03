@@ -22,7 +22,7 @@ The report holds at most the newest 500 hub lines, 2,000 session lines and 20 fr
 
 ## Where it goes
 
-The report is written to `fiber-feedback-<time>.md` in the current directory, and the command prints its path with the issue link. The terminal prints both as a notice ([Slash commands](../tui.md#slash-commands)).
+The report is written to `fiber-feedback-<time>.md` in the current directory. `fiber feedback` prints the path and issue link. In the terminal, `/feedback` opens the [feedback overlay](../tui.md#feedback-report), which shows the path, link and, when needed, the instruction to attach the report file.
 
 ## Exit code
 
