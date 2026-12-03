@@ -325,6 +325,47 @@ pub(crate) fn launch_observed(
     }
 }
 
+/// The result published for one server's session-start attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartState {
+    /// The server's start is still in flight.
+    Starting,
+    /// The server listed and its tools are ready to declare.
+    Ready,
+    /// The server's start failed.
+    Failed,
+}
+
+/// A read handle to per-server session-start progress. A snapshot contains
+/// every session-start server, from `Starting` until its ordinary start
+/// result publishes `Ready` or `Failed`; lazy cached servers are absent.
+#[derive(Debug, Clone, Default)]
+pub struct StartProgress {
+    states: Arc<Mutex<BTreeMap<String, StartState>>>,
+}
+
+impl StartProgress {
+    /// A consistent snapshot of the session-start servers and their state.
+    pub fn snapshot(&self) -> BTreeMap<String, StartState> {
+        support::lock(&self.states).clone()
+    }
+
+    /// The latest state of the session-start attempt for `name`, if it
+    /// started with this session.
+    pub fn state(&self, name: &str) -> Option<StartState> {
+        support::lock(&self.states).get(name).copied()
+    }
+
+    fn starting(&self, name: &str) {
+        support::lock(&self.states).insert(name.to_owned(), StartState::Starting);
+    }
+
+    fn settle(&self, name: &str, state: StartState) {
+        debug_assert!(matches!(state, StartState::Ready | StartState::Failed));
+        support::lock(&self.states).insert(name.to_owned(), state);
+    }
+}
+
 /// What [`start`] started: the tools for the loop, their infos, the
 /// failures for the log, and the servers for the session's end.
 pub struct Started {
@@ -573,15 +614,14 @@ pub fn start_observed(
     )
 }
 
-/// As [`start_observed`], reporting every session server still starting
-/// in `outstanding`: each server leaves the set when its start reports,
-/// so a watcher holding the handle reads exactly the servers that have
-/// not reported. `None` tracks nothing, as before.
+/// As [`start_observed`], publishing each session-start server's state
+/// through `progress`: the server enters as `Starting` and settles to
+/// `Ready` or `Failed` with its ordinary result. `None` tracks nothing.
 #[allow(
     clippy::too_many_arguments,
-    reason = "the tracked companion adds the outstanding set and the sink"
+    reason = "the tracked companion adds progress and the sink"
 )]
-pub(crate) fn start_observed_tracked(
+pub fn start_observed_tracked(
     specs: Vec<ServerSpec>,
     workspace: &Path,
     artifacts: &Path,
@@ -591,7 +631,7 @@ pub(crate) fn start_observed_tracked(
     version: &str,
     timing: Option<contract::diag::Timing>,
     debug: Option<Arc<dyn DebugLog>>,
-    outstanding: Option<Arc<Mutex<BTreeSet<String>>>>,
+    progress: Option<StartProgress>,
 ) -> Started {
     let mut lazy = Vec::new();
     let mut session = Vec::new();
@@ -609,9 +649,9 @@ pub(crate) fn start_observed_tracked(
         }
     }
     let (done, results) = mpsc::channel();
-    if let Some(outstanding) = outstanding.as_ref() {
+    if let Some(progress) = progress.as_ref() {
         for (_, spec) in session.iter() {
-            support::lock(outstanding).insert(spec.name.clone());
+            progress.starting(&spec.name);
         }
     }
     for (index, spec) in session.into_iter() {
@@ -625,7 +665,7 @@ pub(crate) fn start_observed_tracked(
         let timing = timing.clone();
         let debug = debug.clone();
         let name = spec.name.clone();
-        let outstanding = outstanding.clone();
+        let progress = progress.clone();
         thread::spawn(move || {
             let required = spec.required;
             let key = spec.key();
@@ -637,8 +677,12 @@ pub(crate) fn start_observed_tracked(
                 &name,
                 &key,
             );
-            if let Some(outstanding) = outstanding.as_ref() {
-                support::lock(outstanding).remove(&name);
+            if let Some(progress) = progress.as_ref() {
+                let state = match &staged {
+                    Shadowed::Up(_) => StartState::Ready,
+                    Shadowed::Down { .. } => StartState::Failed,
+                };
+                progress.settle(&name, state);
             }
             done.send((index, required, staged)).unwrap_or(());
         });

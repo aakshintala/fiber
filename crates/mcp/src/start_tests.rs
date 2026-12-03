@@ -1,7 +1,7 @@
 //! Parallel start, filtering, overrides and failures, through
 //! [`Setup::start`] and [`start_observed_tracked`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use contract::shapes::Effect;
 use fakes::Deadline;
 use serde_json::json;
 
-use super::{DEFAULT_STARTUP_TIMEOUT, start, start_observed_tracked};
+use super::{DEFAULT_STARTUP_TIMEOUT, StartProgress, StartState, start, start_observed_tracked};
 use crate::effects::Hints;
 use crate::error::McpError;
 use crate::test_support::{FakeImages, Setup, WITHIN};
@@ -244,6 +244,20 @@ fn held_spec_with_reached(
     std::sync::mpsc::Sender<()>,
     std::sync::mpsc::Receiver<()>,
 ) {
+    held_spec_with_reached_result(setup, name, false)
+}
+
+/// As [`held_spec_with_reached`], but refuses the spawn after the test
+/// releases it when `fail` is true.
+fn held_spec_with_reached_result(
+    setup: &Setup,
+    name: &str,
+    fail: bool,
+) -> (
+    super::ServerSpec,
+    std::sync::mpsc::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+) {
     let (release, held) = std::sync::mpsc::channel();
     let (reached, arrived) = std::sync::mpsc::channel();
     let held = std::sync::Mutex::new(held);
@@ -258,10 +272,90 @@ fn held_spec_with_reached(
             held.lock()
                 .expect("the test holds the release")
                 .recv()
-                .map_err(|_| "the test dropped the release".to_owned())
+                .map_err(|_| "the test dropped the release".to_owned())?;
+            if fail {
+                Err("the held spawn was refused".to_owned())
+            } else {
+                Ok(())
+            }
         }),
     });
     (spec, release, arrived)
+}
+
+#[test]
+fn tracked_start_publishes_each_server_settlement() {
+    let ready_setup = Setup::new();
+    let failed_setup = Setup::new();
+    let (ready, release_ready, reached_ready) = held_spec_with_reached(&ready_setup, "ready");
+    let (failed, release_failed, reached_failed) =
+        held_spec_with_reached_result(&failed_setup, "failed", true);
+    let progress = StartProgress::default();
+    let watching = progress.clone();
+    let workspace = ready_setup.workspace();
+    let artifacts = ready_setup.artifacts();
+    let cache = ready_setup.cache();
+    let clock = ready_setup.clock();
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        done.send(start_observed_tracked(
+            vec![ready, failed],
+            &workspace,
+            &artifacts,
+            FakeImages::ok(),
+            &cache,
+            &clock,
+            "0.0.0",
+            None,
+            None,
+            Some(watching),
+        ))
+        .unwrap_or(());
+    });
+
+    let wait = Deadline::after(WITHIN);
+    wait.recv_or_fail(&reached_ready, "ready server reaches its held spawn");
+    wait.recv_or_fail(&reached_failed, "failed server reaches its held spawn");
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Starting),
+            ("ready".to_owned(), StartState::Starting),
+        ]),
+    );
+
+    release_ready.send(()).expect("the ready spawn is released");
+    crate::test_support::await_until("ready server settles", {
+        let progress = progress.clone();
+        move || progress.state("ready") == Some(StartState::Ready)
+    });
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Starting),
+            ("ready".to_owned(), StartState::Ready),
+        ]),
+        "one normal result settles without changing the other server",
+    );
+
+    release_failed
+        .send(())
+        .expect("the failed spawn is released");
+    let started = Deadline::after(WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("both starts settle within {WITHIN:?}"));
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Failed),
+            ("ready".to_owned(), StartState::Ready),
+        ]),
+        "both normal results settle exactly once",
+    );
+    assert_eq!(started.failed.len(), 1);
+    assert_eq!(started.failed[0].server, "failed");
+    assert_eq!(started.failed[0].reason, ServerFailure::StartFailed);
+    started.servers.stop();
 }
 
 /// A start where one server never answers `initialize` still declares
@@ -618,10 +712,10 @@ fn servers_stop_at_once() {
     let workspace = setups[0].workspace();
     let artifacts = setups[0].artifacts();
     let cache = workspace.join("cache");
-    // Each server leaves the outstanding set when its start reports, so
+    // Each server settles its progress state when its start reports, so
     // a missed deadline names exactly the servers that did not report.
-    let outstanding: Arc<Mutex<BTreeSet<String>>> = Arc::new(Mutex::new(BTreeSet::new()));
-    let watching = Arc::clone(&outstanding);
+    let progress = StartProgress::default();
+    let watching = progress.clone();
     // The sink observes the stop: stdio servers make no HTTP requests,
     // so it stays empty through the start and the stop.
     let lines = Arc::new(Lines::default());
@@ -644,11 +738,10 @@ fn servers_stop_at_once() {
             .expect("collected");
     });
     let started = Deadline::after(WITHIN).recv(&started).unwrap_or_else(|_| {
-        let waiting = outstanding
-            .lock()
-            .expect("the outstanding set")
-            .iter()
-            .cloned()
+        let waiting = progress
+            .snapshot()
+            .into_iter()
+            .filter_map(|(name, state)| (state == StartState::Starting).then_some(name))
             .collect::<Vec<_>>()
             .join(", ");
         panic!("waited {WITHIN:?} for the start, waiting on [{waiting}]")
