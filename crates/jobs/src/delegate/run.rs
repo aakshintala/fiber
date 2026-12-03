@@ -295,6 +295,16 @@ static AFTER_DRAIN_DEADLINE: Mutex<Option<TestHook>> = Mutex::new(None);
 /// sets it.
 #[cfg(test)]
 static AFTER_TAKE_RESULT: Mutex<Option<TestHook>> = Mutex::new(None);
+
+/// Pauses after the leader is reaped but before the group is probed.
+#[cfg(test)]
+static AFTER_CHILD_REAP: Mutex<Option<TestHook>> = Mutex::new(None);
+
+#[cfg(test)]
+pub(crate) fn take_after_child_reap() -> Option<TestHook> {
+    take_test_hook(&AFTER_CHILD_REAP)
+}
+
 #[cfg(test)]
 type BeforeHostWatchDecision = Box<dyn FnOnce() + Send>;
 #[cfg(test)]
