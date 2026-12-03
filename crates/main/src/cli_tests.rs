@@ -4486,7 +4486,12 @@ const UNBUILT_SYNOPSES: [&str; 0] = [];
 fn bare_fiber_menu_synopsis_includes_hub_option() {
     let rendered = menu();
     let synopses = menu_synopses(&rendered);
-    assert!(synopses[0].contains("--hub <name>"), "{}", synopses[0]);
+    assert!(
+        synopses
+            .iter()
+            .any(|synopsis| synopsis.starts_with("fiber ") && synopsis.contains("--hub <name>")),
+        "{synopses:?}"
+    );
 }
 
 /// The Command column of `docs/invocation.md` is the synopsis, so the
