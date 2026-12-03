@@ -83,6 +83,18 @@ fn not_started(name: &str) -> McpServerRow {
     )
 }
 
+fn starting(name: &str) -> McpServerRow {
+    row(
+        name,
+        McpServerLayer::Project,
+        McpServerState::Starting,
+        "",
+        None,
+        true,
+        None,
+    )
+}
+
 /// A context over `fake`: the view reads no seam, so any fake fills the
 /// shape.
 fn context(fake: &Fake) -> Ctx<'_> {
@@ -238,6 +250,19 @@ fn enter_logs_in_a_server_that_needs_it() {
         matches!(mcp.key(&Key::Enter, &context), Act::McpLogin(name) if name == "remote"),
         "enter logs in the server that needs it"
     );
+}
+
+#[test]
+fn starting_is_dim_and_enter_does_nothing() {
+    let (fake, mut mcp) = opened(&[starting("pending")]);
+    let context = context(&fake);
+    assert_eq!(
+        texts(&mcp)[..1],
+        [format!("  {} · project · starting", fit_name("pending"))]
+    );
+    assert_eq!(inks(&mcp)[0], Ink::Muted);
+    assert!(matches!(mcp.key(&Key::Enter, &context), Act::Stay));
+    assert!(mcp.frame(None).below.is_empty());
 }
 
 #[test]

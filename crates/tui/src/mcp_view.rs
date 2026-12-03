@@ -153,6 +153,7 @@ impl Mcp {
             return Act::Stay;
         }
         match row.state {
+            McpServerState::Starting => Act::Stay,
             McpServerState::Failed => Act::McpReconnect(row.name.clone()),
             McpServerState::NeedsLogin => Act::McpLogin(row.name.clone()),
             McpServerState::NotStarted | McpServerState::Ready => Act::Stay,
@@ -271,6 +272,7 @@ impl Mcp {
         // view's width: the frame has no width to cut by.
         let mut login_url = None;
         let (state, ink) = match row.state {
+            McpServerState::Starting => ("starting".to_owned(), Ink::Muted),
             McpServerState::NotStarted => ("not started".to_owned(), Ink::Muted),
             McpServerState::Ready => {
                 let count = row.tools.unwrap_or(0);
