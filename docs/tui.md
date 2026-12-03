@@ -1826,7 +1826,6 @@ and text match one already shown does not show again.
 - At most 3 show, then "+N more", which lists them.
 - The "N approvals waiting" row (see "An approval") sits above the notices, and on a screen too short for both it drops first.
 - A notice that arrives during a drag waits for the release.
-**Not built yet: see #1506.**
 
 An accepted `/import` answer opens one import report overlay ("Look",
 "Overlays") and adds no notices. The report is titled "Imported from
@@ -3175,7 +3174,7 @@ bits, and the 256-colour form is computed ("Look").
 ### Reduced motion
 
 Every animation has a still form. `tui.reduced_motion` turns reduced motion
-on; detection is not built yet (see #1506).
+on; detection is not built yet (see #686).
 
 ### Screen readers
 
@@ -4042,11 +4041,7 @@ The terminal reads these keys (`docs/configuration.md`, "Keys"):
 | `tui.panel.cards` | Which cards the panel shows, and their order |
 | `tui.theme` | The theme; unset, it follows the terminal's appearance |
 | `tui.reduced_motion` | Reduced motion |
-
-**Not built yet: see #1506.**
-
-| Key | What it sets |
-|---|---|
+| `tui.editor` | The command Ctrl+G and "Open in editor" run ("The editor") |
 | `tui.attention.notification` | The OSC 9 desktop notification |
 | `tui.attention.bell` | The bell |
 | `tui.attention.title` | The state in the terminal title |
