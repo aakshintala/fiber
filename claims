@@ -496,9 +496,6 @@ crates/main/tests/tool_calls/approve.rs:35-36	fiber-5363	plan	2026-12-03T01:17:0
 crates/main/tests/tool_calls/sandbox.rs:38-39	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/search.rs:33-34	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/tools.rs:51-51	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
-scripts/bug-red	fiber-5376	grant	2026-12-03T01:18:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
-scripts/test-bug-red	fiber-5376	grant	2026-12-03T01:18:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
-docs/workflow.md	fiber-5376	grant	2026-12-03T01:18:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
 docs/events.md:1766-1767	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
 docs/user/hub-clients.md:17-17	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
 docs/user/install.md:11-11	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
@@ -527,3 +524,9 @@ crates/main/src/delegates_tests.rs:609-610	fiber-5359	plan	2026-12-03T01:36:14Z	
 crates/main/src/delegates_tests.rs:622-622	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
 crates/main/src/delegates_tests.rs:642-643	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
 crates/main/tests/providers/scripted.rs:668-669	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+docs/workflow.md:216-216	fiber-5376	plan	2026-12-03T01:38:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+scripts/bug-red:8-8	fiber-5376	plan	2026-12-03T01:38:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+scripts/bug-red:23-23	fiber-5376	plan	2026-12-03T01:38:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+scripts/bug-red:52-53	fiber-5376	plan	2026-12-03T01:38:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+scripts/bug-red:181-182	fiber-5376	plan	2026-12-03T01:38:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+scripts/test-bug-red:691-692	fiber-5376	plan	2026-12-03T01:38:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
