@@ -19,6 +19,7 @@ use contract::shapes::{DeclaredEffects, Effect};
 use contract::{Envelope, Seq, SessionId};
 use fakes::clock::FakeClock;
 use fakes::{Deadline, MUST_SUCCEED_WITHIN};
+use jiff::tz::{Offset, TimeZone};
 
 use super::{State, apply, clean, unified_diff};
 use crate::opening;
@@ -561,6 +562,32 @@ fn changes_come_in_path_order() {
     let mut sorted = paths.clone();
     sorted.sort();
     assert_eq!(paths, sorted);
+}
+
+#[test]
+fn date_change_uses_the_session_timezone() {
+    let (home, _held) = root();
+    let workspace = home.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let fake = clock();
+    let mut prompt = inputs(&home, &fake);
+    prompt.time_zone = TimeZone::fixed(Offset::from_hours(3).unwrap());
+    let collected = opening::collect(&prompt, &workspace);
+    let mut state = State::initial(
+        &collected.message,
+        &workspace,
+        &prompt,
+        &collected.pre_stats,
+    );
+    // The model's prior date is the UTC date; the session is now just past
+    // midnight in its fixed local zone.
+    state.date = "2023-11-14".to_owned();
+
+    let out = state.check(&*fake);
+    assert_eq!(
+        out.date.as_ref().map(|date| date.date.as_str()),
+        Some("2023-11-15")
+    );
 }
 
 #[test]
