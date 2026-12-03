@@ -167,10 +167,7 @@ fn empty_rules_follow_the_documented_sentence() {
     let fake = fake(Vec::new(), Ok(Vec::new()));
     let rules = open(&fake);
 
-    assert_eq!(
-        lines(&rules)[1],
-        EMPTY_NOTE
-    );
+    assert_eq!(lines(&rules)[1], EMPTY_NOTE);
 }
 
 #[test]
@@ -279,7 +276,11 @@ fn a_rule_row_shows_decision_tool_prefix_age_and_session() {
             "allow shell:npm test · added 2026-10-07 00:00 UTC in s_01",
         ),
     ] {
-        assert_eq!(fields_with_names(&full(), wall, &HashMap::new()), said, "{wall:?}");
+        assert_eq!(
+            fields_with_names(&full(), wall, &HashMap::new()),
+            said,
+            "{wall:?}"
+        );
     }
 }
 
@@ -323,7 +324,10 @@ fn an_absent_added_or_session_is_left_out() {
         Some(u64::MAX),
         Some("s_01"),
     );
-    assert_eq!(fields_with_names(&past, None, &HashMap::new()), "ask shell:x · added in s_01");
+    assert_eq!(
+        fields_with_names(&past, None, &HashMap::new()),
+        "ask shell:x · added in s_01"
+    );
     let past_alone = row(
         1,
         contract::rules::RuleDecision::Ask,
@@ -332,9 +336,15 @@ fn an_absent_added_or_session_is_left_out() {
         Some(u64::MAX),
         None,
     );
-    assert_eq!(fields_with_names(&past_alone, None, &HashMap::new()), "ask shell:x");
+    assert_eq!(
+        fields_with_names(&past_alone, None, &HashMap::new()),
+        "ask shell:x"
+    );
     // With a wall time, any `added` has an age.
-    assert_eq!(fields_with_names(&past, Some(0), &HashMap::new()), "ask shell:x · added 0s ago in s_01");
+    assert_eq!(
+        fields_with_names(&past, Some(0), &HashMap::new()),
+        "ask shell:x · added 0s ago in s_01"
+    );
     let epoch = row(
         1,
         contract::rules::RuleDecision::Ask,
@@ -343,12 +353,18 @@ fn an_absent_added_or_session_is_left_out() {
         Some(0),
         None,
     );
-    assert_eq!(fields_with_names(&epoch, Some(DAY), &HashMap::new()), "ask shell:x · added 1d ago");
+    assert_eq!(
+        fields_with_names(&epoch, Some(DAY), &HashMap::new()),
+        "ask shell:x · added 1d ago"
+    );
 }
 
 #[test]
 fn an_empty_prefix_shows_any() {
-    assert_eq!(fields_with_names(&hand(), None, &HashMap::new()), "deny shell:(any)");
+    assert_eq!(
+        fields_with_names(&hand(), None, &HashMap::new()),
+        "deny shell:(any)"
+    );
 }
 
 #[test]
@@ -357,12 +373,7 @@ fn a_missing_file_says_no_rules() {
     let rules = open(&fake);
     assert_eq!(
         texts(&rules),
-        [
-            "Global",
-            EMPTY_NOTE,
-            "This project",
-            EMPTY_NOTE
-        ]
+        ["Global", EMPTY_NOTE, "This project", EMPTY_NOTE]
     );
 }
 
@@ -448,10 +459,7 @@ fn a_click_on_a_heading_or_blank_row_selects_nothing() {
     let others: Vec<usize> = lines(&rules)
         .iter()
         .enumerate()
-        .filter(|(_, line)| {
-            !line.ends_with('✕')
-                && line.as_str() != EMPTY_NOTE
-        })
+        .filter(|(_, line)| !line.ends_with('✕') && line.as_str() != EMPTY_NOTE)
         .map(|(at, _)| at)
         .collect();
     assert!(others.len() >= 2);
@@ -595,12 +603,7 @@ fn a_revoke_rereads_and_says_it_applies_to_the_next_call() {
     );
     assert_eq!(
         texts(&rules),
-        [
-            "Global",
-            EMPTY_NOTE,
-            "This project",
-            EMPTY_NOTE
-        ]
+        ["Global", EMPTY_NOTE, "This project", EMPTY_NOTE]
     );
 }
 
@@ -656,10 +659,7 @@ fn revoking_the_last_row_selects_the_new_last() {
     }
     rules.key(&Key::Backspace, &ctx(&fake));
     assert_eq!(rules.list.selected(), 4);
-    assert_eq!(
-        lines(&rules)[4],
-        EMPTY_NOTE
-    );
+    assert_eq!(lines(&rules)[4], EMPTY_NOTE);
 }
 
 #[test]
