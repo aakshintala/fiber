@@ -5,7 +5,7 @@ use std::collections::hash_map::RandomState;
 use std::fs;
 use std::hash::BuildHasher;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -21,7 +21,7 @@ use crate::clock::SystemClock;
 use crate::deadline::Deadline;
 use crate::process_group::{pid_alive, pids_exit, stop_closed};
 
-/// The marker naming the process that created a temporary directory.
+/// The suffix of the sibling marker naming a temporary directory's owner.
 const OWNER_MARKER: &str = ".fiber-owner-pid";
 
 /// How many names [`TempDir::new`] tries before giving up.
@@ -57,9 +57,9 @@ fn creating_thread_name() -> Option<String> {
 
 impl TempDir {
     /// Creates `<temp>/<prefix>-<8 lowercase hex digits>` and records its
-    /// creating process in `.fiber-owner-pid`. Before creation, matching
-    /// siblings with a marker for an exited process are removed; siblings
-    /// without a readable marker or with a live process are left alone.
+    /// creating process in sibling `<dir>.fiber-owner-pid`. Before creation,
+    /// matching directories and markers owned by this uid are removed when
+    /// their owner has exited and no process holds the directory.
     ///
     /// # Panics
     ///
@@ -74,9 +74,9 @@ impl TempDir {
         let parent = std::env::temp_dir();
         sweep(&parent, prefix);
         let path = create(&parent, prefix, std::iter::from_fn(suffix));
-        let marker = path.join(OWNER_MARKER);
+        let marker = owner_marker_path(&path);
         if let Err(error) = fs::write(&marker, std::process::id().to_string()) {
-            remove(&path);
+            remove_owned(&path);
             panic!("writing {}: {error}", marker.display());
         }
         Self {
@@ -86,9 +86,9 @@ impl TempDir {
     }
 
     /// Creates `<parent>/<prefix>-<8 lowercase hex digits>` and records its
-    /// creating process in `.fiber-owner-pid`. Before creation, matching
-    /// siblings with a marker for an exited process are removed; siblings
-    /// without a readable marker or with a live process are left alone. Root
+    /// creating process in sibling `<dir>.fiber-owner-pid`. Before creation,
+    /// matching directories and markers owned by this uid are removed when
+    /// their owner has exited and no process holds the directory. Root
     /// a directory that holds a socket or a Fiber home a `fiber` process runs
     /// in under a short parent such as `/tmp`: socket paths are limited to
     /// SUN_LEN bytes.
@@ -104,9 +104,9 @@ impl TempDir {
     pub fn under(parent: &Path, prefix: &str) -> Self {
         sweep(parent, prefix);
         let path = create(parent, prefix, std::iter::from_fn(suffix));
-        let marker = path.join(OWNER_MARKER);
+        let marker = owner_marker_path(&path);
         if let Err(error) = fs::write(&marker, std::process::id().to_string()) {
-            remove(&path);
+            remove_owned(&path);
             panic!("writing {}: {error}", marker.display());
         }
         Self {
@@ -144,7 +144,7 @@ impl Drop for TempDir {
         // A drop while unwinding never waits and never panics: the original
         // failure is already on its way out, so this only tries to remove.
         if thread::panicking() {
-            remove(&self.path);
+            remove_owned(&self.path);
             return;
         }
         let clock = SystemClock;
@@ -152,21 +152,52 @@ impl Drop for TempDir {
         if !holders.is_empty() {
             fail_on_holders(&self.path, self.owner.as_deref(), &holders);
         }
-        remove(&self.path);
+        remove_owned(&self.path);
     }
 }
 
+/// The owner marker beside `path`, with the suffix appended without converting
+/// a potentially non-UTF-8 parent path.
+fn owner_marker_path(path: &Path) -> PathBuf {
+    let mut marker = path.as_os_str().to_os_string();
+    marker.push(OWNER_MARKER);
+    PathBuf::from(marker)
+}
+
 /// Removes `path`, making a read-only tree writable first. A directory the
-/// test already removed makes the second removal a no-op. Failure is
-/// ignored: only a live holder fails the drop.
-fn remove(path: &Path) {
-    if fs::remove_dir_all(path).is_ok() {
-        return;
+/// test already removed makes the second removal a no-op.
+fn remove(path: &Path) -> bool {
+    match fs::remove_dir_all(path) {
+        Ok(()) => return true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return true,
+        Err(_) => {}
     }
     restore_modes(path);
     match fs::remove_dir_all(path) {
-        Ok(()) | Err(_) => {}
+        Ok(()) => true,
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
+}
+
+/// Removes a directory's marker only after the directory is gone.
+fn remove_owned(path: &Path) -> bool {
+    if !remove(path) {
+        return false;
+    }
+    remove_marker(&owner_marker_path(path));
+    true
+}
+
+fn remove_marker(path: &Path) {
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => {}
+    }
+}
+
+fn same_euid(owner_uid: u32, current_uid: u32) -> bool {
+    owner_uid == current_uid
 }
 
 /// Panics naming the directory, the test that created it and every holder
@@ -409,10 +440,9 @@ fn suffix() -> Option<String> {
     Some(format!("{hash:08x}"))
 }
 
-/// Removes each matching sibling directory whose owner marker names an
-/// exited process. Siblings without a readable marker or with a live owner
-/// are left alone. A parent that cannot be read fails the sweep rather than
-/// creating a directory without checking its siblings.
+/// Removes matching directories and orphan markers owned by this process's
+/// effective uid when their owner has exited and no process holds the directory.
+/// Entries with missing or unreadable markers are left alone.
 #[allow(
     clippy::panic,
     reason = "a sweep that cannot inspect siblings must not return a new directory unchecked"
@@ -422,6 +452,7 @@ fn sweep(parent: &Path, prefix: &str) {
         panic!("reading {} for stale temp dirs: {error}", parent.display())
     });
     let sibling_prefix = format!("{prefix}-");
+    let current_uid = rustix::process::geteuid().as_raw();
     for entry in entries {
         let entry = entry.unwrap_or_else(|error| {
             panic!(
@@ -433,29 +464,102 @@ fn sweep(parent: &Path, prefix: &str) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if !name.starts_with(&sibling_prefix) || !entry.file_type().is_ok_and(|kind| kind.is_dir())
-        {
+        if !name.starts_with(&sibling_prefix) {
             continue;
         }
-        let path = entry.path();
-        let marker = path.join(OWNER_MARKER);
-        if !fs::symlink_metadata(&marker).is_ok_and(|metadata| metadata.is_file()) {
+        if let Some(target_name) = name.strip_suffix(OWNER_MARKER) {
+            if target_name.starts_with(&sibling_prefix) {
+                sweep_orphan_marker(&parent.join(target_name), &entry.path(), current_uid);
+            }
             continue;
         }
-        let Ok(owner) = fs::read_to_string(&marker) else {
-            continue;
-        };
-        let Ok(pid) = owner.trim().parse::<u32>() else {
-            continue;
-        };
-        if pid > 1 && i32::try_from(pid).is_ok() && !pid_alive(pid) {
-            remove(&path);
-            assert!(
-                !path.exists(),
-                "could not remove stale temp dir {}",
-                path.display()
-            );
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            sweep_directory(&entry.path(), current_uid);
         }
+    }
+}
+
+fn sweep_directory(path: &Path, current_uid: u32) {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if !metadata.is_dir() || !same_euid(metadata.uid(), current_uid) {
+        return;
+    }
+    let marker = owner_marker_path(path);
+    let Some(pid) = owner_pid(&marker, current_uid) else {
+        return;
+    };
+    if pid_alive(pid) || sweep_has_holders(path) {
+        return;
+    }
+    if remove(path) {
+        remove_marker(&marker);
+    }
+}
+
+fn sweep_orphan_marker(target: &Path, marker: &Path, current_uid: u32) {
+    let Err(error) = fs::symlink_metadata(target) else {
+        return;
+    };
+    if error.kind() != io::ErrorKind::NotFound {
+        return;
+    }
+    let Some(pid) = owner_pid(marker, current_uid) else {
+        return;
+    };
+    if !pid_alive(pid) {
+        remove_marker(marker);
+    }
+}
+
+fn owner_pid(marker: &Path, current_uid: u32) -> Option<u32> {
+    let metadata = fs::symlink_metadata(marker).ok()?;
+    if !metadata.is_file() || !same_euid(metadata.uid(), current_uid) {
+        return None;
+    }
+    let owner = fs::read_to_string(marker).ok()?;
+    let pid = owner.trim().parse::<u32>().ok()?;
+    if pid > 1 && i32::try_from(pid).is_ok() {
+        Some(pid)
+    } else {
+        None
+    }
+}
+
+fn sweep_has_holders(path: &Path) -> bool {
+    let holders = fs::canonicalize(path).ok().and_then(|dir| {
+        sweep_candidate_pids()
+            .ok()
+            .map(|pids| pids.into_iter().any(|pid| holds(&dir, pid)))
+    });
+    sweep_blocks_on_unknown(holders)
+}
+
+fn sweep_blocks_on_unknown(holders: Option<bool>) -> bool {
+    !matches!(holders, Some(false))
+}
+
+#[cfg(target_os = "linux")]
+fn sweep_candidate_pids() -> io::Result<Vec<u32>> {
+    let entries = fs::read_dir("/proc")?;
+    let mut pids = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if let Some(pid) = parse_pid(&entry.file_name()) {
+            pids.push(pid);
+        }
+    }
+    Ok(pids)
+}
+
+#[cfg(target_os = "macos")]
+fn sweep_candidate_pids() -> io::Result<Vec<u32>> {
+    let pids = support::peer::all_pids();
+    if pids.is_empty() {
+        Err(io::Error::other("the process list was unreadable"))
+    } else {
+        Ok(pids)
     }
 }
 

@@ -39,20 +39,22 @@ fn name_is(path: &Path, prefix: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+fn owner_marker_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap().to_os_string();
+    name.push(OWNER_MARKER);
+    path.with_file_name(name)
+}
+
 fn assert_only_owner_marker(path: &Path) {
-    let names: Vec<String> = fs::read_dir(path)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
     assert_eq!(
-        names,
-        vec![OWNER_MARKER.to_owned()],
-        "a new temporary directory contains only {OWNER_MARKER}"
+        fs::read_dir(path).unwrap().count(),
+        0,
+        "a new temporary directory is empty"
     );
     assert_eq!(
-        fs::read_to_string(path.join(OWNER_MARKER)).unwrap(),
+        fs::read_to_string(owner_marker_path(path)).unwrap(),
         std::process::id().to_string(),
-        "{OWNER_MARKER} names the creating process"
+        "the sibling {OWNER_MARKER} names the creating process"
     );
 }
 
@@ -65,8 +67,10 @@ fn under_places_the_directory_under_its_parent_and_removes_it_on_drop() {
     assert!(child.path().is_dir());
     assert_only_owner_marker(child.path());
     let path = child.path().to_path_buf();
+    let marker = owner_marker_path(&path);
     drop(child);
     assert!(!path.exists());
+    assert!(!marker.exists());
 }
 
 #[test]
@@ -105,10 +109,14 @@ fn two_directories_differ_and_leave_nothing() {
     assert!(name_is(b.path(), "t"), "{}", b.path().display());
     let path_a = a.path().to_path_buf();
     let path_b = b.path().to_path_buf();
+    let marker_a = owner_marker_path(&path_a);
+    let marker_b = owner_marker_path(&path_b);
     drop(a);
     drop(b);
     assert!(!path_a.exists());
     assert!(!path_b.exists());
+    assert!(!marker_a.exists());
+    assert!(!marker_b.exists());
 }
 
 #[test]
@@ -293,6 +301,107 @@ fn a_killed_run_leaves_a_directory_a_later_one_does_not_reuse() {
 }
 
 #[test]
+fn unreadable_process_entries_block_sweeping() {
+    assert!(super::sweep_blocks_on_unknown(None));
+    assert!(super::sweep_blocks_on_unknown(Some(true)));
+    assert!(!super::sweep_blocks_on_unknown(Some(false)));
+}
+
+#[test]
+fn owner_uid_must_match_the_current_effective_uid() {
+    let current = rustix::process::geteuid().as_raw();
+    assert!(super::same_euid(current, current));
+    assert!(!super::same_euid(current.wrapping_add(1), current));
+}
+
+#[test]
+fn a_marker_survives_when_its_directory_cannot_be_removed() {
+    let parent = TempDir::new("remove-owner-parent");
+    let child = TempDir::under(parent.path(), "remove-owner");
+    let path = child.path().to_path_buf();
+    let marker = owner_marker_path(&path);
+    let parent_mode = fs::metadata(parent.path()).unwrap().permissions().mode();
+
+    set_mode(parent.path(), parent_mode & !0o222);
+    assert!(!super::remove_owned(&path));
+    assert!(path.is_dir());
+    assert!(marker.exists(), "the marker is kept with the directory");
+
+    set_mode(parent.path(), parent_mode);
+    assert!(super::remove_owned(&path));
+    assert!(!path.exists());
+    assert!(!marker.exists());
+}
+
+#[test]
+fn sweep_removes_an_orphan_marker_for_an_exited_owner() {
+    let parent = TempDir::new("sweep-orphan-parent");
+    let prefix = "sweep-orphan";
+    let orphaned_dir = parent.path().join(format!("{prefix}-abandoned"));
+    fs::create_dir(&orphaned_dir).unwrap();
+    let marker = owner_marker_path(&orphaned_dir);
+    let owner = Command::new("true").spawn().unwrap();
+    let owner_pid = owner.id();
+    assert!(
+        crate::wait_output(owner, "the orphan marker owner")
+            .status
+            .success()
+    );
+    fs::write(&marker, owner_pid.to_string()).unwrap();
+    fs::remove_dir(&orphaned_dir).unwrap();
+    assert!(marker.exists());
+
+    let _fresh = TempDir::under(parent.path(), prefix);
+    assert!(
+        !marker.exists(),
+        "the exited owner's orphan marker is removed"
+    );
+}
+
+#[test]
+fn sweep_keeps_a_directory_held_by_another_process() {
+    let parent = TempDir::new("sweep-holder-parent");
+    let prefix = "sweep-held";
+    let stale = TempDir::under(parent.path(), prefix);
+    let stale_path = stale.path().to_path_buf();
+    let marker = owner_marker_path(&stale_path);
+    let owner = Command::new("true").spawn().unwrap();
+    let owner_pid = owner.id();
+    assert!(
+        crate::wait_output(owner, "the stale directory owner")
+            .status
+            .success()
+    );
+    fs::write(&marker, owner_pid.to_string()).unwrap();
+
+    let ready = Ready::new(parent.path());
+    let holder = spawn_cwd_holder(&stale, &ready);
+    assert_eq!(
+        ready.wait(Deadline::after(MUST_SUCCEED_WITHIN)),
+        [holder.pid()]
+    );
+
+    let next = TempDir::under(parent.path(), prefix);
+    assert!(stale_path.is_dir(), "the live holder's directory is kept");
+    assert!(
+        marker.exists(),
+        "the marker remains beside the held directory"
+    );
+    assert!(next.path().is_dir());
+
+    reap_holder(holder);
+    let _later = TempDir::under(parent.path(), prefix);
+    assert!(
+        !stale_path.exists(),
+        "the unheld stale directory is removed"
+    );
+    assert!(
+        !marker.exists(),
+        "the removed directory's marker is removed"
+    );
+}
+
+#[test]
 fn under_removes_an_exited_owner_and_keeps_a_live_owner() {
     let parent = TempDir::new("sweep-parent");
     let prefix = "fiber-tools-shell-sandbox-protected";
@@ -302,20 +411,26 @@ fn under_removes_an_exited_owner_and_keeps_a_live_owner() {
 
     let stale = parent.path().join(format!("{prefix}-exited"));
     fs::create_dir(&stale).unwrap();
-    fs::write(stale.join(OWNER_MARKER), exited_pid.to_string()).unwrap();
+    let stale_marker = owner_marker_path(&stale);
+    fs::write(&stale_marker, exited_pid.to_string()).unwrap();
 
     let live = parent.path().join(format!("{prefix}-live"));
     fs::create_dir(&live).unwrap();
-    fs::write(live.join(OWNER_MARKER), std::process::id().to_string()).unwrap();
+    let live_marker = owner_marker_path(&live);
+    fs::write(&live_marker, std::process::id().to_string()).unwrap();
 
     let next = TempDir::under(parent.path(), prefix);
     assert!(
         !stale.exists(),
         "the exited owner's directory was not swept"
     );
+    assert!(
+        !stale_marker.exists(),
+        "the stale sibling marker was not swept"
+    );
     assert!(live.is_dir(), "the live owner's directory was swept");
     assert_eq!(
-        fs::read_to_string(live.join(OWNER_MARKER)).unwrap(),
+        fs::read_to_string(live_marker).unwrap(),
         std::process::id().to_string()
     );
     assert_only_owner_marker(next.path());
@@ -331,12 +446,17 @@ fn under_leaves_an_exited_owner_outside_its_prefix_alone() {
 
     let outside_prefix = parent.path().join("other-prefix-exited");
     fs::create_dir(&outside_prefix).unwrap();
-    fs::write(outside_prefix.join(OWNER_MARKER), exited_pid.to_string()).unwrap();
+    let outside_marker = owner_marker_path(&outside_prefix);
+    fs::write(&outside_marker, exited_pid.to_string()).unwrap();
 
     let next = TempDir::under(parent.path(), prefix);
     assert!(
         outside_prefix.is_dir(),
         "the sweep reached a directory outside its own prefix"
+    );
+    assert!(
+        outside_marker.exists(),
+        "the sweep removed an outside marker"
     );
     assert_only_owner_marker(next.path());
 }
@@ -347,11 +467,12 @@ fn under_leaves_a_pid_one_marker_alone() {
     let prefix = "fiber-tools-shell-sandbox-protected";
     let pid_one = parent.path().join(format!("{prefix}-pid-one"));
     fs::create_dir(&pid_one).unwrap();
-    fs::write(pid_one.join(OWNER_MARKER), "1").unwrap();
+    let marker = owner_marker_path(&pid_one);
+    fs::write(&marker, "1").unwrap();
 
     let next = TempDir::under(parent.path(), prefix);
     assert!(pid_one.is_dir(), "the PID 1 marker directory was removed");
-    assert_eq!(fs::read_to_string(pid_one.join(OWNER_MARKER)).unwrap(), "1");
+    assert_eq!(fs::read_to_string(marker).unwrap(), "1");
     assert_only_owner_marker(next.path());
 }
 
