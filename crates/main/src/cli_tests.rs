@@ -3931,7 +3931,10 @@ fn doc_synopses_are_the_commands_section() {
     let synopses = doc_synopses();
     // One synopsis per row of `docs/invocation.md`, "Commands and flags".
     assert_eq!(synopses.len(), 48);
-    assert_eq!(synopses[0], "fiber [--model <model>] [-c <key>=<value>]...");
+    assert_eq!(
+        synopses[0],
+        "fiber [--hub <name>] [--model <model>] [-c <key>=<value>]..."
+    );
     assert_eq!(
         synopses[1],
         "ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]"
