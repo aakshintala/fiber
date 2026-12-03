@@ -411,3 +411,11 @@ crates/tui/src/app/session_views_tests.rs	fiber-5366	grant	2026-12-03T06:33:20Z	
 crates/main/tests/screens/terminal.rs	fiber-5366	grant	2026-12-03T06:33:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 docs/tui.md	fiber-5366	grant	2026-12-03T06:33:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 docs/testing/screens.md	fiber-5366	grant	2026-12-03T06:33:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+crates/contract/src/events/host.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/contract/src/events_tests.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/src/mcp_servers.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/src/mcp_servers_tests.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/tui/src/working.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/tui/src/working_tests.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/tests/screens/journeys.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+docs/mcp.md	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
