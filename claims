@@ -469,10 +469,6 @@ crates/doors/src/notes.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-P
 crates/extensions/src/host/exec.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
 docs/invocation.md	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
 crates/bench/examples/bench/listing.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
-docs/user/hub-clients.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/user/login.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/user/install.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/events.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
 crates/main/tests/commands/config.rs:30-30	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/commands/install_script.rs:77-78	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/commands/release_install.rs:33-34	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
@@ -504,3 +500,10 @@ crates/main/tests/tool_calls/approve.rs:35-36	fiber-5363	plan	2026-12-03T01:17:0
 crates/main/tests/tool_calls/sandbox.rs:38-39	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/search.rs:33-34	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/tools.rs:51-51	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
+docs/events.md:1766-1767	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/hub-clients.md:17-17	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/install.md:11-11	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/install.md:20-21	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/login.md:5-5	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/login.md:11-11	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/login.md:15-15	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
