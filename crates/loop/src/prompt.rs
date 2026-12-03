@@ -56,8 +56,10 @@ pub struct PromptInputs {
     /// The model's context window, in tokens: its declared window, always
     /// positive on the composition paths that build a session.
     pub context_window: u64,
-    /// Fiber home, for the global `AGENTS.md` and `skills/`.
+    /// Fiber home, for the global `AGENTS.md` and installed `docs/skills/`.
     pub home: PathBuf,
+    /// Fiber home's former skill place, scanned only for move notices.
+    pub fiber_home_legacy_skills: Option<PathBuf>,
     /// The person's home; `~/.agents/skills` is under it.
     pub agents_home: Option<PathBuf>,
     /// Where the docs line points; `None` renders no docs line.
@@ -114,6 +116,7 @@ impl PromptInputs {
             extensions: Vec::new(),
             context_window,
             home,
+            fiber_home_legacy_skills: None,
             agents_home: None,
             docs: None,
             extension_dirs: Vec::new(),

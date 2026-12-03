@@ -238,6 +238,12 @@ pub fn docs_dir(home: &Path) -> PathBuf {
     home.join("docs")
 }
 
+/// `<home>/skills`: the former Fiber-home skill place. Discovery does not
+/// read it; sessions scan it only to notify people to move remaining skills.
+pub fn legacy_skills_dir(home: &Path) -> PathBuf {
+    home.join("skills")
+}
+
 /// `<home>/run`: where running sessions listen. Never creates it.
 pub fn run_dir(home: &Path) -> PathBuf {
     home.join("run")
@@ -251,8 +257,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        ProjectKey, ensure_project_layout, ensure_project_layout_with, project_protected_paths_dir,
-        project_worktrees_dir, projects_dir, rename_project_dir, rename_race,
+        ProjectKey, ensure_project_layout, ensure_project_layout_with, legacy_skills_dir,
+        project_protected_paths_dir, project_worktrees_dir, projects_dir, rename_project_dir,
+        rename_race,
     };
 
     #[test]
@@ -260,6 +267,14 @@ mod tests {
         assert_eq!(
             projects_dir(&PathBuf::from("/h")),
             PathBuf::from("/h/projects")
+        );
+    }
+
+    #[test]
+    fn legacy_skills_dir_is_skills_under_home() {
+        assert_eq!(
+            legacy_skills_dir(&PathBuf::from("/h")),
+            PathBuf::from("/h/skills")
         );
     }
 

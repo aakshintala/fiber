@@ -75,6 +75,10 @@ fn session_composition_defers_protected_git_discovery() {
 
     assert_eq!(parts.model.reference, "openai/test");
     assert_eq!(parts.prompt.time_zone, jiff::tz::TimeZone::system());
+    assert_eq!(
+        parts.prompt.fiber_home_legacy_skills,
+        Some(config::legacy_skills_dir(&home))
+    );
     assert!(
         !home.join("projects").exists(),
         "protected state waits for a confined call"

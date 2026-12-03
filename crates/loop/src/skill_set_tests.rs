@@ -63,6 +63,7 @@ impl Tree {
             fakes::CONTEXT_WINDOW,
         );
         inputs.agents_home = Some(self.person());
+        inputs.fiber_home_legacy_skills = Some(self.home().join("skills"));
         inputs
     }
 
