@@ -233,13 +233,8 @@ docs/tui.md	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/la
 crates/main/tests/screens/overlay_scroll.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/look.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/tui/src/screen.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
-crates/main/tests/extension_host/hooks.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
-crates/main/tests/support/mod.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
-crates/fakes/src/process_group.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
 crates/hub/src/port_tests.rs	fiber-5395	grant	2026-12-03T04:13:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 crates/tui/src/view/chrome.rs	fiber-5366	grant	2026-12-03T04:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
-docs/testing/running.md	fiber-2943	grant	2026-12-03T05:23:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/2943-hooks-flake	
-docs/ci.md	fiber-2943	grant	2026-12-03T05:23:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/2943-hooks-flake	
 .cargo/config.toml:5-5	fiber-5343	plan	2026-12-03T06:00:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
 .github/workflows/ci.yml:2278-2279	fiber-5343	plan	2026-12-03T06:00:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
 .github/workflows/ci.yml:2282-2282	fiber-5343	plan	2026-12-03T06:00:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
