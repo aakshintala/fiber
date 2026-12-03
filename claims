@@ -426,3 +426,4 @@ crates/main/src/session_command_tests.rs:229-229	fiber-3692	plan	2026-12-03T22:2
 crates/main/src/session_command_tests.rs:248-260	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
 crates/main/src/session_command_tests.rs:262-263	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
 crates/main/src/session_command_tests.rs:271-271	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+docs/state.md	fiber-3692	plan	2026-12-03T22:28:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	5446
