@@ -1251,6 +1251,58 @@ fn macos_prepare_failure_names_the_unresolvable_root() {
 /// protections, while no dynamic path text reaches the Seatbelt source.
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_profile_denies_nested_git_metadata() {
+    let fixture = MacosFixture::new();
+    let common = fixture.workspace.join(".git");
+    let module = common.join("modules/acme/module");
+    std::fs::create_dir_all(module.join("hooks")).expect("create submodule metadata");
+    std::fs::write(module.join("HEAD"), "ref: refs/heads/main\n").expect("write module HEAD");
+    let worktree_gitdir = common.join("worktrees/linked");
+    std::fs::create_dir_all(&worktree_gitdir).expect("create linked gitdir");
+    std::fs::write(worktree_gitdir.join("HEAD"), "ref: refs/heads/main\n")
+        .expect("write linked HEAD");
+    std::fs::write(worktree_gitdir.join("config.worktree"), "[core]\n")
+        .expect("write linked config");
+    let nested = fixture.workspace.join("nested");
+    std::fs::create_dir_all(&nested).expect("create nested repository");
+    std::fs::write(nested.join(".git"), "gitdir: ../.git/modules/acme/module\n")
+        .expect("write nested git entry");
+
+    let prepared = prepare(&fixture.settings, &fixture.workspace, None)
+        .expect("profile with protected Git metadata builds");
+    let paths: Vec<&str> = prepared
+        .bindings
+        .iter()
+        .map(|(_, path)| path.as_str())
+        .collect();
+    for path in [
+        common.join("config.worktree"),
+        module.join("config"),
+        module.join("hooks"),
+        module.join("config.worktree"),
+        worktree_gitdir.join("config.worktree"),
+        nested.join(".git"),
+    ] {
+        assert!(
+            paths.contains(&path.to_str().expect("path is UTF-8")),
+            "Seatbelt binds protected Git metadata: {}, got {paths:?}",
+            path.display()
+        );
+    }
+    assert!(
+        prepared
+            .profile
+            .contains("(deny file-write* (literal (param \"FIBER_GIT_PROTECTED_")
+    );
+    assert!(
+        prepared
+            .profile
+            .contains("(deny file-write* (subpath (param \"FIBER_GIT_PROTECTED_")
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_profile_grants_roots_denies_and_names_no_paths() {
     let mut fixture = MacosFixture::new();
     std::fs::create_dir_all(fixture.workspace.join(".git")).expect("create git dir");
@@ -2067,9 +2119,16 @@ fn baseline_covers_shared_state_once_and_each_worktree_pointer_and_fiber() {
 #[test]
 fn baseline_covers_submodule_and_nested_git_metadata() {
     let repo = fakes::git::repo("fiber-protected-nested-git");
+    let other = linked(repo.path(), "wt-config");
+    let pointer = std::fs::read_to_string(other.join(".git")).expect("worktree pointer reads");
+    let worktree_gitdir =
+        super::pointer_gitdir(&other, &pointer).expect("worktree gitdir resolves");
+    std::fs::write(worktree_gitdir.join("config.worktree"), b"[core]\n")
+        .expect("worktree config written");
     let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
     let modules = common.join("modules").join("nested");
     std::fs::create_dir_all(modules.join("hooks")).expect("module hooks created");
+    std::fs::write(modules.join("HEAD"), b"ref: refs/heads/main\n").expect("module HEAD written");
     std::fs::write(modules.join("config"), b"[core]\n").expect("module config written");
     std::fs::write(common.join("config.worktree"), b"[core]\n").expect("worktree config written");
     let nested = repo.path().join("nested-repository");
@@ -2083,6 +2142,7 @@ fn baseline_covers_submodule_and_nested_git_metadata() {
         modules.join("config"),
         modules.join("hooks"),
         common.join("config.worktree"),
+        worktree_gitdir.join("config.worktree"),
         nested.join(".git"),
     ] {
         assert!(

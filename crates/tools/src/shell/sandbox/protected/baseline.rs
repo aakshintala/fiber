@@ -2,7 +2,7 @@
 //! (`docs/sandbox.md`, "Protected paths"). Fail closed when discovery or
 //! capture is incomplete, so a confined call never runs unprotected.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -244,11 +244,12 @@ pub(crate) struct Baseline {
 }
 
 /// Snapshots every protected path of `workspace`'s project: the shared
-/// `.git/config` and hooks once, and each registered worktree's `.git`
-/// pointer and workspace-local `.fiber/`. Worktree membership is captured
-/// here and never re-read while calls are active. A protected entry that
-/// cannot be read or recorded fails closed with its cause, and incomplete
-/// discovery fails the same way, so the call never runs unprotected.
+/// `.git/config` and hooks once, each worktree's `.git` pointer, `config.worktree`
+/// and `.fiber/`, nested `.git` entries, and shared submodule config and hooks.
+/// Worktree membership is captured here and never re-read while calls are
+/// active. A protected entry that cannot be read or recorded fails closed with
+/// its cause, and incomplete discovery fails the same way, so the call never
+/// runs unprotected.
 #[cfg(test)]
 pub(crate) fn snapshot(workspace: &Path) -> Result<Vec<Entry>, String> {
     let found = identity(workspace)?;
@@ -274,16 +275,27 @@ pub(crate) fn snapshot_with_identity(
         .map(|worktree| worktree.root.clone())
         .unwrap_or_else(|| workspace.to_path_buf());
     let mut entries = Vec::new();
+    let mut recorded = BTreeSet::new();
     if found.in_repository {
         let common = &found.path;
-        entries.push(snapshot_entry(
+        record(
+            &mut entries,
+            &mut recorded,
+            &main_root,
             &common.join("config"),
-            &display(&main_root, &common.join("config")),
-        )?);
-        entries.push(snapshot_entry(
+        )?;
+        record(
+            &mut entries,
+            &mut recorded,
+            &main_root,
             &common.join("hooks"),
-            &display(&main_root, &common.join("hooks")),
-        )?);
+        )?;
+        snapshot_module_dirs(
+            &common.join("modules"),
+            &main_root,
+            &mut entries,
+            &mut recorded,
+        )?;
     }
     for worktree in &worktrees {
         let pointer = worktree.root.join(".git");
@@ -293,23 +305,136 @@ pub(crate) fn snapshot_with_identity(
         let is_shared_dir = pointer.is_dir()
             && canonical(&pointer).is_some_and(|resolved| Some(resolved) == canonical(&found.path));
         if !is_shared_dir {
-            entries.push(snapshot_entry(&pointer, &display(&main_root, &pointer))?);
+            record(&mut entries, &mut recorded, &main_root, &pointer)?;
             if pointer.is_file() {
                 let text = super::super::read_capped(&pointer)
                     .map_err(|error| format!("cannot read {}: {error}", pointer.display()))?;
                 if let Some(gitdir) = super::super::pointer_gitdir(&worktree.root, &text) {
-                    let commondir = gitdir.join("commondir");
-                    entries.push(snapshot_entry(
-                        &commondir,
-                        &display(&main_root, &commondir),
-                    )?);
+                    record(
+                        &mut entries,
+                        &mut recorded,
+                        &main_root,
+                        &gitdir.join("commondir"),
+                    )?;
                 }
             }
         }
+        let gitdir = if pointer.is_dir() {
+            Some(pointer.clone())
+        } else if pointer.is_file() {
+            let text = super::super::read_capped(&pointer)
+                .map_err(|error| format!("cannot read {}: {error}", pointer.display()))?;
+            super::super::pointer_gitdir(&worktree.root, &text)
+        } else {
+            None
+        };
+        if let Some(gitdir) = gitdir {
+            record(
+                &mut entries,
+                &mut recorded,
+                &main_root,
+                &gitdir.join("config.worktree"),
+            )?;
+        }
         let fiber = worktree.root.join(".fiber");
-        entries.push(snapshot_entry(&fiber, &display(&main_root, &fiber))?);
+        record(&mut entries, &mut recorded, &main_root, &fiber)?;
+        snapshot_nested_git_entries(
+            &worktree.root,
+            &worktree.root,
+            &main_root,
+            &mut entries,
+            &mut recorded,
+        )?;
     }
     Ok(entries)
+}
+
+/// Records a path once, preserving one restore operation per filesystem path.
+#[cfg(any(target_os = "linux", test))]
+fn record(
+    entries: &mut Vec<Entry>,
+    recorded: &mut BTreeSet<PathBuf>,
+    root: &Path,
+    path: &Path,
+) -> Result<(), String> {
+    if recorded.insert(path.to_path_buf()) {
+        entries.push(snapshot_entry(path, &display(root, path))?);
+    }
+    Ok(())
+}
+
+/// Captures the config, hooks and optional worktree config for each Git
+/// directory under the shared submodule metadata directory.
+#[cfg(any(target_os = "linux", test))]
+fn snapshot_module_dirs(
+    dir: &Path,
+    root: &Path,
+    entries: &mut Vec<Entry>,
+    recorded: &mut BTreeSet<PathBuf>,
+) -> Result<(), String> {
+    let listing = match std::fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("{} could not be listed: {error}", dir.display())),
+    };
+    let mut directories = Vec::new();
+    for item in listing {
+        let item =
+            item.map_err(|error| format!("{} could not be listed: {error}", dir.display()))?;
+        let metadata = item
+            .file_type()
+            .map_err(|error| format!("{} could not be read: {error}", item.path().display()))?;
+        if metadata.is_dir() {
+            directories.push(item.path());
+        }
+    }
+    for module in directories {
+        if module.join("HEAD").is_file() {
+            record(entries, recorded, root, &module.join("config"))?;
+            record(entries, recorded, root, &module.join("hooks"))?;
+            record(entries, recorded, root, &module.join("config.worktree"))?;
+            snapshot_module_dirs(&module.join("modules"), root, entries, recorded)?;
+        } else {
+            snapshot_module_dirs(&module, root, entries, recorded)?;
+        }
+    }
+    Ok(())
+}
+
+/// Finds nested repository `.git` entries without following symlinks or
+/// descending into Git metadata and Fiber's own workspace state.
+#[cfg(any(target_os = "linux", test))]
+fn snapshot_nested_git_entries(
+    dir: &Path,
+    worktree: &Path,
+    root: &Path,
+    entries: &mut Vec<Entry>,
+    recorded: &mut BTreeSet<PathBuf>,
+) -> Result<(), String> {
+    let listing = std::fs::read_dir(dir)
+        .map_err(|error| format!("{} could not be listed: {error}", dir.display()))?;
+    for item in listing {
+        let item =
+            item.map_err(|error| format!("{} could not be listed: {error}", dir.display()))?;
+        let path = item.path();
+        let name = item.file_name();
+        if name == ".git" {
+            if path != worktree.join(".git") {
+                record(entries, recorded, root, &path)?;
+            }
+            continue;
+        }
+        if name == ".fiber" {
+            continue;
+        }
+        let file_type = item
+            .file_type()
+            .map_err(|error| format!("{} could not be read: {error}", path.display()))?;
+        if file_type.is_dir() {
+            snapshot_nested_git_entries(&path, worktree, root, entries, recorded)?;
+        }
+    }
+    Ok(())
 }
 
 /// The report name: relative to the project's main checkout, else absolute.

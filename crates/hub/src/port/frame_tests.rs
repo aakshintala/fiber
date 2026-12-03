@@ -303,13 +303,19 @@ fn the_first_message_cap_counts_payload_bytes() {
 }
 
 #[test]
-fn authenticated_reader_rejects_a_payload_larger_than_the_limit() {
-    let bytes = text(&vec![b'a'; FIRST_MESSAGE_MAX + 1]);
-    let got = Reader::new(usize::MAX).next(&mut Cursor::new(bytes));
-    assert!(
-        matches!(got, Incoming::Fail(1009)),
-        "oversized authenticated frame is rejected"
-    );
+fn authenticated_reader_accepts_the_limit_and_rejects_larger_payloads() {
+    for len in [FIRST_MESSAGE_MAX - 1, FIRST_MESSAGE_MAX] {
+        let bytes = text(&vec![b'a'; len]);
+        assert!(matches!(
+            super::super::authenticated_reader().next(&mut Cursor::new(bytes)),
+            Incoming::Text(message) if message.len() == len
+        ));
+    }
+    let over_limit = text(&vec![b'a'; FIRST_MESSAGE_MAX + 1]);
+    assert!(matches!(
+        super::super::authenticated_reader().next(&mut Cursor::new(over_limit)),
+        Incoming::Fail(1009)
+    ));
 }
 
 #[test]

@@ -806,6 +806,7 @@ fn build_profile(settings: &Settings, workspace: &Path) -> Result<Prepared, Setu
          (deny system-socket)\n\
          (deny mach-lookup (global-name \"com.apple.launchd\"))\n",
     );
+    append_git_metadata_denies(&workspace, &common, &mut profile, &mut bindings)?;
     Ok(Prepared { profile, bindings })
 }
 
@@ -1366,6 +1367,146 @@ fn normalize_absolute(path: &Path) -> PathBuf {
     } else {
         out
     }
+}
+
+/// Adds exact Seatbelt write denials for nested Git metadata that is not
+/// covered by the fixed main-worktree rules above.
+#[cfg(target_os = "macos")]
+fn append_git_metadata_denies(
+    workspace: &Path,
+    common: &Path,
+    profile: &mut String,
+    bindings: &mut Vec<(String, String)>,
+) -> Result<(), SetupError> {
+    append_git_path_deny(&common.join("config.worktree"), false, profile, bindings);
+    append_module_denies(&common.join("modules"), profile, bindings)?;
+    let worktrees = common.join("worktrees");
+    match std::fs::read_dir(&worktrees) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry.map_err(|source| SetupError::List {
+                    path: worktrees.clone(),
+                    source,
+                })?;
+                let kind = entry.file_type().map_err(|source| SetupError::Open {
+                    path: entry.path(),
+                    source,
+                })?;
+                if kind.is_dir() && entry.path().join("HEAD").is_file() {
+                    append_git_path_deny(
+                        &entry.path().join("config.worktree"),
+                        false,
+                        profile,
+                        bindings,
+                    );
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(source) => {
+            return Err(SetupError::List {
+                path: worktrees,
+                source,
+            });
+        }
+    }
+    append_nested_git_denies(workspace, workspace, profile, bindings)
+}
+
+#[cfg(target_os = "macos")]
+fn append_module_denies(
+    dir: &Path,
+    profile: &mut String,
+    bindings: &mut Vec<(String, String)>,
+) -> Result<(), SetupError> {
+    let listing = match std::fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            return Err(SetupError::List {
+                path: dir.to_path_buf(),
+                source,
+            });
+        }
+    };
+    for entry in listing {
+        let entry = entry.map_err(|source| SetupError::List {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let kind = entry.file_type().map_err(|source| SetupError::Open {
+            path: entry.path(),
+            source,
+        })?;
+        if !kind.is_dir() {
+            continue;
+        }
+        let module = entry.path();
+        if module.join("HEAD").is_file() {
+            append_git_path_deny(&module.join("config"), false, profile, bindings);
+            append_git_path_deny(&module.join("hooks"), true, profile, bindings);
+            append_git_path_deny(&module.join("config.worktree"), false, profile, bindings);
+            append_module_denies(&module.join("modules"), profile, bindings)?;
+        } else {
+            append_module_denies(&module, profile, bindings)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn append_nested_git_denies(
+    dir: &Path,
+    workspace: &Path,
+    profile: &mut String,
+    bindings: &mut Vec<(String, String)>,
+) -> Result<(), SetupError> {
+    let listing = std::fs::read_dir(dir).map_err(|source| SetupError::List {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    for entry in listing {
+        let entry = entry.map_err(|source| SetupError::List {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let path = entry.path();
+        let name = entry.file_name();
+        if name == ".git" {
+            if path != workspace.join(".git") {
+                let kind = entry.file_type().map_err(|source| SetupError::Open {
+                    path: path.clone(),
+                    source,
+                })?;
+                append_git_path_deny(&path, kind.is_dir(), profile, bindings);
+            }
+            continue;
+        }
+        if name == ".fiber" {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|source| SetupError::Open {
+            path: path.clone(),
+            source,
+        })?;
+        if kind.is_dir() {
+            append_nested_git_denies(&path, workspace, profile, bindings)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn append_git_path_deny(
+    path: &Path,
+    subtree: bool,
+    profile: &mut String,
+    bindings: &mut Vec<(String, String)>,
+) {
+    let name = format!("FIBER_GIT_PROTECTED_{}", bindings.len());
+    bindings.push((name.clone(), path_text(path)));
+    let kind = if subtree { "subpath" } else { "literal" };
+    profile.push_str(&format!("(deny file-write* ({kind} (param \"{name}\")))\n"));
 }
 
 #[cfg(test)]
