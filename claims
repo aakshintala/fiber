@@ -478,8 +478,6 @@ crates/jobs/src/delegate/group.rs:60-61	fiber-4708	plan	2026-12-02T22:43:31Z	Amo
 crates/jobs/src/delegate/run.rs:297-298	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:500-501	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
 crates/jobs/src/delegate/run_tests.rs:3151-3152	fiber-4708	plan	2026-12-02T22:43:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4708-delegate-run-recut	
-providers/muse/providers/muse.lua	fiber-5242	grant	2026-12-02T23:46:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
-crates/extensions/tests/models.rs	fiber-5242	grant	2026-12-02T23:46:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
 crates/main/tests/commands/config.rs:30-30	fiber-5363	plan	2026-12-02T23:48:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/commands/install_script.rs:77-78	fiber-5363	plan	2026-12-02T23:48:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/commands/release_install.rs:33-34	fiber-5363	plan	2026-12-02T23:48:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
@@ -521,3 +519,6 @@ crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5140	grant	2026-12-02T23:5
 crates/main/tests/screens/terminal.rs	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 docs/tui.md	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 docs/testing/screens.md	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+crates/extensions/tests/models.rs:371-373	fiber-5242	plan	2026-12-03T00:09:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
+crates/extensions/tests/models.rs:384-385	fiber-5242	plan	2026-12-03T00:09:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
+providers/muse/providers/muse.lua	fiber-5242	plan	2026-12-03T00:09:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
