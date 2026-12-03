@@ -437,4 +437,3 @@ crates/worktree/src/create.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7
 crates/worktree/src/lib.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
 crates/worktree/src/project.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
 crates/worktree/src/project_tests.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
-crates/main/tests/hub_daemon/hub_exit_window.rs	fiber-4192	plan	2026-12-03T16:43:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
