@@ -362,11 +362,6 @@ crates/tui/src/app/keyboard.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-
 crates/tui/src/view/model_picker.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 docs/tui.md	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/main/tests/screens/overlay_scroll.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
-crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:790-790	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:797-797	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 docs/system-prompt.md	fiber-5386	grant	2026-12-03T02:17:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
 docs/model-routing.md	fiber-5386	grant	2026-12-03T02:17:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
 crates/loop/src/opening.rs	fiber-5386	grant	2026-12-03T02:17:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
@@ -493,3 +488,6 @@ crates/main/tests/extension_host/extension_codemode.rs	fiber-4430	grant	2026-12-
 crates/hub/src/port_tests.rs	fiber-5395	grant	2026-12-03T04:13:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 crates/tui/src/view/chrome.rs	fiber-5366	grant	2026-12-03T04:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/main/src/cli_tests.rs	fiber-5387	grant	2026-12-03T04:18:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:775-777	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
