@@ -320,8 +320,29 @@ fn unreadable_process_entries_block_sweeping() {
 #[test]
 fn owner_uid_must_match_the_current_effective_uid() {
     let current = rustix::process::geteuid().as_raw();
+    assert!(!super::same_euid(current.wrapping_sub(1), current));
     assert!(super::same_euid(current, current));
     assert!(!super::same_euid(current.wrapping_add(1), current));
+}
+
+#[test]
+fn owner_marker_pid_bounds_are_checked() {
+    let parent = TempDir::new("owner-pid-bounds");
+    let marker = parent.path().join("owned.fiber-owner-pid");
+    let current = rustix::process::geteuid().as_raw();
+
+    for pid in [0, 1] {
+        fs::write(&marker, pid.to_string()).unwrap();
+        assert_eq!(super::owner_pid(&marker, current), None);
+    }
+    fs::write(&marker, "2").unwrap();
+    assert_eq!(super::owner_pid(&marker, current), Some(2));
+
+    let max = u32::try_from(i32::MAX).unwrap();
+    fs::write(&marker, max.to_string()).unwrap();
+    assert_eq!(super::owner_pid(&marker, current), Some(max));
+    fs::write(&marker, (max + 1).to_string()).unwrap();
+    assert_eq!(super::owner_pid(&marker, current), None);
 }
 
 #[test]

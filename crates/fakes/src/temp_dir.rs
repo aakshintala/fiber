@@ -468,9 +468,7 @@ fn sweep(parent: &Path, prefix: &str) {
             continue;
         }
         if let Some(target_name) = name.strip_suffix(OWNER_MARKER) {
-            if target_name.starts_with(&sibling_prefix) {
-                sweep_orphan_marker(&parent.join(target_name), &entry.path(), current_uid);
-            }
+            sweep_orphan_marker(&parent.join(target_name), &entry.path(), current_uid);
             continue;
         }
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
@@ -536,6 +534,7 @@ fn sweep_has_holders(path: &Path) -> bool {
     sweep_blocks_on_unknown(holders)
 }
 
+/// Unknown process scans cannot prove that a directory is unheld.
 fn sweep_blocks_on_unknown(holders: Option<bool>) -> bool {
     !matches!(holders, Some(false))
 }
