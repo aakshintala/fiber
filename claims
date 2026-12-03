@@ -369,8 +369,6 @@ crates/main/tests/support/mod.rs:447-448	fiber-4481	plan	2026-12-03T21:38:58Z	ro
 crates/main/tests/support/mod.rs:471-471	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/ci.md:686-686	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/testing/running.md:56-57	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
-crates/main/tests/commands/name_session.rs	fiber-5157	grant	2026-12-03T21:52:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
-crates/main/tests/support/mod.rs	fiber-5157	grant	2026-12-03T21:52:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
 crates/main/tests/commands/delete.rs:58-72	fiber-5293	plan	2026-12-03T22:10:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
 crates/main/tests/support/mod.rs:542-543	fiber-5293	plan	2026-12-03T22:10:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
 crates/doors/src/session.rs:814-824	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
@@ -551,3 +549,16 @@ crates/tui/src/view/model_picker/install_tests.rs	fiber-5197	grant	2026-12-03T23
 crates/tui/src/app/status_command_tests.rs	fiber-5197	grant	2026-12-03T23:20:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/main/tests/delegation/delegates.rs	fiber-5197	grant	2026-12-03T23:20:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md	fiber-5197	grant	2026-12-03T23:20:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/main/tests/commands/name_session.rs:26-27	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:34-35	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:175-208	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:247-279	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:306-325	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:408-428	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:436-441	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:459-486	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/name_session.rs:699-750	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/extension_host/repository_servers.rs:25-25	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/extension_host/repository_servers.rs:102-105	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/support/mod.rs:2664-2665	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/support/mod.rs:2874-2875	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
