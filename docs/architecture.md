@@ -283,9 +283,10 @@ Both binary roots live in the `main` crate and share the existing
 `keeper_child::run` implementation. The session resolves the sibling next to
 its own executable, passes the session ID, and holds the keeper's stdin as
 its lifeline. The keeper is the parent of that session's shell jobs'
-process groups. Delegates stay children of the session. A Fiber delegate's
-stdin is a lifeline the session holds and never writes to; end of file on it
-starts a shutdown (`docs/delegates.md`).
+process groups and of its delegates (`docs/tools.md`, "The keeper"). A Fiber
+delegate's stdin is a socketpair lifeline the keeper creates and holds, and
+never writes to; end of file on it starts a shutdown (`docs/delegates.md`,
+"Lifetime").
 
 An image child is a short-lived process, one per image: `fiber` run again
 with an internal command, not a door (`docs/invocation.md`, "Processes").
