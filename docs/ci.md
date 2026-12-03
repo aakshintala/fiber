@@ -78,9 +78,10 @@ directly: `backstop_report`, `bench_comment`, `cache_prune`, `flake_decide`,
 A run can conclude `failure` while `CI` passes, when the job that failed is
 one of these: the merge verdict is the `CI` check, never the run's
 conclusion.
-The bug-red legs report
-nextest's status to the `bug_red` collector, which is in the verdict's
-`needs`; their raw results are not selection entries. A budget-breach pull
+The bug-red legs report nextest's status to the `bug_red` collector, or
+`script-failed` when a red-commit script self-test fails before nextest. A
+passing self-test falls through to nextest, whose status remains authoritative.
+The collector is in the verdict's `needs`; raw results are not selection entries. A budget-breach pull
 request may exempt these legs by including an unfenced `## Budget breach`
 section in its body with both `Base:` and `Head:` measurements. Selection
 skips the bug-red legs and collector only for that complete section, and
@@ -512,8 +513,10 @@ On Linux x86_64 alone:
   the red commit. The check passes only when at least one test fails on at
   least one leg; a test may pass or have no match on the other. Every test
   the pull request adds or changes must pass at its head on both platforms.
-  The two red-test legs report nextest's status class to a `bug_red`
-  collector job, which is in the verdict's `needs`, so the proof gates the
+  The two red-test legs report nextest's status class, or `script-failed`
+  when a red-commit script self-test fails before nextest. A passing self-test
+  falls through to nextest, whose status remains authoritative. The `bug_red`
+  collector job is in the verdict's `needs`, so the proof gates the
   merge through the `CI` check; `CI` stays the only required check
   (`docs/workflow.md`, "The pull request"). A pull request whose every
   changed file is a docs file, as "Selection" defines it, passes the check

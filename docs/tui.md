@@ -1928,13 +1928,25 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
 "Rewind"). `/fork` is a rewind to the latest point: it sends `rewind` with
 `at_end`, opens no view and offers no summary.
 
-- Each turn is one row, "before: <prompt>", or "before: rewind summary" for
-  the turn a rewind's summary ran in. The chosen turn opens into every
-  step boundary: after the person's message and after each step, with the
-  step's summary. The default is the start of the latest turn that is not a rewind's summary.
+- Each turn is one row, `before: <prompt>`, or `before: rewind summary` for
+  the turn a rewind's summary ran in. A turn started by finished-job news reads
+  `before: N jobs finished`; a shell command, compaction or other promptless
+  input reads `before: shell command`, `before: compaction` or
+  `before: other input`. A driver message with no text (for example, an
+  image-only message) reads `before: message`; a rewind input reads
+  `before: rewind`. Repeated identical prompts stay separate and gain
+  stable oldest-first numbers, such as `(1)` and `(2)`. The chosen turn opens
+  into every step boundary: after the person's message and after each step,
+  with the step's summary. The default is the start of the latest turn that is
+  not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
   that may have changed files, and that none of it is undone. It lists every
   job that still runs, all of which stop.
+- The history and its details follow the swapped-view margins, with a blank
+  row under the top row. The summary checkbox and Rewind button are separate
+  controls below the history. The footer names every key: `↑↓` moves, Enter
+  opens a turn or chooses the point, Space follows Enter (and toggles the
+  summary on its checkbox), and Esc closes the view.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.

@@ -667,6 +667,47 @@ const SCRIPTED_START_KINDS: [&str; 13] = [
 ];
 
 #[test]
+fn a_delegate_starts_with_a_bare_scripted_role_target() {
+    let setup = Setup::new();
+    script(
+        &setup,
+        "s.json",
+        &json!({"steps": [
+            {"tool_calls": [{"name": "delegate_spawn", "arguments": {
+                "description": "child", "prompt": "say hello", "model": "child"
+            }}]},
+            {"text": "Parent done."},
+            {"text": "Parent done."},
+            {"text": "Parent done."}
+        ]}),
+    );
+    script(&setup, "r.json", &json!({"steps": [{"text": "allow"}]}));
+    script(
+        &setup,
+        "child.json",
+        &json!({"steps": [{"text": "Child done."}]}),
+    );
+    reviewed_by_script(
+        &setup,
+        json!({"model": "scripted/s.json", "roles": {"child": "scripted/child.json"}}),
+    );
+    write_json(
+        &setup.home().join("rules"),
+        &json!({"decision": "allow", "tool": "delegate_spawn", "prefix": ""}),
+    );
+
+    let run = ask(&setup);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(
+        run.of("delegate_started")
+            .iter()
+            .any(|line| { line["payload"]["model"] == "fiber:scripted/child.json" }),
+        "lines: {:?}",
+        run.lines
+    );
+}
+
+#[test]
 fn the_credential_command_on_a_scripted_session_is_rejected() {
     let setup = Setup::new();
     script(&setup, "s.json", &two_steps());
