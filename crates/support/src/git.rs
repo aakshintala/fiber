@@ -6,7 +6,10 @@ use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::Duration;
+
+use crate::clock::Clock;
 
 /// The most bytes read from a `.git` or `commondir` pointer.
 const MAX_GITFILE_BYTES: usize = 512;
@@ -206,6 +209,56 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
         stdout: files.read(&files.stdout)?,
         stderr: files.read(&files.stderr)?,
     })
+}
+
+/// Runs git with file-backed output and returns a timed-out error if its leader
+/// has not exited within `bound`. Its process group is killed on timeout.
+pub fn output_bounded(command: &mut Command, bound: Duration) -> io::Result<Output> {
+    let (files, stdout, stderr) = OutputFiles::create()?;
+    command.process_group(0);
+    let mut child = command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()?;
+    let clock = crate::clock::System;
+    let started = clock.now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                stop_process_group(&mut child);
+                return Err(error);
+            }
+        }
+        let elapsed = clock.now().saturating_duration_since(started);
+        if elapsed >= bound {
+            stop_process_group(&mut child);
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "git command did not finish before its bound",
+            ));
+        }
+        clock.sleep(Duration::from_millis(10).min(bound.saturating_sub(elapsed)));
+    };
+    Ok(Output {
+        status,
+        stdout: files.read(&files.stdout)?,
+        stderr: files.read(&files.stderr)?,
+    })
+}
+
+/// Kills and reaps a bounded command's process group after an error or timeout.
+fn stop_process_group(child: &mut Child) {
+    match crate::group::signal(child.id(), rustix::process::Signal::KILL) {
+        Ok(()) | Err(_) => {}
+    }
+    match child.kill() {
+        Ok(()) | Err(_) => {}
+    }
+    match child.wait() {
+        Ok(_) | Err(_) => {}
+    }
 }
 
 /// A `git` command that runs the repository's hooks: only `git worktree add`

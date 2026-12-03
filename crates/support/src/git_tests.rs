@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use super::{
     OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
-    output, read_bounded, read_gitdir_pointer, read_limited,
+    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
 };
 
 /// A normal repository resolves directly to its shared `.git` directory.
@@ -288,7 +288,7 @@ fn stdin_is_null() {
 
 /// A child whose stdout is held by an escaping process must not hold the git output call.
 #[test]
-fn output_returns_while_an_escaping_child_holds_stdout() {
+fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
     use std::io::Write;
 
     let temp = fakes::TempDir::new("support-git-output-holder");
@@ -305,7 +305,7 @@ fn output_returns_while_an_escaping_child_holds_stdout() {
         .stdin(Stdio::from(OwnedFd::from(child_input)));
     let (finished, result) = mpsc::channel();
     let worker = thread::spawn(move || {
-        drop(finished.send(output(&mut child)));
+        drop(finished.send(output_bounded(&mut child, fakes::MUST_SUCCEED_WITHIN)));
     });
     let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
     let leader_watchdog = fakes::Watchdog::group(leader);
