@@ -806,7 +806,7 @@ fn build_profile(settings: &Settings, workspace: &Path) -> Result<Prepared, Setu
          (deny system-socket)\n\
          (deny mach-lookup (global-name \"com.apple.launchd\"))\n",
     );
-    append_git_metadata_denies(&workspace, &common, &mut profile, &mut bindings)?;
+    append_git_metadata_denies(&workspace, &mut profile, &mut bindings)?;
     Ok(Prepared { profile, bindings })
 }
 
@@ -1369,129 +1369,21 @@ fn normalize_absolute(path: &Path) -> PathBuf {
     }
 }
 
-/// Adds exact Seatbelt write denials for nested Git metadata that is not
-/// covered by the fixed main-worktree rules above.
+/// Adds exact Seatbelt write denials for registered worktree and submodule
+/// metadata not covered by the fixed main-worktree rules above.
 #[cfg(target_os = "macos")]
 fn append_git_metadata_denies(
     workspace: &Path,
-    common: &Path,
     profile: &mut String,
     bindings: &mut Vec<(String, String)>,
 ) -> Result<(), SetupError> {
-    append_git_path_deny(&common.join("config.worktree"), false, profile, bindings);
-    append_module_denies(&common.join("modules"), profile, bindings)?;
-    let worktrees = common.join("worktrees");
-    match std::fs::read_dir(&worktrees) {
-        Ok(entries) => {
-            for entry in entries {
-                let entry = entry.map_err(|source| SetupError::List {
-                    path: worktrees.clone(),
-                    source,
-                })?;
-                let kind = entry.file_type().map_err(|source| SetupError::Open {
-                    path: entry.path(),
-                    source,
-                })?;
-                if kind.is_dir() && entry.path().join("HEAD").is_file() {
-                    append_git_path_deny(
-                        &entry.path().join("config.worktree"),
-                        false,
-                        profile,
-                        bindings,
-                    );
-                }
-            }
+    let metadata = protected::baseline::registered_git_metadata(workspace).map_err(|detail| {
+        SetupError::Ruleset {
+            detail: format!("Git metadata discovery failed: {detail}"),
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(source) => {
-            return Err(SetupError::List {
-                path: worktrees,
-                source,
-            });
-        }
-    }
-    append_nested_git_denies(workspace, workspace, profile, bindings)
-}
-
-#[cfg(target_os = "macos")]
-fn append_module_denies(
-    dir: &Path,
-    profile: &mut String,
-    bindings: &mut Vec<(String, String)>,
-) -> Result<(), SetupError> {
-    let listing = match std::fs::read_dir(dir) {
-        Ok(listing) => listing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(source) => {
-            return Err(SetupError::List {
-                path: dir.to_path_buf(),
-                source,
-            });
-        }
-    };
-    for entry in listing {
-        let entry = entry.map_err(|source| SetupError::List {
-            path: dir.to_path_buf(),
-            source,
-        })?;
-        let kind = entry.file_type().map_err(|source| SetupError::Open {
-            path: entry.path(),
-            source,
-        })?;
-        if !kind.is_dir() {
-            continue;
-        }
-        let module = entry.path();
-        if module.join("HEAD").is_file() {
-            append_git_path_deny(&module.join("config"), false, profile, bindings);
-            append_git_path_deny(&module.join("hooks"), true, profile, bindings);
-            append_git_path_deny(&module.join("config.worktree"), false, profile, bindings);
-            append_module_denies(&module.join("modules"), profile, bindings)?;
-        } else {
-            append_module_denies(&module, profile, bindings)?;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn append_nested_git_denies(
-    dir: &Path,
-    workspace: &Path,
-    profile: &mut String,
-    bindings: &mut Vec<(String, String)>,
-) -> Result<(), SetupError> {
-    let listing = std::fs::read_dir(dir).map_err(|source| SetupError::List {
-        path: dir.to_path_buf(),
-        source,
     })?;
-    for entry in listing {
-        let entry = entry.map_err(|source| SetupError::List {
-            path: dir.to_path_buf(),
-            source,
-        })?;
-        let path = entry.path();
-        let name = entry.file_name();
-        if name == ".git" {
-            if path != workspace.join(".git") {
-                let kind = entry.file_type().map_err(|source| SetupError::Open {
-                    path: path.clone(),
-                    source,
-                })?;
-                append_git_path_deny(&path, kind.is_dir(), profile, bindings);
-            }
-            continue;
-        }
-        if name == ".fiber" {
-            continue;
-        }
-        let kind = entry.file_type().map_err(|source| SetupError::Open {
-            path: path.clone(),
-            source,
-        })?;
-        if kind.is_dir() {
-            append_nested_git_denies(&path, workspace, profile, bindings)?;
-        }
+    for path in metadata {
+        append_git_path_deny(&path.path, path.subtree, profile, bindings);
     }
     Ok(())
 }

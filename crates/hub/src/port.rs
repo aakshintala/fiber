@@ -490,18 +490,13 @@ fn spawn(hub: &Hub, name: &'static str, run: impl FnOnce() + Send + 'static) -> 
         .map(|_| ())
 }
 
-/// Creates the bounded reader used after the client authenticates.
-fn authenticated_reader() -> frame::Reader {
-    frame::Reader::new(frame::FIRST_MESSAGE_MAX)
-}
-
 /// Reads client frames into the pair: each text message goes in as one
 /// line, parsed as JSON first so a raw newline never splits a line. A ping
 /// is ponged; anything ending the loop shuts the pair and the TCP stream
 /// down.
 fn read_lines(web: &Arc<Web>, read: BufReader<TcpStream>, mut bridge: UnixStream) {
     let mut read = read;
-    let mut frames = authenticated_reader();
+    let mut frames = frame::Reader::new(support::framing::MAX_LINE);
     loop {
         match frames.next(&mut read) {
             Incoming::Text(message) => {

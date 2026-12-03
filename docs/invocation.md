@@ -412,9 +412,11 @@ the session answers `command_rejected` without changing state
 A line that is not a JSON object, has no string `id` or `command`, has
 `args` of the wrong type, or has a key not in this table, is rejected
 `malformed`. A client line longer than the framing cap (64 MiB) closes the
-connection with no answer. `args` with a missing key, a key of the wrong type or a
-key the command does not take is rejected `invalid_arguments`, so an older
-Fiber says no to a newer client's key instead of ignoring it.
+connection with no answer. On the hub port, an authenticated WebSocket text
+message above the same cap closes with code 1009 and no answer. A missing
+`args` key, a key of the wrong type, or a key the command does not take is
+rejected `invalid_arguments`. An older Fiber therefore rejects a newer
+client's key instead of ignoring it.
 
 A session remembers the id of every command it accepted for as long as its
 process runs, and rejects a second command with the same id

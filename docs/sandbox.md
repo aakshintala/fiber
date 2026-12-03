@@ -56,14 +56,17 @@ the person's `sandbox.deny_read` paths.
   default. This blocks the hub, session socket, `docker.sock` and
   ssh-agent. There is no setting that grants a socket; a command that
   needs one runs with `unconfined: true` and is reviewed.
-- Change the shared `.git/config` and hooks, a worktree's `.git` pointer
-  file, its git directory's `commondir` and `config.worktree` files, shared
-  submodule Git directories' `config` and `hooks`, nested repositories' and
-  submodules' `.git` entries, or workspace-local `.fiber/` without trace.
-  On Linux, writes to these paths can succeed during a confined call; Fiber
-  records them before the call and restores them after it, reporting each
-  change ("Protected paths" below). On macOS, the policy denies writes to
-  them even within a granted Git directory.
+- Change the shared `.git/config` and hooks; a linked worktree's `.git`
+  pointer and its git directory's `commondir`; each registered worktree's
+  `config.worktree`; a registered submodule's `.git` pointer and
+  `.git/modules/<name>/config`, `hooks/` and `config.worktree`; or
+  workspace-local `.fiber/` without trace. Unregistered nested repositories
+  are out of scope. On Linux, writes to these paths can succeed during a
+  confined call; Fiber records them before the call and restores them after
+  it, reporting each change ('Protected paths' below). On macOS, the policy
+  denies shared Git metadata, registered submodule metadata, every registered
+  worktree's `config.worktree`, and the active worktree's `.git` entry,
+  `commondir` and `.fiber/` paths.
 - Signal a process outside it below Landlock ABI 6. From ABI 6, Landlock
   signal scoping covers every process outside the sandbox; below it a
   confined call can still `kill` same-user processes outside, though it
@@ -75,15 +78,19 @@ the person's `sandbox.deny_read` paths.
 ## Protected paths
 
 A confined call can still change the paths the session depends on: the
-shared `.git/config` and hooks; each registered worktree's `.git` pointer,
-git directory's `commondir` and `config.worktree`; each shared submodule
-Git directory's `config` and `hooks`; nested repositories' and submodules'
-`.git` entries; and workspace-local `.fiber/`. On Linux, those paths stay
-writable inside the sandbox, so Fiber records them before the call and
-restores them after it. Git grants use the recorded pointer and `commondir`
-bytes, never a running call's edits. The main repository's writable Git
-objects, refs and logs are not protected: commits must be able to update them.
-On macOS, the policy denies writes to these protected paths.
+shared `.git/config` and hooks; each registered worktree's `config.worktree`;
+linked worktrees' `.git` pointers and their git directories' `commondir`
+files; each registered submodule's `.git` pointer and
+`.git/modules/<name>/config`, `hooks/` and `config.worktree`; and
+workspace-local `.fiber/`. Unregistered nested repositories are out of scope.
+On Linux, Fiber records the named files and hooks directory before the call
+and restores changes afterward; it never snapshots a whole metadata
+directory. Git grants use the recorded pointer and `commondir` bytes, never a
+running call's edits. The main repository's writable Git objects, refs and
+logs are not protected: commits must be able to update them. On macOS, the
+policy denies shared Git metadata, every registered worktree's
+`config.worktree`, registered submodule metadata, and the active worktree's
+`.git`, `commondir` and `.fiber/` paths.
 
 Each confined call starts by checking the project's baseline. The baseline
 is one JSON file per project under Fiber home, recording the protected
@@ -160,12 +167,13 @@ shell's inherited terminal, which keeps working.
 Commits keep working on main checkouts and on worktrees: the worktree's own
 git directory stays writable, as do the shared `objects/`, `refs/` and
 `logs/` directories. Deny wins over those grants. On macOS, `.git/config`,
-`.git/hooks/`, a worktree's `.git` pointer, its git directory's `commondir`
-and `config.worktree`, shared submodule Git directories' `config` and
-`hooks`, nested repositories' and submodules' `.git` entries, and `.fiber/`
-stay unwritable. On Linux, writes to these paths can succeed during a
-confined call; Fiber records and restores them afterward, reporting each
-change as described in "Protected paths".
+`.git/hooks/`, the active worktree's `.git` entry and git directory's
+`commondir`, every registered worktree's `config.worktree`, each registered
+submodule's `.git` pointer and `.git/modules/<name>/config`, `hooks/` and
+`config.worktree`, and the active worktree's `.fiber/` stay unwritable.
+Unregistered nested repositories are out of scope. On Linux, writes to the
+named paths can succeed during a confined call; Fiber records and restores
+them afterward, reporting each change as described in 'Protected paths'.
 
 ## On Linux
 

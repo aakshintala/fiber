@@ -1127,7 +1127,9 @@ fn a_large_in_limit_message_after_authentication_is_accepted() {
     assert_eq!(accepted["kind"], "command_accepted");
     let big = format!("\"{}\"", "a".repeat(1_048_574));
     let bytes = masked(0x1, big.as_bytes());
-    let _ = client.try_send_bytes(&bytes);
+    client
+        .try_send_bytes(&bytes)
+        .expect("the in-limit frame sends");
     let rejected = text_of(&client, "the in-limit malformed-message answer");
     assert_eq!(rejected["kind"], "command_rejected");
     assert_eq!(rejected["payload"]["code"], "malformed");
@@ -1148,7 +1150,20 @@ fn an_authenticated_message_over_max_line_closes_1009() {
     assert_eq!(accepted["kind"], "command_accepted");
     let over_limit = format!("\"{}\"", "a".repeat(support::framing::MAX_LINE - 1));
     let bytes = masked(0x1, over_limit.as_bytes());
-    let _ = client.try_send_bytes(&bytes);
+    // The server may close while the client is finishing the oversized frame.
+    match client.try_send_bytes(&bytes) {
+        Ok(()) => {}
+        Err(error) => assert!(
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::NotConnected
+            ),
+            "oversized send failed before peer close: {error}"
+        ),
+    }
     assert_eq!(
         client.next("the over-limit message close"),
         Item::Close(1009, String::new())
