@@ -426,3 +426,14 @@ crates/tui/src/mcp_view_tests.rs	fiber-5415	grant	2026-12-03T16:18:45Z	roundhous
 crates/tui/src/app/config_mcp_tests.rs	fiber-5415	grant	2026-12-03T16:18:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/invocation.md	fiber-5415	grant	2026-12-03T16:18:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md	fiber-5415	grant	2026-12-03T16:18:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/doors/src/notes.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/main/src/switch/read.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/main/src/switch/read_tests.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/support/src/git.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/support/src/git_tests.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/tui/src/files.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/worktree/src/create.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/worktree/src/lib.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/worktree/src/project.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/worktree/src/project_tests.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
