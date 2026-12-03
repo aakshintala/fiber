@@ -437,3 +437,4 @@ crates/worktree/src/create.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7
 crates/worktree/src/lib.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
 crates/worktree/src/project.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
 crates/worktree/src/project_tests.rs	fiber-5390	grant	2026-12-03T16:41:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
+crates/main/tests/tool_calls/jobs_wait_output_tail.rs	fiber-4832	grant	2026-12-03T16:45:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
