@@ -330,10 +330,6 @@ crates/main/tests/tool_calls/approve.rs:35-36	fiber-5363	plan	2026-12-03T01:17:0
 crates/main/tests/tool_calls/sandbox.rs:38-39	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/search.rs:33-34	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/tools.rs:51-51	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
-crates/worktree/src/project.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
-crates/worktree/src/project_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
-crates/main/src/switch/read.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
-crates/main/src/switch/read_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/tui/src/catalogue.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/tui/src/catalogue_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/main/tests	fiber-5363	grant	2026-12-03T01:55:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
@@ -491,3 +487,16 @@ crates/main/src/cli_tests.rs	fiber-5387	grant	2026-12-03T04:18:31Z	roundhouse-70
 crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:775-777	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/src/switch/read.rs:18-19	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/switch/read.rs:351-351	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/switch/read.rs:377-378	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/switch/read.rs:577-578	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/switch/read.rs:1078-1079	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/switch/read_tests.rs:590-591	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project.rs:3-4	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project.rs:5-5	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project.rs:36-36	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project.rs:40-41	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project.rs:56-57	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
