@@ -21,6 +21,8 @@ pub(crate) enum Frame {
     Clear,
     /// The hooks install offer.
     HooksOffer,
+    /// The successful `/feedback` result.
+    Feedback,
     /// Home's delete question.
     DeleteQuestion,
 }
@@ -33,6 +35,7 @@ impl Frame {
             Self::Quit => Surface::Quit,
             Self::Clear => Surface::Clear,
             Self::HooksOffer => Surface::HooksOffer,
+            Self::Feedback => Surface::Feedback,
             Self::DeleteQuestion => Surface::DeleteQuestion,
         }
     }
@@ -44,6 +47,7 @@ impl Frame {
             Surface::Quit => Some(Self::Quit),
             Surface::Clear => Some(Self::Clear),
             Surface::HooksOffer => Some(Self::HooksOffer),
+            Surface::Feedback => Some(Self::Feedback),
             Surface::DeleteQuestion => Some(Self::DeleteQuestion),
             Surface::KeysScreen
             | Surface::Keymap
@@ -110,6 +114,8 @@ pub(crate) enum Surface {
     Completion,
     /// A running `tty` job's view.
     Job,
+    /// The successful `/feedback` result, above notices.
+    Feedback,
     /// The notice overlay, a notice's whole text or the list.
     Notice,
     /// The input box, always last.
@@ -136,6 +142,7 @@ impl Surface {
                 | Surface::WorkspacePicker
                 | Surface::Search
                 | Surface::Completion
+                | Surface::Feedback
                 | Surface::Notice
         )
     }
@@ -246,6 +253,7 @@ impl App {
             (Surface::Focus, self.focus.is_some()),
             (Surface::Completion, self.completions().is_some()),
             (Surface::Job, self.item_job_target().is_some()),
+            (Surface::Feedback, self.feedback_overlay_open()),
             (Surface::Notice, self.notice_overlay().is_some()),
         ];
         open.into_iter()
@@ -297,6 +305,7 @@ impl App {
             | Surface::Offer
             | Surface::Search
             | Surface::Completion
+            | Surface::Feedback
             | Surface::Notice => Context::Overlay,
             Surface::Picker => Context::Picker,
             Surface::Results | Surface::Find => Context::Search,
@@ -356,6 +365,7 @@ impl App {
             Surface::Find => self.find_key(key),
             Surface::Focus => self.focus_key(key),
             Surface::Job => self.item_job_key(key),
+            Surface::Feedback => self.feedback_overlay_key(key),
             Surface::Notice => (*key == Key::Esc && self.notices.close()).then_some(Effect::None),
             Surface::Draft => Some(self.input_key(key)),
         }
