@@ -458,7 +458,6 @@ docs/tui.md:1056-1056	fiber-5197	plan	2026-12-03T13:59:44Z	Amoghs-MacBook-Pro:/U
 docs/tui.md:1058-1058	fiber-5197	plan	2026-12-03T13:59:44Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:2655-2655	fiber-5197	plan	2026-12-03T13:59:44Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/main/tests/session_turns/stop.rs	fiber-4711	grant	2026-12-03T14:05:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
-crates/main/tests/commands/resume.rs	fiber-5368	grant	2026-12-03T14:05:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
 crates/main/tests/commands/change_workspace.rs	fiber-3797	grant	2026-12-03T14:07:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3797-change-workspace-flake	
 crates/loop/src/skills.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/loop/src/skills_tests.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
@@ -498,3 +497,5 @@ scripts/test-bug-red:148-148	fiber-5423	plan	2026-12-03T14:16:12Z	roundhouse-701
 scripts/test-bug-red:149-150	fiber-5423	plan	2026-12-03T14:16:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5423-bug-red-main-only-marker	
 scripts/test-bug-red:153-153	fiber-5423	plan	2026-12-03T14:16:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5423-bug-red-main-only-marker	
 scripts/test-bug-red:155-157	fiber-5423	plan	2026-12-03T14:16:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5423-bug-red-main-only-marker	
+crates/main/tests/commands/resume.rs:201-202	fiber-5368	plan	2026-12-03T14:16:27Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
+crates/main/tests/commands/resume.rs:270-271	fiber-5368	plan	2026-12-03T14:16:27Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
