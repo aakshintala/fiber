@@ -27,7 +27,11 @@ impl Setup {
         let root = fakes::TempDir::new("fc");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Runs `fiber` with `args` and waits for it under the test's

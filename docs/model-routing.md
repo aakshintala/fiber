@@ -17,7 +17,7 @@ Protocols are native Rust in the `provider` module. Five speak to vendors:
 
 | Protocol | Used by |
 |---|---|
-| `anthropic-messages` | Anthropic, OpenCode, OpenRouter, Databricks, muse, AWS Bedrock (Claude), Google Vertex (Claude), Azure (Foundry Claude) |
+| `anthropic-messages` | Anthropic, OpenCode, Databricks, muse, AWS Bedrock (Claude), Google Vertex (Claude), Azure (Foundry Claude) |
 | `openai-completions` | OpenCode, OpenRouter, Databricks, muse, Azure |
 | `openai-responses` | OpenAI, ChatGPT/codex, OpenCode, Databricks, muse, Azure |
 | `google-generative-ai` | the Gemini API, Google Vertex (Gemini) |
@@ -385,9 +385,10 @@ Measured on October 1, 2026 with one OpenCode key (`research/opencode-probe`).
   `opencode-zen` is billed per token at `https://opencode.ai/zen`, and its
   models carry prices only.
 - Both serve `openai-responses` at `/v1/responses`, `openai-completions` at
-  `/v1/chat/completions` and `anthropic-messages` at `/v1/messages`. Zen also serves
-  `google-generative-ai` at `/v1/models/<model>:generateContent`: one request
-  each to `gemini-3.5-flash-lite` and `gemini-3.8-flash` answered 200
+  `/v1/chat/completions` and `anthropic-messages` at `/v1/messages`.
+- Go's `gemini-4-argon` also uses `google-generative-ai` at
+  `/v1/models/<model>:generateContent`. Zen uses the same endpoint: one
+  request each to `gemini-3.5-flash-lite` and `gemini-3.8-flash` answered 200
   (`research/opencode-zen-gemini-probe`).
 - A model speaks one protocol. `muse-spark-1.3-contributor` on Go answered on
   `/v1/responses`, and on the other two it answered 400 with

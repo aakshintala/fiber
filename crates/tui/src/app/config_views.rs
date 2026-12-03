@@ -1162,7 +1162,11 @@ impl App {
             Open::Mcp(mcp) => mcp.frame(usage),
             Open::Credential(picker) => picker.frame(),
             Open::Doctor(doctor) => doctor.frame(),
-            Open::Rules(rules) => rules.frame(self.config_view_width(), self.motion().wall_ms()),
+            Open::Rules(rules) => rules.frame(
+                self.config_view_width(),
+                self.motion().wall_ms(),
+                &self.session_names,
+            ),
             Open::Login(_) => return None,
             // `/logout` draws its own overlay, as `/login` does.
             Open::Logout(_) => return None,
