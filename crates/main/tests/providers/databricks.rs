@@ -689,12 +689,19 @@ fn request_tags_invalid_value_uses_default() {
 /// waits for its turn, closes it and waits for it to exit. Returns the
 /// stream's `config_invalid` notices.
 fn hub_turn(
+    setup: &Setup,
     client: &support::Socket,
     workspace: &str,
     id: &str,
     overrides: &[&str],
-    dump: &str,
 ) -> Vec<Value> {
+    // #4901, RULING-4901-5: snapshot discovery-cache state at this turn's failure point.
+    let cache_path = setup.home().join("cache/models/databricks.json");
+    let dump = format!(
+        "read_model_cache_at_turn={:?}",
+        std::fs::read_to_string(cache_path)
+            .unwrap_or_else(|error| format!("<cache read failed: {error}>")),
+    );
     let mut all = vec!["model=databricks/databricks-glm-5.3"];
     all.extend(overrides);
     client.send(
@@ -778,19 +785,10 @@ fn request_tags_hub_overrides_are_session_local() {
     let first = r#"providers.databricks.request_tags={"run":"r1"}"#;
     let second = r#"providers.databricks.request_tags={"run":"r2","source":"mine"}"#;
     let mut invalid = Vec::new();
-    let cache_path = setup.home().join("cache/models/databricks.json");
-    // #4901, RULING-4901-5: preserve discovery-cache state in failures for the intermittent no_model rejection.
-    let dump = format!(
-        "cache_before_c_two={}\nread_model_cache_after_c_one={:?}",
-        std::fs::read_to_string(cache_path)
-            .unwrap_or_else(|error| format!("<cache read failed: {error}>")),
-        config::read_model_cache(&setup.home(), "databricks")
-    );
-    // Keep discovery-cache state in failures: #4901 was an intermittent no_model rejection.
-    invalid.extend(hub_turn(&client, &workspace, "c_one", &[first], &dump));
-    invalid.extend(hub_turn(&client, &workspace, "c_two", &[second], &dump));
-    invalid.extend(hub_turn(&client, &workspace, "c_none", &[], &dump));
-    assert!(invalid.is_empty(), "{invalid:?}\n{dump}");
+    invalid.extend(hub_turn(&setup, &client, &workspace, "c_one", &[first]));
+    invalid.extend(hub_turn(&setup, &client, &workspace, "c_two", &[second]));
+    invalid.extend(hub_turn(&setup, &client, &workspace, "c_none", &[]));
+    assert!(invalid.is_empty(), "{invalid:?}");
 
     let requests = server.requests();
     let models: Vec<&Request> = requests.iter().filter(|r| r.path == MODEL_PATH).collect();
