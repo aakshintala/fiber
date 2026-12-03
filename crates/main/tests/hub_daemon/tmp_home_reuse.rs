@@ -168,12 +168,12 @@ fn dropping_an_unwaited_hub_proc_kills_and_reaps_its_group() {
                 rustix::process::WaitOptions::empty(),
             ));
         });
-        assert!(
-            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-                .recv(&reaped)
-                .is_ok(),
-            "the negative-control hub child was reaped"
-        );
+        let reaped = match Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&reaped) {
+            Ok(result) => result.expect("waiting for the negative-control child succeeds"),
+            Err(_) => panic!("the negative-control hub child was reaped within the deadline"),
+        };
+        let (reaped_pid, _) = reaped.expect("the negative-control hub child was reaped");
+        assert_eq!(reaped_pid, pid, "the dropped HubProc child was reaped");
     }
     target_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     drop(root);
