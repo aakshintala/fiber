@@ -20,8 +20,8 @@ The sandbox is opt-in and off by default. When it is on, a shell call runs
 confined on Linux under Fiber's own policy: Landlock plus seccomp; no srt,
 no bubblewrap. A confined call takes the confined fast path unless the destructive-command guard matches it (`docs/permissions.md`, 'Fast paths'). A call the model marks
 `unconfined: true` runs outside the sandbox and is reviewed exactly as with
-the sandbox off. A `detach: true` call runs outside the sandbox and is
-reviewed as an unconfined call; it takes no protected-path transaction.
+the sandbox off. A `detach: true` call runs outside the sandbox and is always
+reviewed; it takes no protected-path transaction.
 A confined call whose sandbox cannot be applied fails;
 Fiber never reruns it unconfined. `/sandbox on` turns the sandbox on for the
 running session only, until `/reload` drops it; `/sandbox off` turns it back
@@ -176,9 +176,9 @@ this Linux policy.
 
 Landlock grants read and execute on the entries the ancestor walk allows,
 full access beneath each granted write root, read and write on granted
-files, and read and write on `/dev/null`; the seccomp filter fails
-`socket()` with `AF_UNIX`, `AF_INET` or `AF_INET6`, and `io_uring_setup`,
-with `EPERM`.
+files, and read and write on `/dev/null`. The seccomp filter denies the
+`socket`, `connect`, `bind`, `listen`, `accept`, `accept4` and
+`io_uring_setup` syscalls unconditionally with `EPERM`.
 
 ## On macOS
 
@@ -191,12 +191,15 @@ workspace, the system temp directory (which reads `$TMPDIR`), `/tmp`, and
 `-DNAME=<path>` binding, referenced through its fixed parameter name; no
 path text is interpolated into the profile source.
 
-Devices and commits behave as in "On both platforms" above. The macOS
-mechanism is Seatbelt: a literal grant for `/dev/null`, and one file-ioctl
-allow preserving the inherited pty, so `stty` on the shell's own terminal
-keeps working while `ps` and `pgrep` stay unavailable. Unix sockets have
-no Seatbelt operation of their own; the default deny covers their creation,
-and explicit denies name the refusal for IP, DNS and launchd.
+Devices and commits behave as in "On both platforms" above. The profile
+also allows signaling processes in the same sandbox, reading sysctl values,
+and looking up the Mach service
+`com.apple.system.opendirectoryd.libinfo`. Unix sockets have no Seatbelt
+operation of their own; the default deny covers their creation, and explicit
+denies name the refusal for IP, DNS and launchd. A literal grant for
+`/dev/null` and one file-ioctl allow preserve the inherited pty, so `stty` on
+the shell's own terminal keeps working while `ps` and `pgrep` stay
+unavailable.
 
 The wrapped shell prints a fixed-prefix marker line before it runs the user
 program; the reader strips exactly that first line, so user output is
