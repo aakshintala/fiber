@@ -479,3 +479,6 @@ crates/tools/src/shell/sandbox/sandbox_tests.rs:1197-1197	fiber-5140	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:1203-1203	fiber-5140	plan	2026-12-03T03:31:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell_tests.rs:39-40	fiber-5140	plan	2026-12-03T03:31:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell_tests.rs:1079-1079	fiber-5140	plan	2026-12-03T03:31:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
+crates/tui/src/look.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+crates/tui/src/screen.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
+crates/tui/src/screen_tests.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
