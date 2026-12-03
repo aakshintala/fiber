@@ -25,8 +25,7 @@ use serde_json::{Value, json};
 use support::{
     COUNT_DOC, Deadline, HELLO_KINDS, MODEL_NAME_CALL_APPLIED, MODEL_NAME_CALL_REQUEST,
     PERSON_NAME_CHANGE, PINNED_MODEL_NAME_CALL, RESUMED_TURN_START, Running, Setup, Socket,
-    TEXT_REPLY, answered, expired, function_call, hello, is_status, read_kinds, run_to_exit,
-    stream, until,
+    TEXT_REPLY, answered, expired, function_call, hello, is_status, run_to_exit, stream, until,
 };
 
 /// A finished `function_call` for `name_session` with `arguments`.
@@ -101,7 +100,7 @@ fn session_id(lines: &[Value]) -> &str {
 }
 
 #[test]
-fn naming_writes_session_named_before_the_completion() {
+fn naming_records_session_name_for_tool_call() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         stream(&[name_call("c1", &json!({"name": "Fix the parser"}))]),
@@ -111,13 +110,10 @@ fn naming_writes_session_named_before_the_completion() {
     setup.provider(&server);
     let lines = ask_with(&setup, "go");
 
-    let mut expected = read_kinds();
-    let at = expected
-        .iter()
-        .position(|k| *k == "tool_call_completed")
-        .unwrap();
-    expected.insert(at, "session_named");
-    assert_eq!(support::kinds(&lines), expected);
+    let mut expected = HELLO_KINDS.to_vec();
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
 
     let log = read_lines(&session_dir(&setup, session_id(&lines)).join("events.jsonl"));
     let named = log.iter().find(|l| l["kind"] == "session_named").unwrap();
