@@ -486,3 +486,4 @@ docs/tui.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/la
 crates/main/src/cli.rs	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
 docs/user/commands.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
 docs/invocation.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+crates/loop/src/prompt.rs	fiber-5386	grant	2026-12-03T02:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
