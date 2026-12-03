@@ -1657,7 +1657,7 @@ fn session_statuses_with_a_held_clients_read(counts: &[u32]) -> Vec<Value> {
     status.signal();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -1857,7 +1857,7 @@ fn a_dropped_clients_line_is_read_at_the_next_durable_line() {
     release.send(()).unwrap();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -1987,7 +1987,7 @@ fn a_lagging_observer_folds_every_written_line_before_it_stops() {
 
     status.signal();
     release.send(()).unwrap();
-    status.join();
+    status.join().unwrap();
 
     // The log keeps the latest status it was handed.
     let last = log.latest("session_status").expect("a session_status");
@@ -2161,7 +2161,7 @@ fn stopping_mid_git_read_kills_and_reaps_the_child() {
 
     let (stopped_tx, stopped_rx) = mpsc::channel();
     let stopper = std::thread::spawn(move || {
-        status.stop();
+        status.stop().unwrap();
         stopped_tx.send(()).unwrap();
     });
     if Deadline::after(WAIT).recv(&stopped_rx).is_err() {
@@ -2269,7 +2269,7 @@ fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
         Deadline::after(WAIT),
         move || !fakes::group_alive(pid),
     );
-    status.stop();
+    status.stop().unwrap();
     Deadline::after(WAIT).recv_or_fail(&read_done_rx, "Status::stop to release the git reader");
     watchdog.stand_down(Deadline::after(WAIT));
 }
@@ -2349,7 +2349,7 @@ fn stop_returns_after_the_observer_folded_what_was_written() {
     // the observer owns a sender, so `stop` returning means it was dropped.
     let (done_tx, done) = std::sync::mpsc::channel::<Result<(), std::sync::mpsc::TryRecvError>>();
     let _stopper = std::thread::spawn(move || {
-        status.stop();
+        status.stop().unwrap();
         done_tx.send(exit_rx.try_recv()).unwrap();
     });
     release.send(()).unwrap();
@@ -2509,7 +2509,7 @@ fn closing_returns_once_the_observer_has_ended() {
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         status.signal();
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -2653,7 +2653,7 @@ fn close_ack_waits_for_the_queued_closing_publication() {
         .expect("closing returns after the observer publishes closing");
     let latest = log.latest("session_status").expect("a session_status");
     assert_eq!(latest.payload["closing"].as_bool(), Some(true));
-    status.stop();
+    status.stop().unwrap();
 }
 
 #[test]
@@ -2700,7 +2700,6 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
         }),
     );
     let (_request_tx, requests_rx) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<()>>();
-    let (git_request_tx, git_request_rx) = std::sync::mpsc::channel::<()>();
     let (git_result_tx, git_results) = std::sync::mpsc::channel::<Option<Git>>();
     let mut observer = super::Observer {
         fold,
@@ -2708,11 +2707,13 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
         live: false,
         last: None,
         requests: requests_rx,
-        git_requests: git_request_tx,
         git_results,
+        git_result_tx,
+        git_injector: dead_injector(),
+        git_spawn_error_tx: std::sync::mpsc::channel().0,
+        read_git: Arc::from(Box::new(|| None) as super::Branch),
+        git_read: super::GitRead::Idle,
     };
-    drop(git_request_rx);
-    drop(git_result_tx);
     let line = envelope("future_kind", 1001, None, None, Some(1001), &json!({}));
     assert!(matches!(line.kind(), EventKind::Unknown(_)));
     assert!(matches!(observer.line(&line), super::Flow::Go));
@@ -2735,7 +2736,21 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
     assert_eq!(observer.fold.status().jobs, 1);
 }
 
-fn observer_with_git_requests() -> (super::Observer, std::sync::mpsc::Receiver<()>) {
+fn dead_injector() -> log::Injector {
+    let root = fakes::TempDir::new("status-observer-fixture");
+    let log = log::Log::create(
+        root.path(),
+        SessionId("s_fixture".into()),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    let watcher = log.watch();
+    let injector = watcher.injector();
+    drop(watcher);
+    injector
+}
+
+fn observer_with_git_reader() -> super::Observer {
     let fold = Fold::new(
         "-w".to_owned(),
         "/w".to_owned(),
@@ -2746,25 +2761,27 @@ fn observer_with_git_requests() -> (super::Observer, std::sync::mpsc::Receiver<(
         Box::new(|| 0),
     );
     let (_request_tx, requests) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<()>>();
-    let (git_requests, git_request_rx) = std::sync::mpsc::channel::<()>();
-    let (_git_result_tx, git_results) = std::sync::mpsc::channel::<Option<Git>>();
-    (
-        super::Observer {
-            fold,
-            log: std::sync::Weak::new(),
-            live: false,
-            last: None,
-            requests,
-            git_requests,
-            git_results,
-        },
-        git_request_rx,
-    )
+    let (git_result_tx, git_results) = std::sync::mpsc::channel::<Option<Git>>();
+    super::Observer {
+        fold,
+        log: std::sync::Weak::new(),
+        live: false,
+        last: None,
+        requests,
+        git_results,
+        git_result_tx,
+        git_injector: dead_injector(),
+        git_spawn_error_tx: std::sync::mpsc::channel().0,
+        read_git: Arc::from(Box::new(|| None) as super::Branch),
+        git_read: super::GitRead::Idle,
+    }
 }
 
 #[test]
 fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
-    let (mut observer, git_requests) = observer_with_git_requests();
+    // `docs/events.md`, "`session_status`": the initial git field is absent until the first branch read completes.
+    // `docs/architecture.md`, "The threads": status-git lives only while a read is in flight.
+    let mut observer = observer_with_git_reader();
     let historical = envelope(
         "turn_started",
         1001,
@@ -2776,31 +2793,35 @@ fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
 
     assert!(matches!(observer.line(&historical), super::Flow::Go));
     assert!(!observer.live, "the observer has not reached LIVE");
-    assert!(matches!(
-        git_requests.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Empty)
-    ));
+    assert!(matches!(observer.git_read, super::GitRead::Idle));
 }
 
 #[test]
 fn a_live_non_turn_started_line_does_not_request_a_git_refresh() {
-    let (mut observer, git_requests) = observer_with_git_requests();
+    // `docs/events.md`, "`session_status`": the initial git field is absent until the first branch read completes.
+    // `docs/architecture.md`, "The threads": status-git lives only while a read is in flight.
+    let mut observer = observer_with_git_reader();
     let live = envelope("status_live", 1001, None, None, None, &json!({}));
 
     assert!(matches!(observer.line(&live), super::Flow::Gone));
     assert!(observer.live, "LIVE made the observer live");
-    assert_eq!(
-        git_requests.try_recv(),
-        Ok(()),
+    assert!(
+        matches!(observer.git_read, super::GitRead::Reading { .. }),
         "LIVE requests an initial refresh"
     );
 
     let unrelated = envelope("step_started", 1002, Some("t_1"), None, Some(1), &json!({}));
     let _ = observer.line(&unrelated);
-    assert!(matches!(
-        git_requests.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Empty)
-    ));
+    assert!(
+        matches!(
+            observer.git_read,
+            super::GitRead::Reading {
+                refresh_pending: false,
+                ..
+            }
+        ),
+        "unrelated lines do not refresh git"
+    );
 }
 
 /// Runs an observer with the selected branch read held until the test releases it.
@@ -2822,8 +2843,10 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
     let mut seen = log.watch();
     let (held_tx, held_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
     let calls = Arc::new(Mutex::new(0u32));
     let calls_for_branch = Arc::clone(&calls);
+    let release_for_branch = Arc::clone(&release_rx);
     let branch = Box::new(move || {
         let call = {
             let mut calls = calls_for_branch.lock().unwrap();
@@ -2832,7 +2855,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
         };
         if call == held_read {
             held_tx.send(()).unwrap();
-            match release_rx.recv() {
+            match release_for_branch.lock().unwrap().recv() {
                 Ok(()) | Err(_) => {}
             }
         }
@@ -2914,7 +2937,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
     });
 
     // The reader is released before the observer is joined or a wait result is asserted.
-    status.stop();
+    status.stop().unwrap();
     (held, streaming && idle, branch, initial_git_absent)
 }
 
@@ -2984,4 +3007,86 @@ fn a_slow_git_read_does_not_block_status_lines() {
             "the {position} branch result appeared after release"
         );
     }
+}
+
+#[test]
+fn status_stop_returns_a_branch_reader_spawn_error() {
+    let (error_tx, error_rx) = std::sync::mpsc::channel();
+    error_tx
+        .send(std::io::Error::other("spawn failure"))
+        .unwrap();
+    let (closing, _closing_rx) = std::sync::mpsc::channel();
+    let status = super::Status {
+        injector: dead_injector(),
+        closing,
+        git_child: Arc::new(super::GitChild::default()),
+        thread: std::thread::spawn(|| {}),
+        git_spawn_error_rx: error_rx,
+    };
+
+    assert!(matches!(
+        status.stop(),
+        Err(crate::Error::StatusGitSpawn(message)) if message.contains("spawn failure")
+    ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn branch_reader_thread_exits_after_its_result_is_folded() {
+    let root = fakes::TempDir::new("status-git-thread-lifetime");
+    let log = Arc::new(
+        log::Log::create(
+            root.path(),
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let worker_tid = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let read_worker_tid = Arc::clone(&worker_tid);
+    let status = super::start(
+        &log,
+        Fold::new(
+            "-w".to_owned(),
+            "/w".to_owned(),
+            "fake/m".to_owned(),
+            None,
+            Box::new(Vec::new),
+            Box::new(move || {
+                let tid = std::fs::read_link("/proc/thread-self")
+                    .expect("read worker thread id")
+                    .file_name()
+                    .expect("thread id component")
+                    .to_string_lossy()
+                    .parse::<u32>()
+                    .expect("numeric thread id");
+                read_worker_tid.store(tid, std::sync::atomic::Ordering::SeqCst);
+                Some(Git {
+                    branch: Some("trunk".into()),
+                })
+            }),
+            Box::new(|| 0),
+        ),
+    )
+    .expect("an observer");
+
+    let status_log = Arc::clone(&log);
+    fakes::wait_until(
+        "the branch result to be folded",
+        Deadline::after(DEADLINE),
+        move || {
+            status_log.latest("session_status").is_some_and(|line| {
+                line.payload.get("git").and_then(|git| git.get("branch")) == Some(&json!("trunk"))
+            })
+        },
+    );
+    // `docs/events.md`, "`session_status`" and `docs/architecture.md`, "The threads":
+    // the result is folded only after the reader returns and its handle is joined.
+    let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
+    assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
+    assert!(
+        !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
+        "the branch-reader worker {tid} has exited before its folded result is emitted"
+    );
+    status.stop().unwrap();
 }
