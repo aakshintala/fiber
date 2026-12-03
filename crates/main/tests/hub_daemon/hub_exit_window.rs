@@ -1135,19 +1135,48 @@ fn sole_session_directory(setup: &Setup) -> PathBuf {
     canonical
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PostPagingQuit {
+    NoTurn,
+    LeaveRunning,
+    CloseAll,
+}
+
+fn session_hub_trace(events: &std::path::Path, setup: &Setup) -> String {
+    format!(
+        "session trace:\n{}\nhub trace:\n{}",
+        fs::read_to_string(events).unwrap_or_default(),
+        setup.hub_log()
+    )
+}
+
+fn assert_terminal_exit(run: PtyRun) {
+    let exited = run.wait();
+    assert_eq!(
+        exited.status.code(),
+        Some(0),
+        "stage=quit terminal exit code; output: {}",
+        String::from_utf8_lossy(&exited.terminal)
+    );
+}
+
 #[test]
 fn a_resumed_multi_window_session_pages_up_to_its_first_reply() {
-    resumed_multi_window_session_pages_up_to_its_first_reply(false);
+    resumed_multi_window_session_pages_up_to_its_first_reply(PostPagingQuit::NoTurn);
 }
 
-/// Permanent regression coverage for #4192, alongside the run evidence that
-/// first exposed the cold-resume paging path.
+/// Regression coverage for paging a cold-resumed session before starting another turn.
 #[test]
 fn a_cold_resume_after_paging_starts_a_turn_keeps_history_and_quits() {
-    resumed_multi_window_session_pages_up_to_its_first_reply(true);
+    resumed_multi_window_session_pages_up_to_its_first_reply(PostPagingQuit::LeaveRunning);
 }
 
-fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_paging: bool) {
+#[test]
+fn a_cold_resume_after_paging_closes_all_working_sessions_and_exits() {
+    resumed_multi_window_session_pages_up_to_its_first_reply(PostPagingQuit::CloseAll);
+}
+
+fn resumed_multi_window_session_pages_up_to_its_first_reply(quit: PostPagingQuit) {
     let setup = Setup::new();
     let markers: Vec<_> = (0..41).map(|turn| format!("seed-{turn:02}")).collect();
     let mut responses: Vec<_> = markers
@@ -1243,13 +1272,7 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
     run.wait_screen_leading(
         "stage=resumed answer on the alternate screen",
         |grid| grid.alternate_screen && grid.contents.contains("resumed-answer"),
-        || {
-            format!(
-                "session trace:\n{}\nhub trace:\n{}",
-                fs::read_to_string(&events).unwrap_or_default(),
-                setup.hub_log()
-            )
-        },
+        || session_hub_trace(&events, &setup),
     );
     run.turn_finished(from);
     let events_for_wait = events.clone();
@@ -1301,6 +1324,7 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
         if seen.contains(&markers[0]) {
             break;
         }
+        let page_from = run.output().len();
         run.write(b"\x1b[5~");
         let grid = run.wait_screen_leading(
             "stage=history PageUp reveals an earlier seeded reply",
@@ -1310,13 +1334,7 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
                         .iter()
                         .any(|marker| !seen.contains(marker) && grid.contents.contains(marker))
             },
-            || {
-                format!(
-                    "page={page}; session trace:\n{}\nhub trace:\n{}",
-                    fs::read_to_string(&events).unwrap_or_default(),
-                    setup.hub_log()
-                )
-            },
+            || format!("page={page}; {}", session_hub_trace(&events, &setup)),
         );
         for marker in &markers {
             // settled: `grid` is the grid the wait above returned.
@@ -1324,6 +1342,11 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
                 seen.insert(marker.clone());
             }
         }
+        run.wait_bytes(
+            page_from,
+            b"\x1b[?2026l",
+            "stage=history PageUp emitted its settled frame",
+        );
     }
     assert_eq!(
         seen,
@@ -1342,9 +1365,8 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
         "stage=history terminal emitted the resumed-tail readiness frame",
     );
 
-    if send_prompt_after_paging {
-        // The test remains permanent regression coverage: the next prompt is
-        // sent only after the terminal has emitted a post-paging frame.
+    if !matches!(quit, PostPagingQuit::NoTurn) {
+        // Start another turn only after paging has returned to the live tail.
         let prompt_from = run.output().len();
         run.write(b"after-paging");
         run.wait_bytes(
@@ -1355,13 +1377,7 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
         run.wait_screen_leading(
             "stage=post-paging prompt draft renders on the alternate screen",
             |grid| grid.alternate_screen && grid.contents.contains("after-paging"),
-            || {
-                format!(
-                    "session trace:\n{}\nhub trace:\n{}",
-                    fs::read_to_string(&events).unwrap_or_default(),
-                    setup.hub_log()
-                )
-            },
+            || session_hub_trace(&events, &setup),
         );
         run.wait_bytes(
             prompt_from,
@@ -1370,25 +1386,33 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
         );
 
         server.hold_from(43, support::BUDGET);
+        let submit_from = run.output().len();
         run.write(b"\r");
         assert!(
             server.await_requests(43, setup.deadline.start_wait()),
             "stage=post-paging request reaches the held provider"
         );
-        let running = run.wait_screen_leading(
+        let mut seen_after_prompt = std::collections::BTreeSet::new();
+        run.wait_screen_leading(
             "stage=post-paging resumed turn is running",
             |grid| {
+                if grid.alternate_screen {
+                    for marker in &markers {
+                        if grid.contents.contains(marker) {
+                            seen_after_prompt.insert(marker.clone());
+                        }
+                    }
+                }
                 grid.alternate_screen
                     && grid.contents.contains("after-paging")
                     && grid.contents.contains("Esc to interrupt")
             },
-            || {
-                format!(
-                    "session trace:\n{}\nhub trace:\n{}",
-                    fs::read_to_string(&events).unwrap_or_default(),
-                    setup.hub_log()
-                )
-            },
+            || session_hub_trace(&events, &setup),
+        );
+        run.wait_bytes(
+            submit_from,
+            b"\x1b[?2026l",
+            "stage=post-paging submitted turn frame emitted",
         );
         let events_for_wait = events.clone();
         fakes::wait_until(
@@ -1427,38 +1451,35 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
             );
         }
 
-        let mut seen_after_prompt = std::collections::BTreeSet::new();
-        for marker in &markers {
-            if running.contents.contains(marker) {
-                seen_after_prompt.insert(marker.clone());
-            }
-        }
         for page in 0..page_cap {
             if seen_after_prompt.contains(&markers[0]) {
                 break;
             }
+            let page_from = run.output().len();
             run.write(b"\x1b[5~");
-            let grid = run.wait_screen_leading(
+            run.wait_screen_leading(
                 "stage=post-paging history still reaches an earlier seed",
                 |grid| {
-                    grid.alternate_screen
-                        && markers.iter().any(|marker| {
-                            !seen_after_prompt.contains(marker) && grid.contents.contains(marker)
-                        })
+                    if !grid.alternate_screen {
+                        return false;
+                    }
+                    let mut found_new = false;
+                    for marker in &markers {
+                        if grid.contents.contains(marker)
+                            && seen_after_prompt.insert(marker.clone())
+                        {
+                            found_new = true;
+                        }
+                    }
+                    found_new
                 },
-                || {
-                    format!(
-                        "page={page}; session trace:\n{}\nhub trace:\n{}",
-                        fs::read_to_string(&events).unwrap_or_default(),
-                        setup.hub_log()
-                    )
-                },
+                || format!("page={page}; {}", session_hub_trace(&events, &setup)),
             );
-            for marker in &markers {
-                if grid.contents.contains(marker) {
-                    seen_after_prompt.insert(marker.clone());
-                }
-            }
+            run.wait_bytes(
+                page_from,
+                b"\x1b[?2026l",
+                "stage=post-paging PageUp emitted its settled frame",
+            );
         }
         assert_eq!(
             seen_after_prompt,
@@ -1522,35 +1543,115 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
             b"\x1b[?2026l",
             "stage=quit overlay frame emitted",
         );
-        run.write(b"\r");
-        run.wait_screen(
-            "stage=quit restored primary screen with the resume line",
-            |grid| {
-                !grid.alternate_screen
-                    && !grid.hide_cursor
-                    && grid.contents.contains("fiber resume")
+        match quit {
+            PostPagingQuit::LeaveRunning => run.write(b"\r"),
+            PostPagingQuit::CloseAll => run.write(b"c"),
+            PostPagingQuit::NoTurn => unreachable!(),
+        }
+        match quit {
+            PostPagingQuit::LeaveRunning => {
+                run.wait_screen(
+                    "stage=quit restored primary screen with the resume line",
+                    |grid| {
+                        !grid.alternate_screen
+                            && !grid.hide_cursor
+                            && grid.contents.contains("fiber resume")
+                    },
+                );
+                server.release_one();
+            }
+            PostPagingQuit::CloseAll => {}
+            PostPagingQuit::NoTurn => unreachable!(),
+        }
+
+        let events_for_wait = events.clone();
+        let close_all = matches!(quit, PostPagingQuit::CloseAll);
+        fakes::wait_until(
+            "stage=post-paging turn completes after the quit choice",
+            setup.deadline.start_wait(),
+            move || {
+                fs::read_to_string(&events_for_wait).is_ok_and(|text| {
+                    let lines = support::complete_lines(&text);
+                    lines
+                        .iter()
+                        .filter(|line| line["kind"] == "turn_completed")
+                        .count()
+                        == 43
+                        && (!close_all
+                            || lines
+                                .iter()
+                                .filter(|line| line["kind"] == "fiber_exited")
+                                .count()
+                                == 2)
+                })
             },
         );
-        server.release_one();
-        let exited = run.wait();
-        assert_eq!(
-            exited.status.code(),
-            Some(0),
-            "stage=quit terminal exit code; output: {}",
-            String::from_utf8_lossy(&exited.terminal)
+        assert_terminal_exit(run);
+        let final_log = fs::read(&events).expect("stage=quit session log remains");
+        assert!(
+            final_log.starts_with(&after),
+            "stage=quit preserves the resumed transcript prefix"
         );
+        let final_text = String::from_utf8_lossy(&final_log);
+        let final_lines = support::complete_lines(&final_text);
+        assert_eq!(
+            final_lines
+                .iter()
+                .filter(|line| line["kind"] == "turn_completed")
+                .count(),
+            43,
+            "stage=quit records the post-paging turn completion"
+        );
+        for marker in &markers {
+            assert!(
+                final_text.contains(marker),
+                "stage=quit transcript retains {marker}"
+            );
+        }
+        match quit {
+            PostPagingQuit::LeaveRunning => {
+                assert_eq!(
+                    final_lines
+                        .iter()
+                        .filter(|line| line["kind"] == "fiber_exited")
+                        .count(),
+                    1,
+                    "stage=quit Enter leaves the resumed session running after terminal exit"
+                );
+            }
+            PostPagingQuit::CloseAll => {
+                assert_eq!(
+                    final_lines
+                        .iter()
+                        .filter(|line| line["kind"] == "fiber_exited")
+                        .count(),
+                    2,
+                    "stage=quit c closes the resumed session"
+                );
+                assert_eq!(
+                    final_lines
+                        .iter()
+                        .rev()
+                        .find(|line| line["kind"] == "turn_completed")
+                        .unwrap()["payload"]["outcome"],
+                    "interrupted",
+                    "stage=quit c interrupts the held post-paging turn"
+                );
+            }
+            PostPagingQuit::NoTurn => unreachable!(),
+        }
     } else {
-        run.write(b"\x03\x03\r");
-        run.wait_screen(
-            "stage=quit restored primary screen and visible cursor",
-            |grid| !grid.alternate_screen && !grid.hide_cursor,
+        let first_ctrl_c_from = run.output().len();
+        run.write(b"\x03");
+        run.wait_screen("stage=quit first Ctrl+C arms quit", |grid| {
+            grid.contents.contains("Press Ctrl+C again to quit")
+        });
+        run.wait_bytes(
+            first_ctrl_c_from,
+            b"\x1b[?2026l",
+            "stage=quit first Ctrl+C frame emitted",
         );
-        let exited = run.wait();
-        assert_eq!(
-            exited.status.code(),
-            Some(0),
-            "stage=quit terminal exit code; output: {}",
-            String::from_utf8_lossy(&exited.terminal)
-        );
+        run.write(b"\x03");
+        assert_terminal_exit(run);
     }
 }
