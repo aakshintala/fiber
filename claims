@@ -492,3 +492,16 @@ docs/tui.md:657-658	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Use
 docs/tui.md:873-873	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:932-955	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:2641-2641	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/main/tests/hub_daemon/shutdown.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/support/src/git.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/support/src/git_tests.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/worktree/src/create.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/worktree/src/lib.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/worktree/src/project.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/loop/src/status.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/tui/src/files.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/doors/src/notes.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/extensions/src/host/exec.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+docs/invocation.md	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+crates/bench/examples/bench/listing.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
