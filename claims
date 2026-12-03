@@ -494,3 +494,8 @@ docs/dependencies.md	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-
 crates/loop/Cargo.toml	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
 Cargo.lock	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
 crates/main/src/parts.rs	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+docs/configuration.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/tui.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+crates/main/src/cli.rs	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/user/commands.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/invocation.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
