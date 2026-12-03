@@ -507,3 +507,6 @@ docs/user/install.md:20-21	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-
 docs/user/login.md:5-5	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
 docs/user/login.md:11-11	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
 docs/user/login.md:15-15	fiber-5393	plan	2026-12-03T01:18:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+scripts/bug-red	fiber-5376	grant	2026-12-03T01:18:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+scripts/test-bug-red	fiber-5376	grant	2026-12-03T01:18:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+docs/workflow.md	fiber-5376	grant	2026-12-03T01:18:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
