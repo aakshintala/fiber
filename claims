@@ -249,10 +249,6 @@ docs/tui.md:2788-2789	fiber-4981	plan	2026-12-02T20:10:32Z	roundhouse-7010-plus-
 docs/tui.md:2969-2970	fiber-4981	plan	2026-12-02T20:10:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4981-feedback-overlay	
 docs/user/reporting.md:25-25	fiber-4981	plan	2026-12-02T20:10:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4981-feedback-overlay	
 crates/main/tests/screen_looks/rail_look.rs	fiber-4929	grant	2026-12-03T00:21:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake	
-docs/tui.md:657-658	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
-docs/tui.md:873-873	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
-docs/tui.md:932-955	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
-docs/tui.md:2641-2641	fiber-5197	plan	2026-12-03T00:24:32Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/tui/src/catalogue.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/tui/src/catalogue_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/main/tests	fiber-5363	grant	2026-12-03T01:55:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
@@ -474,3 +470,7 @@ crates/tui/src/paging_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7
 crates/tui/src/turn/answers_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
 crates/tui/src/view/request_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
 crates/tui/src/window/images_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
+docs/tui.md:657-658	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
+docs/tui.md:873-873	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
+docs/tui.md:932-955	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
+docs/tui.md:2653-2653	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
