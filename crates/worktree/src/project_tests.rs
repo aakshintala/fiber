@@ -422,7 +422,8 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
     const CHILD: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_CHILD";
     const REPO: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_REPO";
     const READY: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_READY";
-    const PROBE_RESULT_GUARD: Duration = Duration::from_secs(5);
+    const PROBE_RESULT_GUARD: Duration =
+        Duration::from_secs(fakes::MUST_SUCCEED_WITHIN.as_secs() / 2);
 
     if std::env::var(CHILD).is_ok() {
         let repo = PathBuf::from(std::env::var(REPO).unwrap());

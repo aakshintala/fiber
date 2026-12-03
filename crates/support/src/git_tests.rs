@@ -340,6 +340,52 @@ fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
     leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
+/// A bounded command timeout kills descendants as well as its leader.
+#[test]
+fn bounded_output_kills_the_child_group_when_the_bound_expires() {
+    let temp = fakes::TempDir::new("support-git-output-group-cleanup");
+    let ready = fakes::children::Ready::new(temp.path());
+    let ready_path = fakes::shell_quote(ready.path());
+    let script = format!(
+        r#"sleep 600 >/dev/null 2>&1 &
+printf '%s %s\n' $$ $! > {ready_path}
+wait
+"#
+    );
+    let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
+    let mut command = Command::new("sh");
+    command.process_group(0).args(["-c", script.as_str()]);
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        drop(finished.send(output_bounded(&mut command, Duration::from_secs(2))));
+    });
+    let pids = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    assert_eq!(pids.len(), 2, "the leader and descendant report readiness");
+    let leader = pids[0];
+    let descendant = pids[1];
+    let watchdog = fakes::Watchdog::group(leader);
+    assert!(
+        fakes::pid_alive(descendant),
+        "the descendant is running before timeout"
+    );
+
+    let error = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&result, "bounded output to time out")
+        .expect_err("the command outlives its bound");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    fakes::within(
+        "the bounded-output worker",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+    assert!(
+        fakes::group_empties(leader, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the bounded timeout killed the descendant process group"
+    );
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    pre.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
 /// The child re-run markers for the redirect test.
 const REDIRECT_CHILD: &str = "FIBER_SUPPORT_GIT_REDIRECT_CHILD";
 const REDIRECT_REPO: &str = "FIBER_SUPPORT_GIT_REDIRECT_REPO";
