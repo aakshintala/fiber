@@ -429,3 +429,5 @@ crates/main/tests/support/mod.rs:447-448	fiber-4481	plan	2026-12-03T21:38:58Z	ro
 crates/main/tests/support/mod.rs:471-471	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/ci.md:686-686	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/testing/running.md:56-57	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
+crates/main/tests/commands/name_session.rs	fiber-5157	grant	2026-12-03T21:52:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/support/mod.rs	fiber-5157	grant	2026-12-03T21:52:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
