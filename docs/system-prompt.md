@@ -160,13 +160,15 @@ the person, and holds, in order:
 2. The instruction files.
 3. The extension sections.
 4. The skills listing.
+5. Any added folders.
 
 It is written at session start and again after every completed compaction, and
 logged as `opening_message`.
 
 ### Environment
 
-- the date, without the time
+- the date in the session's local time zone, without the time; `TZ` is
+  honored as it is by the session machine's `date` command
 - the operating system and architecture
 - the shell
 - the workspace
@@ -273,11 +275,12 @@ system prompt does not change.
 
 ### Skills listing
 
-The listing sits last in the opening message. It has one entry per skill the
-model may load, which leaves out a skill switched off in `skills.disabled`
-("Skills"): the skill's name, its description and the path of its
-`SKILL.md`. Every name and every description is sent in full. The model loads a
-skill with the `skill` tool (`docs/tools.md`, "Skills").
+The skills listing comes after the extension sections and before any added
+folders. It has one entry per skill the model may load, which leaves out a
+skill switched off in `skills.disabled` ("Skills"): the skill's name, its
+description and the path of its `SKILL.md`. Every name and every description
+is sent in full. The model loads a skill with the `skill` tool
+(`docs/tools.md`, "Skills").
 
 ### Skills
 
@@ -436,8 +439,9 @@ line with its new description, or in the next opening message after a compaction
 
 ### The date
 
-When a turn starts on a later date than the model was last given, Fiber appends
-one line with the new date.
+When a turn starts on a later local date than the model was last given, Fiber appends
+one line with the new date, using the session machine's time zone and honoring
+`TZ`.
 
 ## After a compaction
 

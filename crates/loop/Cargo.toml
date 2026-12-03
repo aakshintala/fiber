@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 contract = { path = "../contract" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 log = { path = "../log" }
 rustix.workspace = true
 support = { path = "../support" }

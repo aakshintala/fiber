@@ -151,7 +151,7 @@ only that crate, in KiB; the empty program is 323 KiB.
 | encoding_rs | `web_fetch`'s decoding by the declared character set | 224 | 332 | 272 | 5 | 490 |
 | pulldown-cmark | the terminal's markdown in replies (`docs/tui.md`, "Look") | 428 | 384 | ~0 | 4 | 724 |
 | flate2 | decompressing the release's docs and extensions archives (`docs/releasing.md`, "Installing"), and the test fakes' release archives | 560 | 640 | 592 | 6 | 403 |
-| jiff | the terminal's local time of day under a prompt bubble and on steering (`docs/tui.md`, "Turns"), and a standing rule's `added` time in `/rules`, with daylight saving and `TZ`, which `std` lacks | 536 | 640 | 384 | 2 | 692 |
+| jiff | the terminal's local time of day under a prompt bubble and on steering (`docs/tui.md`, "Turns"), a standing rule's `added` time in `/rules`, and the date in a session's opening message (`docs/system-prompt.md`), with daylight saving and `TZ`, which `std` lacks | 536 | 640 | 384 | 2 | 692 |
 | qrcode | the terminal QR code for `hub pair`; default features off | 160 | 256 | 336 | 1 | 360 |
 | landlock | the shell tool's Linux Landlock policy: read/write grants at spawn, ABI floor 2 | 152 | 128 | n/a | 10 | 391 |
 | seccompiler | the shell tool's Linux seccomp filter denying sockets and `io_uring_setup` | 160 | 116 | n/a | 2 | 399 |
