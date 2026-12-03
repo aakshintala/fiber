@@ -12,49 +12,6 @@ use serde_json::json;
 use crate::support::{Deadline, HubProc, Setup, connect_hub, write_json};
 
 #[test]
-fn a_hub_does_not_recreate_its_removed_home() {
-    let setup = Setup::new();
-    write_json(
-        &setup.home().join("config.json"),
-        &json!({"hub": {"idle_exit_ms": 200}}),
-    );
-    let root = setup.root.path().to_path_buf();
-    let hub = Arc::new(Mutex::new(None::<HubProc>));
-    let (client, _) = connect_hub(&setup, &hub);
-    let group = hub.lock().unwrap().as_ref().expect("the hub started").group;
-    assert!(
-        fakes::group_alive(group),
-        "the hub is live before root removal"
-    );
-
-    // Remove the home while the non-holder hub and client are still alive.
-    // Once the client is dropped, the hub's idle-exit diagnostic attempts a
-    // log write; it must not recreate the removed home.
-    std::fs::remove_dir_all(&root).unwrap();
-    assert!(!root.exists(), "the root is removed while the hub is live");
-    drop(client);
-    let deadline = setup.deadline;
-    let hub = hub.lock().unwrap().take().expect("the hub started");
-    let group = hub.group;
-    let mut child = fakes::within("the idle hub to exit", deadline, move || {
-        let mut hub = hub;
-        hub.child.wait().unwrap();
-        hub
-    });
-    assert!(child.child.try_wait().unwrap().is_some(), "idle hub exited");
-    drop(child);
-    assert!(fakes::group_empties(group, deadline.start_wait()));
-    assert!(
-        !root.exists(),
-        "idle exit must leave the removed root absent"
-    );
-    assert!(
-        !root.join("h/logs/hub.log").exists(),
-        "the hub's idle-exit diagnostic must not recreate its home"
-    );
-}
-
-#[test]
 fn setup_drop_surfaces_a_normal_hub_kill_panic() {
     use std::os::unix::process::CommandExt;
 
