@@ -49,7 +49,11 @@ fn a_child_outliving_its_home_fails_naming_the_test_and_the_process() {
         }
     });
     let hub = HubProc::spawn(&setup);
-    let pid = hub.child.id();
+    let pid = hub
+        .child
+        .as_ref()
+        .expect("the hub child is still owned")
+        .id();
     deadline.recv_or_fail(&listened, "the hub to listen");
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(setup)));
     let message = match caught {
@@ -66,6 +70,9 @@ fn a_child_outliving_its_home_fails_naming_the_test_and_the_process() {
         group,
         ..
     } = hub;
+    let Some(mut child) = child else {
+        panic!("the hub child is still owned");
+    };
     let (done, finished) = mpsc::channel();
     thread::spawn(move || match done.send(child.wait()) {
         Ok(()) | Err(_) => {}
@@ -78,7 +85,9 @@ fn a_child_outliving_its_home_fails_naming_the_test_and_the_process() {
     if root.exists() {
         fs::remove_dir_all(&root).unwrap();
     }
-    watchdog.stand_down(deadline.cleanup_phase());
+    watchdog
+        .expect("the hub watchdog is still owned")
+        .stand_down(deadline.cleanup_phase());
     if message.is_empty() {
         panic!("dropping the home with the hub still running did not fail");
     }

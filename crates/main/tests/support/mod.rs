@@ -896,8 +896,8 @@ impl CapturedStderr {
 
 /// A hub the test started: killed on drop unless forgotten after a clean wait.
 pub(crate) struct HubProc {
-    pub(crate) child: Child,
-    pub(crate) watchdog: Watchdog,
+    pub(crate) child: Option<Child>,
+    pub(crate) watchdog: Option<Watchdog>,
     pub(crate) group: u32,
     pub(crate) deadline: Deadline,
 }
@@ -917,8 +917,8 @@ impl HubProc {
         let _ = child.stderr.take();
         let watchdog = Watchdog::group(group);
         Self {
-            child,
-            watchdog,
+            child: Some(child),
+            watchdog: Some(watchdog),
             group,
             deadline,
         }
@@ -960,8 +960,8 @@ impl HubProc {
         let watchdog = Watchdog::group(group);
         (
             Self {
-                child,
-                watchdog,
+                child: Some(child),
+                watchdog: Some(watchdog),
                 group,
                 deadline,
             },
@@ -977,13 +977,10 @@ impl HubProc {
     /// Waits under the test's [`Deadline`] for a hub that exits on its own,
     /// then asserts nothing remains in its group.
     #[track_caller]
-    pub(crate) fn wait(self) -> ExitStatus {
-        let Self {
-            mut child,
-            watchdog,
-            group,
-            deadline,
-        } = self;
+    pub(crate) fn wait(mut self) -> ExitStatus {
+        let mut child = self.child.take().expect("the hub child is still owned");
+        let group = self.group;
+        let deadline = self.deadline;
         let (done, finished) = mpsc::channel();
         thread::spawn(move || done.send(child.wait()).unwrap());
         let status = match deadline.recv(&finished) {
@@ -999,7 +996,10 @@ impl HubProc {
             !fakes::group_alive(group),
             "the hub left a process in its group behind"
         );
-        watchdog.stand_down(deadline.cleanup_phase());
+        self.watchdog
+            .take()
+            .expect("the hub watchdog is still owned")
+            .stand_down(deadline.cleanup_phase());
         status
     }
 
@@ -1007,14 +1007,11 @@ impl HubProc {
     /// the hub to exit. For a test-sent SIGKILL: the hub's exit is proved by
     /// reaping it, and other members are not waited on.
     #[track_caller]
-    pub(crate) fn kill_and_wait(self) -> ExitStatus {
-        let Self {
-            mut child,
-            watchdog,
-            group,
-            deadline,
-        } = self;
-        fakes::kill_group(group, "KILL").unwrap();
+    pub(crate) fn kill_and_wait(mut self) -> ExitStatus {
+        fakes::kill_group(self.group, "KILL").unwrap();
+        let mut child = self.child.take().expect("the hub child is still owned");
+        let group = self.group;
+        let deadline = self.deadline;
         let (done, finished) = mpsc::channel();
         thread::spawn(move || done.send(child.wait()).unwrap());
         let status = match deadline.recv(&finished) {
@@ -1026,8 +1023,56 @@ impl HubProc {
                 panic!("the hub's wait thread ended before the hub exited")
             }
         };
-        watchdog.stand_down(deadline.cleanup_phase());
+        self.watchdog
+            .take()
+            .expect("the hub watchdog is still owned")
+            .stand_down(deadline.cleanup_phase());
         status
+    }
+}
+
+impl Drop for HubProc {
+    fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let panicking = thread::panicking();
+        let cleanup = self.deadline.cleanup_phase();
+        let signalled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fakes::kill_group(self.group, "KILL")
+        }));
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = done.send(child.wait());
+        });
+        let reaped = cleanup.recv(&finished);
+        if panicking {
+            return;
+        }
+        match signalled {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => panic!("could not send KILL to hub group {}: {error}", self.group),
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+        match reaped {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => panic!(
+                "could not reap hub in process group {}: {error}",
+                self.group
+            ),
+            Err(_) => panic!(
+                "waited until the cleanup deadline for hub group {} to exit",
+                self.group
+            ),
+        }
+        assert!(
+            fakes::group_empties(self.group, cleanup),
+            "hub process group {} still has a live member at the cleanup deadline",
+            self.group
+        );
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(cleanup);
+        }
     }
 }
 
@@ -1210,33 +1255,55 @@ impl DetachedHub {
         if self.stopped {
             return;
         }
+        let panicking = thread::panicking();
         let cleanup = self.deadline.cleanup_phase();
         // If TERM does not remove the group, the bounded exit wait below
         // escalates to KILL and reports a group that remains alive.
-        fakes::kill_group(self.group, "TERM").unwrap_or_else(|error| {
-            panic!(
-                "could not send TERM to detached hub group {}: {error}",
-                self.group
-            )
-        });
+        let term = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fakes::kill_group(self.group, "TERM")
+        }));
+        if !panicking {
+            match term {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => panic!(
+                    "could not send TERM to detached hub group {}: {error}",
+                    self.group
+                ),
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        }
         let grace = cleanup.within(cleanup.left() / 4);
         if !fakes::group_empties(self.group, grace) {
             // If KILL does not remove the group, report the live members
             // after the cleanup deadline.
-            fakes::kill_group(self.group, "KILL").unwrap_or_else(|error| {
-                panic!(
-                    "could not send KILL to detached hub group {}: {error}",
+            let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                fakes::kill_group(self.group, "KILL")
+            }));
+            if !panicking {
+                match killed {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => panic!(
+                        "could not send KILL to detached hub group {}: {error}",
+                        self.group
+                    ),
+                    Err(payload) => std::panic::resume_unwind(payload),
+                }
+            }
+            let emptied = fakes::group_empties(self.group, cleanup);
+            if !panicking {
+                assert!(
+                    emptied,
+                    "process group {} still has a live member at the cleanup deadline",
                     self.group
-                )
-            });
-            assert!(
-                fakes::group_empties(self.group, cleanup),
-                "process group {} still has a live member at the cleanup deadline",
-                self.group
-            );
+                );
+            }
         }
         if let Some(watchdog) = self.watchdog.take() {
-            watchdog.stand_down(cleanup);
+            if panicking {
+                drop(watchdog);
+            } else {
+                watchdog.stand_down(cleanup);
+            }
         }
         self.stopped = true;
     }
@@ -2001,7 +2068,7 @@ fn hub_start_report(setup: &Setup, hub: &Mutex<Option<HubProc>>) -> String {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .as_mut()
-        .and_then(|process| process.child.try_wait().ok().flatten());
+        .and_then(|process| process.child.as_mut()?.try_wait().ok().flatten());
     let state = match status {
         Some(status) => format!("exited ({status})"),
         None => "was still running".to_owned(),

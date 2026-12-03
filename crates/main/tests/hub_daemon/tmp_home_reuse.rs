@@ -37,8 +37,8 @@ fn setup_drop_surfaces_a_normal_hub_kill_panic() {
     // The child is already reaped; group 1 makes kill_and_wait panic before
     // any signal, so this safely proves normal Setup drop surfaces failures.
     *hub.lock().unwrap() = Some(HubProc {
-        child,
-        watchdog: fakes::Watchdog::group(group),
+        child: Some(child),
+        watchdog: Some(fakes::Watchdog::group(group)),
         group: 1,
         deadline: setup.deadline,
     });
@@ -70,6 +70,8 @@ fn setup_drop_reaps_a_live_hub_during_test_unwind() {
                 .as_mut()
                 .expect("the hub started")
                 .child
+                .as_mut()
+                .expect("the hub child is still owned")
                 .try_wait()
                 .unwrap()
                 .is_none(),
@@ -118,6 +120,69 @@ fn a_later_tempdir_under_sweeps_an_exited_owner() {
 }
 
 #[test]
+fn dropping_an_unwaited_hub_proc_kills_and_reaps_its_group() {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    use std::time::Duration;
+
+    let root = fakes::TempDir::new("fiber-hub-proc-drop");
+    let root_path = root.path().to_path_buf();
+    let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let mut serve = Command::new("sh");
+    serve
+        .args(["-c", "exec sleep 30"])
+        .current_dir(root.path())
+        .process_group(0);
+    let mut hub = HubProc::spawn_command(deadline, &mut serve);
+    let group = hub.group;
+
+    // Keep the hub's own watchdog alive until after the assertion so only
+    // HubProc's drop can make the target group empty.
+    let mut sacrificial = Command::new("sh");
+    sacrificial.args(["-c", "exit 0"]).process_group(0);
+    let mut sacrificial = sacrificial.spawn().unwrap();
+    let sacrificial_group = sacrificial.id();
+    assert!(
+        fakes::within("the sacrificial process to exit", deadline, move || {
+            sacrificial.wait().unwrap().success()
+        }),
+        "the sacrificial process exited successfully"
+    );
+    let target_watchdog = std::mem::replace(
+        &mut hub.watchdog,
+        Some(fakes::Watchdog::group(sacrificial_group)),
+    )
+    .expect("the hub watchdog is still owned");
+    drop(hub);
+
+    let group_emptied = fakes::group_empties(group, Deadline::after(Duration::from_millis(100)));
+    if !group_emptied {
+        // The negative control leaves the child live; clean it up and reap it
+        // before failing so the regression does not leak a process.
+        let _ = fakes::kill_group(group, "KILL");
+        let pid = rustix::process::Pid::from_raw(i32::try_from(group).unwrap()).unwrap();
+        let (done, reaped) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(rustix::process::waitpid(
+                Some(pid),
+                rustix::process::WaitOptions::empty(),
+            ));
+        });
+        assert!(
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv(&reaped)
+                .is_ok(),
+            "the negative-control hub child was reaped"
+        );
+    }
+    target_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    drop(root);
+
+    assert!(group_emptied, "dropping HubProc empties its process group");
+    assert!(!root_path.exists(), "the stopped hub leaves no temp root");
+}
+
+#[test]
 fn stopping_a_hub_before_dropping_its_home_leaves_no_root() {
     let setup = Setup::new();
     write_json(
@@ -134,6 +199,8 @@ fn stopping_a_hub_before_dropping_its_home_leaves_no_root() {
             .as_mut()
             .expect("the hub started")
             .child
+            .as_mut()
+            .expect("the hub child is still owned")
             .try_wait()
             .unwrap()
             .is_none(),

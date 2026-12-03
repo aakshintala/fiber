@@ -162,7 +162,13 @@ fn finish_home(
         Err(payload) => {
             let threads = match hub.lock() {
                 Ok(slot) => match slot.as_ref() {
-                    Some(process) => hub_start::hub_threads(process.child.id()),
+                    Some(process) => hub_start::hub_threads(
+                        process
+                            .child
+                            .as_ref()
+                            .expect("the hub child is still owned")
+                            .id(),
+                    ),
                     None => String::from(
                         "hub threads:\n(no hub pid under the handle: the starter never recorded one)",
                     ),
@@ -855,6 +861,9 @@ fn losing_the_hub_mid_install_fails_without_retry_or_session() {
         group,
         deadline,
     } = process;
+    let Some(mut child) = child else {
+        panic!("the hub child is still owned");
+    };
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         done.send(child.wait().expect("the hub leader reaped"))
@@ -884,7 +893,9 @@ fn losing_the_hub_mid_install_fails_without_retry_or_session() {
         !fakes::group_alive(group),
         "the hub left a process in its group behind"
     );
-    watchdog.stand_down(deadline.cleanup_phase());
+    watchdog
+        .expect("the hub watchdog is still owned")
+        .stand_down(deadline.cleanup_phase());
     quit_idle(run);
     hub_guard.wait_gone();
     client_guard.wait_gone();
