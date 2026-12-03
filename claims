@@ -469,7 +469,3 @@ crates/tui/src/app/config_views.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-
 crates/tui/src/app/config_views_tests.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 docs/tui.md	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 docs/state.md	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
-docs/permissions.md:114-114	fiber-5384	plan	2026-12-03T03:16:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
-docs/sandbox.md:23-24	fiber-5384	plan	2026-12-03T03:16:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
-docs/sandbox.md:173-175	fiber-5384	plan	2026-12-03T03:16:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
-docs/sandbox.md:188-193	fiber-5384	plan	2026-12-03T03:16:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
