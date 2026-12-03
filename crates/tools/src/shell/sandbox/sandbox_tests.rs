@@ -2458,6 +2458,12 @@ fn baseline_rejects_untrusted_registered_submodule_pointers() {
         baseline::snapshot(repo.path()).is_err(),
         "a pointer outside .git/modules is rejected"
     );
+    let mut profile = String::new();
+    let mut bindings = Vec::new();
+    assert!(
+        super::append_git_metadata_denies(repo.path(), &mut profile, &mut bindings).is_err(),
+        "Seatbelt metadata discovery rejects pointers outside .git/modules"
+    );
 }
 
 #[test]
