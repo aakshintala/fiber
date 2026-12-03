@@ -480,3 +480,4 @@ crates/worktree/src/create.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-70
 crates/worktree/src/lib.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tui/src/files.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/main/tests/support/mod.rs	fiber-4430	grant	2026-12-03T06:19:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
