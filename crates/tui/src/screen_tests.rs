@@ -741,7 +741,7 @@ fn crossterm_paints_the_swapped_page_background_at_each_depth() {
             ],
             joins: Vec::new(),
             list: crate::swapped::List::default(),
-            gutter_mark: ratatui::style::Style::default(),
+            body_layout: crate::swapped::BodyLayout::Shared,
             below: Vec::new(),
             field: None,
             footer: String::new(),
