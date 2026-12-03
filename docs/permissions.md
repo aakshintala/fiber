@@ -856,7 +856,9 @@ command, `fiber ask`, the case runner's child, or that session's
 Which session it is, Fiber reads from the process tree, never from the arguments.
 Every session process on the walk counts, including a Fiber delegate's keeper,
 as long as the session it hosts belongs to this hub. For a session's socket,
-that means the session's own hub. A session of another hub does not count: a
+that means the session's own hub. A session process counts as belonging to
+this hub only when the same walk reaches this hub's pid above it. A session
+of another hub does not count: a
 Fiber run inside a session starts its own hub, and the outer session is not
 part of that hub's sessions. When the walk passes no session of this hub, the
 connection is not from inside a session.
