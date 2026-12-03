@@ -92,6 +92,7 @@ const DEFAULT_QUOTA_NOTICE_AT: f64 = 80.0;
 /// What every connection thread shares. The session holds it strongly; the
 /// log is weak, so [`Session::close`] is what releases the lock.
 pub(crate) struct Gate {
+    pub(crate) hub_pid: Option<support::peer::Pid>,
     pub(crate) log: Weak<Log>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) session_id: SessionId,
@@ -1170,6 +1171,7 @@ fn open_in(
         log.subscribe(Arc::new(move |_, event| lock(&rate).fold(event)))
     };
     let gate = Arc::new(Gate {
+        hub_pid: crate::client::owning_hub_pid(),
         log: Arc::downgrade(log),
         clock: Arc::clone(&clock),
         session_id,

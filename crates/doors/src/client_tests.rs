@@ -981,8 +981,8 @@ mod attribution_tests {
     )]
 
     use super::super::{
-        Attribution, FromSessionRefusal, attribute_peer, from_session_message,
-        unreadable_target_message,
+        Attribution, FromSessionRefusal, attribute_peer, attribute_peer_until,
+        from_session_message, unreadable_target_message,
     };
 
     fn ask_argv() -> Vec<Vec<u8>> {
@@ -1041,6 +1041,23 @@ mod attribution_tests {
             panic!("an ask descendant is a local session-caller peer");
         };
         assert!(session_process_pids.contains(&support::peer::Pid(20)));
+    }
+
+    #[test]
+    fn caller_walk_stops_at_its_owning_hub() {
+        let attribution = attribute_peer_until(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(host_walk(ask_argv())),
+            Some(support::peer::Pid(1)),
+        );
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribution
+        else {
+            panic!("the session below its hub belongs to this hub");
+        };
+        assert_eq!(session_process_pids, vec![support::peer::Pid(20)]);
     }
 
     #[test]

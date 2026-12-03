@@ -165,7 +165,7 @@ fn serve_connection(
     let Some(direct) = stream.get_ref().try_clone().ok() else {
         return;
     };
-    let attribution = attribute_peer(peer, read_for(&gate).as_ref());
+    let attribution = attribute_peer_until(peer, read_for(&gate).as_ref(), gate.hub_pid);
     let mut conn = Conn {
         id,
         gate,
@@ -270,14 +270,17 @@ pub(crate) fn dispatch(conn: &mut Conn, line: CommandLine, name: &str) {
     if let Some(attribution) = conn.attribution.as_ref() {
         let read = read_for(&conn.gate);
         let handover_peers = conn.gate.handover_peers();
-        if let Some(refused) = session_command_refusal_inner(
+        if let Some(refused) = session_command_refusal_until(
             attribution,
             &line.command,
             &conn.gate.session_id,
             support::peer::Pid(std::process::id()),
-            read.as_ref(),
-            conn.gate.lifeline_query.get(),
-            &handover_peers,
+            RefusalWalk {
+                read: read.as_ref(),
+                lifeline: conn.gate.lifeline_query.get(),
+                handover_peers: &handover_peers,
+                stop_pid: conn.gate.hub_pid,
+            },
         ) {
             reject(conn, Some(id), refused.code, &refused.message);
             return;
@@ -1139,14 +1142,37 @@ pub(crate) fn read_for(_gate: &Gate) -> Arc<dyn support::peer::ProcessRead + Sen
     Arc::new(support::peer::KernelProcessRead)
 }
 
+/// The session's hub is its parent, or the keeper's parent when this session
+/// was started by a keeper. Capture it before session tools can run.
+pub(crate) fn owning_hub_pid() -> Option<support::peer::Pid> {
+    let read = support::peer::KernelProcessRead;
+    let session = support::peer::Pid(std::process::id());
+    let parent = support::peer::ProcessRead::parent(&read, session).ok()?;
+    let parent_argv = support::peer::ProcessRead::argv(&read, parent).ok()?;
+    if contract::session_process::is_keeper_process(&parent_argv) {
+        Some(support::peer::ProcessRead::parent(&read, parent).ok()?)
+    } else {
+        Some(parent)
+    }
+}
+
 /// The attribution of one accepted local connection: the kernel peer pid
 /// first, then every session-process pid on its walk. A failed peer
 /// credential or walk reads as [`Attribution::Incomplete`], never as
 /// remote. The accepted socket peer's own arguments are never read: only
 /// strict ancestors are walked.
+#[cfg(test)]
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
+) -> Attribution {
+    attribute_peer_until(peer, read, None)
+}
+
+pub(crate) fn attribute_peer_until(
+    peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+    read: &dyn support::peer::ProcessRead,
+    stop_pid: Option<support::peer::Pid>,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
@@ -1157,6 +1183,7 @@ pub(crate) fn attribute_peer(
         Ok(peer_pid) => match support::peer::walk_ancestors(
             peer_pid,
             read,
+            stop_pid,
             contract::session_process::is_session_process,
             contract::session_process::is_keeper_process,
         ) {
@@ -1186,6 +1213,7 @@ fn is_approval_reply(command: &Command) -> bool {
     )
 }
 
+#[cfg(test)]
 fn session_command_refusal_inner(
     attribution: &Attribution,
     command: &Command,
@@ -1195,6 +1223,40 @@ fn session_command_refusal_inner(
     lifeline: Option<&crate::signals::LifelineQuery>,
     handover_peers: &[support::peer::Pid],
 ) -> Option<Refused> {
+    session_command_refusal_until(
+        attribution,
+        command,
+        target,
+        target_pid,
+        RefusalWalk {
+            read,
+            lifeline,
+            handover_peers,
+            stop_pid: None,
+        },
+    )
+}
+
+struct RefusalWalk<'a> {
+    read: &'a dyn support::peer::ProcessRead,
+    lifeline: Option<&'a crate::signals::LifelineQuery>,
+    handover_peers: &'a [support::peer::Pid],
+    stop_pid: Option<support::peer::Pid>,
+}
+
+fn session_command_refusal_until(
+    attribution: &Attribution,
+    command: &Command,
+    target: &contract::SessionId,
+    target_pid: support::peer::Pid,
+    walk: RefusalWalk<'_>,
+) -> Option<Refused> {
+    let RefusalWalk {
+        read,
+        lifeline,
+        handover_peers,
+        stop_pid,
+    } = walk;
     let caller_matches: &[support::peer::Pid] = match attribution {
         Attribution::Local {
             session_process_pids,
@@ -1270,6 +1332,7 @@ fn session_command_refusal_inner(
     let target_walk = match support::peer::walk_ancestors(
         target_pid,
         read,
+        stop_pid,
         contract::session_process::is_session_process,
         contract::session_process::is_keeper_process,
     ) {

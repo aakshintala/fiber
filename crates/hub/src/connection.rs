@@ -964,6 +964,7 @@ pub(crate) fn attribute_peer(
             match support::peer::walk_ancestors(
                 peer_pid,
                 read,
+                Some(support::peer::Pid(std::process::id())),
                 contract::session_process::is_session_process,
                 contract::session_process::is_keeper_process,
             ) {

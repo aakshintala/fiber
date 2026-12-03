@@ -150,6 +150,14 @@ pub struct ProcessWalk {
 /// reparented (`docs/permissions.md`, "Sessions on the sockets"). PID 1
 /// itself always terminates the walk.
 pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, IncompleteWalk> {
+    ancestors_until(pid, read, None)
+}
+
+fn ancestors_until(
+    pid: Pid,
+    read: &dyn ProcessRead,
+    stop_pid: Option<Pid>,
+) -> Result<Vec<ProcessInfo>, IncompleteWalk> {
     let mut ancestors = Vec::new();
     let mut seen = HashSet::new();
     seen.insert(pid);
@@ -186,6 +194,9 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
             }
         };
         if parent == Pid(0) {
+            return Ok(ancestors);
+        }
+        if stop_pid == Some(parent) {
             return Ok(ancestors);
         }
         if !seen.insert(parent) {
@@ -238,25 +249,12 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
 /// never read. An unreadable owner, parent, or same-owner argument vector
 /// names its pid. The accepted socket peer's own arguments are never read:
 /// only strict ancestors are walked.
+/// Walks strict ancestors until the optional hub process, without reading the
+/// stop process. Ancestors below the boundary retain the ordinary attribution.
 pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
-    predicate: F,
-    is_keeper: K,
-) -> Result<ProcessWalk, IncompleteWalk>
-where
-    F: FnMut(&[Vec<u8>]) -> bool,
-    K: FnMut(&[Vec<u8>]) -> bool,
-{
-    walk_ancestors_until(peer_pid, read, None, predicate, is_keeper)
-}
-
-/// Walks strict ancestors until the optional hub process, without reading the
-/// stop process. Ancestors below the boundary retain the ordinary attribution.
-pub fn walk_ancestors_until<F, K>(
-    peer_pid: Pid,
-    read: &dyn ProcessRead,
-    _stop_pid: Option<Pid>,
+    stop_pid: Option<Pid>,
     mut predicate: F,
     mut is_keeper: K,
 ) -> Result<ProcessWalk, IncompleteWalk>
@@ -267,7 +265,7 @@ where
     let current = read
         .current_euid()
         .map_err(|_| IncompleteWalk { pid: peer_pid })?;
-    let ancestors = ancestors(peer_pid, read)?;
+    let ancestors = ancestors_until(peer_pid, read, stop_pid)?;
     let parent_pid = ancestors.first().map(|ancestor| ancestor.pid);
     let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid);
     let mut matched_pids = Vec::new();

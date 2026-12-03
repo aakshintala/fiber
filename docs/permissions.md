@@ -859,7 +859,9 @@ as long as the session it hosts belongs to this hub. For a session's socket,
 that means the session's own hub. A session of another hub does not count: a
 Fiber run inside a session starts its own hub, and the outer session is not
 part of that hub's sessions. When the walk passes no session of this hub, the
-connection is not from inside a session.
+connection is not from inside a session. A walk stops at the hub's own process,
+or, on a session's socket, at the hub the session was started by; session
+processes above it belong to another hub.
 The kernel's process tree is the record; no marker file, environment variable
 or pid table is kept.
 
