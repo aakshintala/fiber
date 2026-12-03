@@ -483,7 +483,7 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
 
     fakes::within(
         "a_git_probe_that_never_exits_falls_back_to_the_launch_directory",
-        Deadline::after(RERUN_OUTER),
+        Deadline::after(RERUN_OUTER), // ruling: #5187
         || {
             let temp = fakes::TempDir::new("worktree-project-never-exiting-git");
             let repo = temp.path().join("repo");

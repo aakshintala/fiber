@@ -33,6 +33,9 @@ fn the_bounds_match_the_shared_consts() {
     assert_eq!(BUDGET, fakes::deadline::BUDGET);
     assert_eq!(CLEANUP, fakes::deadline::CLEANUP);
     let floor = std::time::Duration::from_secs(60);
+    assert_eq!(known_ms("RERUN_WITHIN"), Some(false));
+    assert_eq!(known_ms("PROBE_RESULT_GUARD"), Some(false));
+    assert_eq!(known_ms("RERUN_OUTER"), Some(true));
     assert_eq!(known_ms("WAIT"), Some(fakes::deadline::WAIT >= floor));
     assert_eq!(known_ms("WAITS"), Some(fakes::deadline::WAITS >= floor));
     assert_eq!(known_ms("BUDGET"), Some(fakes::deadline::BUDGET >= floor));
@@ -231,6 +234,8 @@ fn a_short_named_bound_passes() {
         "MUST_SUCCEED_WITHIN",
         "fakes::MUST_SUCCEED_WITHIN",
         "fakes::WHOLE_SUBSYSTEM_WITHIN",
+        "RERUN_WITHIN",
+        "PROBE_RESULT_GUARD",
         "Duration::ZERO",
     ] {
         let source = format!("fn a() {{ Deadline::after({after}); }}");
@@ -247,6 +252,7 @@ fn a_long_named_bound_fails() {
         ("fakes::deadline::WAITS", "WAITS"),
         ("fakes::deadline::BUDGET", "BUDGET"),
         ("fakes::deadline::CLEANUP", "CLEANUP"),
+        ("RERUN_OUTER", "RERUN_OUTER"),
         ("Duration::MAX", "MAX"),
     ] {
         let source = format!("fn a() {{ Deadline::after({after}); }}");
