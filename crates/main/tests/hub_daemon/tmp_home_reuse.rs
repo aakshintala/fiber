@@ -22,20 +22,35 @@ fn a_hub_does_not_recreate_its_removed_home() {
     let hub = Arc::new(Mutex::new(None::<HubProc>));
     let (client, _) = connect_hub(&setup, &hub);
     let group = hub.lock().unwrap().as_ref().expect("the hub started").group;
-    assert!(fakes::group_alive(group), "the hub is live before teardown");
-    drop(client);
+    assert!(
+        fakes::group_alive(group),
+        "the hub is live before root removal"
+    );
 
-    // The idle-exit diagnostic writes `hub_stopped` through
-    // `Diag::resources_then_info`; `Diag::append` opens the log per write and
-    // creates `logs/`. Setup must kill and reap the hub before removing root,
-    // so that shutdown write cannot recreate the removed home.
+    // Remove the home while the non-holder hub and client are still alive.
+    // Once the client is dropped, the hub's idle-exit diagnostic attempts a
+    // log write; it must not recreate the removed home.
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(!root.exists(), "the root is removed while the hub is live");
+    drop(client);
     let deadline = setup.deadline;
-    drop(setup);
+    let hub = hub.lock().unwrap().take().expect("the hub started");
+    let group = hub.group;
+    let child = fakes::within("the idle hub to exit", deadline, move || {
+        let mut hub = hub;
+        hub.child.wait().unwrap();
+        hub
+    });
+    assert!(child.child.try_wait().unwrap().is_some(), "idle hub exited");
+    drop(child);
     assert!(fakes::group_empties(group, deadline.start_wait()));
-    assert!(!root.exists(), "setup removes its non-held temp root");
+    assert!(
+        !root.exists(),
+        "idle exit must leave the removed root absent"
+    );
     assert!(
         !root.join("h/logs/hub.log").exists(),
-        "the hub's shutdown diagnostic must not recreate its home"
+        "the hub's idle-exit diagnostic must not recreate its home"
     );
 }
 
