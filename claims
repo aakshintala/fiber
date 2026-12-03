@@ -463,3 +463,12 @@ crates/fakes-contract/src/command_host.rs	fiber-5401	grant	2026-12-03T03:09:12Z	
 docs/sandbox.md	fiber-5384	grant	2026-12-03T03:09:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
 docs/permissions.md	fiber-5384	grant	2026-12-03T03:09:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
 crates/main/src/parts_tests.rs	fiber-5386	grant	2026-12-03T03:12:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+crates/tui/src/rules_view.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/tui/src/rules_view_tests.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/tui/src/configure.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/main/src/configure.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/tui/src/remote/decode.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/tui/src/app/config_views.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/tui/src/app/config_views_tests.rs	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+docs/tui.md	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+docs/state.md	fiber-5388	grant	2026-12-03T03:15:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
