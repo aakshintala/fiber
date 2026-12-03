@@ -448,3 +448,4 @@ crates/main/tests/session_turns/stop.rs:490-493	fiber-4711	plan	2026-12-03T16:08
 scripts/test-bug-red	fiber-5343	plan	2026-12-03T16:08:34Z	box:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
 crates/doors/src/session.rs	fiber-3692	grant	2026-12-03T16:08:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
 crates/doors/src/session_tests.rs	fiber-3692	grant	2026-12-03T16:08:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+crates/doors/tests/support/mod.rs	fiber-3692	grant	2026-12-03T16:16:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
