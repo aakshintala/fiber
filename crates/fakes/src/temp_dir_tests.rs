@@ -288,6 +288,12 @@ fn a_killed_run_leaves_a_directory_a_later_one_does_not_reuse() {
         "the kill left {}; the child's stderr: {stderr:?}",
         leftover.display()
     );
+    let leftover_marker = owner_marker_path(&leftover);
+    assert!(
+        leftover_marker.exists(),
+        "the killed child left sibling marker {}; its stderr: {stderr:?}",
+        leftover_marker.display()
+    );
 
     let next = TempDir::new(&prefix);
     assert_ne!(next.path(), leftover);
@@ -295,6 +301,10 @@ fn a_killed_run_leaves_a_directory_a_later_one_does_not_reuse() {
     assert!(
         !leftover.exists(),
         "the next directory removed the killed run's leftover"
+    );
+    assert!(
+        !leftover_marker.exists(),
+        "the next directory removed the killed run's sibling marker"
     );
     assert_only_owner_marker(next.path());
     fs::write(next.path().join("probe"), "ok").unwrap();
