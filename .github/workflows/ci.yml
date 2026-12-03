@@ -2285,6 +2285,7 @@ jobs:
     # twenty runs (docs/ci.md, "Job time limits").
     timeout-minutes: 60
     env:
+      # The Rust linker and static-PIE flags are shared in .cargo/config.toml.
       CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

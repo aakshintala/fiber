@@ -29,9 +29,12 @@ touches `scripts/`; the latter two run on the macOS arm64 runner
 runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
 `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/ci.yml`,
 `.github/workflows/release.yml`, or a workspace `Cargo.toml` outside
-`research/`. It builds the release binary, checks that it is a static PIE,
-launches it, and runs the paging jig. This pull-request check does not replace
-the release and nightly launch checks in `release.yml`.
+`research/`. It builds the release binary with the shared arm64 linker setup
+in `.cargo/config.toml`: `musl-gcc`, `-C link-self-contained=no` and
+`-static-pie` use the system musl `rcrt1.o` start file. The job checks that
+the binary is a static PIE, launches it, and runs the paging jig. This
+pull-request check does not replace the release and nightly launch checks in
+`release.yml`.
 Each macOS job holds one macOS slot against the 5-slot cap while it runs; no
 Linux-side job changes. The scripts job is selected only for pull requests
 with a path under `scripts/`, never on the backstop. A pull request that fixes

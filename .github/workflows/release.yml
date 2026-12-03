@@ -184,7 +184,8 @@ jobs:
     # deploys only from main. The Linux legs read no secret.
     environment: release
     env:
-      # C code compiles against musl's headers; the Rust linker stays the default.
+      # The target linker and static-PIE flags are shared in .cargo/config.toml.
+      # C code also compiles against musl's headers.
       CC_x86_64_unknown_linux_musl: musl-gcc
       CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
@@ -300,7 +301,8 @@ jobs:
     # deploys only from main. The Linux legs read no secret.
     environment: release
     env:
-      # C code compiles against musl's headers; the Rust linker stays the default.
+      # The target linker and static-PIE flags are shared in .cargo/config.toml.
+      # C code also compiles against musl's headers.
       CC_x86_64_unknown_linux_musl: musl-gcc
       CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
