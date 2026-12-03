@@ -27,7 +27,6 @@ pub(crate) struct TestDir(fakes::TempDir);
 impl TestDir {
     pub(crate) fn new(name: &str) -> Self {
         let dir = fakes::TempDir::new(&format!("log-{name}"));
-        fs::remove_file(dir.path().join(".fiber-owner-pid")).unwrap();
         // `Log::create` fsyncs each directory it makes, and a test counts
         // this path among them, so the name is claimed and then left absent.
         fs::remove_dir(dir.path()).unwrap();
