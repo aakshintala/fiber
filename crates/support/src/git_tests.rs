@@ -13,6 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -20,7 +23,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    command, common_dir_above, hooked_command, is_bare, read_bounded, read_gitdir_pointer,
+    command, common_dir_above, hooked_command, is_bare, output, read_bounded, read_gitdir_pointer,
 };
 
 /// A normal repository resolves directly to its shared `.git` directory.
@@ -280,6 +283,59 @@ fn stdin_is_null() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// A child whose stdout is held by an escaping process must not hold the git output call.
+#[test]
+fn output_returns_while_an_escaping_child_holds_stdout() {
+    use std::io::Write;
+
+    const WITHIN: Duration = Duration::from_secs(10);
+
+    let temp = fakes::TempDir::new("support-git-output-holder");
+    let ready = fakes::children::Ready::new(temp.path());
+    let ready_path = fakes::shell_quote(ready.path());
+    let script = format!(
+        "echo $$ > {ready_path}\nperl -e 'setpgrp(0,0); open my $f, \">>\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' {ready_path} &\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n"
+    );
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut child = Command::new("sh");
+    child
+        .process_group(0)
+        .args(["-c", script.as_str()])
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        drop(finished.send(output(&mut child)));
+    });
+    let leader = ready.wait(fakes::Deadline::after(WITHIN))[0];
+    let leader_watchdog = fakes::Watchdog::group(leader);
+    let outside = ready.wait(fakes::Deadline::after(WITHIN))[0];
+    let outside_watchdog = fakes::Watchdog::group(outside);
+
+    let mut release = release;
+    release.write_all(b"\n").unwrap();
+    let output = fakes::Deadline::after(WITHIN)
+        .recv_or_fail(&result, "git output while an outside process holds stdout")
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"git stdout\n");
+    assert_eq!(output.stderr, b"git stderr\n");
+    assert!(fakes::kill_group(outside, "KILL").unwrap());
+    assert!(fakes::group_empties(
+        outside,
+        fakes::Deadline::after(WITHIN)
+    ));
+    assert!(fakes::group_empties(leader, fakes::Deadline::after(WITHIN)));
+    fakes::within(
+        "the git output worker",
+        fakes::Deadline::after(WITHIN),
+        move || {
+            worker.join().unwrap();
+        },
+    );
+    outside_watchdog.stand_down(fakes::Deadline::after(WITHIN));
+    leader_watchdog.stand_down(fakes::Deadline::after(WITHIN));
 }
 
 /// The child re-run markers for the redirect test.
