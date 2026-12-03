@@ -485,3 +485,11 @@ crates/main/tests/extension_host/hooks_offer.rs	fiber-5363	grant	2026-12-03T01:5
 crates/main/tests/hub_daemon/hub_remote_terminal.rs	fiber-5363	grant	2026-12-03T01:55:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/extension_host/repository_servers.rs	fiber-5363	grant	2026-12-03T01:55:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/extension_host/repository_offer.rs	fiber-5363	grant	2026-12-03T01:55:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+docs/sandbox.md	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/extensions/src/manage.rs	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/extensions/src/manage_tests.rs	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/hub/src/port.rs	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/hub/src/port/frame_tests.rs	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/hub/src/port/frame.rs	fiber-5395	grant	2026-12-03T01:56:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
