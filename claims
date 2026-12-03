@@ -460,3 +460,5 @@ xtask/tests/cli.rs:603-603	fiber-5343	plan	2026-12-03T02:40:21Z	Amoghs-MacBook-P
 crates/main/tests/commands/resume.rs	fiber-5368	grant	2026-12-03T02:48:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-deleted-workspace-resume	
 crates/main/Cargo.toml	fiber-5386	grant	2026-12-03T03:00:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
 crates/fakes-contract/src/command_host.rs	fiber-5401	grant	2026-12-03T03:09:12Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5401-command-host-usr-bin-true	
+docs/sandbox.md	fiber-5384	grant	2026-12-03T03:09:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
+docs/permissions.md	fiber-5384	grant	2026-12-03T03:09:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5384-sandbox-permission-docs	
