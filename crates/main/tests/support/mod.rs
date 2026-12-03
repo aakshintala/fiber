@@ -540,6 +540,21 @@ pub(crate) fn install_with_retry(
     }
 }
 
+#[test]
+fn installs_the_requested_provider_version_before_returning() {
+    let setup = Setup::without_provider();
+    let server = fakes::ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
+    setup.provider(&server);
+
+    let installed = setup.home().join("extensions/fake");
+    let request: Value =
+        serde_json::from_slice(&fs::read(installed.join(".fiber.json")).unwrap()).unwrap();
+    assert_eq!(request["name"], "fake");
+    assert_eq!(request["version"], "v0.0.0");
+    assert_eq!(request["requested"], true);
+    assert!(installed.join("providers/fake.json").is_file());
+}
+
 /// How the last park inside a wait ended. `NeverParked` means a reread
 /// satisfied `ready` before any park ran.
 // No `#[must_use]`: both existing callers drop this in statement position.
