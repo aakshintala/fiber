@@ -825,12 +825,13 @@ fn catalogue(
     } else {
         let mut text = String::from("Roles:");
         for (name, target) in &roles {
-            let marker = if resolve_reference(providers, config, &role_reference(target)).is_ok() {
+            let reference = role_reference(target);
+            let marker = if resolve_reference(providers, config, &reference).is_ok() {
                 ""
             } else {
                 " (unavailable)"
             };
-            text.push_str(&format!("\n{name}: {target}{marker}"));
+            text.push_str(&format!("\n{name}: {reference}{marker}"));
         }
         text
     };

@@ -635,7 +635,7 @@ fn the_catalogue_lists_roles_then_references_sorted() {
     let resolve = resolver(&providers, &config, "fake/m");
     assert_eq!(
         resolve.catalogue.as_ref(),
-        "Session model: fiber:fake/m\nRoles:\nbare: fake/plain\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (2):\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
+        "Session model: fiber:fake/m\nRoles:\nbare: fiber:fake/plain\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (2):\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
     );
 }
 
@@ -691,7 +691,7 @@ fn lookup_and_catalogue_agree_for_every_role() {
         match (resolve.lookup)(name) {
             Ok(resolved) => {
                 assert!(!marked, "{name} is marked but resolves");
-                assert_eq!(format!("fiber:{resolved}"), format!("fiber:{target}"));
+                assert_eq!(format!("fiber:{resolved}"), target);
                 usable += 1;
             }
             Err(_) => {
