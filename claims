@@ -424,3 +424,9 @@ crates/worktree/src/project.rs:40-41	fiber-5390	plan	2026-12-03T04:30:48Z	roundh
 crates/worktree/src/project.rs:56-57	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/hub/src/connection.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/hub/src/connection_tests.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/hub/src/relay.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/hub/src/relay_tests.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/contract/src/session_process.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/contract/src/session_process_tests.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
