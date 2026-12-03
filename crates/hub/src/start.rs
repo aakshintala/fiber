@@ -68,7 +68,8 @@ pub(crate) struct Held {
 /// missing or unreadable log is `session_not_found` and an unreadable
 /// first line is `log_corrupt`. A `continues` start is a new session:
 /// its `supervised` comes only from the new request, never from the old
-/// session.
+/// session. With `content`, the prompt is held, not sent: the caller answers
+/// first, then sends it with [`prompt`].
 #[allow(
     clippy::too_many_arguments,
     reason = "the start call takes each launch option once"
