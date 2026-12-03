@@ -108,6 +108,14 @@ fn date_of_pins_epoch_leap_day_year_end_and_midnight_edge() {
 }
 
 #[test]
+fn opening_date_uses_fixed_local_zone_across_utc_midnight() {
+    // 2023-11-15 02:00 UTC is still 2023-11-14 in UTC-10.
+    // The opening date must follow the supplied session zone, not UTC.
+    let wall = UNIX_EPOCH + Duration::from_secs(1_700_013_600);
+    assert_eq!(date_of(wall), "2023-11-14");
+}
+
+#[test]
 fn environment_holds_date_platform_shell_workspace_and_log() {
     let (home, _held) = dir();
     let workspace = home.join("workspace");
