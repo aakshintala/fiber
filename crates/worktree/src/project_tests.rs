@@ -326,45 +326,45 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
         let resolver = std::thread::spawn(move || {
             done.send(resolve_project(&repo)).unwrap_or(());
         });
-        let git_group = ready.wait(Deadline::after(RERUN_WITHIN))[0];
-        let outside_group = ready.wait(Deadline::after(RERUN_WITHIN))[0];
+        let git_group = ready.wait(Deadline::after(Duration::from_secs(30)))[0];
+        let outside_group = ready.wait(Deadline::after(Duration::from_secs(30)))[0];
         let git_watchdog = fakes::Watchdog::group(git_group);
         let outside_watchdog = fakes::Watchdog::group(outside_group);
-        let resolved = Deadline::after(RERUN_WITHIN)
+        let resolved = Deadline::after(Duration::from_secs(30))
             .recv_or_fail(&finished, "the git probe before holder cleanup");
 
         match fakes::kill_group(outside_group, "KILL") {
             Ok(_) | Err(_) => {}
         }
         assert!(
-            fakes::group_empties(outside_group, Deadline::after(RERUN_WITHIN)),
+            fakes::group_empties(outside_group, Deadline::after(Duration::from_secs(30))),
             "the escaping stdout holder is gone"
         );
         match fakes::kill_group(git_group, "KILL") {
             Ok(_) | Err(_) => {}
         }
         assert!(
-            fakes::group_empties(git_group, Deadline::after(RERUN_WITHIN)),
+            fakes::group_empties(git_group, Deadline::after(Duration::from_secs(30))),
             "the fake git group is gone"
         );
         assert_eq!(resolved.path, expected);
         assert!(!resolved.in_repository);
         fakes::within(
             "the resolver thread",
-            Deadline::after(RERUN_WITHIN),
+            Deadline::after(Duration::from_secs(30)),
             move || {
                 resolver.join().unwrap();
             },
         );
-        outside_watchdog.stand_down(Deadline::after(RERUN_WITHIN));
-        git_watchdog.stand_down(Deadline::after(RERUN_WITHIN));
-        pre.stand_down(Deadline::after(RERUN_WITHIN));
+        outside_watchdog.stand_down(Deadline::after(Duration::from_secs(30)));
+        git_watchdog.stand_down(Deadline::after(Duration::from_secs(30)));
+        pre.stand_down(Deadline::after(Duration::from_secs(30)));
         return;
     }
 
     fakes::within(
         "a_git_probe_returns_fallback_when_an_outside_process_holds_stdout",
-        Deadline::after(RERUN_OUTER),
+        Deadline::after(RERUN_OUTER), // ruling: #5187
         || {
             let temp = fakes::TempDir::new("worktree-project-pipe-holder");
             let repo = temp.path().join("repo");
@@ -402,7 +402,7 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
                     (TOKEN, token_text),
                     ("PATH", path.as_str()),
                 ],
-                Deadline::after(RERUN_WITHIN),
+                Deadline::after(Duration::from_secs(30)),
                 |_| {},
             );
             assert!(
