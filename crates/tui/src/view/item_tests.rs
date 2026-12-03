@@ -607,18 +607,19 @@ fn a_click_on_the_footer_esc_label_closes_the_view() {
     open_item(&mut app);
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(!rows[0].contains("Esc"), "the title has no close label");
-    let footer = rows.last().expect("the rendered footer row");
-    assert!(
-        footer.contains("Esc close"),
-        "the footer names close: {footer:?}"
-    );
     let close = targets
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Close))
         .expect("the footer Esc target");
-    assert_eq!(
-        close.rect.y,
-        u16::try_from(rows.len() - 1).expect("footer row")
+    let footer_y = rows
+        .iter()
+        .position(|row| row.contains("Esc close"))
+        .expect("the visible footer row");
+    assert_eq!(close.rect.y, u16::try_from(footer_y).expect("footer row"));
+    let footer = &rows[footer_y];
+    assert!(
+        footer.contains("Esc close"),
+        "the rendered target row shows the close label: {footer:?}"
     );
     assert_eq!(
         close.rect.width,
@@ -646,10 +647,27 @@ fn a_click_on_the_footer_esc_label_closes_the_view() {
         crate::mouse::hit(&targets, stop.rect.x, stop.rect.y),
         Some(TargetId::Item(Spot::Stop))
     );
+    let clock = fakes::clock::FakeClock::new();
+    let mut pointer = crate::mouse::Pointer::default();
+    let press = Mouse {
+        kind: MouseKind::Press(Button::Left),
+        col: close.rect.x,
+        row: close.rect.y,
+    };
     assert_eq!(
-        app.on_click(TargetId::Item(Spot::Close)),
+        app.on_mouse_inner(&press, &targets, &mut pointer, false, clock.now()),
         crate::app::Effect::None
     );
+    assert!(app.item_open(), "press alone does not close the item");
+    let release = Mouse {
+        kind: MouseKind::Release,
+        ..press
+    };
+    assert_eq!(
+        app.on_mouse_inner(&release, &targets, &mut pointer, false, clock.now()),
+        crate::app::Effect::None
+    );
+    app.settle();
     assert!(!app.item_open());
 }
 
