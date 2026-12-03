@@ -876,6 +876,127 @@ fn crossterm_paints_the_swapped_page_background_at_each_depth() {
     );
 }
 
+/// The edge columns beside a swapped view stay on the panel tint, including
+/// the grip cells: the grip's foreground-only style must not reset the
+/// background painted underneath it.
+#[test]
+fn crossterm_keeps_both_swapped_view_edge_columns_on_the_panel_background() {
+    let mut mismatches = Vec::new();
+    for (vars, setting) in [
+        (&[("COLORTERM", "truecolor")][..], ThemeSetting::Dark),
+        (&[("TERM", "xterm-256color")][..], ThemeSetting::Dark),
+    ] {
+        let written = Bytes::default();
+        let mut screen = Screen::new(CrosstermBackend::new(written.clone()), 175, 48)
+            .unwrap_or_else(|err| panic!("screen: {err}"));
+        screen.set_look(look(setting, vars));
+        let mut width = 175;
+        let mut app = crate::app::testkit::home_with(width, 48, crate::app::testkit::launch());
+        app.set_configure(
+            std::sync::Arc::new(crate::configure_fake::Fake::new(Vec::new()))
+                as std::sync::Arc<dyn crate::Configure>,
+        );
+        app.on_line(crate::app::testkit::hello());
+        app.attach(contract::SessionId(crate::app::testkit::SESSION.to_owned()));
+        app.open_config_view(crate::app::ConfigView::Tools);
+        assert!(app.config_view_open(), "the swapped tools view is open");
+        let paint = |screen: &mut Screen<CrosstermBackend<Bytes>>, app: &mut App, width| {
+            app.set_size(width, 48);
+            screen
+                .draw_with(app, None, crate::view::render)
+                .unwrap_or_else(|err| panic!("draw: {err}"));
+            app.chrome().layout().expect("attached layout")
+        };
+        let mut stage = "first draw";
+        for pass in 0..3 {
+            let layout = paint(&mut screen, &mut app, width);
+            let rail = layout.rail().expect("shown rail");
+            let panel = layout.panel().expect("shown panel");
+            let column = layout.column();
+            for (x, role, edge, rows) in [
+                (
+                    rail.right() - 1,
+                    Role::Panel,
+                    "rail grip",
+                    &[0, 1, 23, 24, 47][..],
+                ),
+                (panel.x, Role::Panel, "panel grip", &[0, 1, 23, 24, 47][..]),
+                (column.x, Role::Surface, "left title edge", &[0][..]),
+                (
+                    column.right() - 1,
+                    Role::Surface,
+                    "right title edge",
+                    &[0][..],
+                ),
+            ] {
+                for &y in rows {
+                    let cell = &screen.last().expect("draw cached frame").0[(x, y)];
+                    let mut painted = screen.last().expect("frame").0.clone();
+                    screen.look.paint(&mut painted);
+                    let expected = screen.look.colour(role);
+                    let got = crossterm_background_at(
+                        &written.0.borrow(),
+                        usize::from(x),
+                        usize::from(y),
+                    );
+                    let code = match expected {
+                        ratatui::style::Color::Reset => "default".to_owned(),
+                        ratatui::style::Color::Black => "48;5;0".to_owned(),
+                        ratatui::style::Color::Red => "48;5;1".to_owned(),
+                        ratatui::style::Color::Green => "48;5;2".to_owned(),
+                        ratatui::style::Color::Yellow => "48;5;3".to_owned(),
+                        ratatui::style::Color::Blue => "48;5;4".to_owned(),
+                        ratatui::style::Color::Magenta => "48;5;5".to_owned(),
+                        ratatui::style::Color::Cyan => "48;5;6".to_owned(),
+                        ratatui::style::Color::Gray => "48;5;7".to_owned(),
+                        ratatui::style::Color::DarkGray => "48;5;8".to_owned(),
+                        ratatui::style::Color::LightRed => "48;5;9".to_owned(),
+                        ratatui::style::Color::LightGreen => "48;5;10".to_owned(),
+                        ratatui::style::Color::LightYellow => "48;5;11".to_owned(),
+                        ratatui::style::Color::LightBlue => "48;5;12".to_owned(),
+                        ratatui::style::Color::LightMagenta => "48;5;13".to_owned(),
+                        ratatui::style::Color::LightCyan => "48;5;14".to_owned(),
+                        ratatui::style::Color::White => "48;5;15".to_owned(),
+                        ratatui::style::Color::Rgb(r, g, b) => format!("48;2;{r};{g};{b}"),
+                        ratatui::style::Color::Indexed(n) => format!("48;5;{n}"),
+                    };
+                    if cell.bg != role.color()
+                        || painted[(x, y)].bg != expected
+                        || !got.written_since_clear
+                        || got.value != code
+                    {
+                        mismatches.push(format!(
+                            "{stage}, {edge} ({x},{y}): source={:?}, output={}, expected={code}",
+                            cell.bg, got.value
+                        ));
+                    }
+                }
+            }
+            match pass {
+                0 => {
+                    screen
+                        .repaint()
+                        .unwrap_or_else(|err| panic!("repaint: {err}"));
+                    stage = "after repaint";
+                }
+                1 => {
+                    width = 176;
+                    screen
+                        .resize(width, 48)
+                        .unwrap_or_else(|err| panic!("resize: {err}"));
+                    app.set_size(width, 48);
+                    stage = "after resize";
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "swapped-view edge backgrounds: {mismatches:#?}"
+    );
+}
+
 /// Repaint clears the backend and invalidates the cached frame, so the
 /// next draw rewrites whole.
 #[test]
