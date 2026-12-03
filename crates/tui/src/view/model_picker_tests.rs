@@ -584,7 +584,53 @@ fn scoped_all() {
     open(&mut app);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Tab, now), Effect::None);
-    insta::assert_snapshot!("scoped-all", screen(&app, 160, 48));
+    let text = screen(&app, 160, 48);
+    insta::assert_snapshot!("scoped-all", text);
+    let (_, footer) = find_row(&text, "↑↓ move");
+    assert!(footer.contains("Esc close"), "{footer}");
+}
+
+#[test]
+fn a_plain_list_footer_wraps_between_entries_at_80_columns() {
+    // `docs/tui.md`, "The model picker" promises this footer order.
+    let app = choosing(80, 24);
+    let text = screen(&app, 80, 24);
+    let entries = [
+        "↑↓ move",
+        "←→ levels",
+        "Enter choose",
+        "Ctrl+S session",
+        "Ctrl+R refresh",
+        "Esc close",
+    ];
+    let footer_rows: Vec<_> = text
+        .lines()
+        .filter(|line| entries.iter().any(|entry| line.contains(entry)))
+        .collect();
+    assert_eq!(footer_rows.len(), 2, "{text}");
+
+    let mut positions = Vec::new();
+    for entry in entries {
+        let (row, line) = footer_rows
+            .iter()
+            .enumerate()
+            .find(|(_, line)| line.contains(entry))
+            .unwrap_or_else(|| panic!("missing footer entry {entry:?}: {text}"));
+        positions.push((row, cell_x(line, entry)));
+    }
+    assert!(
+        positions.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{positions:?}"
+    );
+    for line in &footer_rows {
+        let trimmed = line.trim();
+        assert!(!trimmed.starts_with('·'), "{line:?}");
+        assert!(!trimmed.ends_with('·'), "{line:?}");
+    }
+    let (_, body) = find_row(&text, "Type to search");
+    let body_x = cell_x(&body, "Type to search");
+    assert_eq!(cell_x(footer_rows[0], "↑↓ move"), body_x, "{text}");
+    assert_eq!(cell_x(footer_rows[1], "Esc close"), body_x, "{text}");
 }
 
 #[test]

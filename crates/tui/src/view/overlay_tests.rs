@@ -505,6 +505,51 @@ fn bar_marks_the_focused_row() {
 }
 
 #[test]
+fn an_overwide_footer_entry_gets_its_own_cut_row() {
+    let entry = "x".repeat(41);
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: Vec::new(),
+        footer: Some(hint(&format!("ok · {entry}"))),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 30, 20);
+    let (buf, slab, _) = drawn(&framed, area, Place::Centre);
+    assert_eq!(slab.width, 30);
+    let inner_left = slab.x + 2;
+    let inner_right = slab.right() - 2;
+    let footer_rows: Vec<_> = (slab.y + 1..slab.bottom() - 1)
+        .filter_map(|y| {
+            let text: String = (inner_left..inner_right)
+                .map(|x| buf[(x, y)].symbol().to_owned())
+                .collect();
+            (!text.trim().is_empty()).then_some((y, text))
+        })
+        .collect();
+    assert_eq!(footer_rows.len(), 2, "{footer_rows:?}");
+    assert_eq!(footer_rows[0].1.trim_end(), "ok");
+    assert_eq!(footer_rows[1].1, "x".repeat(26));
+    for (y, _) in &footer_rows {
+        assert_eq!(buf[(inner_right, *y)].symbol(), " ");
+        assert_eq!(buf[(inner_right + 1, *y)].symbol(), " ");
+    }
+    assert!(matches!(buf[(slab.x, slab.y)].symbol(), "▄" | "┌"));
+    assert!(matches!(
+        buf[(slab.right() - 1, slab.y)].symbol(),
+        "▄" | "┐"
+    ));
+    assert!(matches!(
+        buf[(slab.x, slab.bottom() - 1)].symbol(),
+        "▀" | "└"
+    ));
+    assert!(matches!(
+        buf[(slab.right() - 1, slab.bottom() - 1)].symbol(),
+        "▀" | "┘"
+    ));
+}
+
+#[test]
 fn the_right_end_keeps_priority_when_cut() {
     let framed = super::Overlay {
         title: None,
