@@ -259,14 +259,6 @@ crates/tui/src/working_tests.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse
 crates/main/tests/screens/journeys.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/configuration.md,docs/tui.md,crates/main/src/cli.rs,crates/main/src/cli_tests.rs,docs/user/commands.md,docs/invocation.md	fiber-5387	grant	2026-12-03T07:55:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-crates/main/src/cli.rs:18-18	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-crates/main/src/cli_tests.rs:3934-3934	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-docs/configuration.md:173-178	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-docs/invocation.md:112-112	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-docs/tui.md:1829-1829	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-docs/tui.md:3177-3177	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-docs/tui.md:4045-4046	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-docs/user/commands.md:13-13	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
 crates/tools/src/shell/sandbox/mod.rs	fiber-5395	grant	2026-12-03T09:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 docs/invocation.md	fiber-5395	grant	2026-12-03T09:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 crates/support/src/peer.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
@@ -281,7 +273,6 @@ crates/hub/src/relay_tests.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7
 crates/doors/src/client.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
 crates/doors/src/client_tests.rs	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
 docs/permissions.md	fiber-5398	grant	2026-12-03T09:47:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
-crates/main/tests/delegation/ask.rs	fiber-5387	plan	2026-12-03T10:38:50Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
 crates/main/tests/providers/login.rs:1504-1504	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
 crates/main/tests/providers/login.rs:1529-1529	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
 crates/provider/tests/completions.rs:2511-2511	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
@@ -499,3 +490,13 @@ scripts/test-bug-red:153-153	fiber-5423	plan	2026-12-03T14:16:12Z	roundhouse-701
 scripts/test-bug-red:155-157	fiber-5423	plan	2026-12-03T14:16:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5423-bug-red-main-only-marker	
 crates/main/tests/commands/resume.rs:201-202	fiber-5368	plan	2026-12-03T14:16:27Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
 crates/main/tests/commands/resume.rs:270-271	fiber-5368	plan	2026-12-03T14:16:27Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
+crates/main/src/cli.rs:18-18	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+crates/main/src/cli_tests.rs:3934-3934	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+crates/main/src/cli_tests.rs:4481-4482	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+crates/main/tests/delegation/ask.rs:854-854	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/configuration.md:173-178	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/invocation.md:112-112	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/tui.md:1829-1829	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/tui.md:3177-3177	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/tui.md:4044-4048	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+docs/user/commands.md:13-13	fiber-5387	plan	2026-12-03T14:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
