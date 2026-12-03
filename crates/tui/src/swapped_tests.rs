@@ -555,7 +555,7 @@ fn existing_inset_layout_preserves_rewind_focus_and_copy_geometry() {
     let mut targets = Vec::new();
     render(&shown, area, &mut buf, &mut targets);
 
-    assert_eq!(text(&buf, 1), "  ›  row");
+    assert_eq!(text(&buf, 1), "  › row");
     assert_eq!(buf[(2, 1)].bg, Role::Surface.color());
     assert!(targets.iter().any(|target| {
         target.id == TargetId::View(Spot::Row(0)) && target.rect == Rect::new(2, 1, 16, 1)
