@@ -324,23 +324,32 @@ fn tracked_start_publishes_each_server_settlement() {
         ]),
     );
 
+    release_failed
+        .send(())
+        .expect("the failed spawn is released");
+    crate::test_support::await_until("failed server settles", {
+        let progress = progress.clone();
+        move || progress.state("failed") == Some(StartState::Failed)
+    });
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Failed),
+            ("ready".to_owned(), StartState::Starting),
+        ]),
+        "one normal result settles without changing the other server",
+    );
+    assert!(
+        progress
+            .failure_message("failed")
+            .is_some_and(|message| message.contains("the held spawn was refused"))
+    );
+
     release_ready.send(()).expect("the ready spawn is released");
     crate::test_support::await_until("ready server settles", {
         let progress = progress.clone();
         move || progress.state("ready") == Some(StartState::Ready)
     });
-    assert_eq!(
-        progress.snapshot(),
-        BTreeMap::from([
-            ("failed".to_owned(), StartState::Starting),
-            ("ready".to_owned(), StartState::Ready),
-        ]),
-        "one normal result settles without changing the other server",
-    );
-
-    release_failed
-        .send(())
-        .expect("the failed spawn is released");
     let started = Deadline::after(WITHIN)
         .recv(&result)
         .unwrap_or_else(|_| panic!("both starts settle within {WITHIN:?}"));

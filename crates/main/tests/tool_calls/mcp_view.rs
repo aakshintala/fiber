@@ -215,6 +215,76 @@ impl Driver {
     }
 }
 
+/// A session socket bound while its session-start MCP owner is still
+/// joining. Unlike [`Driver::start`], construction does not wait for
+/// `fiber_started`, so the test can query the early readers.
+struct PendingSession {
+    child: Child,
+    guard: KillGroup,
+    watchdog: Watchdog,
+    client: Socket,
+    setup: support::Setup,
+}
+
+impl PendingSession {
+    fn start(setup: support::Setup, id: &str) -> Self {
+        let workspace = setup.workspace();
+        let mut command = setup.fiber(&[
+            "session",
+            "--id",
+            id,
+            "--workspace",
+            workspace.to_str().unwrap(),
+        ]);
+        let (child, watchdog) = spawn_watched(&mut command);
+        let guard = KillGroup(child.id());
+        let socket_path = setup.session_socket(id);
+        let bound = socket_path.clone();
+        fakes::wait_until(
+            "the session socket to bind during MCP startup",
+            setup.deadline,
+            move || bound.exists(),
+        );
+        let client = Socket::connect(setup.deadline, &socket_path);
+        Self {
+            child,
+            guard,
+            watchdog,
+            client,
+            setup,
+        }
+    }
+
+    fn command(&self, id: &str, command: &str, args: Value) -> Value {
+        self.client
+            .send(&json!({"id": id, "command": command, "args": args}).to_string());
+        support::recv_answer(&self.client, id, &format!("the {command} acknowledgement"))
+    }
+
+    fn finish(self) {
+        self.client.send(r#"{"id":"close","command":"close"}"#);
+        let group = self.child.id();
+        let child = self.child;
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+        let output = self
+            .setup
+            .deadline
+            .recv(&finished)
+            .unwrap_or_else(|_| panic!("the pending session did not close"))
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!fakes::group_alive(group));
+        std::mem::forget(self.guard);
+        self.watchdog
+            .stand_down(self.setup.deadline.cleanup_phase());
+    }
+}
+
 /// Installs the fake provider with model `fake/m` and writes the global
 /// configuration with that model and `servers` under `mcp.servers`.
 /// Returns the model server, held for the session's lifetime.
@@ -494,6 +564,114 @@ fn list_shows_a_ready_a_failed_and_a_needs_login_server() {
     assert_eq!(up["approved"], true, "{up:?}");
     assert!(up.get("auth_url").is_none(), "{up:?}");
     driver.finish();
+}
+
+#[test]
+fn startup_queries_see_declared_tools_and_reconnect_joins_the_first_start() {
+    let setup = support::Setup::new_with_mcp_fixture();
+    let dir = fixture_dir(&setup, "fx");
+    let release = dir.join("release");
+    fakes::fifo(&release);
+    let spawns = dir.join("spawns");
+    let launchers = setup.root.path().join("launchers");
+    fs::create_dir_all(&launchers).unwrap();
+    let wrapper = fakes::script(
+        &launchers,
+        "held-fx",
+        "dir=\"$1\"\nprintf 'spawn\\n' >> \"$dir/spawns\"\nprintf 'held\\n' > \"$dir/held\"\nread -r _ < \"$dir/release\"\nexec \"$2\" \"$dir\"\n",
+    );
+    let mut hold = fakes::Hold::on(&release, &dir.display().to_string());
+    let model = ProviderServer::start_with_fallback([], support::hello()).unwrap();
+    setup.provider(&model);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "mcp": {"servers": {"fx": {
+                "command": wrapper.display().to_string(),
+                "args": [dir.display().to_string(), fakes::mcp_fixture().display().to_string()],
+                "startup_timeout_ms": 600000,
+            }}}
+        }),
+    );
+
+    let id = doors::mint("s_");
+    let pending = PendingSession::start(setup, &id);
+    pending
+        .client
+        .send(r#"{"id":"sub","command":"subscribe","args":{"level":"full"}}"#);
+    let subscribed = support::recv_answer(&pending.client, "sub", "the full subscription");
+    assert_eq!(subscribed["kind"], "command_accepted", "{subscribed:?}");
+
+    let servers = pending.command("c_servers", "mcp_servers", json!({}));
+    assert_eq!(servers["kind"], "command_accepted", "{servers:?}");
+    let rows = servers["payload"]["result"]["servers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no rows in {servers:?}"));
+    assert_eq!(Driver::row(rows, "fx")["state"], "starting", "{rows:?}");
+
+    let early = pending.command("c_tools_early", "tools", json!({}));
+    assert_eq!(early["kind"], "command_accepted", "{early:?}");
+    let early_tools = early["payload"]["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no early tools in {early:?}"));
+    assert!(
+        early_tools.iter().any(|tool| tool["name"] == "shell"),
+        "{early_tools:?}"
+    );
+    assert!(
+        early_tools
+            .iter()
+            .all(|tool| tool["name"] != "mcp__fx__echo"),
+        "an MCP tool is not declared before the server lists it: {early_tools:?}"
+    );
+
+    let reconnect = pending.command(
+        "c_reconnect_starting",
+        "mcp_reconnect",
+        json!({"server": "fx"}),
+    );
+    assert_eq!(reconnect["kind"], "command_accepted", "{reconnect:?}");
+    assert_eq!(fs::read_to_string(&spawns).unwrap().lines().count(), 1);
+
+    pending.client.send(
+        r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"use the MCP tool"}]}}"#,
+    );
+
+    let pid = dir.join("pid.txt");
+    hold.release().write_all(b"go\n").unwrap();
+    fakes::wait_until(
+        "the held MCP server to start",
+        pending.setup.deadline,
+        move || pid.is_file(),
+    );
+    hold.stand_down(pending.setup.deadline.cleanup_phase());
+    assert!(
+        model.await_requests(1, pending.setup.deadline),
+        "the prompt queued during startup reaches the provider with the joined tool set"
+    );
+    let prompt = support::recv_answer(&pending.client, "c_prompt", "the queued prompt");
+    assert_eq!(prompt["kind"], "command_accepted", "{prompt:?}");
+    let request: Value = serde_json::from_slice(&model.requests()[0].body).unwrap();
+    assert!(
+        request["input"].to_string().contains("use the MCP tool"),
+        "the prompt queued during startup reaches the first model request: {request}"
+    );
+    assert!(
+        request["tools"].as_array().is_some_and(|tools| tools
+            .iter()
+            .any(|tool| tool.to_string().contains("mcp__fx__echo"))),
+        "the first model request has the joined MCP tool: {request}"
+    );
+    let settled = pending.command("c_tools_settled", "tools", json!({}));
+    assert!(
+        settled["payload"]["result"]["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "mcp__fx__echo")),
+        "the settled tools answer has the MCP declaration: {settled:?}"
+    );
+    assert_eq!(fs::read_to_string(&spawns).unwrap().lines().count(), 1);
+    pending.finish();
 }
 
 #[test]

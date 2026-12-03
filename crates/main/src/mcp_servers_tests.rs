@@ -141,10 +141,12 @@ fn reconnect_validation_precedes_the_flight_and_each_start_clears_it() {
             let setup = Setup::new();
             let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
             let servers = empty_servers(&setup.rig, &clock);
+            let published = Arc::new(std::sync::OnceLock::new());
+            let _set_result = published.set(Arc::clone(&servers));
             let flights = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
             let reconnect = super::reconnect_server(
                 sources_of(&setup.rig),
-                Arc::clone(&servers),
+                published,
                 Arc::new(|_, _| {}),
                 setup.rig.root.path().join("artifacts"),
                 Arc::new(DummyImages),
@@ -276,6 +278,50 @@ fn sources_of(rig: &crate::test_support::Rig) -> config::Sources {
 }
 
 #[test]
+fn a_login_waiting_for_startup_gets_the_required_failure() {
+    let setup = Setup::new();
+    let clock: std::sync::Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let log = std::sync::Arc::new(
+        log::Log::create(
+            &setup.rig.root.path().join("sessions"),
+            contract::SessionId("s_login_gate".into()),
+            clock,
+        )
+        .expect("the startup log opens"),
+    );
+    let providers = super::StartupProviders::new(
+        sources_of(&setup.rig),
+        mcp::StartProgress::default(),
+        &log,
+        None,
+    );
+    let login = std::sync::Arc::clone(&providers.login);
+    let (about_to_login, arrived) = std::sync::mpsc::channel();
+    let (answered, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        about_to_login.send(()).unwrap();
+        let result = login("unknown", std::sync::Arc::new(|_| {}));
+        answered.send(result).unwrap();
+    });
+    fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&arrived)
+        .expect("the login command reaches its startup gate");
+    let failure = contract::shapes::Failure {
+        code: contract::ErrorCode::McpRequiredServerFailed,
+        message: "The required MCP server failed.".into(),
+        retry_after_ms: None,
+        provider: None,
+    };
+    providers.fail(failure.clone());
+    let result = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&answer)
+        .expect("the queued login is released by startup failure")
+        .expect_err("the original startup failure wins over login validation");
+    assert_eq!(result.code, failure.code);
+    assert_eq!(result.message, failure.message);
+}
+
+#[test]
 fn reconnecting_a_repository_server_is_invalid_arguments() {
     // The repository arm fires before any start: a mutant matching any
     // other server would let the reconnect through to adoption.
@@ -352,6 +398,68 @@ fn a_ready_after_a_failure_clears_the_failure() {
         "{rows:?}"
     );
     servers.stop();
+}
+
+#[test]
+fn a_failed_start_row_keeps_its_reason_before_the_session_commit() {
+    fakes::within(
+        "failed MCP startup reader",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        || {
+            let setup = Setup::new();
+            setup.global(&json!({"mcp": {"servers": {"docs": {"command": "/bin/true"}}}}));
+            let clock: std::sync::Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+            let log = std::sync::Arc::new(
+                log::Log::create(
+                    &setup.rig.root.path().join("sessions"),
+                    contract::SessionId("s_failed_start_reader".into()),
+                    clock.clone(),
+                )
+                .expect("the startup log opens"),
+            );
+            let mut specs = setup.specs().specs;
+            let mcp::Transport::Stdio(stdio) = &mut specs[0].transport else {
+                panic!("the configured server is stdio");
+            };
+            stdio.run = Some(mcp::Program {
+                command: "/bin/true".to_owned(),
+                args: Vec::new(),
+                guard: std::sync::Arc::new(|| Err("the held spawn was refused".to_owned())),
+            });
+            let progress = mcp::StartProgress::default();
+            let started = mcp::start_observed_tracked(
+                specs,
+                &setup.rig.workspace,
+                &setup.rig.root.path().join("artifacts"),
+                std::sync::Arc::new(DummyImages),
+                &config::mcp_cache_dir(&setup.rig.home),
+                &clock,
+                "test",
+                None,
+                None,
+                Some(progress.clone()),
+            );
+            let expected = started.failed[0].error.message.clone();
+            let refresh = super::servers_refresh_from_startup(super::StartupRefresh {
+                seed: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+                boundary: log.count(),
+                sources: sources_of(&setup.rig),
+                servers: std::sync::Arc::new(std::sync::OnceLock::new()),
+                progress: Some(progress),
+                pending: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                log: std::sync::Arc::downgrade(&log),
+                clock,
+                waiting: std::sync::Arc::new(std::sync::Mutex::new(
+                    std::collections::HashMap::new(),
+                )),
+            });
+            let rows = refresh(Vec::new()).expect("the pending refresh reads");
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].state, contract::events::McpServerState::Failed);
+            assert_eq!(rows[0].reason, expected);
+            started.servers.stop();
+        },
+    );
 }
 
 #[test]

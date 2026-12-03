@@ -2,6 +2,7 @@
 //! across a page cut, and what its click sends.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use contract::ErrorCode;
@@ -147,6 +148,72 @@ fn the_line_shows_only_with_home_a_busy_turn_and_no_wait() {
     bannered.next_retry();
     assert!(bannered.working_line().is_none());
     assert!(bannered.working_row_shown());
+}
+
+#[test]
+fn startup_mcp_progress_polls_once_per_acknowledged_tick() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    assert_eq!(sent.len(), 1);
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    assert_eq!(query["command"], "mcp_servers");
+    let id = query["id"].as_str().unwrap_or_default().to_owned();
+    assert!(app.poll_mcp_progress().is_empty(), "one query is in flight");
+    assert_eq!(app.take_wake(), None);
+
+    app.on_line_inner(session_line(
+        SESSION,
+        "command_accepted",
+        json!({"command_id": id, "result": {"servers": [
+            {"name": "alpha", "layer": "global", "state": "starting",
+             "reason": "", "tools": 0, "approved": true, "auth_url": null},
+            {"name": "beta", "layer": "project", "state": "starting",
+             "reason": "", "tools": 0, "approved": true, "auth_url": null}
+        ]}}),
+        Some("a_1"),
+    ));
+    assert_eq!(
+        app.outbox.waiting(&id),
+        None,
+        "the status query tag settled"
+    );
+    assert_eq!(app.working_line().and_then(|line| line.connecting), Some(2));
+    let at = app.take_wake().expect("the next poll has a deadline");
+    assert_eq!(at, origin.checked_add(crate::tick::TICK).unwrap());
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut ticker = crate::tick::TickThread::idle();
+    let shared: Arc<dyn Clock> = clock.clone();
+    ticker.start(shared, tx).unwrap();
+    ticker.arm(Some(at));
+    assert!(clock.await_parked(at, fakes::Deadline::after(Duration::from_secs(10))));
+    clock.advance_when_parked(
+        Some(at),
+        None,
+        crate::tick::TICK,
+        &fakes::Deadline::after(Duration::from_secs(10)),
+    );
+    assert!(matches!(
+        fakes::Deadline::after(Duration::from_secs(10)).recv(&rx),
+        Ok(crate::Input::Tick)
+    ));
+    ticker.ack();
+    app.set_now(clock.now(), WALL + 120);
+    let next = app.settle_and_find_outgoing_if_up();
+    assert_eq!(next.len(), 1);
+    assert!(
+        app.settle_and_find_outgoing_if_up().is_empty(),
+        "no overlapping polls"
+    );
+    ticker.arm(app.take_wake());
+    assert_eq!(ticker.armed(), None, "an in-flight query has no next poll");
+    ticker.stop();
 }
 
 #[test]

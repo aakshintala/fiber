@@ -15,6 +15,7 @@ fn working(started_ms: Option<u64>) -> Working {
     Working {
         started_ms,
         retry: None,
+        connecting: None,
     }
 }
 
@@ -33,6 +34,7 @@ fn retry(ts: u64, attempt: u32, delay_ms: u64, last_attempt: u32) -> Working {
             attempt,
             ts,
         }),
+        connecting: None,
     }
 }
 
@@ -69,6 +71,30 @@ fn the_spinner_travels_with_the_line() {
     assert_eq!(live.word, still.word);
     assert_eq!(live.spinner, still.spinner);
     assert_eq!(live.interrupt, still.interrupt);
+}
+
+#[test]
+fn connecting_line_counts_down_with_singular_and_plural_forms() {
+    let mut line = working(None);
+    line.connecting = Some(2);
+    let plural = lay(&line, None, "⠋", 80);
+    assert_eq!(
+        plural.text,
+        "  ⠋ Connecting 2 MCP servers… · Esc to interrupt"
+    );
+    assert_eq!(plural.word, Some(4..29));
+    assert_eq!(plural.next_ms, None);
+
+    line.connecting = Some(1);
+    let singular = lay(&line, None, "⠋", 80);
+    assert_eq!(
+        singular.text,
+        "  ⠋ Connecting 1 MCP server… · Esc to interrupt"
+    );
+
+    line.connecting = Some(0);
+    let settled = lay(&line, None, "⠋", 80);
+    assert_eq!(settled.text, "  ⠋ Working · Esc to interrupt");
 }
 
 #[test]

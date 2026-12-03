@@ -336,33 +336,91 @@ pub enum StartState {
     Failed,
 }
 
+#[derive(Debug, Clone)]
+struct StartProgressEntry {
+    state: StartState,
+    failure_message: Option<String>,
+}
+
 /// A read handle to per-server session-start progress. A snapshot contains
 /// every session-start server, from `Starting` until its ordinary start
 /// result publishes `Ready` or `Failed`; lazy cached servers are absent.
 #[derive(Debug, Clone, Default)]
 pub struct StartProgress {
-    states: Arc<Mutex<BTreeMap<String, StartState>>>,
+    states: Arc<Mutex<BTreeMap<String, StartProgressEntry>>>,
+    names_ready: Arc<(Mutex<bool>, std::sync::Condvar)>,
 }
 
 impl StartProgress {
     /// A consistent snapshot of the session-start servers and their state.
     pub fn snapshot(&self) -> BTreeMap<String, StartState> {
-        support::lock(&self.states).clone()
+        support::lock(&self.states)
+            .iter()
+            .map(|(name, entry)| (name.clone(), entry.state))
+            .collect()
     }
 
     /// The latest state of the session-start attempt for `name`, if it
     /// started with this session.
     pub fn state(&self, name: &str) -> Option<StartState> {
-        support::lock(&self.states).get(name).copied()
+        support::lock(&self.states)
+            .get(name)
+            .map(|entry| entry.state)
+    }
+
+    /// The ordinary failure sentence, available as soon as a server's
+    /// startup result settles and before the session writes its log line.
+    pub fn failure_message(&self, name: &str) -> Option<String> {
+        support::lock(&self.states)
+            .get(name)
+            .filter(|entry| entry.state == StartState::Failed)
+            .and_then(|entry| entry.failure_message.clone())
+    }
+
+    /// Waits up to `timeout` for cache classification to identify every
+    /// server this session will start. The bounded wait lets the owner
+    /// observe its startup worker as well, including an ordinary thread
+    /// failure before classification.
+    pub fn session_start_snapshot_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Option<BTreeMap<String, StartState>> {
+        let (ready, changed) = &*self.names_ready;
+        let ready = support::lock(ready);
+        let (ready, _) = changed
+            .wait_timeout_while(ready, timeout, |ready| !*ready)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (*ready).then(|| self.snapshot())
     }
 
     fn starting(&self, name: &str) {
-        support::lock(&self.states).insert(name.to_owned(), StartState::Starting);
+        support::lock(&self.states).insert(
+            name.to_owned(),
+            StartProgressEntry {
+                state: StartState::Starting,
+                failure_message: None,
+            },
+        );
     }
 
-    fn settle(&self, name: &str, state: StartState) {
+    fn settle(&self, name: &str, state: StartState, failure_message: Option<String>) {
         debug_assert!(matches!(state, StartState::Ready | StartState::Failed));
-        support::lock(&self.states).insert(name.to_owned(), state);
+        support::lock(&self.states).insert(
+            name.to_owned(),
+            StartProgressEntry {
+                state,
+                failure_message,
+            },
+        );
+    }
+
+    /// Marks cache and repository classification complete. The start
+    /// implementation calls this before launching connections; a caller
+    /// that fails before reaching it can publish an empty start set.
+    pub fn finish_classification(&self) {
+        let (ready, changed) = &*self.names_ready;
+        *support::lock(ready) = true;
+        changed.notify_all();
     }
 }
 
@@ -653,6 +711,7 @@ pub fn start_observed_tracked(
         for (_, spec) in session.iter() {
             progress.starting(&spec.name);
         }
+        progress.finish_classification();
     }
     for (index, spec) in session.into_iter() {
         let done = done.clone();
@@ -678,11 +737,13 @@ pub fn start_observed_tracked(
                 &key,
             );
             if let Some(progress) = progress.as_ref() {
-                let state = match &staged {
-                    Shadowed::Up(_) => StartState::Ready,
-                    Shadowed::Down { .. } => StartState::Failed,
+                let (state, failure_message) = match &staged {
+                    Shadowed::Up(_) => (StartState::Ready, None),
+                    Shadowed::Down { failure } => {
+                        (StartState::Failed, Some(failure.error.message.clone()))
+                    }
                 };
-                progress.settle(&name, state);
+                progress.settle(&name, state, failure_message);
             }
             done.send((index, required, staged)).unwrap_or(());
         });

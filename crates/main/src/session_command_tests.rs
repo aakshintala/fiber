@@ -194,6 +194,41 @@ fn an_isolated_fork_adopts_before_reading_its_point() {
 /// after the row lands does the lock free, so the row cannot reset an
 /// archive that landed in between.
 #[test]
+fn provisional_close_removes_the_log_and_writes_no_exited_row() {
+    use super::provisional_close;
+    use contract::SessionId;
+    use doors::Session;
+
+    let home = fakes::TempDir::new("fiber-provisional-close");
+    let sessions = home.path().join("projects/-p/sessions");
+    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let log = Arc::new(log::Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap());
+    let dir = sessions.join(&id.0);
+    let session = Session::open(
+        home.path(),
+        &dir,
+        &log,
+        Arc::clone(&clock),
+        Vec::new(),
+        Box::new(std::io::sink()),
+    )
+    .unwrap();
+    let keeper = crate::keeper::Host::idle(Arc::clone(&clock));
+
+    provisional_close(session, log, &dir, &keeper);
+
+    assert!(
+        !dir.exists(),
+        "the provisional session directory is removed"
+    );
+    assert!(
+        !home.path().join("recent.jsonl").exists(),
+        "a failed pre-request session writes no exited row"
+    );
+}
+
+#[test]
 fn close_keeps_the_session_lock_until_the_row_is_published() {
     use super::{close, combine_close_result, pause_before_row_arm};
     use contract::SessionId;
