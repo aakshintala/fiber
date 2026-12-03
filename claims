@@ -484,3 +484,5 @@ crates/tui/src/screen_tests.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-
 crates/main/tests/screens/terminal.rs	fiber-4318	grant	2026-12-03T03:41:24Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4318-terminal-flakes	
 crates/main/tests/support/mod.rs	fiber-4318	grant	2026-12-03T03:44:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4318-terminal-flakes	
 crates/main/tests/support	fiber-4318	grant	2026-12-03T03:44:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/4318-terminal-flakes	
+crates/loop/src/changes.rs	fiber-5386	grant	2026-12-03T03:51:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+crates/loop/src/changes_tests.rs	fiber-5386	grant	2026-12-03T03:51:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
