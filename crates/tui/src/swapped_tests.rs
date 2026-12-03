@@ -299,6 +299,56 @@ fn about_groups_thousands() {
     }
 }
 
+#[test]
+fn surface_selection_separates_action_controls_without_focusing_the_gap() {
+    let area = Rect::new(0, 0, 40, 7);
+    let mut shown = frame(3);
+    shown.list = List::default().gutter_surface();
+    shown.list.select(1, 3, 2);
+    shown.rows[1][0].1 = Some(Spot::Cell(1, 0));
+    assert_eq!(rows_height(&shown, 7), 2);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+    assert_eq!(text(&buf, 2), "    row 0");
+    assert_eq!(text(&buf, 3), "");
+    assert_eq!(text(&buf, 4), "  › row 1");
+    let row_target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Row(1)))
+        .expect("the control row remains actionable");
+    assert_eq!(row_target.rect.y, 4);
+
+    let mut plain = frame(3);
+    plain.rows[1][0].1 = Some(Spot::Cell(1, 0));
+    assert_eq!(rows_height(&plain, 7), 3);
+    let mut plain_buf = Buffer::empty(area);
+    render(&plain, area, &mut plain_buf, &mut Vec::new());
+    assert_eq!(text(&plain_buf, 3), "  row 1");
+}
+
+#[test]
+fn a_surface_gutter_tints_only_the_selected_row_without_reverse_video() {
+    let area = Rect::new(0, 0, 40, 6);
+    let mut buf = Buffer::empty(area);
+    let mut shown = frame(3);
+    shown.list = List::default().gutter_surface();
+    shown.list.select(1, 3, rows_height(&shown, 6));
+    render(&shown, area, &mut buf, &mut Vec::new());
+    assert!(shown.list.has_surface_selection());
+    assert_eq!(buf[(2, 3)].fg, Role::Accent.color());
+    assert!(buf[(2, 3)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(4, 3)].bg, Role::Surface.color());
+    assert!(!buf[(4, 3)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(buf[(4, 2)].bg, Color::Reset);
+
+    let mut plain = frame(3);
+    plain.list.select(1, 3, rows_height(&plain, 6));
+    let mut plain_buf = Buffer::empty(area);
+    render(&plain, area, &mut plain_buf, &mut Vec::new());
+    assert!(plain_buf[(2, 3)].modifier.contains(Modifier::REVERSED));
+}
+
 /// A frame of `rows` one-cell rows, one line below and a footer.
 fn frame(rows: usize) -> Frame {
     Frame {

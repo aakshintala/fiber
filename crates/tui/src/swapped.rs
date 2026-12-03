@@ -107,9 +107,10 @@ pub(crate) struct List {
     /// Whether the selected row is marked by a "› " gutter instead of the
     /// selection bar.
     gutter: bool,
-    /// Whether the focused Changed files name draws in accent; the
-    /// shared renderer colors every focus mark the same way.
+    /// Whether the selected row's gutter mark draws in the accent role.
     accent: bool,
+    /// Whether the selected row uses a surface tint rather than reverse video.
+    surface: bool,
 }
 
 /// Advances a cursor through `rows`, wrapping at either end.
@@ -181,6 +182,20 @@ impl List {
             accent: true,
             ..Self::default()
         }
+    }
+
+    /// A gutter list with a surface-tinted selected row and accent mark.
+    /// Other list styles keep their existing selection treatment.
+    pub(crate) fn gutter_surface(mut self) -> Self {
+        self.gutter = true;
+        self.accent = true;
+        self.surface = true;
+        self
+    }
+
+    /// Whether the selected row gets a surface tint instead of reverse video.
+    pub(crate) fn has_surface_selection(&self) -> bool {
+        self.surface
     }
 
     /// Whether the list marks its selection with an accent gutter.
@@ -535,11 +550,25 @@ fn top_rows(frame: &Frame) -> usize {
     frame.chrome.as_ref().map_or(0, |chrome| chrome.top.len())
 }
 
+/// Whether this frame reserves one blank line before its action controls.
+fn has_control_gap(frame: &Frame) -> bool {
+    frame.list.has_surface_selection()
+        && frame.rows.iter().any(|row| {
+            row.iter()
+                .any(|(_, spot, _)| matches!(spot, Some(Spot::Cell(..))))
+        })
+}
+
 /// The rows a view of `height` shows for `frame`: the height less the
-/// header, the fixed rows, the lines below, the field and the footer.
+/// header, fixed rows, both body gaps, the lines below, the field and footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
     let gap = usize::from(frame.body_layout == BodyLayout::Shared);
-    let fixed = 2 + gap + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
+    let fixed = 2
+        + gap
+        + top_rows(frame)
+        + frame.below.len()
+        + usize::from(frame.field.is_some())
+        + usize::from(has_control_gap(frame));
     height.saturating_sub(fixed)
 }
 
@@ -845,6 +874,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
     }
     y = y.saturating_add(gap);
     let body_top = y;
+    let mut control_gap_drawn = false;
     let display = visible_rows(frame);
     let start = display_start(frame, &display, shown);
     for row in display.iter().skip(start).take(shown) {
@@ -855,6 +885,15 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         let Some(cells) = frame.rows.get(at) else {
             continue;
         };
+        if !control_gap_drawn
+            && frame.list.has_surface_selection()
+            && cells
+                .iter()
+                .any(|(_, spot, _)| matches!(spot, Some(Spot::Cell(..))))
+        {
+            y = y.saturating_add(1);
+            control_gap_drawn = true;
+        }
         let line = Rect::new(
             area.x.saturating_add(inset_u16),
             y,
@@ -868,7 +907,11 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             .is_some_and(|selected| has_action(selected));
         let gutter = frame.list.is_gutter() || actionable;
         let selected = actionable && at == frame.list.selected();
-        let selected_span = selected || (focused_action && gutter && focused_span(frame, at));
+        let selected_span = if frame.list.has_surface_selection() {
+            selected
+        } else {
+            selected || (focused_action && gutter && focused_span(frame, at))
+        };
         if actionable {
             targets.push(Target {
                 id: TargetId::View(Spot::Row(at)),
@@ -876,7 +919,12 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             });
         }
         if selected_span {
-            buf.set_style(line, SELECTED);
+            let style = if frame.list.has_surface_selection() {
+                Style::new().bg(Role::Surface.color())
+            } else {
+                SELECTED
+            };
+            buf.set_style(line, style);
         }
         if selected && gutter {
             buf.set_stringn(line.x, y, "› ", GUTTER, FOCUS_MARK);
