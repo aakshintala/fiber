@@ -855,14 +855,16 @@ command, `fiber ask`, the case runner's child, or that session's
 `fiber-keeper` executable.
 Which session it is, Fiber reads from the process tree, never from the arguments.
 Every session process on the walk counts, including a Fiber delegate's keeper,
-as long as the session it hosts belongs to this hub. For a session's socket,
-that means the session's own hub. A session process counts as belonging to
-this hub only when the same walk reaches this hub's pid above it. A session
-of another hub does not count. A Fiber run inside a session starts its own
-hub, and the outer session is not part of that hub's sessions. When the walk
-passes no session of this hub, the connection is not from inside a session.
-The kernel's process tree is the record; no marker file, environment variable
-or pid table is kept.
+as long as the session it hosts belongs to this hub. For a hub socket, the
+boundary is the receiving hub's pid. For a session socket, Fiber records the
+session's parent pid at startup, or the keeper's parent pid for a
+keeper-hosted session. The walk stops before reading that boundary process.
+A session process counts only when the same walk reaches the boundary above
+it. A session of another hub does not count. A Fiber run inside a session
+starts its own hub, and the outer session is not part of that hub's sessions.
+When the walk passes no session of this hub, the connection is not from inside
+a session. The kernel's process tree is the record; no marker file, environment
+variable or pid table is kept.
 
 A connection that comes from inside a session is refused `from_session`
 when it:
@@ -887,9 +889,9 @@ the session process that owns a delegate's keeper, not a shell running below
 that keeper. Before handover, the kernel parent chain identifies the owning
 session process; after handover, the session's live lifeline peer does.
 The target's direct kernel parent keeps its exception only when it is the
-owning session process or that session's keeper; a shell that is the target's
-kernel parent, such as one that ran `fiber ask`, is refused like any process
-below the session. Fiber recognizes a keeper only by the `fiber-keeper`
+owning session process or that session's keeper. A shell never gains this
+exception; the refusals apply when its walk reaches the receiving hub through
+a session process. Fiber recognizes a keeper only by the `fiber-keeper`
 executable basename. A shell that names itself `fiber keeper` stays an
 ordinary shell and gains no keeper-parent exception. The lifeline reply
 carries the live session-control peer pid, and `getppid()` independently
@@ -901,16 +903,18 @@ owning session's `delegate_message` reach its delegate without giving a shell
 a steering exception. A resumed session checks retained handover keepers
 using the live peer set on every direct-socket refusal. After a crash and
 resume, an old-keeper command can still send `prompt`, `steer`, `reply` or
-`sandbox` to the resumed session through the hub until that command ends;
-refusals 1 and 3 still apply.
+`sandbox` to the resumed session through the hub until that command ends.
+Refusals 1 and 3 apply only when its walk reaches the resumed hub; a
+reparented keeper outside that ancestry is not session-owned for that hub.
 
 Sessions started through the hub's `start`, including those the delegate CLI
 starts, stay allowed when they are unrelated to the caller's process tree.
-A session started below the session's own tree — `fiber ask` from its shell,
-or a delegate it spawned — shares a session process with the connection's
-walk, so steering it stays refused. A complete-walk rejection names the
-command and, when it targets a session, that session; it never names a
-source session id.
+Starting a session below another session does not by itself make it belong to
+the receiving hub. The caller's walk must reach that hub above the session
+process; otherwise, that ancestor does not trigger refusals 1 to 3. This also
+applies to `fiber ask` and to keepers left behind after a crash. A
+complete-walk rejection names the command and, when it targets a session,
+that session; it never names a source session id.
 
 A process owned by another account is never a session process, and its
 arguments are never read; the walk continues through it to PID 1. If the
