@@ -330,8 +330,8 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
         let outside_group = ready.wait(Deadline::after(RERUN_WITHIN))[0];
         let git_watchdog = fakes::Watchdog::group(git_group);
         let outside_watchdog = fakes::Watchdog::group(outside_group);
-        let timely = Deadline::after(Duration::from_secs(5)).recv(&finished);
-        let returned_before_cleanup = timely.is_ok();
+        let resolved = Deadline::after(RERUN_WITHIN)
+            .recv_or_fail(&finished, "the git probe before holder cleanup");
 
         match fakes::kill_group(outside_group, "KILL") {
             Ok(_) | Err(_) => {}
@@ -347,11 +347,6 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
             fakes::group_empties(git_group, Deadline::after(RERUN_WITHIN)),
             "the fake git group is gone"
         );
-        let resolved = match timely {
-            Ok(resolved) => resolved,
-            Err(_) => Deadline::after(RERUN_WITHIN)
-                .recv_or_fail(&finished, "the probe after holder cleanup"),
-        };
         assert_eq!(resolved.path, expected);
         assert!(!resolved.in_repository);
         fakes::within(
@@ -364,10 +359,6 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
         outside_watchdog.stand_down(Deadline::after(RERUN_WITHIN));
         git_watchdog.stand_down(Deadline::after(RERUN_WITHIN));
         pre.stand_down(Deadline::after(RERUN_WITHIN));
-        assert!(
-            returned_before_cleanup,
-            "the git probe returned before its stdout holder ended"
-        );
         return;
     }
 

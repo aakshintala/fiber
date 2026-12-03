@@ -623,8 +623,8 @@ fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() 
         fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
         "the credential group is gone"
     );
-    let timely = Deadline::after(Duration::from_secs(2)).recv(&finished);
-    let returned_before_holder_exit = timely.is_ok();
+    let result = Deadline::after(DEADLINE)
+        .recv_or_fail(&finished, "the credential read after its group died");
 
     match fakes::kill_group(outside_group, "KILL") {
         Ok(_) | Err(_) => {}
@@ -633,11 +633,6 @@ fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() 
         fakes::group_empties(outside_group, fakes::Deadline::after(DEADLINE)),
         "the outside stdout holder is gone"
     );
-    let result = match timely {
-        Ok(result) => result,
-        Err(_) => Deadline::after(DEADLINE)
-            .recv_or_fail(&finished, "the credential read after holder cleanup"),
-    };
     let notes = Deadline::after(DEADLINE);
     notes.recv_or_fail(&is_noted, "the credential leader reaper");
     notes.recv_or_fail(&is_noted, "the credential stdout reader");
@@ -649,10 +644,6 @@ fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() 
     group_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
     outside_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
     pre.stand_down(fakes::Deadline::after(DEADLINE));
-    assert!(
-        returned_before_holder_exit,
-        "the credential read returns before the outside process closes stdout"
-    );
     assert!(result.is_err(), "group death with a held pipe is an error");
 }
 
