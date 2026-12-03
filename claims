@@ -514,9 +514,6 @@ crates/tui/src/screen_tests.rs	fiber-5366	grant	2026-12-02T23:50:57Z	roundhouse-
 crates/main/tests/screens/terminal.rs	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 docs/tui.md	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 docs/testing/screens.md	fiber-5366	grant	2026-12-02T23:54:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
-crates/extensions/tests/models.rs:371-373	fiber-5242	plan	2026-12-03T00:09:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
-crates/extensions/tests/models.rs:384-385	fiber-5242	plan	2026-12-03T00:09:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
-providers/muse/providers/muse.lua	fiber-5242	plan	2026-12-03T00:09:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5242-muse-filter-table	
 crates/main/tests/screen_looks/rail_look.rs	fiber-4929	grant	2026-12-03T00:21:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake	
 crates/tools/src/shell/command.rs:23-23	fiber-5140	plan	2026-12-03T00:23:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell/command.rs:134-185	fiber-5140	plan	2026-12-03T00:23:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
