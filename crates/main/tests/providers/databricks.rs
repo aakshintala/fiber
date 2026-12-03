@@ -800,14 +800,14 @@ fn request_tags_hub_overrides_are_session_local() {
             json!({"source": "fiber", "run": "r2"}),
             json!({"source": "fiber"}),
         ],
-        "{requests:?}\n{dump}"
+        "{requests:?}"
     );
     // Discovery, wherever a session ran it, stays source-only.
     for request in requests.iter().filter(|r| r.path != MODEL_PATH) {
         assert_eq!(
             tags_header(request),
             json!({"source": "fiber"}),
-            "{request:?}\n{dump}"
+            "{request:?}"
         );
     }
 
