@@ -116,17 +116,6 @@ impl StopControl {
 /// one shared offset. The leader identity is read before it is admitted to
 /// the registry. If a reaper thread cannot start, this call waits for the
 /// child itself, then returns the same completion channel so the sole child handle is never dropped without being waited.
-#[cfg(test)]
-pub(super) fn launch(
-    dir: &Path,
-    pid: u32,
-    program: &Path,
-    command: &str,
-    workdir: &Path,
-) -> Result<Started, io::Error> {
-    launch_with_session(dir, pid, program, command, workdir, None)
-}
-
 pub(super) fn launch_with_session(
     dir: &Path,
     fiber_pid: u32,

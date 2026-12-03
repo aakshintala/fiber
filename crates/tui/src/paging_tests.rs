@@ -57,16 +57,15 @@ impl Stream {
             Seq(self.seq - 1)
         });
         self.lines.push({
-            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-            test_value.kind = EventKind::from_name(kind);
-            test_value.session_id = SessionId(SESSION.to_owned());
-            test_value.ts = ts;
-            test_value.schema_version = contract::SCHEMA_VERSION;
-            test_value.turn_id = None;
-            test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-            test_value.seq = seq;
-            test_value.payload = payload.as_object().cloned().unwrap_or_default();
-            test_value
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                SessionId(SESSION.to_owned()),
+                ts,
+                None,
+                action.map(|id| ActionId(id.to_owned())),
+                seq,
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         });
     }
 
@@ -1357,16 +1356,15 @@ fn resident_counts_every_held_page() {
 /// One envelope of `kind` with `payload`, outside any page cut.
 fn envelope(kind: &str, action: Option<&str>, payload: Value) -> Envelope {
     {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 1_000;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            1_000,
+            None,
+            action.map(|id| ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 
@@ -1638,19 +1636,18 @@ fn the_open_page_caches_only_its_lines_too_wide_for_one_row() {
     // caches it: the nudge is one line, however long. (A failed MCP
     // server's warning wraps at draw, so it caches nothing.)
     pages.apply(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::ContextNudged;
-        test_value.session_id = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"tokens": 268_000, "trigger_at": 400_000})
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::ContextNudged,
+            SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"tokens": 268_000, "trigger_at": 400_000})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     });
     assert!(!pages.wrapped.is_empty());
     // Exactly the open page's lines wider than the screen are cached, with
@@ -5179,16 +5176,15 @@ fn edge_line(session: &str, seq: u64, kind: &str) -> Envelope {
         json!({})
     };
     {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = seq;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = Some(Seq(seq));
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            seq,
+            None,
+            None,
+            Some(Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 

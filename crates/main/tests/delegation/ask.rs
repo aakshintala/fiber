@@ -50,7 +50,11 @@ impl Setup {
             &root.path().join("h/config.json"),
             &json!({"model_lists": {"models_dev": false}}),
         );
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// As [`Setup::provider`], with the model declaring the `low` and

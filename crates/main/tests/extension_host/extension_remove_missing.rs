@@ -25,6 +25,7 @@ impl Setup {
         let setup = Self {
             deadline: Deadline::start(),
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-ext-remove-missing"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         setup
