@@ -490,3 +490,4 @@ crates/main/tests/extension_host/hooks.rs	fiber-2943	grant	2026-12-03T04:09:29Z	
 crates/main/tests/support/mod.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
 crates/fakes/src/process_group.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
 crates/main/tests/extension_host/extension_codemode.rs	fiber-4430	grant	2026-12-03T04:10:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4430-codemode-flake	
+crates/hub/src/port_tests.rs	fiber-5395	grant	2026-12-03T04:13:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
