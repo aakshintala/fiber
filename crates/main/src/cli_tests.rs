@@ -4479,6 +4479,13 @@ fn session_argv_round_trips_repeated_added_roots() {
 /// not build yet; the build ticket (#3782) removes the entry.
 const UNBUILT_SYNOPSES: [&str; 0] = [];
 
+#[test]
+fn bare_fiber_menu_synopsis_includes_hub_option() {
+    let rendered = menu();
+    let synopses = menu_synopses(&rendered);
+    assert!(synopses[0].contains("--hub <name>"), "{}", synopses[0]);
+}
+
 /// The Command column of `docs/invocation.md` is the synopsis, so the
 /// help menu holds each built command's row word for word. Rows the
 /// parser does not build name future commands, not drift.
