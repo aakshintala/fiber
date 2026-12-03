@@ -542,3 +542,7 @@ crates/tools/src/shell/sandbox/sandbox_tests.rs:1158-1158	fiber-5140	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:1203-1203	fiber-5140	plan	2026-12-03T02:21:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell_tests.rs:39-40	fiber-5140	plan	2026-12-03T02:21:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell_tests.rs:1079-1079	fiber-5140	plan	2026-12-03T02:21:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
+docs/dependencies.md	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+crates/loop/Cargo.toml	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+Cargo.lock	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+crates/main/src/parts.rs	fiber-5386	grant	2026-12-03T02:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
