@@ -394,7 +394,7 @@ impl Tools {
         if no_switches {
             below.extend(crate::format::wrap(
                 "Built-in tools are always on. Tools from MCP servers and extensions get switches here.",
-                usize::from(width),
+                width,
             ));
         } else if switchable {
             let cost = match cost {
