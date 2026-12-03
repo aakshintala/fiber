@@ -1073,7 +1073,7 @@ fn a_fixture_walk_counts_every_grant_exactly() {
     let (count, _elapsed) = measure_read_walk(dir.path(), &denied, clock.as_ref());
     // The walk grants `home`'s four readable siblings, but nothing else:
     // the denied entry, its missing parents and the root's other entries
-    // stay out (`docs/sandbox.md:128-131`). A mutant returning 0, 1, 2 or 3
+    // stay out (`docs/sandbox.md`, "How read denies are built"). A mutant returning 0, 1, 2 or 3
     // fails here.
     assert_eq!(count, 4);
 }
