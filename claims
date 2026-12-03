@@ -522,3 +522,6 @@ docs/tui.md:763-763	fiber-5388	plan	2026-12-03T05:33:54Z	Amoghs-MacBook-Pro:/Use
 docs/tui.md:1100-1100	fiber-5388	plan	2026-12-03T05:33:54Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 docs/tui.md:1291-1291	fiber-5388	plan	2026-12-03T05:33:54Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 docs/tui.md:2876-2877	fiber-5388	plan	2026-12-03T05:33:54Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/main/tests/hub_daemon/support_helpers.rs	fiber-5398	plan	2026-12-03T05:41:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/main/tests/support/mod.rs	fiber-5398	plan	2026-12-03T05:41:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/hub/src/rejoin_tests.rs	fiber-5398	plan	2026-12-03T05:41:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
