@@ -418,12 +418,19 @@ fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value])
     let states = ids
         .iter()
         .map(|id| {
-            let state = feed_lines
+            let lines = feed_lines
                 .iter()
-                .rev()
-                .find(|line| line["kind"] == "session_status" && line["session_id"] == *id)
-                .map(|line| line["payload"].clone());
-            format!("{id}: {state:?}")
+                .filter(|line| line["session_id"] == *id)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>();
+            format!(
+                "{id}: {}",
+                if lines.is_empty() {
+                    "no state line in captured hub feed".to_owned()
+                } else {
+                    lines.join("; ")
+                }
+            )
         })
         .collect::<Vec<_>>()
         .join(", ");
@@ -988,8 +995,10 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
     feed(&feed_watch);
+    let mut hub_lines = Vec::new();
     let parent_status = parent.clone();
-    until(&feed_watch, "the parent in the live feed", move |line| {
+    until(&feed_watch, "the parent in the live feed", |line| {
+        hub_lines.push(line.clone());
         line["kind"] == "session_status" && line["session_id"] == parent_status.as_str()
     });
     run.write(b"/delete\r");
@@ -1003,7 +1012,8 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let leaving = parent.clone();
     let exited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        until(&feed_watch, "the parent to leave exited", move |line| {
+        until(&feed_watch, "the parent to leave exited", |line| {
+            hub_lines.push(line.clone());
             line["kind"] == "session_left"
                 && line["payload"]["session_id"] == leaving.as_str()
                 && line["payload"]["how"] == "exited"
@@ -1018,7 +1028,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     run.wait_screen_leading(
         "home after the exact-set delete",
         |grid| grid.contents.contains("No sessions yet."),
-        || delete_timeout_diagnostics(&setup, &[&parent, &delegate], &[]),
+        || delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines),
     );
     assert!(
         !session_dir(&setup, &parent).exists(),
