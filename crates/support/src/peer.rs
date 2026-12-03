@@ -126,7 +126,8 @@ impl ProcessRead for KernelProcessRead {
 }
 
 /// A single kernel ancestry read, with the target's parent and every
-/// matching strict ancestor.
+/// matching strict ancestor. A stop pid can fill the parent or grandparent
+/// field without being read or matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessWalk {
     /// The first strict ancestor, or `None` when the target has no parent.
@@ -268,8 +269,16 @@ where
         .current_euid()
         .map_err(|_| IncompleteWalk { pid: peer_pid })?;
     let (ancestors, reached_stop) = ancestors_until(peer_pid, read, stop_pid)?;
-    let parent_pid = ancestors.first().map(|ancestor| ancestor.pid);
-    let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid);
+    let parent_pid = match ancestors.first() {
+        Some(ancestor) => Some(ancestor.pid),
+        None if reached_stop => stop_pid,
+        None => None,
+    };
+    let grandparent_pid = match ancestors.get(1) {
+        Some(ancestor) => Some(ancestor.pid),
+        None if reached_stop && ancestors.len() == 1 => stop_pid,
+        None => None,
+    };
     let mut matched_pids = Vec::new();
     let mut parent_is_keeper = false;
     for (index, ancestor) in ancestors.into_iter().enumerate() {
