@@ -474,3 +474,8 @@ crates/main/tests/providers/databricks.rs:723-723	fiber-4901	plan	2026-12-03T04:
 crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:790-790	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:797-797	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/support/src/peer.rs	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/support/src/peer_tests.rs	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/doors/src/client.rs	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/doors/src/client_tests.rs	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+docs/permissions.md	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
