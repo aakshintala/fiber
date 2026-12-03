@@ -63,7 +63,7 @@ the person's `sandbox.deny_read` paths.
   workspace-local `.fiber/` without trace. Unregistered nested repositories
   are out of scope. On Linux, writes to these paths can succeed during a
   confined call; Fiber records them before the call and restores them after
-  it, reporting each change ('Protected paths' below). On macOS, the policy
+  it, reporting each change ("Protected paths" below). On macOS, the policy
   denies shared Git metadata, registered submodule metadata, every registered
   worktree's `config.worktree`, and the active worktree's `.git` entry,
   `commondir` and `.fiber/` paths.
@@ -176,7 +176,7 @@ submodule's `.git` pointer and `.git/modules/<name>/config`, `hooks/` and
 `config.worktree`, and the active worktree's `.fiber/` stay unwritable.
 Unregistered nested repositories are out of scope. On Linux, writes to the
 named paths can succeed during a confined call; Fiber records and restores
-them afterward, reporting each change as described in 'Protected paths'.
+them afterward, reporting each change as described in "Protected paths".
 
 ## On Linux
 
