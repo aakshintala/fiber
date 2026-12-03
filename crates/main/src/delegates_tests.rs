@@ -380,6 +380,21 @@ fn a_big_catalogue_with_a_long_id_suggests_at_most_three_each_whole() {
 }
 
 #[test]
+fn scripted_references_require_a_nonempty_path_without_a_colon() {
+    let (providers, config) = rig(json!({}));
+    let resolve = resolver(&providers, &config, "fake/m");
+
+    assert_eq!(
+        (resolve.lookup)("fiber:scripted/run.json").unwrap(),
+        "scripted/run.json"
+    );
+    assert_eq!(
+        (resolve.lookup)("fiber:scripted/run:bad.json").unwrap_err(),
+        "Unknown delegate model \"fiber:scripted/run:bad.json\"."
+    );
+}
+
+#[test]
 fn an_unknown_model_lists_the_valid_references() {
     let (providers, config) = rig(json!({}));
     let resolve = resolver(&providers, &config, "fake/m");
@@ -541,6 +556,19 @@ fn a_role_object_resolves_through_its_model() {
 }
 
 #[test]
+fn a_bare_switched_on_provider_role_resolves() {
+    let (root, providers, _) = stored_rig(json!({"plain": "fake/plain"}), &["work"]);
+    let config = load(
+        &root.path().join("home"),
+        &root.path().join("workspace"),
+        "test",
+        vec!["providers.fake.credential=default".to_owned()],
+    );
+    let resolve = resolver(&providers, &config, "fake/m");
+    assert_eq!((resolve.lookup)("plain").unwrap(), "fake/plain");
+}
+
+#[test]
 fn a_role_to_another_harness_or_unknown_model_is_refused() {
     let (providers, config) = rig(json!({
         "gone": "claude:opus",
@@ -548,16 +576,18 @@ fn a_role_to_another_harness_or_unknown_model_is_refused() {
         "missing": "fiber:fake/nope",
     }));
     let resolve = resolver(&providers, &config, "fake/m");
-    for (name, target) in [
-        ("gone", "claude:opus"),
-        ("bare", "fake/m"),
-        ("missing", "fiber:fake/nope"),
-    ] {
-        assert_eq!(
-            (resolve.lookup)(name).unwrap_err(),
-            format!("Role {name:?} maps to {target:?}: Unknown delegate model {target:?}.")
-        );
-    }
+    assert_eq!(
+        (resolve.lookup)("gone").unwrap_err(),
+        "Role \"gone\" maps to \"claude:opus\": Unknown delegate model \"claude:opus\"."
+    );
+    assert_eq!(
+        (resolve.lookup)("bare").unwrap_err(),
+        "Role \"bare\" maps to \"fake/m\": Unknown delegate model \"fake/m\"."
+    );
+    assert_eq!(
+        (resolve.lookup)("missing").unwrap_err(),
+        "Role \"missing\" maps to \"fiber:fake/nope\": Unknown delegate model \"fiber:fake/nope\"."
+    );
 }
 
 #[test]
@@ -607,6 +637,7 @@ fn the_catalogue_lists_roles_then_references_sorted() {
             "gone": "claude:opus",
             "deep": "fiber:fake/m:high",
             "fast": {"model": "fiber:fake/plain"},
+            "bare": "fake/plain",
         }),
         &["work"],
     );
@@ -619,7 +650,7 @@ fn the_catalogue_lists_roles_then_references_sorted() {
     let resolve = resolver(&providers, &config, "fake/m");
     assert_eq!(
         resolve.catalogue.as_ref(),
-        "Session model: fiber:fake/m\nRoles:\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (2):\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
+        "Session model: fiber:fake/m\nRoles:\nbare: fiber:fake/plain\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (2):\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
     );
 }
 
@@ -640,6 +671,7 @@ fn lookup_and_catalogue_agree_for_every_role() {
             "gone": "claude:opus",
             "deep": "fiber:fake/m:high",
             "fast": {"model": "fiber:fake/plain"},
+            "bare": "fake/plain",
         }),
         &["work"],
     );

@@ -82,7 +82,7 @@ fn resume_deleted_workspace_from_project_reaches_hub_refusal() {
     let workspace = std::fs::canonicalize(&workspace).unwrap();
     std::fs::remove_dir_all(&workspace).unwrap();
 
-    let mut run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);
+    let mut run = support::pty::Run::spawn(&setup, 240, 32, &["resume", &session], &[]);
     run.wait_screen("the hub's missing-workspace refusal", |grid| {
         let text = grid
             .contents
@@ -201,7 +201,7 @@ fn continue_finds_session_in_deleted_external_worktree() {
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
     std::fs::remove_dir_all(&scratch).unwrap();
 
-    let mut run = support::pty::Run::spawn(&setup, 120, 32, &["continue"], &[]);
+    let mut run = support::pty::Run::spawn(&setup, 240, 32, &["continue"], &[]);
     run.wait_screen("the hub's missing-workspace refusal", |grid| {
         grid.contents
             .contains(&format!("`{}` no longer exists", workspace.display()))
@@ -270,7 +270,7 @@ fn resume_finds_session_in_deleted_external_worktree() {
     let session = session_id(&started.stdout);
     std::fs::remove_dir_all(&scratch).unwrap();
 
-    let mut run = support::pty::Run::spawn(&setup, 120, 32, &["resume", &session], &[]);
+    let mut run = support::pty::Run::spawn(&setup, 240, 32, &["resume", &session], &[]);
     run.wait_screen("the hub's missing-workspace refusal", |grid| {
         grid.contents
             .contains(&format!("`{}` no longer exists", workspace.display()))

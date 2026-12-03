@@ -111,7 +111,8 @@ it. A hook can never approve a call (`docs/extensions.md`, "Hooks").
 
 A call whose effects function returns `always_reviewed` skips steps 4 to 6
 and is reviewed (`docs/tools.md`, "What a tool declares"). `delegate_spawn`,
-`delegate_fork` and `delegate_message` return it on every call ([Delegates](#delegates)). The loop reads the
+`delegate_fork`, `delegate_message` and a shell call with `detach: true`
+return it on every call ([Delegates](#delegates)). The loop reads the
 declaration and never names a tool.
 
 The credential deny and a standing deny are both evaluated before everything
@@ -853,7 +854,12 @@ running a command that hosts a session in that process: the internal session
 command, `fiber ask`, the case runner's child, or that session's
 `fiber-keeper` executable.
 Which session it is, Fiber reads from the process tree, never from the arguments.
-Every session process on the walk counts, including a Fiber delegate's keeper.
+Every session process on the walk counts, including a Fiber delegate's keeper,
+as long as the session it hosts belongs to this hub. For a session's socket,
+that means the session's own hub. A session of another hub does not count: a
+Fiber run inside a session starts its own hub, and the outer session is not
+part of that hub's sessions. When the walk passes no session of this hub, the
+connection is not from inside a session.
 The kernel's process tree is the record; no marker file, environment variable
 or pid table is kept.
 

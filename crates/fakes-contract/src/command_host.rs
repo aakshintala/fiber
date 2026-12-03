@@ -277,7 +277,7 @@ mod tests {
         host.start(
             contract::keeper::Spawn {
                 id: "c_wait_before_return".into(),
-                program: "/bin/true".into(),
+                program: "/usr/bin/true".into(),
                 args: Vec::new(),
                 cwd: std::env::current_dir().unwrap(),
                 env: Vec::new(),
