@@ -29,11 +29,13 @@ pub(crate) struct Identity {
 /// itself be what broke git — so the lookup fails instead of leaving the
 /// shared paths unprotected.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
-    let common = support::git::command("git")
-        .arg("-C")
-        .arg(workspace)
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .output();
+    let mut command = support::git::command("git");
+    command.arg("-C").arg(workspace).args([
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ]);
+    let common = support::git::output(&mut command);
     match common {
         Ok(out) if out.status.success() => {
             let text = String::from_utf8_lossy(&out.stdout);
@@ -150,17 +152,17 @@ pub(crate) struct Worktree {
 /// unprotected.
 #[cfg(any(target_os = "linux", test))]
 pub(crate) fn enumerate(workspace: &Path) -> Result<Vec<Worktree>, String> {
-    let out = support::git::command("git")
+    let mut command = support::git::command("git");
+    command
         .arg("-C")
         .arg(workspace)
-        .args(["worktree", "list", "--porcelain"])
-        .output()
-        .map_err(|source| {
-            format!(
-                "the worktrees of {} could not be listed: {source}",
-                workspace.display()
-            )
-        })?;
+        .args(["worktree", "list", "--porcelain"]);
+    let out = support::git::output(&mut command).map_err(|source| {
+        format!(
+            "the worktrees of {} could not be listed: {source}",
+            workspace.display()
+        )
+    })?;
     if !out.status.success() {
         return Err(format!(
             "the worktrees of {} could not be listed: {}",

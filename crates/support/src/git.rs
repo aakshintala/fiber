@@ -1,10 +1,12 @@
 //! A `git` command with the scrubbed environment and bounded readers for
 //! repository pointers.
 
-use std::io::Read;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 /// The most bytes read from a `.git` or `commondir` pointer.
 const MAX_GITFILE_BYTES: usize = 512;
@@ -95,6 +97,71 @@ pub fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The private directory holding one command's regular-file outputs.
+struct OutputFiles {
+    directory: PathBuf,
+    stdout: PathBuf,
+    stderr: PathBuf,
+}
+
+impl OutputFiles {
+    /// Creates output files under a private temporary directory.
+    fn create() -> io::Result<(Self, File, File)> {
+        const DIRECTORY_TRIES: usize = 32;
+
+        let mut tried = 0;
+        let directory = loop {
+            if tried == DIRECTORY_TRIES {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "no free temporary directory for git output",
+                ));
+            }
+            tried += 1;
+            let candidate = std::env::temp_dir().join(crate::mint("fiber-git-output-"));
+            match fs::DirBuilder::new().mode(0o700).create(&candidate) {
+                Ok(()) => break candidate,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        };
+        let files = Self {
+            stdout: directory.join("stdout"),
+            stderr: directory.join("stderr"),
+            directory,
+        };
+        let stdout = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&files.stdout)?;
+        let stderr = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&files.stderr)?;
+        Ok((files, stdout, stderr))
+    }
+
+    /// Reads only the bytes present when collection starts. The file size
+    /// supplies `read_bounded`'s limit, so later writes by an outside
+    /// descriptor holder cannot turn capture into a wait for EOF.
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let len = fs::metadata(path)?.len();
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        let bound = usize::try_from(len - 1).unwrap_or(usize::MAX - 1);
+        read_bounded(path, bound).ok_or_else(|| io::Error::other("could not read git output"))
+    }
+}
+
+impl Drop for OutputFiles {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.directory).unwrap_or(());
+    }
+}
+
 /// Whether a directory carries the markers of a bare repository: `HEAD` as a
 /// file with `objects/` and `refs/` beside it. A marker that exists as a
 /// symlink counts, so a symlinked marker is unsafe exactly as a real one is.
@@ -118,6 +185,22 @@ pub fn command(program: &str) -> Command {
     let mut command = hooked_command(program);
     command.args(["-c", "core.hooksPath=/dev/null"]);
     command
+}
+
+/// Runs a git command with file-backed output, so an inherited stdout or
+/// stderr descriptor cannot hold this caller after the command exits.
+pub fn output(command: &mut Command) -> io::Result<Output> {
+    let (files, stdout, stderr) = OutputFiles::create()?;
+    let status = command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()?
+        .wait()?;
+    Ok(Output {
+        status,
+        stdout: files.read(&files.stdout)?,
+        stderr: files.read(&files.stderr)?,
+    })
 }
 
 /// A `git` command that runs the repository's hooks: only `git worktree add`

@@ -284,18 +284,16 @@ pub fn remove(path: &Path, inspected: &Inspected, force: bool) -> Result<Removed
         remove.arg("--force");
     }
     remove.arg(path);
-    let out = remove
-        .output()
-        .map_err(|source| spawn_failed(path, source))?;
+    let out = support::git::output(&mut remove).map_err(|source| spawn_failed(path, source))?;
     if !out.status.success() {
         return Err(git_failed(path, "worktree remove", &out));
     }
-    let out = support::git::command("git")
+    let mut branch = support::git::command("git");
+    branch
         .arg("-C")
         .arg(&inspected.common_dir)
-        .args(["branch", "-D", &inspected.branch])
-        .output()
-        .map_err(|source| spawn_failed(path, source))?;
+        .args(["branch", "-D", &inspected.branch]);
+    let out = support::git::output(&mut branch).map_err(|source| spawn_failed(path, source))?;
     if out.status.success() {
         Ok(Removed::Whole)
     } else {
@@ -306,12 +304,9 @@ pub fn remove(path: &Path, inspected: &Inspected, force: bool) -> Result<Removed
 /// Runs a `git` read for `path` in `dir`: stdin is null, and no lock is
 /// taken. A spawn failure of kind `NotFound` means `git` is missing.
 fn run(program: &str, dir: &Path, path: &Path, args: &[&str]) -> Result<Output, Error> {
-    support::git::command(program)
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .map_err(|source| spawn_failed(path, source))
+    let mut command = support::git::command(program);
+    command.arg("-C").arg(dir).args(args);
+    support::git::output(&mut command).map_err(|source| spawn_failed(path, source))
 }
 
 /// A `git` command that failed: its stderr, or how it exited when stderr
