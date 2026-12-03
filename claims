@@ -479,3 +479,4 @@ crates/support/src/peer_tests.rs	fiber-5398	grant	2026-12-03T04:58:30Z	roundhous
 crates/doors/src/client.rs	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
 crates/doors/src/client_tests.rs	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
 docs/permissions.md	fiber-5398	grant	2026-12-03T04:58:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/support/src/peer.rs,crates/support/src/peer_tests.rs,crates/hub/src/connection.rs,crates/hub/src/connection_tests.rs,crates/hub/src/relay.rs,crates/hub/src/relay_tests.rs,crates/doors/src/client.rs,crates/doors/src/client_tests.rs,docs/permissions.md	fiber-5398	grant	2026-12-03T05:02:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
