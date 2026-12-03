@@ -419,16 +419,15 @@ fn state_lines<'a>(feed_lines: &'a [Value], id: &str) -> impl Iterator<Item = &'
 fn delete_timeout_state_lines_match_payload_session_ids() {
     let lines = [json!({"kind": "session_deleted", "payload": {"session_id": "s1"}})];
     assert_eq!(state_lines(&lines, "s1").count(), 1);
+    let diagnostic = delete_timeout_diagnostics_from_states(&["s1"], &lines);
+    assert!(
+        diagnostic
+            .contains("s1: {\"kind\":\"session_deleted\",\"payload\":{\"session_id\":\"s1\"}}")
+    );
 }
 
-fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value]) -> String {
-    let directories = ids
-        .iter()
-        .map(|id| format!("{id}: {}", session_dir(setup, id).exists()))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let states = ids
-        .iter()
+fn delete_timeout_diagnostics_from_states(ids: &[&str], feed_lines: &[Value]) -> String {
+    ids.iter()
         .map(|id| {
             let lines = state_lines(feed_lines, id)
                 .map(ToString::to_string)
@@ -443,7 +442,16 @@ fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value])
             )
         })
         .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value]) -> String {
+    let directories = ids
+        .iter()
+        .map(|id| format!("{id}: {}", session_dir(setup, id).exists()))
+        .collect::<Vec<_>>()
         .join(", ");
+    let states = delete_timeout_diagnostics_from_states(ids, feed_lines);
     format!(
         "session directories: {directories}; hub session states: {states}; hub log tail:\n{}\n",
         hub_log_tail(&setup.hub_log())
@@ -1025,7 +1033,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
             line["kind"] == "session_left"
                 && line["payload"]["session_id"] == leaving.as_str()
                 && line["payload"]["how"] == "exited"
-        })
+        });
     }));
     assert!(
         exited.is_ok(),
@@ -1036,7 +1044,18 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     run.wait_screen_leading(
         "home after the exact-set delete",
         |grid| grid.contents.contains("No sessions yet."),
-        || delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines),
+        || {
+            let recent = ask_recent(
+                &feed_watch,
+                &setup,
+                "c_recent_cascade_timeout",
+                "the test's recent answer at the cascade home wait expiry",
+            );
+            format!(
+                "{}; hub recent session states: {recent:?}",
+                delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines)
+            )
+        },
     );
     assert!(
         !session_dir(&setup, &parent).exists(),
