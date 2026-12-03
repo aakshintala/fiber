@@ -341,3 +341,6 @@ docs/tui.md:1829-1829	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-
 docs/tui.md:3177-3177	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
 docs/tui.md:4045-4046	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
 docs/user/commands.md:13-13	fiber-5387	plan	2026-12-03T08:51:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+providers/opencode/providers/opencode-zen.json	fiber-5405	grant	2026-12-03T09:15:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
+providers/gemini/providers/gemini.json	fiber-5405	grant	2026-12-03T09:15:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
+providers/openai/providers/openai.json	fiber-5405	grant	2026-12-03T09:15:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
