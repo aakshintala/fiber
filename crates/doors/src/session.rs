@@ -817,7 +817,9 @@ impl Session {
     /// so it can publish the exited row under that lock. This method ends
     /// every watcher's stream with `log.end_watchers()` and drops `log`,
     /// releasing the lock before it stops readers, closes connections or
-    /// unlinks the session socket. It waits for the writers —
+    /// unlinks the session socket. The path is unlinked before its listener
+    /// is dropped, so a replacement bind remains untouched
+    /// (`docs/state.md`, "What each part holds"). It waits for the writers —
     /// [`Session::quiesce`] already answered everything owed before
     /// `fiber_exited` was written, and this wait lets every writer stream
     /// it — cuts what still waits at the grace, and waits the flush margin.
@@ -870,8 +872,11 @@ impl Session {
         // Detached, never joined and never woken (see above): process exit
         // ends the thread.
         let _accept = lock(&self.accept).take();
-        drop(lock(&self.listener).take());
         remove_socket(&self.socket);
+        #[cfg(test)]
+        self.gate
+            .note(tests::Probe::SocketUnlinkedBeforeListenerDrop);
+        drop(lock(&self.listener).take());
         let clock = self.gate.clock.as_ref();
         let until = clock.now() + GRACE;
         // After `quiesce` nothing is owed, but the writers still need this
