@@ -2464,6 +2464,7 @@ impl Settings {
             height.saturating_sub(4),
         );
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             title: self
                 .page
@@ -3013,6 +3014,7 @@ impl Settings {
                 list,
                 ..
             } => Frame {
+                body_layout: crate::swapped::BodyLayout::Shared,
                 joins: Vec::new(),
                 title: format!("Settings › {key}"),
                 command: "/settings".to_owned(),
@@ -3101,6 +3103,7 @@ impl Settings {
             ])
         };
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             title: "Settings".to_owned(),
             command: "/settings".to_owned(),
@@ -3363,6 +3366,7 @@ impl Settings {
             height.saturating_sub(3 + below.len()),
         );
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             title: page.label.clone(),
             command: "/settings".to_owned(),
@@ -3419,6 +3423,7 @@ impl Settings {
             height.saturating_sub(3 + below.len()),
         );
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             title: cards_top_row(&cards.label, width),
             command: "/settings".to_owned(),

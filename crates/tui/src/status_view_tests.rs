@@ -81,6 +81,7 @@ fn every_row_names_what_the_terminal_holds() {
     assert_eq!(built.command, "/status");
     assert_eq!(built.rows[1][0].2, Ink::Muted);
     assert_eq!(built.rows[1][1].2, Ink::Role(crate::theme::Role::Info));
+    assert_eq!(built.rows[3][1].2, Ink::Path(crate::theme::Role::Info));
 }
 
 #[test]
@@ -182,6 +183,29 @@ fn status_groups_the_session_model_and_fiber_facts_with_inset_spacing() {
         target.id,
         crate::mouse::TargetId::View(crate::swapped::Spot::Row(_))
     )));
+}
+
+#[test]
+fn context_fraction_fill_stays_accent_at_high_usage() {
+    let session = SessionId("s_bd5d2a11f2af8161".to_owned());
+    let mut status = status(json!({"branch": "main"}), Some(8), 6, Some(0.0));
+    let context = status.context.as_mut().expect("context");
+    context.tokens = 90;
+    context.window = 100;
+    let facts = Facts {
+        session: Some(&session),
+        status: Some(&status),
+        credential: Some(Some("work")),
+        hub: None,
+        version: Some("0.0.1-nightly"),
+    };
+    let frame = frame(&facts, List::default());
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    render(&frame, area, &mut buffer, &mut Vec::new());
+
+    assert_eq!(buffer[(14, 11)].fg, crate::theme::Role::Accent.color());
+    assert_eq!(buffer[(23, 11)].fg, crate::theme::Role::Rule.color());
 }
 
 #[test]

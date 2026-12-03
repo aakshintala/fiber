@@ -532,6 +532,7 @@ impl KeysScreen {
             below.push(clash_line(other, stroke));
         }
         let mut frame = Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             title: "Keys".to_owned(),
             command: "/keys".to_owned(),
             rows,

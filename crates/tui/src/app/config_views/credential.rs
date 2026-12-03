@@ -199,6 +199,7 @@ impl Picker {
             State::Waiting(_) => "Reading the labels…".to_owned(),
         };
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             chrome: None,
             title: "Credentials".to_owned(),

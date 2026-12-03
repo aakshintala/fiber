@@ -56,6 +56,7 @@ impl Doctor {
     /// the shared renderer, and a click on one stays.
     pub(crate) fn frame(&self) -> Frame {
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             chrome: None,
             title: "Doctor".to_owned(),

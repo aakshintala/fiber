@@ -385,6 +385,7 @@ pub(super) fn render(
         below.extend(detail(cursor.point(), fold, jobs));
     }
     Frame {
+        body_layout: crate::swapped::BodyLayout::Existing,
         joins: Vec::new(),
         chrome: None,
         title: "Rewind".to_owned(),

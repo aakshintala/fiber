@@ -173,7 +173,7 @@ pub(crate) fn frame(
             Ink::Muted,
         )]);
     }
-    let width = crate::swapped::body_width(usize::from(width));
+    let width = usize::from(width);
     for (at, info) in rows.iter().enumerate() {
         if at > 0 {
             out.push(vec![cell(String::new(), Ink::Plain)]);
@@ -181,6 +181,7 @@ pub(crate) fn frame(
         entry_rows(&mut out, info, notice_at, width, now_ms);
     }
     Frame {
+        body_layout: crate::swapped::BodyLayout::Existing,
         joins: Vec::new(),
         chrome: None,
         title: "Quota".to_owned(),

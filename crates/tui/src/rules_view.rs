@@ -231,6 +231,7 @@ impl Rules {
             self.list.blur()
         };
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             chrome: None,
             title: "Rules".to_owned(),

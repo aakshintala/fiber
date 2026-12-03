@@ -487,6 +487,7 @@ pub(crate) fn frame(
         ));
     }
     Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         chrome: None,
         title: "Context".to_owned(),

@@ -17,6 +17,10 @@ use crate::rows::Join;
 use crate::theme::Role;
 use crate::view::overlay;
 
+/// The two-column margin between a swapped view's body and its frame.
+const INSET: usize = 2;
+/// The width of the `> ` edit-field prompt.
+const FIELD_PROMPT: usize = 2;
 /// The columns a list with a gutter keeps before each row's text.
 pub(crate) const GUTTER: usize = 2;
 
@@ -63,6 +67,10 @@ pub(crate) enum Ink {
     Muted,
     /// One role's colour, such as a context category's.
     Role(Role),
+    /// A path, cut in the middle and drawn in its role's colour.
+    Path(Role),
+    /// A bold path, cut in the middle and drawn in its role's colour.
+    BoldPath(Role),
     /// One role's colour in bold, such as a focused row's label.
     Bold(Role),
     /// One role's colour in reverse video, such as a diff's differing words.
@@ -80,8 +88,10 @@ impl Ink {
             Ink::Muted => Style::new()
                 .fg(Role::Muted.color())
                 .add_modifier(Modifier::DIM),
-            Ink::Role(role) => Style::new().fg(role.color()),
-            Ink::Bold(role) => Style::new().fg(role.color()).add_modifier(Modifier::BOLD),
+            Ink::Role(role) | Ink::Path(role) => Style::new().fg(role.color()),
+            Ink::Bold(role) | Ink::BoldPath(role) => {
+                Style::new().fg(role.color()).add_modifier(Modifier::BOLD)
+            }
             Ink::Marked(role) => Style::new()
                 .fg(role.color())
                 .add_modifier(Modifier::REVERSED),
@@ -446,6 +456,16 @@ pub(crate) fn wheel_targets_window(
     (selected, next)
 }
 
+/// Whether a frame uses the shared swapped-view body layout or the prior
+/// geometry retained by views outside this ticket's scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BodyLayout {
+    /// One blank row, a two-column inset and shared truncation.
+    Shared,
+    /// The original full-width body without the extra blank row.
+    Existing,
+}
+
 /// One frame of a view, as the app builds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Frame {
@@ -458,6 +478,8 @@ pub(crate) struct Frame {
     /// The rows, each in cells drawn left to right, some with a click
     /// target of their own, each with how it draws.
     pub(crate) rows: Vec<Vec<(String, Option<Spot>, Ink)>>,
+    /// The body geometry and truncation rule for this frame.
+    pub(crate) body_layout: BodyLayout,
     /// How each row's text joins the row before it: the first display
     /// line of a wrapped action breaks, its continuations wrap
     /// (`docs/tui.md`, "Selection and copy"). Short or missing means a
@@ -516,7 +538,8 @@ fn top_rows(frame: &Frame) -> usize {
 /// The rows a view of `height` shows for `frame`: the height less the
 /// header, the fixed rows, the lines below, the field and the footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let fixed = 3 + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
+    let gap = usize::from(frame.body_layout == BodyLayout::Shared);
+    let fixed = 2 + gap + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
     height.saturating_sub(fixed)
 }
 
@@ -658,12 +681,21 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
     }
     let shown = rows_height(frame, usize::from(area.height));
     let mut noted = Vec::new();
+    let inset = if frame.body_layout == BodyLayout::Shared {
+        INSET
+    } else {
+        0
+    };
+    let inset_u16 = crate::text::to_u16(inset);
+    let inset_width = crate::text::to_u16(inset.saturating_mul(2));
+    let gap = u16::from(frame.body_layout == BodyLayout::Shared);
     let mut y = area
         .y
-        .saturating_add(2)
+        .saturating_add(1)
+        .saturating_add(gap)
         .saturating_add(crate::text::to_u16(top_rows(frame)));
     let body_top = y;
-    let display = display_rows(frame);
+    let display = visible_rows(frame);
     let start = display_start(frame, &display, shown);
     for row in display.iter().skip(start).take(shown) {
         let Some(at) = *row else {
@@ -674,17 +706,22 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
             continue;
         };
         let gutter = has_action(cells);
-        let x = area.x.saturating_add(2).saturating_add(if gutter {
+        let x = area.x.saturating_add(inset_u16).saturating_add(if gutter {
             crate::text::to_u16(GUTTER)
         } else {
             0
         });
-        let room = usize::from(area.right().saturating_sub(2).saturating_sub(x));
+        let right = area.right().saturating_sub(inset_u16);
+        let room = usize::from(right.saturating_sub(x));
         noted.push(crate::app::SpanRow {
             y,
             x,
-            end: area.right().saturating_sub(2),
-            text: visible_cells(cells, room),
+            end: right,
+            text: if frame.body_layout == BodyLayout::Shared {
+                visible_cells(cells, room)
+            } else {
+                legacy_cells(cells, room)
+            },
             join: frame.joins.get(at).copied().unwrap_or(Join::Break),
         });
         y = y.saturating_add(1);
@@ -702,11 +739,11 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         inline_row,
     ) {
         let x = inline_x(frame, area, inline);
-        let room = usize::from(area.right().saturating_sub(2).saturating_sub(x));
+        let room = usize::from(area.right().saturating_sub(inset_u16).saturating_sub(x));
         noted.push(crate::app::SpanRow {
             y: body_top.saturating_add(crate::text::to_u16(shown_row)),
             x,
-            end: area.right(),
+            end: area.right().saturating_sub(inset_u16),
             text: visible_draft(&inline.text, inline.caret, room),
             join: Join::Break,
         });
@@ -722,9 +759,9 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         }
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x.saturating_add(2),
-            end: area.right().saturating_sub(2),
-            text: crate::format::cut(line, usize::from(area.width).saturating_sub(4)),
+            x: area.x.saturating_add(inset_u16),
+            end: area.right().saturating_sub(inset_u16),
+            text: crate::format::cut(line, usize::from(area.width.saturating_sub(inset_width))),
             join: crate::rows::Join::Break,
         });
         y = y.saturating_add(1);
@@ -735,7 +772,8 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         // The field's `> ` prompt marks the edit; the copy reads the
         // text after it, scrolled as drawn, as the input box reads past
         // its prompt.
-        let room = usize::from(area.width).saturating_sub(6);
+        let room = usize::from(area.width.saturating_sub(inset_width))
+            .saturating_sub(FIELD_PROMPT.saturating_add(1));
         let skip = caret.saturating_sub(room);
         let shown: String = text
             .chars()
@@ -744,8 +782,11 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
             .collect();
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x.saturating_add(4),
-            end: area.right().saturating_sub(2),
+            x: area
+                .x
+                .saturating_add(inset_u16)
+                .saturating_add(crate::text::to_u16(FIELD_PROMPT)),
+            end: area.right().saturating_sub(inset_u16),
             text: shown,
             join: crate::rows::Join::Break,
         });
@@ -757,8 +798,8 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
     crate::view::marks::paint_selection(app, buf, crate::app::SurfaceId::Swapped, area);
 }
 
-/// Draws `frame` into `area`: the top row, one blank row, then the
-/// inset body and the footer on the last row.
+/// Draws `frame` into `area`, using its body layout and the footer on the
+/// last row.
 pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
     if area.is_empty() {
         return;
@@ -773,6 +814,14 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         targets,
     );
     let shown = rows_height(frame, usize::from(area.height));
+    let inset = if frame.body_layout == BodyLayout::Shared {
+        INSET
+    } else {
+        0
+    };
+    let inset_u16 = crate::text::to_u16(inset);
+    let inset_width = crate::text::to_u16(inset.saturating_mul(2));
+    let gap = u16::from(frame.body_layout == BodyLayout::Shared);
     let footer = area.bottom().saturating_sub(1);
     let mut y = area.y.saturating_add(1);
     if let Some(chrome) = &frame.chrome {
@@ -794,9 +843,9 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             y = y.saturating_add(1);
         }
     }
-    y = y.saturating_add(1);
+    y = y.saturating_add(gap);
     let body_top = y;
-    let display = display_rows(frame);
+    let display = visible_rows(frame);
     let start = display_start(frame, &display, shown);
     for row in display.iter().skip(start).take(shown) {
         let Some(at) = *row else {
@@ -806,7 +855,12 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         let Some(cells) = frame.rows.get(at) else {
             continue;
         };
-        let line = Rect::new(area.x.saturating_add(2), y, area.width.saturating_sub(4), 1);
+        let line = Rect::new(
+            area.x.saturating_add(inset_u16),
+            y,
+            area.width.saturating_sub(inset_width),
+            1,
+        );
         let actionable = has_action(cells);
         let focused_action = frame
             .rows
@@ -824,7 +878,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         if selected_span {
             buf.set_style(line, SELECTED);
         }
-        if selected {
+        if selected && gutter {
             buf.set_stringn(line.x, y, "› ", GUTTER, FOCUS_MARK);
         }
         let mut x = line.x.saturating_add(if gutter {
@@ -834,7 +888,11 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         });
         for (text, spot, ink) in cells {
             let room = usize::from(line.right().saturating_sub(x));
-            let visible = cut_cell(text, room, *ink);
+            let visible = if frame.body_layout == BodyLayout::Shared {
+                cut_cell(text, room, *ink)
+            } else {
+                text.clone()
+            };
             let (end, _) = buf.set_stringn(x, y, &visible, room, ink.style());
             if let Some(spot) = spot
                 && !matches!(spot, Spot::Row(row) if *row == at)
@@ -867,7 +925,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             Rect::new(
                 x,
                 body_top.saturating_add(crate::text::to_u16(shown_row)),
-                area.right().saturating_sub(2).saturating_sub(x),
+                area.right().saturating_sub(inset_u16).saturating_sub(x),
                 1,
             ),
             buf,
@@ -883,10 +941,10 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             break;
         }
         buf.set_stringn(
-            area.x.saturating_add(2),
+            area.x.saturating_add(inset_u16),
             y,
             line,
-            width.saturating_sub(4),
+            width.saturating_sub(usize::from(inset_width)),
             Ink::Muted.style(),
         );
         y = y.saturating_add(1);
@@ -897,7 +955,12 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         field_in(
             text,
             *caret,
-            Rect::new(area.x.saturating_add(2), y, area.width.saturating_sub(4), 1),
+            Rect::new(
+                area.x.saturating_add(inset_u16),
+                y,
+                area.width.saturating_sub(inset_width),
+                1,
+            ),
             buf,
             "> ",
         );
@@ -974,12 +1037,19 @@ fn has_action(cells: &[(String, Option<Spot>, Ink)]) -> bool {
 
 /// The content width inside the shared frame's two-column inset on each side.
 pub(crate) fn body_width(width: usize) -> usize {
-    width.saturating_sub(2 * GUTTER)
+    width.saturating_sub(2 * INSET)
+}
+
+/// Display rows include visual group gaps only under the shared layout;
+/// the logical row indices keep click targets and selection tied to the model.
+fn visible_rows(frame: &Frame) -> Vec<Option<usize>> {
+    if frame.body_layout == BodyLayout::Existing {
+        return (0..frame.rows.len()).map(Some).collect();
+    }
+    display_rows(frame)
 }
 
 /// Adds one visual blank row before each group heading after the first.
-/// The returned logical row indices keep click targets and selection tied
-/// to the view's original row model.
 fn display_rows(frame: &Frame) -> Vec<Option<usize>> {
     let mut rows = Vec::new();
     let mut has_group = false;
@@ -1004,20 +1074,80 @@ fn display_rows(frame: &Frame) -> Vec<Option<usize>> {
     rows
 }
 
-/// Cut a value at a grapheme boundary, keeping a path's last component.
+/// Cut a cell at a grapheme boundary; only explicit path cells cut in the middle.
 fn cut_cell(text: &str, width: usize, ink: Ink) -> String {
     if crate::text::width(text) <= width {
         return text.to_owned();
     }
-    let path_ink = matches!(
-        ink,
-        Ink::Heading | Ink::Role(Role::Info) | Ink::Bold(Role::Info)
-    );
-    if path_ink && text.contains('/') {
-        crate::text::cut_path(text, width)
-    } else {
-        crate::text::cut(text, width, "…")
+    match ink {
+        Ink::Path(_) | Ink::BoldPath(_) => cut_path_middle(text, width),
+        _ => crate::text::cut(text, width, "…"),
     }
+}
+
+/// Keeps the first and last path components where they fit, replacing the
+/// middle; at very narrow widths it keeps balanced grapheme prefixes/suffixes.
+fn cut_path_middle(path: &str, width: usize) -> String {
+    if crate::text::width(path) <= width {
+        return path.to_owned();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    if path.matches('/').count() >= 2 {
+        let first = path.split('/').next().unwrap_or_default();
+        let last = path.rsplit('/').next().unwrap_or_default();
+        let ends = format!("{first}/…/{last}");
+        if crate::text::width(&ends) <= width {
+            return ends;
+        }
+    }
+    let remaining = width.saturating_sub(crate::text::width("…"));
+    let left_width = remaining.saturating_add(1) / 2;
+    let right_width = remaining.saturating_sub(left_width);
+    format!(
+        "{}…{}",
+        take_prefix(path, left_width),
+        take_suffix(path, right_width)
+    )
+}
+
+fn take_prefix(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut taken = 0usize;
+    crate::text::each_piece(text, |piece, _| {
+        let piece_width = crate::text::width(piece);
+        if taken.saturating_add(piece_width) > width {
+            return false;
+        }
+        out.push_str(piece);
+        taken = taken.saturating_add(piece_width);
+        true
+    });
+    out
+}
+
+fn take_suffix(text: &str, width: usize) -> String {
+    let mut pieces = Vec::new();
+    crate::text::each_piece(text, |piece, _| {
+        pieces.push(piece.to_owned());
+        true
+    });
+    let mut taken = 0usize;
+    let mut kept = Vec::new();
+    for piece in pieces.iter().rev() {
+        let piece_width = crate::text::width(piece);
+        if taken.saturating_add(piece_width) > width {
+            break;
+        }
+        kept.push(piece.as_str());
+        taken = taken.saturating_add(piece_width);
+    }
+    let mut out = String::new();
+    for piece in kept.into_iter().rev() {
+        out.push_str(piece);
+    }
+    out
 }
 
 /// Joins the visible part of each cell, as the renderer does.
@@ -1033,6 +1163,11 @@ fn visible_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String 
     out
 }
 
+fn legacy_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String {
+    let text: String = cells.iter().map(|(text, _, _)| text.as_str()).collect();
+    crate::format::cut(&text, width)
+}
+
 /// The column an inline field starts at: the row's text start (after the
 /// gutter) plus the field's own column, never past the right edge.
 fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
@@ -1041,8 +1176,13 @@ fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
         .get(inline.row)
         .is_some_and(|cells| has_action(cells)) as usize
         * GUTTER;
+    let inset = if frame.body_layout == BodyLayout::Shared {
+        INSET
+    } else {
+        0
+    };
     area.x
-        .saturating_add(2)
+        .saturating_add(crate::text::to_u16(inset))
         .saturating_add(crate::text::to_u16(gutter.saturating_add(inline.column)))
         .min(area.right())
 }

@@ -59,6 +59,7 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
     ];
 
     Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         chrome: None,
         title: "Status".to_owned(),
@@ -99,7 +100,7 @@ fn workspace_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, I
         (
             status.workspace.clone(),
             None,
-            Ink::Role(crate::theme::Role::Info),
+            Ink::Path(crate::theme::Role::Info),
         ),
     ];
     if let Some(git) = &status.git {
@@ -159,13 +160,7 @@ fn context_row(status: Option<&SessionStatus>) -> Vec<(String, Option<Spot>, Ink
         (u128::from(context.tokens).saturating_mul(10) / u128::from(context.window)).min(10)
             as usize
     };
-    let fill_role = if percent >= 85 {
-        crate::theme::Role::Error
-    } else if percent >= 60 {
-        crate::theme::Role::Warning
-    } else {
-        crate::theme::Role::Accent
-    };
+    let fill_role = crate::theme::Role::Accent;
     let mut row = vec![(label, None, Ink::Muted)];
     row.push(("▆".repeat(filled), None, Ink::Role(fill_role)));
     row.push((

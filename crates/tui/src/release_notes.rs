@@ -68,6 +68,7 @@ pub(crate) fn frame(
         }
     }
     let mut frame = Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         chrome: None,
         title: "Release notes".to_owned(),

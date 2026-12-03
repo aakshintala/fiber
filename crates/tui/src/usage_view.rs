@@ -129,6 +129,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         budget_row(&mut rows, budget, session.cost.unwrap_or(0.0));
     }
     Frame {
+        body_layout: crate::swapped::BodyLayout::Existing,
         joins: Vec::new(),
         chrome: None,
         title: "Usage".to_owned(),

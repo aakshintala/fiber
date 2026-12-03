@@ -302,6 +302,7 @@ fn about_groups_thousands() {
 /// A frame of `rows` one-cell rows, one line below and a footer.
 fn frame(rows: usize) -> Frame {
     Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         title: "Settings".to_owned(),
         command: "/settings".to_owned(),
@@ -422,7 +423,7 @@ fn focus_stays_visible_after_group_spacing_adds_display_rows() {
 }
 
 #[test]
-fn paths_keep_their_last_component_but_names_cut_at_the_end() {
+fn paths_cut_in_the_middle_but_names_cut_at_the_end() {
     let area = Rect::new(0, 0, 30, 6);
     let mut shown = frame(0);
     shown.below.clear();
@@ -431,7 +432,7 @@ fn paths_keep_their_last_component_but_names_cut_at_the_end() {
         vec![(
             "src/a/very-long-folder/filename.rs".to_owned(),
             None,
-            Ink::Role(Role::Info),
+            Ink::Path(Role::Info),
         )],
         vec![(
             "a-long-session-name-that-does-not-fit".to_owned(),
@@ -442,9 +443,43 @@ fn paths_keep_their_last_component_but_names_cut_at_the_end() {
     let mut buf = Buffer::empty(area);
     render(&shown, area, &mut buf, &mut Vec::new());
 
-    assert_eq!(text(&buf, 2), "  …/filename.rs");
+    assert_eq!(text(&buf, 2), "  src/…/filename.rs");
     assert!(text(&buf, 3).starts_with("  a-long-session-name"));
     assert!(text(&buf, 3).ends_with('…'));
+}
+
+#[test]
+fn slash_text_uses_end_truncation_unless_the_cell_is_a_path() {
+    let area = Rect::new(0, 0, 12, 7);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![
+        vec![("ctrl+/ toggles".to_owned(), None, Ink::Heading)],
+        vec![("ctrl+/ toggles".to_owned(), None, Ink::Role(Role::Info))],
+        vec![("ctrl+/ toggles".to_owned(), None, Ink::Bold(Role::Info))],
+    ];
+    let mut buf = Buffer::empty(area);
+    render(&shown, area, &mut buf, &mut Vec::new());
+
+    for y in [2, 3, 4] {
+        assert_eq!(text(&buf, y), "  ctrl+/ …");
+    }
+}
+
+#[test]
+fn existing_body_layout_keeps_full_width_and_does_not_add_a_blank_row() {
+    let area = Rect::new(0, 0, 8, 4);
+    let mut shown = frame(0);
+    shown.body_layout = crate::swapped::BodyLayout::Existing;
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![vec![("1234567890".to_owned(), None, Ink::Plain)]];
+    let mut buf = Buffer::empty(area);
+    render(&shown, area, &mut buf, &mut Vec::new());
+
+    assert_eq!(text(&buf, 1), "12345678");
+    assert_eq!(text(&buf, 2), "");
 }
 
 #[test]
@@ -485,6 +520,7 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
     let area = Rect::new(0, 0, width, 3);
     let mut buf = Buffer::empty(area);
     let frame = Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         title: title.to_owned(),
         command: command.to_owned(),
@@ -593,6 +629,7 @@ fn a_narrow_top_row_drops_the_command_before_esc() {
 #[test]
 fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
     let frame = Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         title: "Models".to_owned(),
         command: "/model".to_owned(),
@@ -641,6 +678,7 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
 #[test]
 fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
     let frame = Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         title: "Context".to_owned(),
         command: "/context".to_owned(),
@@ -959,6 +997,7 @@ fn drag_over(
 
 fn made_frame(rows: &[&str], below: &[&str], field: Option<(&str, usize)>) -> Frame {
     Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         title: "Keys".to_owned(),
         command: "/keys".to_owned(),

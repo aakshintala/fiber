@@ -1291,7 +1291,7 @@ fn the_diff_frame_shows_the_path_with_an_open_in_editor_target() {
             (
                 "src/a.rs".to_owned(),
                 None,
-                Ink::Bold(crate::theme::Role::Info),
+                Ink::BoldPath(crate::theme::Role::Info),
             ),
             ("  ".to_owned(), None, Ink::Plain),
             (

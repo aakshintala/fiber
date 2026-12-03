@@ -685,6 +685,7 @@ pub(crate) fn frame(
     );
     // The shared renderer supplies the mark for every focused action.
     Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         chrome: Some(Chrome {
             top: Vec::new(),
@@ -839,7 +840,11 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         " ".repeat(gap_w)
     };
     let mut framed = vec![vec![
-        (safe_line(path), None, Ink::Bold(crate::theme::Role::Info)),
+        (
+            safe_line(path),
+            None,
+            Ink::BoldPath(crate::theme::Role::Info),
+        ),
         (gap, None, Ink::Plain),
         (
             target.to_owned(),
@@ -849,6 +854,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     ]];
     framed.extend(rows);
     Frame {
+        body_layout: crate::swapped::BodyLayout::Shared,
         joins: Vec::new(),
         chrome: None,
         title: format!("Changed files › {} · diff against HEAD", safe_line(path)),

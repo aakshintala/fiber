@@ -3,11 +3,11 @@ source: crates/tui/src/skills_view_tests.rs
 expression: "text.join(\"\\n\")"
 ---
  Skill tdd  /skills                                                  Esc returns
+shadows /home/skills/tdd/SKILL.md
 
-  shadows /home/skills/tdd/SKILL.md
+Test first, then write the test.
+A second paragraph.
 
-  Test first, then write the test.
-  A second paragraph.
 
 
 

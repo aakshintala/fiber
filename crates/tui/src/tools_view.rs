@@ -397,6 +397,7 @@ impl Tools {
             self.list
         };
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             chrome: None,
             title: "Tools".to_owned(),

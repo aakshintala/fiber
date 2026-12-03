@@ -78,13 +78,17 @@ fn the_policy_column_stays_whole_at_forty_columns() {
         inks,
         [Ink::Plain, Ink::Muted, Ink::Role(crate::theme::Role::Error),]
     );
-    // A short row at 40 columns keeps its source and point whole while
-    // the policy stays whole.
-    let short = super::frame(&[hook("ext", "before", "blocking")], List::default(), 40);
+    // At 44 columns the middle column has 12 cells, so the original
+    // point remains whole while the policy stays whole.
+    let short = super::frame(
+        &[hook("ext", "before_tool", "blocking")],
+        List::default(),
+        44,
+    );
     let line = &short.rows[0][0].0;
     assert!(line.ends_with("blocking"), "{line}");
     assert!(line.contains("ext"), "{line}");
-    assert_eq!(line, "  ext · before · blocking");
+    assert_eq!(line, "  ext · before_tool · blocking");
 }
 
 /// With none registered, the view says exactly `No hooks` (`docs/tui.md`,

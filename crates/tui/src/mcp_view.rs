@@ -278,6 +278,7 @@ impl Mcp {
             self.said.clone()
         };
         Frame {
+            body_layout: crate::swapped::BodyLayout::Shared,
             joins: Vec::new(),
             chrome: None,
             title: "MCP servers".to_owned(),

@@ -154,11 +154,7 @@ fn the_bar_caps_at_forty_cells() {
         {"provider": "codex", "credential": "default",
             "windows": [window("weekly", 38.0, 0)]},
     ]));
-    for (width, cells) in [
-        (160u16, 40),
-        (100, 40),
-        (20, crate::swapped::body_width(20)),
-    ] {
+    for (width, cells) in [(160u16, 40), (100, 40), (20, 20)] {
         let frame = frame(&rows, NOTICE_AT, false, List::default(), width, NOW_MS);
         let bar = &frame.rows[2];
         let drawn: String = bar.iter().map(|(text, _, _)| text.as_str()).collect();

@@ -654,17 +654,20 @@ error just as it does after a local edit. The Ctrl+G sentences of `/rules`,
 `/settings` and `/skills` in the list below describe the local editor; this
 paragraph replaces them on a remote terminal.
 
-A swapped view keeps its title in the top row. After one blank row, its body
-sits two columns in from each side. Group headings are bold in `accent`, with
+A swapped view keeps its title in the top row. By default, one blank row
+separates the title from its body, which sits two columns in from each side.
+Group headings are bold in `accent`, with
 one blank row between groups; a single group may omit its heading. Label/value
 rows use muted, padded labels. Values use
 `text`; secondary parts follow " · " in `muted`. Use existing roles by meaning:
 ids and paths use `info`, git branches use `secondary`, fractions use a small
 bar filled in `accent` over `rule`, and failures use `error`. Long values stay
-on one row: paths are cut from the left to keep their last component, and names
-are cut at the end. Only rows with an action can take focus. The focused action
-uses a bold accent `› ` in a two-column gutter on the `surface` tint, without a
-selection bar. Views with no row actions have no focused row.
+on one row: swapped views cut paths in the middle and names at the end. The
+rail above still cuts paths from the left. `/skills`, `/quota`, `/rewind` and
+`/usage` keep their existing body layouts and value truncation. Only rows with
+an action can take focus. The focused action uses a bold accent `› ` in a
+two-column gutter on the `surface` tint, without a selection bar. Views with
+no row actions have no focused row.
 
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
@@ -960,13 +963,12 @@ install still running.
   ```
 
   The id and workspace path use `info`; a branch uses `secondary`. The
-  context bar uses `accent` for filled cells below 60%, `warning` from 60%,
-  and `error` from 85%; empty cells use `rule`. The percentage rounds to the
-  nearest whole percent. A positive subscription cost appears first as
-  "<amount> on subscription"; billed cost follows after " · ", or appears
-  alone when there is no subscription cost. A value not received yet reads
-  "not known yet". An unknown billed cost reads "not known yet billed"; zero
-  billed cost reads "nothing billed". The name, workspace, model, counts,
+  context bar uses `accent` for filled cells and `rule` for empty cells. The
+  percentage rounds to the nearest whole percent. A positive subscription cost
+  appears first as "<amount> on subscription". Billed cost follows after " · ",
+  or appears alone without a subscription cost. The view says "not known yet"
+  until it receives a value. Unknown billed cost reads "not known yet billed";
+  zero billed cost reads "nothing billed". The name, workspace, model, counts,
   context and spend come from the latest status or model events
   (`docs/events.md`). The view redraws as its values change.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints

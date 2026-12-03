@@ -478,11 +478,12 @@ impl Skills {
     pub(crate) fn frame(&self, width: usize, height: usize) -> Frame {
         if let Some(text) = &self.text {
             return Frame {
+                body_layout: crate::swapped::BodyLayout::Existing,
                 joins: Vec::new(),
                 chrome: None,
                 title: format!("Skill {}", text.name),
                 command: "/skills".to_owned(),
-                rows: wrap(&text.raw, crate::swapped::body_width(width))
+                rows: wrap(&text.raw, width)
                     .iter()
                     .map(|line| vec![(line.clone(), None, Ink::Plain)])
                     .collect(),
@@ -496,23 +497,18 @@ impl Skills {
             .infos
             .iter()
             .enumerate()
-            .map(|(index, info)| self.skill_cells(index, info, crate::swapped::body_width(width)))
+            .map(|(index, info)| self.skill_cells(index, info, width))
             .collect();
-        // Reserve one body row for the actionable list before budgeting
-        // detail and status rows below it.
-        let room = height.saturating_sub(4);
+        let room = height.saturating_sub(3);
         let message = usize::from(!self.said.is_empty()).min(room);
         let budget = DETAILS.min(room.saturating_sub(message));
-        let mut below: Vec<String> = self
-            .details(crate::swapped::body_width(width))
-            .into_iter()
-            .take(budget)
-            .collect();
+        let mut below: Vec<String> = self.details(width).into_iter().take(budget).collect();
         below.extend(self.said.iter().take(message).cloned());
         if self.awaiting.is_some() {
             below.insert(0, "Reading the skills…".to_owned());
         }
         Frame {
+            body_layout: crate::swapped::BodyLayout::Existing,
             joins: Vec::new(),
             chrome: None,
             title: "Skills".to_owned(),
