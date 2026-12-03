@@ -514,13 +514,15 @@ fn lookup(
     argument: &str,
 ) -> Result<String, String> {
     if let Some(target) = role_target(config, argument) {
-        let reference = if target.starts_with("fiber:") || !target.contains('/') {
-            target.clone()
-        } else {
-            format!("fiber:{target}")
-        };
-        return resolve_reference(providers, config, &reference)
-            .map_err(|reason| format!("Role {argument:?} maps to {target:?}: {reason}"));
+        let reference = role_reference(&target);
+        return resolve_reference(providers, config, &reference).map_err(|reason| {
+            let reason = if reason == unknown_model(&reference) {
+                unknown_model(&target)
+            } else {
+                reason
+            };
+            format!("Role {argument:?} maps to {target:?}: {reason}")
+        });
     }
     if argument.starts_with("fiber:") {
         return resolve_reference(providers, config, argument);
@@ -540,6 +542,14 @@ fn lookup(
 
 /// The refusal for an argument that names no usable model: the typed
 /// argument, never the reference the lookup resolved internally.
+fn role_reference(target: &str) -> String {
+    if target.starts_with("fiber:") || !target.contains('/') {
+        target.to_owned()
+    } else {
+        format!("fiber:{target}")
+    }
+}
+
 fn unknown_model(argument: &str) -> String {
     format!("Unknown delegate model {argument:?}.")
 }
@@ -815,7 +825,7 @@ fn catalogue(
     } else {
         let mut text = String::from("Roles:");
         for (name, target) in &roles {
-            let marker = if resolve_reference(providers, config, target).is_ok() {
+            let marker = if resolve_reference(providers, config, &role_reference(target)).is_ok() {
                 ""
             } else {
                 " (unavailable)"
