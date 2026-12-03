@@ -508,3 +508,6 @@ docs/sandbox.md:59-61	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-
 docs/sandbox.md:63-64	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 docs/sandbox.md:76-81	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 docs/sandbox.md:158-162	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/main/src/session_command.rs	fiber-3692	grant	2026-12-03T15:47:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+crates/main/src/session_command_tests.rs	fiber-3692	grant	2026-12-03T15:47:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
+crates/main/tests/commands/delete.rs	fiber-3692	grant	2026-12-03T15:47:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
