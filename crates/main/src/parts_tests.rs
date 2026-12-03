@@ -74,6 +74,7 @@ fn session_composition_defers_protected_git_discovery() {
     .expect("session composition does not resolve protected identity");
 
     assert_eq!(parts.model.reference, "openai/test");
+    assert_eq!(parts.prompt.time_zone, jiff::tz::TimeZone::system());
     assert!(
         !home.join("projects").exists(),
         "protected state waits for a confined call"

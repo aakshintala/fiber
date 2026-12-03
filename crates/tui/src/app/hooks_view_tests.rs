@@ -97,5 +97,5 @@ fn the_policy_column_stays_whole_at_forty_columns() {
 fn an_empty_session_says_no_hooks() {
     let frame = frame(&[], List::default(), 40);
     assert_eq!(frame.rows.len(), 1);
-    assert_eq!(frame.rows[0][0].0, "No hooks");
+    assert_eq!(frame.rows[0][0].0, "No hooks.");
 }

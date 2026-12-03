@@ -672,7 +672,20 @@ fn request_tags_invalid_value_uses_default() {
 /// Starts a session through the hub with `overrides` on the glm model,
 /// waits for its turn, closes it and waits for it to exit. Returns the
 /// stream's `config_invalid` notices.
-fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&str]) -> Vec<Value> {
+fn hub_turn(
+    setup: &Setup,
+    client: &support::Socket,
+    workspace: &str,
+    id: &str,
+    overrides: &[&str],
+) -> (Vec<Value>, String) {
+    // #4901, RULING-4901-5: snapshot discovery-cache state at this turn's failure point.
+    let cache_path = setup.home().join("cache/models/databricks.json");
+    let dump = format!(
+        "read_model_cache_at_turn={:?}",
+        std::fs::read_to_string(cache_path)
+            .unwrap_or_else(|error| format!("<cache read failed: {error}>")),
+    );
     let mut all = vec!["model=databricks/databricks-glm-5.3"];
     all.extend(overrides);
     client.send(
@@ -685,7 +698,7 @@ fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&s
         .to_string(),
     );
     let started = recv_answer(client, id, "the start acknowledgement");
-    assert_eq!(started["kind"], "command_accepted", "{started}");
+    assert_eq!(started["kind"], "command_accepted", "{started}\n{dump}");
     let session = started["payload"]["result"]["session_id"]
         .as_str()
         .expect("the start answers with a session id")
@@ -701,10 +714,11 @@ fn hub_turn(client: &support::Socket, workspace: &str, id: &str, overrides: &[&s
     stream.extend(until_after(client, &sub, "fiber_exited", |line| {
         line["kind"] == "fiber_exited"
     }));
-    stream
+    let notices = stream
         .into_iter()
         .filter(|line| line["kind"] == "notice" && line["payload"]["code"] == "config_invalid")
-        .collect()
+        .collect();
+    (notices, dump)
 }
 
 #[test]
@@ -756,10 +770,18 @@ fn request_tags_hub_overrides_are_session_local() {
     let first = r#"providers.databricks.request_tags={"run":"r1"}"#;
     let second = r#"providers.databricks.request_tags={"run":"r2","source":"mine"}"#;
     let mut invalid = Vec::new();
-    invalid.extend(hub_turn(&client, &workspace, "c_one", &[first]));
-    invalid.extend(hub_turn(&client, &workspace, "c_two", &[second]));
-    invalid.extend(hub_turn(&client, &workspace, "c_none", &[]));
-    assert!(invalid.is_empty(), "{invalid:?}");
+    let mut dumps = Vec::new();
+    for (id, overrides) in [
+        ("c_one", vec![first]),
+        ("c_two", vec![second]),
+        ("c_none", vec![]),
+    ] {
+        let (notices, dump) = hub_turn(&setup, &client, &workspace, id, &overrides);
+        invalid.extend(notices);
+        dumps.push(dump);
+    }
+    let dumps = dumps.join("\n");
+    assert!(invalid.is_empty(), "{invalid:?}\n{dumps}");
 
     let requests = server.requests();
     let models: Vec<&Request> = requests.iter().filter(|r| r.path == MODEL_PATH).collect();
@@ -771,14 +793,14 @@ fn request_tags_hub_overrides_are_session_local() {
             json!({"source": "fiber", "run": "r2"}),
             json!({"source": "fiber"}),
         ],
-        "{requests:?}"
+        "{requests:?}\n{dumps}"
     );
     // Discovery, wherever a session ran it, stays source-only.
     for request in requests.iter().filter(|r| r.path != MODEL_PATH) {
         assert_eq!(
             tags_header(request),
             json!({"source": "fiber"}),
-            "{request:?}"
+            "{request:?}\n{dumps}"
         );
     }
 

@@ -71,7 +71,7 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
         rows,
         list,
         below: empty
-            .then(|| "No delegates".to_owned())
+            .then(|| "No delegates.".to_owned())
             .into_iter()
             .collect(),
         field: None,
