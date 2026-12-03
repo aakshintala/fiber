@@ -1217,7 +1217,7 @@ fn macos_deny_inside_write_is_unavailable_with_a_generic_label() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_rejected_profile_runs_nothing_and_fails_closed() {
-    use super::super::command::{MovePolicy, SandboxApply, execute_confined};
+    use super::super::command::{MovePolicy, SandboxApply};
     let dir = fixture();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).expect("create workspace");
@@ -1264,7 +1264,7 @@ fn macos_rejected_profile_runs_nothing_and_fails_closed() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_unavailable_settings_never_reach_spawn() {
-    use super::super::command::{MovePolicy, SandboxApply, execute};
+    use super::super::command::{MovePolicy, SandboxApply};
     let mut fixture = MacosFixture::new();
     let missing = fixture.dir.path().join("missing-write");
     fixture.settings.allow_write.push(missing.clone());
