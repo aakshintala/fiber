@@ -8,7 +8,15 @@ Install with the script from the newest release:
 curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | sh
 ```
 
-What the script does, and what it reads, is [Installing](../releasing.md). In short: it detects the operating system and CPU, downloads the archive and its checksum file, checks the SHA-256 before moving anything into place, and renames the binary into its destination, so a failed install never leaves half a binary. It installs to `FIBER_INSTALL_DIR`, or `~/.local/bin` when that is unset. If the directory is not on `PATH`, the script asks on a terminal whether to add it to the detected `zsh`, `bash` or `fish` startup file. Answering yes adds it; answering no prints the line to add. With another shell, it prints the directory to add instead. Use `--path` to add it without asking on a supported shell. Use `--no-path` to leave `PATH` alone and print a warning. Without a terminal and without `--path`, it leaves `PATH` alone and warns. It then runs [`fiber setup`](../invocation.md) once, which asks the setup questions in one pass.
+Install options and their effects are described in [Installing](../releasing.md#installing). `--dir <path>` chooses the install directory. `--no-setup` skips `fiber setup`.
+
+To pass options to `fiber setup`, use `sh -s --` followed by `--` and the setup options:
+
+```sh
+curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | sh -s -- -- --provider openrouter --no-hub
+```
+
+The installer forwards everything after the second `--` unchanged.
 
 Pick a version by putting `FIBER_VERSION` in front of `sh`:
 
@@ -17,8 +25,6 @@ curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install
 ```
 
 Rolling back is installing an older version the same way. There is no Homebrew formula and no `cargo install`. `fiber setup` is re-runnable at any time: run it again to change any answer, and already-finished steps stay finished.
-
-`--dir <path>` chooses the install directory instead of `FIBER_INSTALL_DIR` or the default. `--no-setup` skips `fiber setup`. To pass setup options through the installer, put them after a second `--`; the script passes them to `fiber setup` unchanged. For example, add `-- --provider openrouter --no-hub` to the install command. Without a terminal, setup does only what its flags say.
 
 The script follows a channel setting, stable by default: `--channel nightly`
 or `FIBER_CHANNEL=nightly` installs the newest nightly pre-release instead.
