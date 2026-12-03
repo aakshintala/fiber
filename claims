@@ -355,9 +355,6 @@ crates/main/tests/support/mod.rs:2637-2637	fiber-5157	plan	2026-12-02T21:35:22Z	
 crates/main/tests/support/mod.rs:2643-2643	fiber-5157	plan	2026-12-02T21:35:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/support/mod.rs:2652-2652	fiber-5157	plan	2026-12-02T21:35:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/support/mod.rs:2663-2663	fiber-5157	plan	2026-12-02T21:35:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
-crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
-crates/main/tests/providers/model_picker_keys.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
-crates/main/src/model_list.rs	fiber-5337	grant	2026-12-02T22:32:41Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5337-journey-vendor-model-flake	
 crates/main/tests/delegation/delegates.rs	fiber-5359	grant	2026-12-02T22:33:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
 docs/workflow.md:114-115	fiber-5372	plan	2026-12-02T22:37:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5372-scripts-check-selected-test-fi	
 scripts/check:176-176	fiber-5372	plan	2026-12-02T22:37:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5372-scripts-check-selected-test-fi	
