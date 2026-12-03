@@ -441,10 +441,6 @@ crates/worktree/src/project.rs:36-41	fiber-5390	plan	2026-12-03T15:47:46Z	roundh
 crates/worktree/src/project_tests.rs:15-16	fiber-5390	plan	2026-12-03T15:47:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T15:47:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T15:47:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
-crates/main/tests/session_turns/stop.rs:98-98	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
-crates/main/tests/session_turns/stop.rs:259-260	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
-crates/main/tests/session_turns/stop.rs:385-388	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
-crates/main/tests/session_turns/stop.rs:490-493	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
 scripts/test-bug-red	fiber-5343	plan	2026-12-03T16:08:34Z	box:/srv/lanes/fiber-worktrees/fiber-5343-arm64-static-pie	
 crates/doors/src/session.rs	fiber-3692	grant	2026-12-03T16:08:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
 crates/doors/src/session_tests.rs	fiber-3692	grant	2026-12-03T16:08:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
