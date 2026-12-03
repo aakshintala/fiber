@@ -29,6 +29,14 @@ use contract::clock::Clock;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 
+#[allow(
+    clippy::print_stderr,
+    reason = "test cleanup outcomes must remain visible during unwinding"
+)]
+fn report_cleanup_outcome(message: impl std::fmt::Display) {
+    eprintln!("{message}");
+}
+
 pub(crate) fn is_f_txt_changed_row(row: &str) -> bool {
     row.contains("f.txt") && row.contains("+1 −1")
 }
@@ -279,11 +287,10 @@ impl Drop for Setup {
             .hub_slots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // An idle exit writes `hub_stopped` through `Diag::resources_then_info`;
-        // `Diag::append` opens `logs/hub.log` and creates its parent on each
-        // write. Stop hubs before TempDir drops so this write cannot recreate
-        // the root after removal.
-        // Hubs inherit the test root as their cwd; stop them before its TempDir drops.
+        // Hubs inherit the test root as their cwd. An idle exit writes
+        // `hub_stopped` through `Diag::resources_then_info`; `Diag::append`
+        // creates `logs/` on each write, so stop hubs before TempDir removes
+        // their working directory.
         for slot in slots.iter() {
             let hub = slot
                 .lock()
@@ -291,11 +298,18 @@ impl Drop for Setup {
                 .take();
             if let Some(hub) = hub {
                 if std::thread::panicking() {
+                    let group = hub.group;
                     // Do not replace the test panic with a cleanup panic.
-                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         hub.kill_and_wait();
-                    })) {
-                        Ok(()) | Err(_) => {}
+                    }));
+                    match cleanup {
+                        Ok(()) => report_cleanup_outcome(format!(
+                            "hub group {group} cleanup completed during test unwinding"
+                        )),
+                        Err(_) => report_cleanup_outcome(format!(
+                            "hub group {group} cleanup panicked during test unwinding; preserving the original panic"
+                        )),
                     }
                 } else {
                     hub.kill_and_wait();
@@ -1047,6 +1061,18 @@ impl Drop for HubProc {
         });
         let reaped = cleanup.recv(&finished);
         if panicking {
+            let group_emptied = fakes::group_empties(self.group, cleanup);
+            report_cleanup_outcome(format!(
+                "HubProc drop during test unwinding (group {}): kill={:?}, child_reap={:?}, group_empty={group_emptied}",
+                self.group,
+                signalled
+                    .as_ref()
+                    .map_err(|_| "panic")
+                    .map(|result| result.as_ref().map(|_| ())),
+                reaped
+                    .as_ref()
+                    .map(|result| result.as_ref().map(|status| status.to_string())),
+            ));
             return;
         }
         match signalled {
@@ -1262,6 +1288,15 @@ impl DetachedHub {
         let term = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             fakes::kill_group(self.group, "TERM")
         }));
+        if panicking {
+            report_cleanup_outcome(format!(
+                "detached hub group {} TERM during test unwinding: {:?}",
+                self.group,
+                term.as_ref()
+                    .map_err(|_| "panic")
+                    .map(|result| result.as_ref().map(|_| ())),
+            ));
+        }
         if !panicking {
             match term {
                 Ok(Ok(_)) => {}
@@ -1273,12 +1308,29 @@ impl DetachedHub {
             }
         }
         let grace = cleanup.within(cleanup.left() / 4);
-        if !fakes::group_empties(self.group, grace) {
+        let grace_emptied = fakes::group_empties(self.group, grace);
+        if panicking {
+            report_cleanup_outcome(format!(
+                "detached hub group {} empty after TERM during test unwinding: {grace_emptied}",
+                self.group
+            ));
+        }
+        if !grace_emptied {
             // If KILL does not remove the group, report the live members
             // after the cleanup deadline.
             let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 fakes::kill_group(self.group, "KILL")
             }));
+            if panicking {
+                report_cleanup_outcome(format!(
+                    "detached hub group {} KILL during test unwinding: {:?}",
+                    self.group,
+                    killed
+                        .as_ref()
+                        .map_err(|_| "panic")
+                        .map(|result| result.as_ref().map(|_| ())),
+                ));
+            }
             if !panicking {
                 match killed {
                     Ok(Ok(_)) => {}
@@ -1290,6 +1342,12 @@ impl DetachedHub {
                 }
             }
             let emptied = fakes::group_empties(self.group, cleanup);
+            if panicking {
+                report_cleanup_outcome(format!(
+                    "detached hub group {} empty after KILL during test unwinding: {emptied}",
+                    self.group
+                ));
+            }
             if !panicking {
                 assert!(
                     emptied,

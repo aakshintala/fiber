@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 
-use crate::support::{Deadline, HubProc, Setup, connect_hub, write_json};
+use crate::support::{Deadline, DetachedHub, HubProc, Setup, connect_hub, write_json};
 
 #[test]
 fn setup_drop_surfaces_a_normal_hub_kill_panic() {
@@ -81,10 +81,7 @@ fn setup_drop_reaps_a_live_hub_during_test_unwind() {
         panic!("exercise setup teardown during unwinding");
     }));
     assert!(result.is_err(), "the test body panics deliberately");
-    assert!(fakes::group_empties(
-        group.expect("the hub started"),
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-    ));
+    assert!(!fakes::group_alive(group.expect("the hub started")));
     assert!(!root.expect("the setup started").exists());
 }
 
@@ -123,7 +120,6 @@ fn a_later_tempdir_under_sweeps_an_exited_owner() {
 fn dropping_an_unwaited_hub_proc_kills_and_reaps_its_group() {
     use std::os::unix::process::CommandExt;
     use std::process::Command;
-    use std::time::Duration;
 
     let root = fakes::TempDir::new("fiber-hub-proc-drop");
     let root_path = root.path().to_path_buf();
@@ -154,7 +150,7 @@ fn dropping_an_unwaited_hub_proc_kills_and_reaps_its_group() {
         .expect("the hub watchdog is still owned");
     drop(hub);
 
-    let group_emptied = fakes::group_empties(group, Deadline::after(Duration::from_millis(100)));
+    let group_emptied = !fakes::group_alive(group);
     if !group_emptied {
         // The negative control leaves the child live; clean it up and reap it
         // before failing so the regression does not leak a process.
@@ -209,16 +205,117 @@ fn stopping_a_hub_before_dropping_its_home_leaves_no_root() {
             .is_none(),
         "the hub is live before normal setup teardown"
     );
-    let deadline = setup.deadline;
-    drop(client);
-
     // Setup::drop owns the live hub now: it must kill and reap it before the
     // root TempDir is dropped.
+    drop(client);
     drop(setup);
-    assert!(fakes::group_empties(group, deadline.start_wait()));
+    assert!(!fakes::group_alive(group));
     assert!(!root.exists(), "a normally stopped hub leaves no root");
     assert!(
         !root.join("h/logs/hub.log").exists(),
         "a normally stopped hub does not recreate its removed home"
+    );
+}
+
+#[test]
+fn panicking_cleanup_logs_its_outcome() {
+    use std::os::unix::process::CommandExt;
+
+    const CHILD_MODE: &str = "FIBER_TEST_UNWIND_CLEANUP_LOG_CHILD";
+    if std::env::var_os(CHILD_MODE).is_some() {
+        let mut setup_group = None;
+        let setup_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let setup = Setup::new();
+            write_json(
+                &setup.home().join("config.json"),
+                &json!({"hub": {"idle_exit_ms": 200}}),
+            );
+            let hub = Arc::new(Mutex::new(None::<HubProc>));
+            let (client, _) = connect_hub(&setup, &hub);
+            setup_group = Some(hub.lock().unwrap().as_ref().expect("the hub started").group);
+            drop(client);
+            panic!("exercise setup cleanup during unwinding");
+        }));
+        assert!(setup_result.is_err(), "the setup test panics deliberately");
+        assert!(!fakes::group_alive(
+            setup_group.expect("the setup hub started")
+        ));
+
+        let mut proc_group = None;
+        let proc_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let root = fakes::TempDir::new("fiber-hub-proc-unwind");
+            let mut serve = std::process::Command::new("sh");
+            serve
+                .args(["-c", "exec sleep 30"])
+                .current_dir(root.path())
+                .process_group(0);
+            let hub =
+                HubProc::spawn_command(Deadline::after(fakes::MUST_SUCCEED_WITHIN), &mut serve);
+            proc_group = Some(hub.group);
+            panic!("exercise HubProc cleanup during unwinding");
+        }));
+        assert!(proc_result.is_err(), "the HubProc test panics deliberately");
+        assert!(!fakes::group_alive(
+            proc_group.expect("the HubProc started")
+        ));
+
+        let mut detached_group = None;
+        let detached_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut serve = std::process::Command::new("sh");
+            serve.args(["-c", "exec sleep 30"]);
+            let hub =
+                DetachedHub::spawn_command(Deadline::after(fakes::MUST_SUCCEED_WITHIN), &mut serve);
+            detached_group = Some(hub.group);
+            panic!("exercise detached-hub cleanup during unwinding");
+        }));
+        assert!(
+            detached_result.is_err(),
+            "the detached-hub test panics deliberately"
+        );
+        assert!(!fakes::group_alive(
+            detached_group.expect("the detached hub started")
+        ));
+        return;
+    }
+
+    let mut child_command = std::process::Command::new(std::env::current_exe().unwrap());
+    child_command
+        .arg("panicking_cleanup_logs_its_outcome")
+        .arg("--nocapture")
+        .env(CHILD_MODE, "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .process_group(0);
+    let child = child_command.spawn().unwrap();
+    let watchdog = fakes::Watchdog::group(child.id());
+    let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let output = fakes::within("unwind cleanup child to exit", deadline, move || {
+        child.wait_with_output()
+    })
+    .unwrap();
+    watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    let transcript = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success(),
+        "the unwind child failed: {transcript}"
+    );
+    assert!(
+        transcript.contains("cleanup completed during test unwinding"),
+        "Setup reports its unwind cleanup outcome: {transcript}"
+    );
+    assert!(
+        transcript.contains("HubProc drop during test unwinding")
+            && transcript.contains("child_reap=Ok"),
+        "HubProc reports its unwind cleanup outcome: {transcript}"
+    );
+    assert!(
+        transcript.contains("detached hub group")
+            && transcript.contains("TERM during test unwinding")
+            && transcript.contains("empty after TERM during test unwinding: true"),
+        "DetachedHub reports its unwind cleanup outcome: {transcript}"
     );
 }
