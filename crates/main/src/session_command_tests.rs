@@ -189,12 +189,10 @@ fn an_isolated_fork_adopts_before_reading_its_point() {
     assert!(!stdout.contains("session_not_found"), "{stdout}");
 }
 
-/// The session lock stays held from the door close through the exited
-/// row's publication: an archive racing the close is refused, and only
-/// after the row lands does the lock free, so the row cannot reset an
-/// archive that landed in between.
+/// The lock is free by the time the closed session reaches the Hub's
+/// `session_left` boundary, and its exited row is already visible.
 #[test]
-fn close_keeps_the_session_lock_until_the_row_is_published() {
+fn close_releases_the_session_lock_before_session_left() {
     use super::{close, combine_close_result, pause_before_row_arm};
     use contract::SessionId;
     use doors::Session;
@@ -245,21 +243,22 @@ fn close_keeps_the_session_lock_until_the_row_is_published() {
     });
     fakes::Deadline::after(Duration::from_secs(10))
         .recv(&paused_rx)
-        .expect("the close pauses before the row");
-    // The door is closed but the row is not published: the lock is
-    // still held, so an archive now would be refused as held.
-    let probe = || {
-        std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(dir.join("session.lock"))
-            .unwrap()
-            .try_lock()
-            .is_err()
-    };
-    assert!(probe(), "the lock is held through the pause");
+        .expect("the close reaches the post-socket pause");
+    // This seam follows the session socket closing. The lock must already
+    // be free and the exited row published before the Hub observes that end.
+    let lock_free = matches!(
+        ::log::try_hold(&dir).expect("probe the session lock after close"),
+        ::log::Hold::Held(_)
+    );
+    let row_published = std::fs::read_to_string(home.path().join("recent.jsonl"))
+        .is_ok_and(|rows| rows.lines().count() == 1);
     release_tx.send(()).unwrap();
     let home = closer.join().expect("the close returns");
+    assert!(lock_free, "log::try_hold returned Busy after session close");
+    assert!(
+        row_published,
+        "the exited row is visible before session_left"
+    );
     // The row is published exactly once, and the lock is free after it.
     let rows: Vec<serde_json::Value> = std::fs::read_to_string(home.join("recent.jsonl"))
         .unwrap()
@@ -268,7 +267,10 @@ fn close_keeps_the_session_lock_until_the_row_is_published() {
         .collect();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["session_id"], "s_0123456789abcdef");
-    assert!(!probe(), "the lock frees after the row");
+    assert!(matches!(
+        ::log::try_hold(&dir).expect("probe the session lock after close"),
+        ::log::Hold::Held(_)
+    ));
 }
 
 /// Installs the signals, records a real SIGTERM to this process when
