@@ -506,7 +506,7 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
     for cells in &frame.rows {
         for (cell, _, _) in cells {
             assert!(!cell.contains("running"), "{cell}");
-            assert!(!cell.contains("No delegates"), "{cell}");
+            assert!(!cell.contains("No delegates."), "{cell}");
         }
     }
     assert!(
@@ -697,5 +697,5 @@ fn the_all_delegates_frame_with_no_delegates_says_no_delegates() {
     assert_eq!(frame.title, "Delegates");
     assert_eq!(frame.command, "/delegates");
     assert!(frame.rows.is_empty());
-    assert_eq!(frame.below, ["No delegates"]);
+    assert_eq!(frame.below, ["No delegates."]);
 }

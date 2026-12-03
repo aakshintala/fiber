@@ -105,6 +105,7 @@ fn panel_setup() -> (Setup, ProviderServer, Hold) {
     let setup = Setup {
         root,
         deadline: Deadline::start(),
+        hub_slots: std::sync::Mutex::new(Vec::new()),
     };
     let workspace = setup.workspace();
     fs::write(workspace.join("a.txt"), "A1\n").unwrap();
