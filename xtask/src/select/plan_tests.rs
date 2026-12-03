@@ -80,7 +80,7 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
 }
 
 #[test]
-fn arm64_static_pie_selection_follows_release_paths_and_verdict_names_job() {
+fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
     let selected = plan_with_changed_paths(
         plan(
             "docs",

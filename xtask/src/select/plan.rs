@@ -282,7 +282,8 @@ pub(crate) fn plan(
         // requests never run it (`docs/ci.md`).
         ("release", !pr),
         // PRs run the arm64 static-PIE launch and paging check only when its
-        // target configuration or release workflow changes (`docs/ci.md`).
+        // target configuration, CI or release workflow, root toolchain, or a
+        // workspace manifest changes (`docs/ci.md`).
         ("arm64_static_pie", false),
     ]);
     Plan { jobs, shards }
