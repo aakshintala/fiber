@@ -470,13 +470,3 @@ crates/main/tests/extension_host/extension_test.rs:90-90	fiber-5380	plan	2026-12
 crates/main/tests/extension_host/extension_test.rs:114-114	fiber-5380	plan	2026-12-03T14:55:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
 crates/main/tests/extension_host/extension_test.rs:144-144	fiber-5380	plan	2026-12-03T14:55:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
 crates/main/tests/hub_daemon/tmp_home_reuse.rs:105-105	fiber-5380	plan	2026-12-03T14:55:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1139-1140	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1142-1142	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1145-1145	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1148-1148	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1151-1151	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1216-1219	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1223-1223	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1316-1317	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1317-1318	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
-crates/main/tests/hub_daemon/hub_exit_window.rs:1322-1333	fiber-4192	plan	2026-12-03T15:14:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
