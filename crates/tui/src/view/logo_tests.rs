@@ -82,9 +82,10 @@ fn full_blocks_carry_no_background_and_two_tone_halves_carry_both() {
                 assert_eq!(cell.bg, Color::Reset, "a full block at ({x}, {y})");
                 full += 1;
             }
-            if cell.symbol() == "▀" && cell.bg != Color::Reset {
-                // Two colours: the top as foreground, the bottom behind.
-                // Single-colour halves keep the default background.
+            if matches!(cell.symbol(), "▀" | "▄") && cell.bg != Color::Reset {
+                // Two colours occupy opposite half-blocks. A muted lower
+                // pixel uses the inverse glyph so the dim role stays a
+                // foreground and the cell background remains explicit.
                 assert_ne!(cell.fg, Color::Reset, "a half block at ({x}, {y})");
                 half += 1;
             }
@@ -92,6 +93,29 @@ fn full_blocks_carry_no_background_and_two_tone_halves_carry_both() {
     }
     assert!(full > 0, "the letters draw full blocks");
     assert!(half > 0, "the counters shade two-tone halves");
+}
+
+#[test]
+fn muted_counter_pixels_keep_an_explicit_cell_background() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use ratatui::style::Color;
+
+    use crate::theme::Role;
+
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 32, 4));
+    super::draw(&mut buffer, 0, 0);
+    let mut counters = 0;
+    for y in 0..4 {
+        for x in 0..32 {
+            let cell = &buffer[(x, y)];
+            if cell.symbol() == "▄" && cell.fg == Role::Muted.color() {
+                assert_ne!(cell.bg, Color::Reset, "counter cell ({x}, {y})");
+                counters += 1;
+            }
+        }
+    }
+    assert!(counters > 0, "the b/e counters occupy lower half-blocks");
 }
 
 #[test]

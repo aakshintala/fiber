@@ -1072,11 +1072,11 @@ fn crossterm_keeps_both_swapped_view_edge_columns_on_the_panel_background() {
 /// that `Screen` drew. This includes the one-column rail/view gap named in
 /// RULING-5366-2, not just sampled blank cells. The themed buffer starts
 /// with `Role::Background`; `Look::paint` resolves every role before the
-/// Crossterm backend writes it (`docs/tui.md`, "Themes"). The sweep also
-/// caught the home pixel logo: `view/logo.rs::draw` uses `Role::Muted` as
-/// the lower half's background for a counter, and `Look::paint_role`
-/// resolves that `Shade::Dim` to `Color::Reset`; the observed default cells
-/// are `Rect { x: 16, y: 0, width: 2, height: 1 }`.
+/// Crossterm backend writes it (`docs/tui.md`, "Themes"). The sweep caught
+/// the home pixel logo: before the repair, `view/logo.rs::draw` put a
+/// `Role::Muted` counter in the lower half's background. `Look::paint_role`
+/// resolves that `Shade::Dim` to `Color::Reset`, producing the observed
+/// default cell rect `Rect { x: 16, y: 0, width: 2, height: 1 }`.
 fn whole_frame_background_mismatches(
     screen: &Screen<CrosstermBackend<Bytes>>,
     bytes: &[u8],
