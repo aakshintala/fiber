@@ -41,10 +41,16 @@ fn status_draws_the_latest_status_and_credential_the_session_sent() {
         .iter()
         .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
         .collect();
-    assert_eq!(rows[0], "session      s_aaaaaaaaaaaaaaaa · fix the parser");
-    assert_eq!(rows[2], "model        acme/m1");
-    assert_eq!(rows[3], "credential   work");
-    assert_eq!(rows[9], "turns        2 turns · 4 calls");
+    assert_eq!(rows[0], "Session");
+    assert_eq!(rows[1], format!("{:<12}{}", "id", "s_aaaaaaaaaaaaaaaa"));
+    assert_eq!(rows[2], format!("{:<12}{}", "name", "fix the parser"));
+    assert_eq!(
+        rows[4],
+        format!("{:<12}{}", "activity", "2 turns · 4 calls")
+    );
+    assert_eq!(rows[5], "Model");
+    assert_eq!(rows[6], format!("{:<12}{}", "model", "acme/m1"));
+    assert_eq!(rows[7], format!("{:<12}{}", "credential", "work"));
     // A credential switch is a `model_changed` naming the new label.
     app.on_line(session_line(
         "model_changed",
@@ -59,7 +65,7 @@ fn status_draws_the_latest_status_and_credential_the_session_sent() {
         .iter()
         .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
         .collect();
-    assert_eq!(rows[3], "credential   home");
+    assert_eq!(rows[7], format!("{:<12}{}", "credential", "home"));
 }
 
 #[test]
@@ -124,7 +130,8 @@ fn status_names_the_hub_and_the_version_from_the_launch() {
         ));
         enter(&mut app, "/status");
         let rows = rows(&app);
-        assert_eq!(rows[5], format!("hub          {hub}"));
-        assert_eq!(rows[6], "version      0.4.0");
+        assert_eq!(rows[10], "Fiber");
+        assert_eq!(rows[12], format!("{:<12}{hub}", "hub"));
+        assert_eq!(rows[13], format!("{:<12}{}", "version", "0.4.0"));
     }
 }

@@ -7,19 +7,19 @@ expression: painted_text(&saved)
 
   Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
-   compaction.tokens  400000
 
- › tui.theme          dark
+     compaction.tokens  400000
 
-   Key bindings       Open /keys ›
+   › tui.theme          dark
 
+     Key bindings       Open /keys ›
 ⋮
 ⋮
 ⋮
 
- About tui.theme.
- tui.theme · set in global · Applies now.
- Saved to global config.
+   About tui.theme.
+   tui.theme · set in global · Applies now.
+   Saved to global config.
  ←→ tab · / search · Enter change · Tab layer · Delete reset
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›

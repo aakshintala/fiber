@@ -975,8 +975,9 @@ install still running.
   (`docs/events.md`). The view redraws as its values change.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
-  opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold,
+  opens and shown one plain row per line, without an added inset or gap.
+  It uses the same code that prints the report, so the two never differ.
+  The top row reads "Doctor" bold,
   "  /doctor" dim and "Esc returns" dim, right-aligned. ↑ ↓ and
   PageUp/PageDown scroll; Esc or a click on the top row returns to the
   conversation. The report is captured in the terminal's own process, so
@@ -1072,9 +1073,11 @@ install still running.
   notes for this version." with the releases page instead. The top row
   reads "Release notes" bold, "  /release-notes" dim and "Esc returns"
   dim, right-aligned. A bullet is "• " in `accent`, its wrapped lines
-  hanging two columns in; other long lines wrap at the width.
+  hanging two columns in; other long lines wrap at the width. It has no
+  focused row: ↑ and ↓ scroll one line, and PageUp and PageDown move one page.
 - **A call's view,** from an opened call: the whole call, drawn as it is
-  inline ("Tool groups and the ledger") with no 20-line cap. The top row is
+  inline ("Tool groups and the ledger") with no 20-line cap or added body
+  inset or gap. The top row is
   the call's kind capitalised, bold, then its target dim ("Shell  cargo test
   -p log"). When the result has an `artifact`, the view pages the whole
   saved output from the session with `artifact_page`

@@ -373,7 +373,7 @@ fn fresh_home_shows_logged_out_rows_instead_of_model_rows() {
     let (y, line) = find_mark_row(&text, "bedrock");
     assert!(line.contains("› bedrock"), "{line}");
     let name_x = mark_x(&line, "bedrock");
-    assert_eq!(buf[(name_x, y)].bg, crate::theme::Role::Accent.color());
+    assert_eq!(buf[(name_x, y)].bg, crate::theme::Role::Surface.color());
     let hint_x = mark_x(&line, "set AWS_TOKEN to log in");
     assert!(buf[(hint_x, y)].modifier.contains(Modifier::DIM));
     let (y, line) = find_mark_row(&text, "openai");
@@ -511,16 +511,16 @@ fn model_picker_marking() {
         text.contains("↑↓ move · Enter toggle · Ctrl+S save · Esc close"),
         "{text}"
     );
-    // The focused mark is bold and black on `accent`; an unfocused
-    // marked mark is neither bold nor dim, and an unmarked mark is dim.
-    // The bar bolds the whole focused row, so only other rows must
-    // carry no bold anywhere.
+    // The focused mark keeps its own plain style on the surface tint;
+    // the gutter carries the bold accent focus marker.
     let (y, line) = find_mark_row(&text, "[x] m1");
     let x = mark_x(&line, "[x]");
-    assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(x, y)].modifier.contains(Modifier::BOLD));
     assert!(!buf[(x, y)].modifier.contains(Modifier::DIM));
-    assert_eq!(buf[(x, y)].fg, crate::look::BAR_TEXT);
-    assert_eq!(buf[(x, y)].bg, crate::theme::Role::Accent.color());
+    assert_eq!(buf[(x, y)].bg, crate::theme::Role::Surface.color());
+    let gutter_x = mark_x(&line, "›");
+    assert!(buf[(gutter_x, y)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(gutter_x, y)].fg, crate::theme::Role::Accent.color());
     let (y, line) = find_mark_row(&text, "[x] z2");
     let x = mark_x(&line, "[x]");
     assert!(!buf[(x, y)].modifier.contains(Modifier::BOLD));

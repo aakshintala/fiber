@@ -1164,33 +1164,32 @@ fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
     let mut buf = Buffer::empty(area);
     let targets = crate::view::render(&app, area, &mut buf, Some(pointer));
     assert_eq!(hit(&targets, pointer.0, pointer.1), Some(hover_id));
-    // The focused action keeps the focus style on every display line,
-    // with the gutter mark on the first only and no hover lift: the
-    // pointer sits elsewhere.
+    // `/keys` keeps its bar on every display line, with the gutter
+    // mark on the first only and no hover lift: the pointer sits elsewhere.
     for rect in [focus_rect, cont_rect] {
         for dx in 0..rect.width {
             let at = (rect.x.saturating_add(dx), rect.y);
             let cell = &buf[at];
-            assert!(
-                cell.modifier.contains(Modifier::REVERSED),
-                "focused cell {dx}"
+            assert_eq!(
+                cell.modifier, base[at].modifier,
+                "focused cell {dx} keeps its bar"
             );
-            assert_eq!(cell.bg, base[at].bg, "focused cell {dx} unlifted");
+            assert_eq!(cell.bg, base[at].bg, "focused cell {dx} keeps its bar");
         }
     }
     let first: String = (0..area.width)
         .map(|x| buf[(x, focus_rect.y)].symbol().to_owned())
         .collect();
     assert!(
-        first.starts_with("› "),
-        "gutter mark on the focused first line: {first:?}"
+        first.starts_with("  › "),
+        "two-column inset then gutter mark on the focused first line: {first:?}"
     );
     let second: String = (0..area.width)
         .map(|x| buf[(x, cont_rect.y)].symbol().to_owned())
         .collect();
     assert!(
-        second.starts_with("  "),
-        "no gutter mark on the continuation: {second:?}"
+        second.starts_with("    "),
+        "inset and blank gutter on the continuation: {second:?}"
     );
     // The hovered row lifts each cell over its unhovered background,
     // with no focus style: focus sits elsewhere.

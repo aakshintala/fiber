@@ -56,7 +56,9 @@ impl Doctor {
     /// the shared renderer, and a click on one stays.
     pub(crate) fn frame(&self) -> Frame {
         Frame {
-            body_layout: crate::swapped::BodyLayout::Shared,
+            // The report is also `fiber doctor`'s plain output: do not
+            // add the shared view's inset or leading blank row.
+            body_layout: crate::swapped::BodyLayout::Existing,
             joins: Vec::new(),
             chrome: None,
             title: "Doctor".to_owned(),

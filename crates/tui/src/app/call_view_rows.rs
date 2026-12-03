@@ -246,7 +246,9 @@ pub(in crate::app) fn build_frame(
     below: Vec<String>,
 ) -> Frame {
     Frame {
-        body_layout: crate::swapped::BodyLayout::Shared,
+        // Call output is the same text as the inline ledger; preserve its
+        // full-width, no-gap body rather than applying shared view geometry.
+        body_layout: crate::swapped::BodyLayout::Existing,
         joins: Vec::new(),
         chrome: None,
         title: title.to_owned(),
