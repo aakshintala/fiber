@@ -363,3 +363,4 @@ crates/main/tests/extension_host/extension_codemode.rs:37-38	fiber-4430	plan	202
 crates/main/tests/extension_host/extension_codemode.rs:49-50	fiber-4430	plan	2026-12-03T07:21:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
 crates/main/tests/extension_host/extension_codemode.rs:128-128	fiber-4430	plan	2026-12-03T07:21:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
 crates/main/tests/extension_host/extension_codemode.rs:176-176	fiber-4430	plan	2026-12-03T07:21:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
+providers/opencode/providers/opencode-go.json	fiber-5405	grant	2026-12-03T07:37:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
