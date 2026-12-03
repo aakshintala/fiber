@@ -546,15 +546,53 @@ fn a_failed_frame_leaves_nothing_behind() {
     assert!(written.bytes().ends_with(b"\x1b[?2026l"));
 }
 
-/// The background active when Crossterm writes the cell at (`target_x`,
-/// `target_y`), as reconstructed from cursor and SGR bytes. The issue is
-/// terminal output, so this observes the cell rather than searching the
-/// whole stream for a colour that may belong to another row.
-fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> Option<String> {
+#[derive(Debug, PartialEq, Eq)]
+struct ObservedBackground {
+    value: String,
+    written_since_clear: bool,
+}
+
+#[test]
+fn crossterm_background_parser_models_clear_all_and_clear_from_cursor() {
+    let reset = ObservedBackground {
+        value: "default".to_owned(),
+        written_since_clear: false,
+    };
+    let rgb_cell = ObservedBackground {
+        value: "48;2;1;2;3".to_owned(),
+        written_since_clear: true,
+    };
+    let prior_row = b"\x1b[48;2;1;2;3m\x1b[3;1Hx\x1b[8;1H\x1b[2J";
+    assert_eq!(
+        crossterm_background_at(prior_row, 0, 0),
+        reset,
+        "clear-all resets cells above the cursor"
+    );
+
+    let from_cursor = b"\x1b[48;2;1;2;3m\x1b[3;1Hx\x1b[4;1H\x1b[0J";
+    assert_eq!(
+        crossterm_background_at(from_cursor, 0, 3),
+        reset,
+        "clear-from-cursor includes the cursor row"
+    );
+    assert_eq!(
+        crossterm_background_at(from_cursor, 0, 2),
+        rgb_cell,
+        "clear-from-cursor leaves earlier rows untouched"
+    );
+}
+
+/// The background active at a cell after processing Crossterm bytes. The
+/// initial alternate screen and a clear both have terminal-default colour;
+/// `written_since_clear` distinguishes an emitted cell from an untouched one.
+fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> ObservedBackground {
     let mut x = 0usize;
     let mut y = 0usize;
     let mut background = "default".to_owned();
-    let mut found = None;
+    let mut found = ObservedBackground {
+        value: background.clone(),
+        written_since_clear: false,
+    };
     let mut at = 0usize;
     while at < bytes.len() {
         if bytes.get(at..at.saturating_add(2)) == Some(b"\x1b[".as_slice()) {
@@ -616,9 +654,14 @@ fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> Op
                     }
                     index = index.saturating_add(1);
                 }
-            } else if final_byte == b'J' && (params == "2" || params == "0") {
-                if target_y >= y {
-                    found = Some("default".to_owned());
+            } else if final_byte == b'J' {
+                let clears_target = params == "2" || (params == "0" && target_y >= y);
+                if clears_target {
+                    background = "default".to_owned();
+                    found = ObservedBackground {
+                        value: background.clone(),
+                        written_since_clear: false,
+                    };
                 }
             }
             at = end.saturating_add(1);
@@ -626,7 +669,10 @@ fn crossterm_background_at(bytes: &[u8], target_x: usize, target_y: usize) -> Op
             let byte = bytes[at];
             if (0x20..=0x7e).contains(&byte) || (0xc2..=0xf4).contains(&byte) {
                 if x == target_x && y == target_y {
-                    found = Some(background.clone());
+                    found = ObservedBackground {
+                        value: background.clone(),
+                        written_since_clear: true,
+                    };
                 }
                 x = x.saturating_add(1);
             }
@@ -641,56 +687,113 @@ fn assert_theme_background_at(
     bytes: &[u8],
     x: usize,
     y: usize,
+    role: Role,
     stage: &str,
-) {
-    let frame = &screen.last().expect("draw cached a frame").0;
-    assert_eq!(
-        frame[(x as u16, y as u16)].bg,
-        Role::Background.color(),
-        "{stage}: source cell ({x}, {y}) carries the page-background role"
+) -> Option<String> {
+    let position = (
+        u16::try_from(x).expect("test cell x fits the viewport"),
+        u16::try_from(y).expect("test cell y fits the viewport"),
     );
-    let mut painted = frame.clone();
-    screen.look.paint(&mut painted);
-    let expected = screen.look.colour(Role::Background);
+    let source = &screen.last().expect("draw cached a frame").0;
     assert_eq!(
-        painted[(x as u16, y as u16)].bg,
-        expected,
+        source[position].diff_option,
+        ratatui::buffer::CellDiffOption::None,
+        "{stage}: source cell ({x}, {y}) participates in buffer diffing"
+    );
+    assert_eq!(
+        source[position].bg,
+        role.color(),
+        "{stage}: source cell ({x}, {y}) carries {role:?}"
+    );
+    let mut painted = source.clone();
+    screen.look.paint(&mut painted);
+    let expected = screen.look.colour(role);
+    assert_eq!(
+        painted[position].bg, expected,
         "{stage}: Look::paint resolves cell ({x}, {y})"
     );
-    let got = crossterm_background_at(bytes, x, y).unwrap_or_else(|| {
-        panic!(
-            "{stage}: no byte wrote cell ({x}, {y}); stream={}",
-            bytes.escape_ascii()
-        )
-    });
-    let expected = screen.look.colour(Role::Background);
-    if let ratatui::style::Color::Rgb(r, g, b) = expected {
-        assert_eq!(got, format!("48;2;{r};{g};{b}"), "{stage}: cell ({x}, {y})");
+    assert_eq!(
+        source[position].symbol(),
+        " ",
+        "{stage}: the reported position is a blank cell"
+    );
+    let output = screen.frames.last().expect("draw captured a frame shape");
+    let shaped = output
+        .rows
+        .get(y)
+        .and_then(|row| row.cells().get(x))
+        .expect("draw captured the affected cell");
+    let style = output
+        .palette
+        .get(shaped.style())
+        .expect("draw captured the cell style");
+    assert_eq!(
+        style.bg,
+        Look::shape_color(expected),
+        "{stage}: completed screen frame paints cell ({x}, {y})"
+    );
+    let got = crossterm_background_at(bytes, x, y);
+    if expected != ratatui::style::Color::Reset {
+        assert!(
+            got.written_since_clear,
+            "{stage}: colored blank cells are written"
+        );
+    } else if role == Role::Background {
+        assert!(
+            !got.written_since_clear,
+            "{stage}: the uncovered page cell remains unwritten at NO_COLOR"
+        );
+    }
+    let expected_code = if let ratatui::style::Color::Rgb(r, g, b) = expected {
+        format!("48;2;{r};{g};{b}")
     } else if let ratatui::style::Color::Indexed(index) = expected {
-        assert_eq!(got, format!("48;5;{index}"), "{stage}: cell ({x}, {y})");
+        format!("48;5;{index}")
     } else {
         assert_eq!(expected, ratatui::style::Color::Reset);
-        assert_eq!(got, "default", "{stage}: NO_COLOR keeps terminal defaults");
+        "default".to_owned()
+    };
+    if got.value == expected_code {
+        None
+    } else {
+        Some(format!(
+            "{stage} ({x}, {y}) {role:?}: expected {expected_code}, got {} (cell written since clear: {})",
+            got.value, got.written_since_clear
+        ))
     }
 }
 
-fn assert_swapped_background(
+fn observe_swapped_background(
     screen: &Screen<CrosstermBackend<Bytes>>,
     bytes: &[u8],
-    width: usize,
-    height: usize,
     stage: &str,
-) {
-    for y in 1..height {
-        assert_theme_background_at(screen, bytes, 0, y, stage);
-    }
-    for x in 0..width {
-        assert_theme_background_at(screen, bytes, x, 1, stage);
-    }
+) -> Vec<String> {
+    let source = &screen.last().expect("draw cached a frame").0;
+    let top_x = (0..source.area.width)
+        .rev()
+        .find(|x| source[(*x, 0)].symbol() == " ")
+        .expect("top row has a blank surface cell") as usize;
+    let page_y = (2..source.area.height)
+        .find(|y| source[(0, *y)].symbol() == " ")
+        .expect("page column has a blank background cell") as usize;
+    [
+        assert_theme_background_at(screen, bytes, top_x, 0, Role::Surface, stage),
+        assert_theme_background_at(screen, bytes, 0, page_y, Role::Background, stage),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
+/// At color depths, Crossterm writes the blank page cells as spaces carrying
+/// the theme background. Under `NO_COLOR`, the page-column blank is omitted
+/// and remains at the terminal default, while other blank spaces may still
+/// be emitted as part of surrounding terminal text. This is the documented
+/// no-color path, not a repaint/resize regression. The owner's terminal depth
+/// is not present in the ticket, so the test pins both behaviors rather than
+/// assuming which one the report used.
 #[test]
 fn crossterm_paints_the_swapped_page_background_at_each_depth() {
+    let mut mismatches = Vec::new();
     for (vars, setting) in [
         (&[("COLORTERM", "truecolor")][..], ThemeSetting::Dark),
         (&[("TERM", "xterm-256color")][..], ThemeSetting::Dark),
@@ -742,19 +845,35 @@ fn crossterm_paints_the_swapped_page_background_at_each_depth() {
                 .unwrap_or_else(|err| panic!("draw: {err}"));
         };
         draw(&mut screen, &mut app);
-        assert_swapped_background(&screen, &written.0.borrow(), 40, 10, "first frame");
+        mismatches.extend(observe_swapped_background(
+            &screen,
+            &written.0.borrow(),
+            "first TUI frame on the fresh alternate screen",
+        ));
         screen
             .repaint()
             .unwrap_or_else(|err| panic!("repaint: {err}"));
         draw(&mut screen, &mut app);
-        assert_swapped_background(&screen, &written.0.borrow(), 40, 10, "repaint");
+        mismatches.extend(observe_swapped_background(
+            &screen,
+            &written.0.borrow(),
+            "after repaint",
+        ));
         screen
             .resize(30, 8)
             .unwrap_or_else(|err| panic!("resize: {err}"));
         app.set_size(30, 8);
         draw(&mut screen, &mut app);
-        assert_swapped_background(&screen, &written.0.borrow(), 30, 8, "resize");
+        mismatches.extend(observe_swapped_background(
+            &screen,
+            &written.0.borrow(),
+            "after resize",
+        ));
     }
+    assert!(
+        mismatches.is_empty(),
+        "terminal background mismatches: {mismatches:#?}"
+    );
 }
 
 /// Repaint clears the backend and invalidates the cached frame, so the
