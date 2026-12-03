@@ -2,7 +2,7 @@
 source: crates/tui/src/view/../home_view_tests.rs
 expression: "screen(&home(80, 24), 80, 24)"
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
 ▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    no live sessions
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █

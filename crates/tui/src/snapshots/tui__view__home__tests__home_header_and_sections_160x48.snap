@@ -2,7 +2,7 @@
 source: crates/tui/src/view/../home_view_tests.rs
 expression: frame
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
 ▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    2 waiting on you · 2 working · 1 retrying · 1 crashed · 2 ready · $5.78 live
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █

@@ -145,11 +145,18 @@ pub(super) fn draw(buf: &mut Buffer, x: u16, y: u16) {
             // One colour is one pixel colour on both halves: the same
             // ink twice, or nothing against anything.
             let same = upper.colour() == lower.colour();
-            let mark = cell(mark_of(upper), mark_of(lower), same);
+            let mut mark = cell(mark_of(upper), mark_of(lower), same);
             let style = match (upper.colour(), lower.colour()) {
                 (None, None) => Style::default(),
                 (Some(top), None) => Style::new().fg(top.color()),
                 (None, Some(bottom)) => Style::new().fg(bottom.color()),
+                (Some(top), Some(bottom)) if top != bottom && bottom == Role::Muted => {
+                    // `Muted` is a dim foreground role. Put it in the
+                    // lower half's foreground so Look never resolves it
+                    // as a terminal-default background.
+                    mark = '▄';
+                    Style::new().fg(bottom.color()).bg(top.color())
+                }
                 (Some(top), Some(bottom)) => {
                     if mark == '█' {
                         Style::new().fg(top.color())
