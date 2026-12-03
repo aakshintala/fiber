@@ -429,8 +429,6 @@ docs/ci.md:686-686	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/
 docs/testing/running.md:56-57	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 crates/main/tests/commands/name_session.rs	fiber-5157	grant	2026-12-03T21:52:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
 crates/main/tests/support/mod.rs	fiber-5157	grant	2026-12-03T21:52:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
-crates/main/tests/commands/delete.rs	fiber-5293	grant	2026-12-03T21:52:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
-crates/main/tests/support/mod.rs	fiber-5293	grant	2026-12-03T21:52:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
 crates/tui/src/app/answer_tests.rs	fiber-5158	grant	2026-12-03T22:01:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-p3-shared-builders	
 crates/tui/src/app/chrome_tests.rs	fiber-5158	grant	2026-12-03T22:01:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-p3-shared-builders	
 crates/tui/src/app/drag_tests.rs	fiber-5158	grant	2026-12-03T22:01:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-p3-shared-builders	
@@ -477,3 +475,5 @@ crates/tui/src/app/config_views/credential_tests.rs	fiber-5197	plan	2026-12-03T2
 crates/tui/src/app/config_views/snapshots/tui__app__config_views__credential__tests__credentials_80x24.snap	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/tui/src/app/status_command_tests.rs	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/main/tests/delegation/delegates.rs	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/main/tests/commands/delete.rs:58-72	fiber-5293	plan	2026-12-03T22:10:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
+crates/main/tests/support/mod.rs:542-543	fiber-5293	plan	2026-12-03T22:10:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
