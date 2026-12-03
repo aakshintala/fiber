@@ -471,3 +471,9 @@ crates/tui/src/turn_text_tests.rs	fiber-5158	grant	2026-12-03T22:01:25Z	roundhou
 crates/tui/src/view/input_box_tests.rs	fiber-5158	grant	2026-12-03T22:01:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-p3-shared-builders	
 crates/tui/src/view/request_tests.rs	fiber-5158	grant	2026-12-03T22:01:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-p3-shared-builders	
 crates/tui/src/view/status_rows_tests.rs	fiber-5158	grant	2026-12-03T22:01:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-p3-shared-builders	
+crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_diff_80x24.snap	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/tui/src/app/call_view_tests.rs	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/tui/src/app/config_views/credential_tests.rs	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/tui/src/app/config_views/snapshots/tui__app__config_views__credential__tests__credentials_80x24.snap	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/tui/src/app/status_command_tests.rs	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/main/tests/delegation/delegates.rs	fiber-5197	plan	2026-12-03T22:01:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
