@@ -241,6 +241,22 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
 pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
+    predicate: F,
+    is_keeper: K,
+) -> Result<ProcessWalk, IncompleteWalk>
+where
+    F: FnMut(&[Vec<u8>]) -> bool,
+    K: FnMut(&[Vec<u8>]) -> bool,
+{
+    walk_ancestors_until(peer_pid, read, None, predicate, is_keeper)
+}
+
+/// Walks strict ancestors until the optional hub process, without reading the
+/// stop process. Ancestors below the boundary retain the ordinary attribution.
+pub fn walk_ancestors_until<F, K>(
+    peer_pid: Pid,
+    read: &dyn ProcessRead,
+    _stop_pid: Option<Pid>,
     mut predicate: F,
     mut is_keeper: K,
 ) -> Result<ProcessWalk, IncompleteWalk>

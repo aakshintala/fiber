@@ -1114,3 +1114,14 @@ fn path_from_cstr_reads_to_the_first_nul() {
         Some(Path::new("/x").to_path_buf())
     );
 }
+
+#[test]
+fn walk_stops_before_reading_the_stop_process() {
+    let read = wanted_walk();
+    let walk =
+        super::walk_ancestors_until(Pid(10), &read, Some(Pid(30)), is_wanted, |_| false).unwrap();
+    assert_eq!(walk.parent_pid, Some(Pid(20)));
+    assert_eq!(walk.grandparent_pid, None);
+    assert_eq!(walk.matched_pids, vec![Pid(20)]);
+    assert!(!read.argv_reads.borrow().contains(&Pid(30)));
+}
