@@ -31,7 +31,10 @@ impl CommandHost for Host {
         events: mpsc::SyncSender<HostEvent>,
     ) -> Result<Started, HostError> {
         self.calls.send((spec, events)).expect("start observed");
-        Ok(Started { pgid: u32::MAX })
+        Ok(Started {
+            pgid: u32::MAX,
+            start_time: 1,
+        })
     }
     fn stop(&self, id: &str) -> bool {
         self.stops.lock().expect("stops").push(id.into());
@@ -699,7 +702,10 @@ impl CommandHost for Noting {
             });
         }
         self.calls.send(events).expect("start observed");
-        Ok(Started { pgid: u32::MAX })
+        Ok(Started {
+            pgid: u32::MAX,
+            start_time: 1,
+        })
     }
     fn stop(&self, _: &str) -> bool {
         true

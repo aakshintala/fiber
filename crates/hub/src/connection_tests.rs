@@ -526,6 +526,8 @@ fn start_cancels_pre_session_exit_when_first_prompt_cannot_start() {
     let (code, id, _) = rejected(&client.next("the first prompt rejection"));
     assert_eq!(code, "io_failed");
     assert_eq!(id.as_deref(), Some("c_start"));
+    let log = fs::read_to_string(temp.dir.join("logs").join("hub.log")).unwrap();
+    assert!(log.contains("cause=first_prompt_handoff"), "{log}");
     exit.release();
     client.send(&command("c_after", "status", json!({})));
     let next = client.next("the next command answer");

@@ -25,7 +25,14 @@ use serde_json::{Value, json};
 use support::Setup;
 use support::pty::{Colour, Grid, Run};
 
-type ProviderTranscript = Arc<Mutex<Vec<(ProviderRequest, ProviderResponse)>>>;
+type ProviderTranscript = Arc<Mutex<Vec<ProviderReadRecord>>>;
+
+#[derive(Debug)]
+struct ProviderReadRecord {
+    request: ProviderRequest,
+    response: ProviderResponse,
+    completed: bool,
+}
 
 /// Starts a responder that records each credential-safe request and the
 /// exact response it returns, without calling back into the server.
@@ -36,10 +43,13 @@ fn recorded_provider_server(
     let recorded = Arc::clone(&transcript);
     let server = ProviderServer::start_responding(move |request| {
         let response = responder(request);
-        recorded
-            .lock()
-            .unwrap()
-            .push((request.clone(), response.clone()));
+        if request.path.contains("models") || request.path.contains("entry") {
+            recorded.lock().unwrap().push(ProviderReadRecord {
+                request: request.clone(),
+                response: response.clone(),
+                completed: false,
+            });
+        }
         response
     })?;
     Ok((server, transcript))
@@ -62,12 +72,32 @@ fn scripted_provider_server(
     })
 }
 
-/// The fake server's requests plus each responder's actual request/reply pair.
-fn provider_server_diagnostics(server: &ProviderServer, transcript: &ProviderTranscript) -> String {
+/// Model-list request/reply records only; completion comes from models_read_done.
+fn provider_server_diagnostics(transcript: &ProviderTranscript) -> String {
+    let reads: Vec<_> = transcript
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            (
+                record.request.clone(),
+                record.response.clone(),
+                record.completed,
+            )
+        })
+        .collect();
+    format!("model-list requests and responses: {reads:#?}")
+}
+
+fn models_read_done_diagnostic(setup: &Setup) -> String {
+    let report = super::model_picker_name::tui_stage_diagnostics(setup);
+    let matching: Vec<_> = report
+        .lines()
+        .filter(|line| line.contains("\"code\":\"models_read_done\""))
+        .collect();
     format!(
-        "provider requests: {:#?}; provider responses: {:#?}",
-        server.requests(),
-        *transcript.lock().unwrap()
+        "models_read_done records: {matching:?}; completed: {}",
+        !matching.is_empty()
     )
 }
 
@@ -124,26 +154,6 @@ fn shows(screen: &Grid, needle: &str) -> bool {
     screen.rows.iter().any(|row| row.contains(needle))
 }
 
-/// The session log's `model_changed` lines for a stall report, so a
-/// catalogue stall says whether a switch already landed. Reads under
-/// construction are absent, never failures: a missing session dir or
-/// log reads as empty.
-fn session_model_changed(setup: &Setup) -> String {
-    let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
-    let mut switches = Vec::new();
-    if let Ok(dirs) = fs::read_dir(&sessions) {
-        for dir in dirs.filter_map(Result::ok) {
-            let log = fs::read_to_string(dir.path().join("events.jsonl")).unwrap_or_default();
-            switches.extend(
-                support::complete_lines(&log)
-                    .into_iter()
-                    .filter(|line| line["kind"] == "model_changed"),
-            );
-        }
-    }
-    format!("session model_changed: {switches:?}")
-}
-
 /// Waits for the open picker to show its answered catalogue with
 /// `gamma`: the filter row drawn, `gamma` present and the `Reading
 /// the model lists` stall text gone. It reports through the shared
@@ -153,12 +163,7 @@ fn session_model_changed(setup: &Setup) -> String {
 /// whether a switch already landed. Returns the matched grid, so a
 /// caller asserts on the frame the wait settled.
 #[track_caller]
-fn wait_picker_catalogue(
-    run: &mut Run,
-    setup: &Setup,
-    server: &ProviderServer,
-    transcript: &ProviderTranscript,
-) -> Grid {
+fn wait_picker_catalogue(run: &mut Run, setup: &Setup, transcript: &ProviderTranscript) -> Grid {
     run.wait_screen_reporting(
         "the picker catalogue with gamma",
         |screen| {
@@ -168,10 +173,9 @@ fn wait_picker_catalogue(
         },
         || {
             format!(
-                "{}; {}; {}",
-                session_model_changed(setup),
-                super::model_picker_name::tui_stage_diagnostics(setup),
-                provider_server_diagnostics(server, transcript)
+                "{}; {}",
+                models_read_done_diagnostic(setup),
+                provider_server_diagnostics(transcript)
             )
         },
     )
@@ -201,7 +205,13 @@ fn ctrl_s_chooses_the_filtered_model_for_this_session_only() {
     run.wait_screen_reporting(
         "the reply",
         |screen| shows(screen, "Hel"),
-        || provider_server_diagnostics(&server, &transcript),
+        || {
+            format!(
+                "{}; {}",
+                models_read_done_diagnostic(&setup),
+                provider_server_diagnostics(&transcript)
+            )
+        },
     );
     run.turn_finished(from);
     let saved = fs::read(setup.home().join("config.json")).unwrap();
@@ -215,9 +225,12 @@ fn ctrl_s_chooses_the_filtered_model_for_this_session_only() {
     run.wait_screen_reporting(
         "the open picker",
         |screen| shows(screen, "Type to search"),
-        || session_model_changed(&setup),
+        || models_read_done_diagnostic(&setup),
     );
-    let opened_grid = wait_picker_catalogue(&mut run, &setup, &server, &transcript);
+    let opened_grid = wait_picker_catalogue(&mut run, &setup, &transcript);
+    for record in transcript.lock().unwrap().iter_mut() {
+        record.completed = true;
+    }
     let opened = opened_grid.rows.clone();
     assert!(
         opened.iter().any(|row| row.contains("Type to search")),
@@ -395,7 +408,7 @@ fn clicking_the_model_chip_opens_the_model_picker() {
 #[test]
 fn clicking_the_thinking_chip_opens_the_picker_on_its_level_chips() {
     let setup = Setup::new();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let (server, transcript) = scripted_provider_server([support::hello()]).unwrap();
     install_picker_provider(&setup, &server, false);
     let mut run = home_run(&setup, &[("TERM", "xterm-256color")]);
     // The home grid above proves the chip drew before the click.
@@ -406,7 +419,13 @@ fn clicking_the_thinking_chip_opens_the_picker_on_its_level_chips() {
     // Esc closes at once with no query typed.
     let (x0, y0) = chip_cell(&run.screen(), "[fake/alpha]"); // settled: case 1 run.ready() + home with its chips
     click(&mut run, x0, y0);
-    run.wait_screen("the open picker with its catalogue", picker_open);
+    run.wait_screen_reporting("the open picker with its catalogue", picker_open, || {
+        format!(
+            "{}; {}",
+            models_read_done_diagnostic(&setup),
+            provider_server_diagnostics(&transcript)
+        )
+    });
     run.write(b"\x1b[27u");
     let home = run.wait_screen("home again", |screen| {
         !shows(screen, "Type to search") && shows(screen, "[fake/alpha]")
@@ -719,7 +738,7 @@ fn all_log_lines(setup: &Setup) -> Vec<Value> {
 fn open_catalogue_and_quit(
     setup: &Setup,
     debug_diagnostics: bool,
-    server: &ProviderServer,
+    _server: &ProviderServer,
     transcript: &ProviderTranscript,
 ) {
     let mut run = Run::spawn(
@@ -741,11 +760,11 @@ fn open_catalogue_and_quit(
         if debug_diagnostics {
             format!(
                 "{}; {}",
-                super::model_picker_name::tui_stage_diagnostics(setup),
-                provider_server_diagnostics(server, transcript)
+                models_read_done_diagnostic(setup),
+                provider_server_diagnostics(transcript)
             )
         } else {
-            provider_server_diagnostics(server, transcript)
+            provider_server_diagnostics(transcript)
         }
     });
     run.write(b"\x1b[27u");

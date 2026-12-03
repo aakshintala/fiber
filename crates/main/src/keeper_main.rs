@@ -14,10 +14,6 @@ mod keeper_child;
 #[path = "session_id.rs"]
 mod session_id;
 
-#[allow(
-    clippy::print_stderr,
-    reason = "prints the fiber-keeper usage sentence for invalid arguments"
-)]
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let Some(_program) = args.next() else {
@@ -27,10 +23,7 @@ fn main() -> ExitCode {
     let has_extra = args.next().is_some();
     let id = match validate_args(id.as_deref(), has_extra) {
         Ok(id) => id,
-        Err(code) => {
-            eprintln!("fiber-keeper: a session id is s_ followed by 16 lowercase hex digits");
-            return code;
-        }
+        Err(_) => return invalid_args(),
     };
     let clock: Arc<dyn contract::clock::Clock> = Arc::new(support::clock::System);
     ExitCode::from(u8::try_from(keeper_child::run(id, clock)).unwrap_or(1))
@@ -38,7 +31,7 @@ fn main() -> ExitCode {
 
 #[allow(
     clippy::print_stderr,
-    reason = "prints the fiber-keeper usage sentence for missing argv"
+    reason = "prints the fiber-keeper usage sentence for invalid arguments"
 )]
 fn invalid_args() -> ExitCode {
     eprintln!("fiber-keeper: a session id is s_ followed by 16 lowercase hex digits");

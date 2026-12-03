@@ -2,6 +2,7 @@
 //! repository pointers.
 
 use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -123,6 +124,8 @@ pub fn command(program: &str) -> Command {
 /// is built this way (`post-checkout`, which Git LFS needs).
 pub fn hooked_command(program: &str) -> Command {
     let mut command = Command::new(program);
+    // The macOS Git shim can orphan xcodebuild in Fiber's foreground group; isolate it so it cannot block teardown.
+    command.process_group(0);
     command
         .args(["-c", "core.fsmonitor=false"])
         .env("GIT_OPTIONAL_LOCKS", "0")

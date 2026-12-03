@@ -1764,6 +1764,9 @@ there. A person moves with `/cd <path>` in the terminal, a driver with the
   history readers open that project's session directory directly. When it is
   absent, the parent is in the child's project. A missing parent fails closed;
   readers do not scan other projects.
+- **It keeps the name.** The new session's first lines after `session_started`
+  include the parent's latest `session_named`, unchanged, when there is one,
+  as for a rewind.
 - **It continues from the latest point, with no summary.** The new session
   shares the old session's history up to that point, as a rewind does
   (`GLOSSARY.md`, "Rewind").

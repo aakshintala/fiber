@@ -62,6 +62,7 @@ pub use read::{
     find_session, find_session_in_project, is_archived, kind_of, last_kind, lines, lines_from,
     read, tail_lines,
 };
+pub use resolve::activity_ts;
 pub use resolve::{most_recent, most_recent_in, opening_ts, resolve};
 pub use scan::{
     FirstLineError, Hold, MalformedWorktree, SessionLock, SessionStarted, Started, last_line_where,

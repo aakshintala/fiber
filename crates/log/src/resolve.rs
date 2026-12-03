@@ -56,10 +56,7 @@ pub fn most_recent_in(
         .filter_map(|sessions| {
             let id = most_recent(sessions, in_project)?;
             let dir = crate::SessionDir::new(sessions, &id);
-            Some((
-                crate::last_ts(dir.path()).or_else(|| opening_ts(dir.path()))?,
-                id,
-            ))
+            Some((crate::activity_ts(dir.path())?, id))
         })
         .max()
         .map(|(_, id)| id)
@@ -115,6 +112,12 @@ pub fn resolve(
             matches,
         }),
     }
+}
+
+/// The `ts` of the log's last complete line, or the opening line's `ts`
+/// when the last line has no numeric timestamp.
+pub fn activity_ts(dir: &Path) -> Option<u64> {
+    crate::last_ts(dir).or_else(|| opening_ts(dir))
 }
 
 /// The `ts` of `dir`'s first complete line, when it is `session_started`.

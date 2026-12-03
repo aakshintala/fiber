@@ -1,0 +1,3 @@
+#!/bin/bash
+set -euo pipefail
+scripts/measure-process-tree.sh --self-test

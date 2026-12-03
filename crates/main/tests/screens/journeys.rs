@@ -14,10 +14,14 @@
 
 use crate::support;
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
-use fakes::{ProviderServer, Response};
+use fakes::{ProviderServer, Request as ProviderRequest, Response};
 use serde_json::{Value, json};
 use support::journey::{
     ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
@@ -33,6 +37,40 @@ fn one(row: &str, ids: &[&str]) -> String {
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
     let text = grid_text(&[row.to_owned()], (0, 0), false, &ids);
     text.strip_suffix("\ncursor=(0,0)").unwrap().to_owned()
+}
+
+type ModelListReadRecords = Arc<Mutex<Vec<ModelListReadRecord>>>;
+
+/// One model-list request and its response, plus whether the read finished.
+#[derive(Debug)]
+struct ModelListReadRecord {
+    request: ProviderRequest,
+    response: Response,
+    completed: bool,
+}
+
+/// The provider requests and exact scripted replies, for catalogue-stall diagnostics.
+fn recorded_provider(
+    responses: impl IntoIterator<Item = Response>,
+) -> std::io::Result<(ProviderServer, ModelListReadRecords)> {
+    let responses = Arc::new(Mutex::new(VecDeque::from_iter(responses)));
+    let transcript: ModelListReadRecords = Arc::new(Mutex::new(Vec::new()));
+    let scripted = Arc::clone(&responses);
+    let recorded = Arc::clone(&transcript);
+    let server = ProviderServer::start_responding(move |request| {
+        let response = scripted.lock().unwrap().pop_front().unwrap_or_else(|| {
+            Response::status(500, "fakes: no scripted response left for this request")
+        });
+        if request.path.contains("models") || request.path.contains("entry") {
+            recorded.lock().unwrap().push(ModelListReadRecord {
+                request: request.clone(),
+                response: response.clone(),
+                completed: false,
+            });
+        }
+        response
+    })?;
+    Ok((server, transcript))
 }
 
 #[test]
@@ -397,11 +435,82 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
 
 /// A vendor-only model appears as new, can be chosen from the picker, and
 /// receives the next turn at the fake provider endpoint.
+fn model_list_read_diagnostics(setup: &Setup, records: &ModelListReadRecords) -> String {
+    let logs = setup.home().join("logs");
+    let mut completed = Vec::new();
+    if let Ok(entries) = fs::read_dir(&logs) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("tui-")
+                && let Ok(text) = fs::read_to_string(entry.path())
+            {
+                completed.extend(
+                    text.lines()
+                        .filter(|line| line.contains("models_read_done"))
+                        .map(str::to_owned),
+                );
+            }
+        }
+    }
+    let reads: Vec<_> = records
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            (
+                record.request.clone(),
+                record.response.clone(),
+                record.completed,
+            )
+        })
+        .collect();
+    format!("model-list reads: {reads:#?}; models_read_done: {completed:?}")
+}
+
+fn catalogue_process_diagnostics(setup: &Setup, tui_pid: u32) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        let home = setup.home().to_string_lossy().into_owned();
+        let hub_pids =
+            support::pty::hub_pids(&support::pty::list_processes(Duration::from_secs(2)), &home);
+        let hub = hub_pids.first().map_or_else(
+            || "hub process not found".to_owned(),
+            |pid| command_diagnostic("lsof", &["-p", &pid.to_string()]),
+        );
+        let tui = command_diagnostic("sample", &[&tui_pid.to_string(), "1"]);
+        format!("failure-only process diagnostics: lsof: {hub}; sample: {tui}")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (setup, tui_pid);
+        "failure-only process diagnostics unavailable outside macOS".to_owned()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn command_diagnostic(program: &str, args: &[&str]) -> String {
+    use std::process::Command;
+
+    match Command::new(program).args(args).output() {
+        Ok(output) => format!(
+            "status {}; stdout: {}; stderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        Err(error) => format!("could not run {program}: {error}"),
+    }
+}
+
 #[test]
 fn journey_vendor_only_model_runs_a_turn() {
     let setup = Setup::new();
-    let server = ProviderServer::start([reply("Initial."), reply("Vendor answer.")]).unwrap();
+    let (server, transcript) =
+        recorded_provider([reply("Initial."), reply("Vendor answer.")]).unwrap();
     install_vendor_picker_provider(&setup, &server);
+    let mut config: Value =
+        serde_json::from_slice(&fs::read(setup.home().join("config.json")).unwrap()).unwrap();
+    config["diagnostics"] = json!({"level": "debug"});
+    write_json(&setup.home().join("config.json"), &config);
     let mut run = Run::spawn(
         &setup,
         120,
@@ -423,12 +532,26 @@ fn journey_vendor_only_model_runs_a_turn() {
     run.turn_finished(from);
 
     run.write(b"\x0c");
-    let opened = run.wait_screen("the picker with the vendor-only model", |screen| {
-        shows(screen, "Type to search")
-            && shows(screen, "known")
-            && shows(screen, "vendor-only")
-            && shows(screen, "· new")
-    });
+    let tui_pid = run.id();
+    let opened = run.wait_screen_reporting(
+        "the picker with the vendor-only model",
+        |screen| {
+            shows(screen, "Type to search")
+                && shows(screen, "known")
+                && shows(screen, "vendor-only")
+                && shows(screen, "· new")
+        },
+        || {
+            format!(
+                "{}; {}",
+                model_list_read_diagnostics(&setup, &transcript),
+                catalogue_process_diagnostics(&setup, tui_pid)
+            )
+        },
+    );
+    for record in transcript.lock().unwrap().iter_mut() {
+        record.completed = true;
+    }
     assert!(shows(&opened, "vendor-only"), "{opened:?}");
     assert!(shows(&opened, "· new"), "{opened:?}");
     insta::assert_snapshot!(
