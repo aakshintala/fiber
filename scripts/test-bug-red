@@ -718,9 +718,10 @@ grep -Fq 'running script self-test scripts/test-regression at' "$tmp/out-script-
 }
 repo_script_pass="$tmp/repo-script-pass"
 new_repo "$repo_script_pass"
-mkdir -p "$repo_script_pass/scripts"
+mkdir -p "$repo_script_pass/scripts" "$repo_script_pass/crates/a/tests"
+printf '// regression test\n' >"$repo_script_pass/crates/a/tests/red.rs"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$repo_script_pass/scripts/test-regression"
-git -C "$repo_script_pass" add scripts/test-regression
+git -C "$repo_script_pass" add scripts/test-regression crates/a/tests/red.rs
 git -C "$repo_script_pass" commit -q -m red-passes
 printf '#!/usr/bin/env bash\n# fixed\nexit 0\n' >"$repo_script_pass/scripts/test-regression"
 git -C "$repo_script_pass" add scripts/test-regression
@@ -734,12 +735,10 @@ GITHUB_OUTPUT="$tmp/github-output-script-pass.txt" "$bug_red" --report "$base_sc
   fail "passing red-commit self-test report failed"
 }
 cd "$top"
-grep -Fxq 'status=script-passed' "$tmp/github-output-script-pass.txt" || fail "passing script self-test did not report script-passed"
+grep -Fxq 'status=100' "$tmp/github-output-script-pass.txt" || fail "passing script self-test did not preserve the failing nextest result"
+grep -Fq 'every red-commit script self-test passes at the red commit' "$tmp/out-script-passed.txt" || fail "mixed case did not run the passing script self-test"
 rc=0
-"$bug_red" --collect script-passed script-passed >"$tmp/out-collect-script-passed.txt" 2>&1 || rc=$?
-[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-script-passed.txt" >&2; fail "agreeing passing script statuses exited $rc, want 1"; }
-rc=0
-"$bug_red" --collect script-failed script-passed >"$tmp/out-collect-script-mixed.txt" 2>&1 || rc=$?
-[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-script-mixed.txt" >&2; fail "disagreeing script statuses exited $rc, want 1"; }
+"$bug_red" --collect script-failed 100 >"$tmp/out-collect-script-mixed.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-script-mixed.txt" >&2; fail "script-failed and nextest result disagreement exited $rc, want 1"; }
 
 echo "scripts/test-bug-red: all cases passed"
