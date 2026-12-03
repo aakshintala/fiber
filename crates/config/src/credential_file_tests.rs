@@ -190,6 +190,7 @@ fn a_name_that_is_not_one_file_name_is_refused() {
 fn a_symbolic_link_directory_is_refused() {
     let home = TempDir::new("cred-file");
     let elsewhere = TempDir::new("cred-elsewhere");
+    fs::remove_file(elsewhere.path().join(".fiber-owner-pid")).unwrap();
     std::os::unix::fs::symlink(elsewhere.path(), home.path().join("credentials")).unwrap();
     assert!(matches!(
         CredentialFile::new(home.path(), "acme", "default"),
@@ -210,6 +211,7 @@ fn a_symbolic_link_directory_is_refused() {
 fn a_link_planted_after_new_is_refused_at_the_lock() {
     let home = TempDir::new("cred-file");
     let elsewhere = TempDir::new("cred-elsewhere");
+    fs::remove_file(elsewhere.path().join(".fiber-owner-pid")).unwrap();
     let file = open(home.path());
     std::os::unix::fs::symlink(elsewhere.path(), home.path().join("credentials")).unwrap();
 
@@ -245,6 +247,7 @@ fn a_stored_file_that_is_not_json_is_an_error() {
 fn a_directory_replaced_by_a_link_under_a_live_guard_is_refused() {
     let home = TempDir::new("cred-file");
     let elsewhere = TempDir::new("cred-elsewhere");
+    fs::remove_file(elsewhere.path().join(".fiber-owner-pid")).unwrap();
     let lock = open(home.path()).try_lock().unwrap().unwrap();
     lock.write(&json!({ "token": "t" })).unwrap();
     let provider = home.path().join("credentials/acme");

@@ -105,6 +105,7 @@ fn tmp_files(dir: &std::path::Path) -> Vec<String> {
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
+    names.retain(|name| name != ".fiber-owner-pid");
     names.sort();
     names
 }
