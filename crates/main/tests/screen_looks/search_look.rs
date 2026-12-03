@@ -794,7 +794,10 @@ fn delegate_list_ready(grid: &Grid) -> bool {
     let Some(model) = col_at_or(grid, detail, "scripted/d.json · 1 call · s_") else {
         return false;
     };
-    if model != x + 2 {
+    let Some(first) = col_at_or(grid, y + 1, "◆ review the diff") else {
+        return false;
+    };
+    if model != first + 2 {
         return false;
     }
     let Some(bar) = col_at_or(grid, detail, "▆▆▆▆▆▆░░░░ 65%") else {

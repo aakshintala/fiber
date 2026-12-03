@@ -217,6 +217,30 @@ fn an_empty_list_ignores_every_key() {
 }
 
 #[test]
+fn shared_rows_keep_trailing_cells_when_leading_content_is_long() {
+    let area = Rect::new(0, 0, 58, 6);
+    let mut buf = Buffer::empty(area);
+    let mut shown = frame(1);
+    shown.below.clear();
+    shown.rows = vec![vec![
+        (
+            "  scripted/d.json · 1 call · s_c3412e6b13ac4f97".to_owned(),
+            Some(Spot::Item(0)),
+            Ink::Muted,
+        ),
+        ("▆▆▆▆▆▆".to_owned(), Some(Spot::Item(0)), Ink::Plain),
+        ("░░░░".to_owned(), Some(Spot::Item(0)), Ink::Plain),
+        (" 65%".to_owned(), Some(Spot::Item(0)), Ink::Muted),
+    ]];
+    render(&shown, area, &mut buf, &mut Vec::new());
+    let row = text(&buf, 2);
+    assert!(
+        row.contains("s_c3412e…▆▆▆▆▆▆░░░░ 65%"),
+        "the leading detail is cut, but the context bar stays visible: {row}"
+    );
+}
+
+#[test]
 fn a_cell_with_a_spot_gets_a_target_over_its_text() {
     let area = Rect::new(0, 0, 20, 5);
     let mut buf = Buffer::empty(area);

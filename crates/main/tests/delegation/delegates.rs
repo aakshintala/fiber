@@ -8256,16 +8256,24 @@ fn col_at(grid: &Grid, y: u16, needle: &str) -> u16 {
     panic!("{needle:?} on row {y}")
 }
 
-/// The rows holding a reversed cell: navigate mode's focus signature.
+/// Whether `cell` is the surface-tinted focus mark from a swapped view.
+fn focus_mark(cell: &support::pty::Cell) -> bool {
+    cell.symbol == "›"
+        && cell.fg == support::pty::Colour::Rgb(110, 170, 254)
+        && cell.bg == support::pty::Colour::Rgb(26, 26, 34)
+        && cell.bold
+        && !cell.inverse
+}
+
+/// Rows holding a swapped-view focus mark.
 fn focused_rows(grid: &Grid) -> Vec<u16> {
     let (cols, rows) = grid.size();
     (0..rows)
-        .filter(|&y| (0..cols).any(|x| grid.cell(x, y).inverse))
+        .filter(|&y| (0..cols).any(|x| focus_mark(&grid.cell(x, y))))
         .collect()
 }
 
-/// Whether `needle`'s row draws focused (reversed): the keyboard twin of
-/// clicking the row.
+/// Whether `needle`'s row has the documented focus gutter and surface tint.
 fn row_focused(grid: &Grid, needle: &str) -> bool {
     let Some(y) = grid
         .rows
@@ -8276,14 +8284,21 @@ fn row_focused(grid: &Grid, needle: &str) -> bool {
         return false;
     };
     let x = col_at(grid, y, needle);
+    let Some(mark_x) = (0..x).rev().find(|&at| focus_mark(&grid.cell(at, y))) else {
+        return false;
+    };
     let len = u16::try_from(needle.chars().count()).unwrap_or(u16::MAX);
-    (0..len).all(|dx| grid.cell(x + dx, y).inverse)
+    focus_mark(&grid.cell(mark_x, y))
+        && (0..len).all(|dx| {
+            let cell = grid.cell(x + dx, y);
+            cell.bg == support::pty::Colour::Rgb(26, 26, 34) && !cell.inverse
+        })
 }
 
-/// Tabs through navigate mode until `needle`'s row draws focused
-/// (reversed), so Enter opens it: the keyboard twin of clicking the row.
-/// Shift+Tab focuses the newest conversation item, Tab steps into the
-/// panel's first stop, and Down walks the panel's stops top to bottom.
+/// Tabs through navigate mode until `needle`'s row draws its focus gutter,
+/// so Enter opens it. Shift+Tab focuses the newest conversation item, Tab
+/// steps into the panel's first stop, and Down walks the panel's stops top
+/// to bottom.
 fn focus_row(run: &mut Run, needle: &str) {
     run.write(b"\t");
     let mut grid = run.wait_screen("the panel takes focus", |grid| {

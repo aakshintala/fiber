@@ -765,7 +765,9 @@ instead.
   a 10-cell bar of how full its context is and the percentage. The bar is ▆
   in `accent` for the share used and in `rule` for the rest, the fill turning
   the warning colour from 60% and the error colour from 85%, as a rail
-  card's does. "Jobs · N running" bold heads the jobs, one row each: "◆
+  card's does. When space is short, the bar and percentage stay visible
+  before the model and session text is cut. "Jobs · N running" bold heads
+  the jobs, one row each: "◆
   <command> · <elapsed> · <id>". The last row is "a row opens that item's
   view", dim.
 - **Every delegate,** from `/delegates` (`/agents` runs the same

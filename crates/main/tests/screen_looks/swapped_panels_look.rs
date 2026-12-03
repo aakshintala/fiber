@@ -200,7 +200,10 @@ fn is_focused_row(grid: &Grid, y: u16, needle: &str) -> bool {
 fn tool_row(grid: &Grid) -> Option<(u16, String)> {
     let y = find_row(grid, " notes_save · full · ")?;
     let x = col_at_or(grid, y, "notes_save · full · ")?;
-    let text: String = (x..160).map(|x| grid.cell(x, y).symbol.clone()).collect();
+    let text: String = (x..160)
+        .map(|x| grid.cell(x, y).symbol.clone())
+        .take_while(|symbol| symbol != "⋮")
+        .collect();
     Some((y, text.trim_end().to_owned()))
 }
 
@@ -764,7 +767,7 @@ fn the_changed_files_untracked_row_reads_added_with_its_line_count() {
     let grid = run.wait_screen("the untracked file row", |grid| {
         grid.rows[0].contains("Changed files")
             && list_row(grid, "new.txt")
-                .is_some_and(|y| grid.rows[usize::from(y)].contains("    A  new.txt  +3 −0"))
+                .is_some_and(|y| grid.rows[usize::from(y)].contains("›   A  new.txt  +3 −0"))
     });
     let y = list_row_with(&grid, "new.txt");
     // settled: the wait above matched the whole file row.
@@ -885,7 +888,7 @@ fn the_changed_files_list_groups_folders_with_letters_figures_totals_and_focus()
     // asserts trim the inset gutter and match the list text's prefix.
     // settled: the wait above matched the focused file row's figures.
     assert!(
-        list_text(&grid, top).starts_with("›     M  top.txt   +3 −0"),
+        list_text(&grid, top).starts_with("›   M  top.txt   +3 −0"),
         "{}",
         contents(&grid)
     );

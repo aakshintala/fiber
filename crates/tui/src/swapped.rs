@@ -946,14 +946,14 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         } else {
             0
         });
-        for (text, spot, ink) in cells {
+        let visible = if frame.body_layout.is_shared() {
+            visible_spans(cells, usize::from(line.right().saturating_sub(x)))
+        } else {
+            cells.iter().map(|(text, _, _)| text.clone()).collect()
+        };
+        for ((_, spot, ink), text) in cells.iter().zip(visible) {
             let room = usize::from(line.right().saturating_sub(x));
-            let visible = if frame.body_layout.is_shared() {
-                cut_cell(text, room, *ink)
-            } else {
-                text.clone()
-            };
-            let (end, _) = buf.set_stringn(x, y, &visible, room, ink.style());
+            let (end, _) = buf.set_stringn(x, y, &text, room, ink.style());
             if let Some(spot) = spot
                 && !matches!(spot, Spot::Row(row) if *row == at)
             {
@@ -1215,17 +1215,32 @@ fn take_suffix(text: &str, width: usize) -> String {
     out
 }
 
-/// Joins the visible part of each cell, as the renderer does.
-fn visible_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String {
-    let mut out = String::new();
-    for (text, _, ink) in cells {
-        let room = width.saturating_sub(crate::text::width(&out));
-        if room == 0 {
-            break;
+/// The visible part of each cell, reserving room for a running item's tail.
+fn visible_spans(cells: &[(String, Option<Spot>, Ink)], width: usize) -> Vec<String> {
+    let mut room = width;
+    let mut trailing_item_width = cells
+        .iter()
+        .filter(|(_, spot, _)| matches!(spot, Some(Spot::Item(_))))
+        .fold(0usize, |total, (text, _, _)| {
+            total.saturating_add(crate::text::width(text))
+        });
+    let mut visible = Vec::with_capacity(cells.len());
+    for (text, spot, ink) in cells {
+        let cell_width = crate::text::width(text);
+        if matches!(spot, Some(Spot::Item(_))) {
+            trailing_item_width = trailing_item_width.saturating_sub(cell_width);
         }
-        out.push_str(&cut_cell(text, room, *ink));
+        let cell_room = room.saturating_sub(trailing_item_width.min(room));
+        let clipped = cut_cell(text, cell_room, *ink);
+        room = room.saturating_sub(crate::text::width(&clipped));
+        visible.push(clipped);
     }
-    out
+    visible
+}
+
+/// Joins the visible cells, matching what the renderer draws.
+fn visible_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String {
+    visible_spans(cells, width).concat()
 }
 
 fn legacy_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String {
