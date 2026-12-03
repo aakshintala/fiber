@@ -458,3 +458,6 @@ crates/tui/src/view/snapshots/tui__view__quit__tests__quit_on_home.snap:5-5	fibe
 docs/dependencies.md:443-443	fiber-5366	plan	2026-12-03T12:45:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/main/tests/extension_host/extension_test.rs	fiber-5380	grant	2026-12-03T12:55:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
 crates/main/tests/hub_daemon/tmp_home_reuse.rs	fiber-5380	grant	2026-12-03T12:55:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
+scripts/bug-red	fiber-5423	plan	2026-12-03T13:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5423-bug-red-main-only-marker	
+scripts/test-bug-red	fiber-5423	plan	2026-12-03T13:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5423-bug-red-main-only-marker	
+docs/workflow.md	fiber-5423	plan	2026-12-03T13:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5423-bug-red-main-only-marker	
