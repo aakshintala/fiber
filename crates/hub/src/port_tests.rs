@@ -1113,7 +1113,7 @@ fn an_oversized_first_message_closes_1009() {
 }
 
 #[test]
-fn a_large_message_after_authentication_has_no_cap() {
+fn a_large_message_after_authentication_closes_1009() {
     let temp = Temp::new();
     let clock = FakeClock::new();
     let (port, _hub, _got, _done) = serve_with_port(&temp, Vec::new(), clock);
@@ -1121,13 +1121,13 @@ fn a_large_message_after_authentication_has_no_cap() {
     let client = helloed(port, None);
     let accepted = authenticate(&client, "c1", "t0k3n");
     assert_eq!(accepted["kind"], "command_accepted");
-    // A megabyte past the first-message cap still arrives: the cap ends
-    // at authentication.
     let big = format!("\"{}\"", "a".repeat(1_048_576));
     client.send_bytes(&masked(0x1, big.as_bytes()));
-    let answered = text_of(&client, "the malformed answer");
-    assert_eq!(answered["kind"], "command_rejected");
-    assert_eq!(answered["payload"]["code"], "malformed");
+    assert_eq!(
+        client.next("the oversized-message close"),
+        Item::Close(1009, String::new())
+    );
+    assert_eq!(client.next("the end"), Item::Eof);
 }
 
 #[test]
