@@ -513,3 +513,9 @@ crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T01:
 crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:790-790	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:797-797	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/worktree/src/project.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/worktree/src/project_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/switch/read.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/switch/read_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/tui/src/catalogue.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/tui/src/catalogue_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
