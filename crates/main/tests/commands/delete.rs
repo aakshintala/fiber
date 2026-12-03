@@ -409,6 +409,18 @@ fn feed(client: &Socket) {
     assert_eq!(ack["payload"]["command_id"], "c_feed");
 }
 
+fn state_lines<'a>(feed_lines: &'a [Value], id: &str) -> impl Iterator<Item = &'a Value> {
+    feed_lines
+        .iter()
+        .filter(move |line| line["session_id"] == id || line["payload"]["session_id"] == id)
+}
+
+#[test]
+fn delete_timeout_state_lines_match_payload_session_ids() {
+    let lines = [json!({"kind": "session_deleted", "payload": {"session_id": "s1"}})];
+    assert_eq!(state_lines(&lines, "s1").count(), 1);
+}
+
 fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value]) -> String {
     let directories = ids
         .iter()
@@ -418,9 +430,7 @@ fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value])
     let states = ids
         .iter()
         .map(|id| {
-            let lines = feed_lines
-                .iter()
-                .filter(|line| line["session_id"] == *id)
+            let lines = state_lines(feed_lines, id)
                 .map(ToString::to_string)
                 .collect::<Vec<_>>();
             format!(
@@ -995,10 +1005,8 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
     feed(&feed_watch);
-    let mut hub_lines = Vec::new();
     let parent_status = parent.clone();
-    until(&feed_watch, "the parent in the live feed", |line| {
-        hub_lines.push(line.clone());
+    let mut hub_lines = until(&feed_watch, "the parent in the live feed", |line| {
         line["kind"] == "session_status" && line["session_id"] == parent_status.as_str()
     });
     run.write(b"/delete\r");
