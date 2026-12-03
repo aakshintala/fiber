@@ -486,3 +486,5 @@ crates/tools/src/shell/sandbox/sandbox_tests.rs:1197-1197	fiber-5140	plan	2026-1
 crates/tools/src/shell/sandbox/sandbox_tests.rs:1203-1203	fiber-5140	plan	2026-12-03T03:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell_tests.rs:39-40	fiber-5140	plan	2026-12-03T03:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
 crates/tools/src/shell_tests.rs:1079-1079	fiber-5140	plan	2026-12-03T03:59:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5140-test-wrapper-helpers	
+crates/tui/src/app/testkit.rs	fiber-5158	grant	2026-12-03T04:04:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
+crates/tui/src	fiber-5158	grant	2026-12-03T04:04:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
