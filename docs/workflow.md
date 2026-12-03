@@ -213,7 +213,9 @@ links it ("When a doc should change").
 A pull request that resolves an issue labelled `bug` proves its fix with a
 red commit, then green. Its first commit, the red commit, holds the test that
 reproduces the bug and any new signature or test seam that test needs, but
-not the fix. CI runs the red commit's new and changed tests on Linux x86_64
+not the fix. This includes added or modified `scripts/test-*` self-tests,
+which `scripts/bug-red` runs with `bash` from the red commit's tree. CI runs
+the red commit's new and changed tests on Linux x86_64
 and macOS arm64. Both legs must build; at least one test must fail on at
 least one leg. A test may pass or have no match on the other leg. The head
 must pass every new and changed test on both platforms
