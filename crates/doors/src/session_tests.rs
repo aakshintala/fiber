@@ -335,8 +335,8 @@ mod refusal_tests {
         }
     }
 
-    /// The target's walk with a session host above this test process: the
-    /// target shares that session process with a caller below it.
+    /// The target is below a session-shaped socket boundary; that process is
+    /// outside the boundary and does not count as a session host for this socket.
     fn shared_target() -> Script {
         let own = ::support::peer::Pid(std::process::id());
         Script {
@@ -535,7 +535,7 @@ mod refusal_tests {
     }
 
     #[test]
-    fn a_question_answer_sharing_a_session_process_is_refused() {
+    fn a_question_answer_from_a_session_above_the_socket_boundary_is_allowed() {
         reset();
         let opened = super::support::Opened::open(Vec::new());
         let gate = Arc::clone(&opened.session.gate);
@@ -547,9 +547,9 @@ mod refusal_tests {
             .recv(&rx)
             .expect("the refusal is answered");
         let rejection = rejected(answer);
-        assert_eq!(rejection.code, ErrorCode::FromSession);
+        assert_eq!(rejection.code, ErrorCode::Closing);
         assert!(
-            rejection.message.contains(&target.0),
+            !rejection.message.contains(&target.0),
             "{}",
             rejection.message
         );

@@ -1121,7 +1121,7 @@ fn walk_stops_before_reading_the_stop_process_and_keeps_below_it() {
     let read = wanted_walk();
     let walk = super::walk_ancestors(Pid(10), &read, Some(Pid(30)), is_wanted, |_| false).unwrap();
     assert_eq!(walk.parent_pid, Some(Pid(20)));
-    assert_eq!(walk.grandparent_pid, None);
+    assert_eq!(walk.grandparent_pid, Some(Pid(30)));
     assert_eq!(walk.matched_pids, vec![Pid(20)]);
     assert!(!read.argv_reads.borrow().contains(&Pid(30)));
 
@@ -1134,6 +1134,7 @@ fn walk_stops_before_reading_the_stop_process_and_keeps_below_it() {
         |_| false,
     )
     .unwrap();
+    assert_eq!(direct_parent.parent_pid, Some(Pid(20)));
     assert!(direct_parent.matched_pids.is_empty());
     assert!(!direct_parent_read.argv_reads.borrow().contains(&Pid(20)));
 }

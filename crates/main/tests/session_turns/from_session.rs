@@ -1588,11 +1588,10 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
     guard.wait_gone();
 }
 
-/// A fake session-process ancestor adds refusals: the probe runs under a
-/// fake `fiber session --id=<fake>` on the PATH, so steering the fake id
-/// is refused while an unrelated session stays allowed.
+/// A fake session-shaped ancestor without the receiving hub adds no refusal.
+/// The probe's walk never reaches the hub, so its pairing code is accepted.
 #[test]
-fn fake_session_argv_ancestor_adds_refusal() {
+fn fake_session_argv_ancestor_without_the_hub_is_not_refused() {
     let setup = Setup::new();
     let server = fakes::ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
     let probe = write_probe(&setup);
@@ -1614,9 +1613,8 @@ fn fake_session_argv_ancestor_adds_refusal() {
     // do: its argv[0] names the interpreter, never `fiber`.
     std::os::unix::fs::symlink("/bin/sh", setup.workspace().join("fiber")).unwrap();
     fs::write(setup.workspace().join("session"), "shift\n\"$@\" & wait\n").unwrap();
-    // A pairing code needs no session target: refusal 3 fires on any
-    // session-shaped ancestor, so the fake alone refuses it. The probe is a
-    // direct child of the test, so the fake is its only session ancestor.
+    // A pairing code needs no target, but a fake session-shaped ancestor
+    // counts only if the same walk reaches the receiving hub above it.
     let id_flag = format!("--id={fake}");
     let pairing = json!({
         "id": "c_probe_fake",
@@ -1638,15 +1636,7 @@ fn fake_session_argv_ancestor_adds_refusal() {
             &pairing,
         ],
     );
-    assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
-    assert!(
-        answer["payload"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("pairing code"),
-        "{answer}"
-    );
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
     let answer = probe_answer_to(
         &client,
         &first,
@@ -1699,14 +1689,11 @@ fn run_directory_edits_change_nothing() {
     finish(hub, client, guard, &[&session], &[&sub]);
 }
 
-/// A shell under `fiber ask` answers an approval on the hub: the kernel
-/// walk from its socket passes the ask session process, so the reply is
-/// refused `from_session`. Nobody can be asked inside an ask session — the
-/// ask answers its own approvals — so the probe replies to a fabricated
-/// request: the hub refuses before the session ever validates it. The ask
-/// stays alive on a held shell call the test releases at the end.
+/// A shell under a standalone `fiber ask` replies through a sibling hub.
+/// Its walk does not reach that hub, so the reply reaches the session and
+/// fails as stale rather than as `from_session`.
 #[test]
-fn ask_descendant_reply_to_approval_is_refused_from_session() {
+fn ask_descendant_reply_through_a_sibling_hub_is_not_refused() {
     let setup = Setup::new();
     fs::write(
         setup.home().join("rules"),
@@ -1772,7 +1759,7 @@ fn ask_descendant_reply_to_approval_is_refused_from_session() {
         }),
     );
     assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert_eq!(answer["payload"]["code"], "stale_request", "{answer}");
 
     // The test releases the hold after the probe: the open turn continues.
     let hold_release = hold.clone();
@@ -1791,12 +1778,11 @@ fn ask_descendant_reply_to_approval_is_refused_from_session() {
     guard.wait_gone();
 }
 
-/// A shell under `fiber ask` prompts the ask session's own socket: the
-/// target is on the connection's ancestor walk, so the prompt is refused
-/// `from_session`. The ask stays alive on a held shell call the test
-/// releases at the end.
+/// A shell under a standalone `fiber ask` prompts through a sibling hub.
+/// The walk does not reach that hub, so the prompt reaches the session and
+/// is rejected because the ask is closing.
 #[test]
-fn ask_descendant_prompt_to_own_ask_socket_is_refused_from_session() {
+fn ask_descendant_prompt_through_a_sibling_hub_is_not_refused() {
     let setup = Setup::new();
     fs::write(
         setup.home().join("rules"),
@@ -1866,7 +1852,7 @@ fn ask_descendant_prompt_to_own_ask_socket_is_refused_from_session() {
         }),
     );
     assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert_eq!(answer["payload"]["code"], "closing", "{answer}");
 
     // The test releases the hold after the probe: the open turn continues.
     let hold_release = hold.clone();
@@ -2151,9 +2137,10 @@ fn root_ancestor_prompt_to_another_session_is_accepted() {
     finish(hub, client, guard, &[&session], &[&sub]);
 }
 
-/// A session shell that is the ask's direct kernel parent cannot steer it.
+/// The ask socket's recorded boundary is its direct parent shell. Ancestors
+/// above that boundary do not make the shell a session-owned caller.
 #[test]
-fn shell_that_is_its_asks_parent_is_refused_from_session() {
+fn shell_that_is_its_asks_parent_is_outside_the_socket_boundary() {
     const PROBE: &str = r#"import json, os, socket, sys, threading
 fifo_path = sys.argv[1]
 run_dir = sys.argv[2]
@@ -2291,8 +2278,7 @@ print(json.dumps(wait_for("c_fifo_steer")), flush=True)
     }
     let ask_id = ask_id.expect("the probe reports the ask session");
     let answer = answer.expect("the probe prints the steer answer");
-    assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
 
     let hold_release = hold.clone();
     support::bounded(setup.deadline, "the ask shell to release", move || {

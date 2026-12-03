@@ -1246,7 +1246,7 @@ impl TwoKeepers {
 }
 
 #[test]
-fn an_old_keeper_job_reply_after_handover_is_refused_from_session() {
+fn a_reparented_old_keeper_reply_is_not_refused_from_session() {
     let helper = std::env::current_exe().expect("the binary test knows its executable");
     let two = two_keepers_with(
         |marker, ready, _gate| {
@@ -1332,10 +1332,10 @@ fn an_old_keeper_job_reply_after_handover_is_refused_from_session() {
         },
     );
     let answer: Value = serde_json::from_str(&fs::read_to_string(result_path).unwrap()).unwrap();
-    // `docs/permissions.md`, "Sessions on the sockets": refusal 1 rejects a
-    // session-owned reply at the hub boundary, including this old-keeper job.
+    // RULING-5398-2: the crashed session's old keeper no longer reaches the
+    // resumed hub, so the hub does not refuse its reply as session-owned.
     assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert_eq!(answer["payload"]["code"], "not_subscribed", "{answer}");
     assert_eq!(
         answer["payload"]["command_id"], "c_old_keeper_reply",
         "{answer}"
