@@ -505,3 +505,7 @@ crates/doors/src/notes.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-P
 crates/extensions/src/host/exec.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
 docs/invocation.md	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
 crates/bench/examples/bench/listing.rs	fiber-5361	grant	2026-12-03T01:09:21Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5361-git-shutdown-groups	
+docs/user/hub-clients.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/login.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/user/install.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
+docs/events.md	fiber-5393	grant	2026-12-03T01:10:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
