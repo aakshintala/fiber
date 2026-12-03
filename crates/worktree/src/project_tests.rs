@@ -13,6 +13,8 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 use super::{project, resolve_project};
@@ -408,6 +410,106 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
             assert!(
                 out.status.success(),
                 "the probe must return the fallback:\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        },
+    );
+}
+
+#[test]
+fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
+    const CHILD: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_CHILD";
+    const REPO: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_REPO";
+    const READY: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_READY";
+    const PROBE_RESULT_GUARD: Duration = Duration::from_secs(5);
+
+    if std::env::var(CHILD).is_ok() {
+        let repo = PathBuf::from(std::env::var(REPO).unwrap());
+        let ready_path = PathBuf::from(std::env::var(READY).unwrap());
+        let ready = Ready::at(&ready_path, &|| RERUN_WITHIN);
+        let expected = fs::canonicalize(&repo).unwrap();
+        let (done, finished) = mpsc::channel();
+        let resolver = thread::spawn(move || {
+            let _ = done.send(resolve_project(&repo));
+        });
+        let probe = ready.wait(Deadline::after(RERUN_WITHIN))[0];
+        let watchdog = fakes::Watchdog::group(probe);
+        let result = Deadline::after(PROBE_RESULT_GUARD).recv(&finished);
+        let returned_within_guard = result.is_ok();
+
+        if !returned_within_guard {
+            match fakes::kill_group(probe, "KILL") {
+                Ok(_) | Err(_) => {}
+            }
+        }
+        assert!(fakes::group_empties(
+            probe,
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        ));
+        let resolved = match result {
+            Ok(resolved) => resolved,
+            Err(_) => Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv_or_fail(&finished, "the resolver after killing the stuck probe"),
+        };
+        fakes::within(
+            "the resolver thread",
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+            move || resolver.join().unwrap(),
+        );
+        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        assert!(
+            returned_within_guard,
+            "the never-exiting git probe did not return"
+        );
+        assert_eq!(resolved.path, expected);
+        assert!(!resolved.in_repository);
+        return;
+    }
+
+    fakes::within(
+        "a_git_probe_that_never_exits_falls_back_to_the_launch_directory",
+        Deadline::after(RERUN_OUTER),
+        || {
+            let temp = fakes::TempDir::new("worktree-project-never-exiting-git");
+            let repo = temp.path().join("repo");
+            fs::create_dir_all(repo.join("git-metadata")).unwrap();
+            symlink("git-metadata", repo.join(".git")).unwrap();
+            let bin = temp.path().join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            let ready = temp.path().join("ready.fifo");
+            fakes::fifo(&ready);
+            let stub = bin.join("git");
+            fs::write(
+                &stub,
+                "#!/bin/sh\nprintf '%s\\n' \"$$\" > \"$FIBER_WORKTREE_NEVER_EXITING_GIT_READY\"\nexec sleep 600\n",
+            )
+            .unwrap();
+            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+            let path = format!(
+                "{}:{}",
+                bin.to_str().unwrap(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let name = module_path!().split_once("::").unwrap().1;
+            let out = fakes::rerun_prepared(
+                &format!("{name}::a_git_probe_that_never_exits_falls_back_to_the_launch_directory"),
+                &[
+                    (CHILD, "1"),
+                    (REPO, repo.to_str().unwrap()),
+                    (READY, ready.to_str().unwrap()),
+                    (
+                        "FIBER_WORKTREE_NEVER_EXITING_GIT_READY",
+                        ready.to_str().unwrap(),
+                    ),
+                    ("PATH", path.as_str()),
+                ],
+                Deadline::after(RERUN_WITHIN),
+                |_| {},
+            );
+            assert!(
+                out.status.success(),
+                "the never-exiting probe must return the fallback:\nstdout: {}\nstderr: {}",
                 String::from_utf8_lossy(&out.stdout),
                 String::from_utf8_lossy(&out.stderr)
             );
