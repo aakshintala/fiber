@@ -411,8 +411,6 @@ crates/tui/src/usage_view.rs	fiber-5197	plan	2026-12-03T18:06:28Z	box:/srv/lanes
 crates/tui/src/view/model_picker/install_tests.rs	fiber-5197	plan	2026-12-03T18:06:28Z	box:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/tools/src/shell/sandbox/sandbox_tests.rs:1068-1068	fiber-5440	plan	2026-12-03T19:52:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5440-fixture-walk-marker	
 crates/tools/src/shell/sandbox/sandbox_tests.rs:1074-1077	fiber-5440	plan	2026-12-03T19:52:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5440-fixture-walk-marker	
-crates/loop/src/process.rs:9-11	fiber-5151	plan	2026-12-03T21:19:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5151-eventkind-classifier	
-crates/loop/src/process.rs:206-285	fiber-5151	plan	2026-12-03T21:19:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5151-eventkind-classifier	
 .github/workflows/ci.yml:206-206	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 .github/workflows/ci.yml:300-300	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 .github/workflows/ci.yml:376-377	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
