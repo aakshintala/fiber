@@ -1042,8 +1042,8 @@ impl Drop for HubProc {
             fakes::kill_group(self.group, "KILL")
         }));
         let (done, finished) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = done.send(child.wait());
+        thread::spawn(move || match done.send(child.wait()) {
+            Ok(()) | Err(_) => {}
         });
         let reaped = cleanup.recv(&finished);
         if panicking {

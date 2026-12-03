@@ -148,25 +148,28 @@ fn dropping_an_unwaited_hub_proc_kills_and_reaps_its_group() {
         }),
         "the sacrificial process exited successfully"
     );
-    let target_watchdog = std::mem::replace(
-        &mut hub.watchdog,
-        Some(fakes::Watchdog::group(sacrificial_group)),
-    )
-    .expect("the hub watchdog is still owned");
+    let target_watchdog = hub
+        .watchdog
+        .replace(fakes::Watchdog::group(sacrificial_group))
+        .expect("the hub watchdog is still owned");
     drop(hub);
 
     let group_emptied = fakes::group_empties(group, Deadline::after(Duration::from_millis(100)));
     if !group_emptied {
         // The negative control leaves the child live; clean it up and reap it
         // before failing so the regression does not leak a process.
-        let _ = fakes::kill_group(group, "KILL");
+        match fakes::kill_group(group, "KILL") {
+            Ok(_) | Err(_) => {}
+        }
         let pid = rustix::process::Pid::from_raw(i32::try_from(group).unwrap()).unwrap();
         let (done, reaped) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = done.send(rustix::process::waitpid(
+            match done.send(rustix::process::waitpid(
                 Some(pid),
                 rustix::process::WaitOptions::empty(),
-            ));
+            )) {
+                Ok(()) | Err(_) => {}
+            }
         });
         let reaped = match Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&reaped) {
             Ok(result) => result.expect("waiting for the negative-control child succeeds"),

@@ -48,7 +48,7 @@ fn a_child_outliving_its_home_fails_naming_the_test_and_the_process() {
             Ok(()) | Err(_) => {}
         }
     });
-    let hub = HubProc::spawn(&setup);
+    let mut hub = HubProc::spawn(&setup);
     let pid = hub
         .child
         .as_ref()
@@ -64,15 +64,12 @@ fn a_child_outliving_its_home_fails_naming_the_test_and_the_process() {
     // itself leaks nothing: kill the group, reap the child through its
     // handle, and remove the directory.
     hub.kill("KILL");
-    let HubProc {
-        mut child,
-        watchdog,
-        group,
-        ..
-    } = hub;
-    let Some(mut child) = child else {
-        panic!("the hub child is still owned");
-    };
+    let mut child = hub.child.take().expect("the hub child is still owned");
+    let watchdog = hub
+        .watchdog
+        .take()
+        .expect("the hub watchdog is still owned");
+    let group = hub.group;
     let (done, finished) = mpsc::channel();
     thread::spawn(move || match done.send(child.wait()) {
         Ok(()) | Err(_) => {}
@@ -85,9 +82,7 @@ fn a_child_outliving_its_home_fails_naming_the_test_and_the_process() {
     if root.exists() {
         fs::remove_dir_all(&root).unwrap();
     }
-    watchdog
-        .expect("the hub watchdog is still owned")
-        .stand_down(deadline.cleanup_phase());
+    watchdog.stand_down(deadline.cleanup_phase());
     if message.is_empty() {
         panic!("dropping the home with the hub still running did not fail");
     }
