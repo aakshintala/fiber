@@ -1336,20 +1336,7 @@ fn macos_profile_denies_registered_git_metadata_only() {
     std::fs::write(module.join("config.worktree"), "[core]\n")
         .expect("write submodule worktree config");
 
-    let unregistered_module = common.join("modules/unregistered");
-    std::fs::create_dir_all(unregistered_module.join("hooks"))
-        .expect("create unregistered module metadata");
-    std::fs::write(unregistered_module.join("HEAD"), "ref: refs/heads/main\n")
-        .expect("write unregistered module HEAD");
-    std::fs::write(unregistered_module.join("config"), "[core]\n")
-        .expect("write unregistered module config");
-    let unregistered_repo = repo.path().join("loose");
-    std::fs::create_dir_all(&unregistered_repo).expect("create unregistered nested repository");
-    std::fs::write(
-        unregistered_repo.join(".git"),
-        format!("gitdir: {}\n", unregistered_module.display()),
-    )
-    .expect("write unregistered git entry");
+    let unregistered = add_unregistered_git_metadata(repo.path(), &common);
 
     let prepared = prepare(&fixture.settings, repo.path(), None)
         .expect("profile with protected Git metadata builds");
@@ -1374,16 +1361,7 @@ fn macos_profile_denies_registered_git_metadata_only() {
             path.display()
         );
     }
-    for unregistered in [
-        unregistered_module.join("config"),
-        unregistered_repo.join(".git"),
-    ] {
-        assert!(
-            !paths.contains(&unregistered.to_str().expect("path is UTF-8")),
-            "Seatbelt does not bind unregistered metadata: {}, got {paths:?}",
-            unregistered.display()
-        );
-    }
+    assert_unregistered_git_metadata_absent(&paths, unregistered);
     assert!(
         prepared
             .profile
@@ -2204,6 +2182,40 @@ fn add_registered_submodule(repo: &std::path::Path) -> std::path::PathBuf {
         .join("modules/acme")
 }
 
+/// Adds one deliberately unregistered module and nested repository, returning
+/// the paths whose absence the callers assert.
+fn add_unregistered_git_metadata(repo: &Path, common: &Path) -> (PathBuf, PathBuf) {
+    let unregistered_module = common.join("modules/unregistered");
+    std::fs::create_dir_all(unregistered_module.join("hooks"))
+        .expect("create unregistered module metadata");
+    std::fs::write(unregistered_module.join("HEAD"), b"ref: refs/heads/main\n")
+        .expect("write unregistered module HEAD");
+    std::fs::write(unregistered_module.join("config"), b"[core]\n")
+        .expect("write unregistered module config");
+    let unregistered_repo = repo.join("loose");
+    std::fs::create_dir_all(&unregistered_repo).expect("create unregistered nested repository");
+    std::fs::write(
+        unregistered_repo.join(".git"),
+        format!("gitdir: {}\n", unregistered_module.display()),
+    )
+    .expect("write unregistered git entry");
+    (
+        unregistered_module.join("config"),
+        unregistered_repo.join(".git"),
+    )
+}
+
+/// Asserts that neither unregistered Git metadata path is protected.
+fn assert_unregistered_git_metadata_absent(paths: &[&str], unregistered: (PathBuf, PathBuf)) {
+    for path in [unregistered.0, unregistered.1] {
+        assert!(
+            !paths.contains(&path.to_str().expect("path is UTF-8")),
+            "unregistered metadata is out of scope: {}, got {paths:?}",
+            path.display()
+        );
+    }
+}
+
 #[test]
 fn baseline_covers_shared_state_once_and_each_worktree_pointer_and_fiber() {
     let repo = fakes::git::repo("fiber-protected-baseline");
@@ -2282,20 +2294,7 @@ fn baseline_covers_registered_submodule_and_worktree_git_metadata_only() {
     std::fs::write(module.join("config.worktree"), b"[core]\n")
         .expect("submodule worktree config written");
 
-    let unregistered_module = common.join("modules/unregistered");
-    std::fs::create_dir_all(unregistered_module.join("hooks"))
-        .expect("create unregistered module metadata");
-    std::fs::write(unregistered_module.join("HEAD"), b"ref: refs/heads/main\n")
-        .expect("write unregistered module HEAD");
-    std::fs::write(unregistered_module.join("config"), b"[core]\n")
-        .expect("write unregistered module config");
-    let unregistered_repo = repo.path().join("loose");
-    std::fs::create_dir_all(&unregistered_repo).expect("create unregistered nested repository");
-    std::fs::write(
-        unregistered_repo.join(".git"),
-        format!("gitdir: {}\n", unregistered_module.display()),
-    )
-    .expect("write unregistered git entry");
+    let unregistered = add_unregistered_git_metadata(repo.path(), &common);
 
     let entries = baseline::snapshot(repo.path()).expect("repository snapshot");
     let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
@@ -2315,16 +2314,7 @@ fn baseline_covers_registered_submodule_and_worktree_git_metadata_only() {
             path.display()
         );
     }
-    for unregistered in [
-        unregistered_module.join("config"),
-        unregistered_repo.join(".git"),
-    ] {
-        assert!(
-            !paths.contains(&unregistered.to_str().expect("path is UTF-8")),
-            "unregistered metadata is out of scope: {}, got {paths:?}",
-            unregistered.display()
-        );
-    }
+    assert_unregistered_git_metadata_absent(&paths, unregistered);
     assert!(
         !paths.contains(&module.to_str().expect("path is UTF-8")),
         "the whole metadata directory is never a snapshot target"
@@ -2517,6 +2507,20 @@ fn baseline_rejects_nonregular_discovered_module_files() {
     assert!(
         baseline::snapshot(repo.path()).is_err(),
         "a symlink is not a regular module backpointer"
+    );
+}
+
+#[test]
+fn baseline_fails_closed_when_registered_submodule_git_is_a_directory() {
+    let repo = fakes::git::repo("fiber-protected-submodule-git-directory");
+    add_registered_submodule(repo.path());
+    let pointer = repo.path().join("submodule/.git");
+    std::fs::remove_file(&pointer).expect("remove the submodule Git pointer");
+    std::fs::create_dir(&pointer).expect("replace the submodule pointer with a Git directory");
+
+    assert!(
+        baseline::snapshot(repo.path()).is_err(),
+        "a registered gitlink with a Git directory fails closed"
     );
 }
 

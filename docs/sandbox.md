@@ -63,7 +63,7 @@ the person's `sandbox.deny_read` paths.
   workspace-local `.fiber/` without trace. Unregistered nested repositories
   are out of scope. On Linux, writes to these paths can succeed during a
   confined call; Fiber records them before the call and restores them after
-  it, reporting each change ('Protected paths' below). On macOS, the policy
+  it, reporting each change ("Protected paths" below). On macOS, the policy
   denies shared Git metadata, registered submodule metadata, every registered
   worktree's `config.worktree`, and the active worktree's `.git` entry,
   `commondir` and `.fiber/` paths.
@@ -90,7 +90,10 @@ running call's edits. The main repository's writable Git objects, refs and
 logs are not protected: commits must be able to update them. On macOS, the
 policy denies shared Git metadata, every registered worktree's
 `config.worktree`, registered submodule metadata, and the active worktree's
-`.git`, `commondir` and `.fiber/` paths.
+`.git`, `commondir` and `.fiber/` paths. A registered gitlink whose `.git`
+entry is a directory rather than a regular Git pointer makes metadata
+discovery fail closed, so confined calls fail rather than run without its
+metadata protected.
 
 Each confined call starts by checking the project's baseline. The baseline
 is one JSON file per project under Fiber home, recording the protected
@@ -173,7 +176,7 @@ submodule's `.git` pointer and `.git/modules/<name>/config`, `hooks/` and
 `config.worktree`, and the active worktree's `.fiber/` stay unwritable.
 Unregistered nested repositories are out of scope. On Linux, writes to the
 named paths can succeed during a confined call; Fiber records and restores
-them afterward, reporting each change as described in 'Protected paths'.
+them afterward, reporting each change as described in "Protected paths".
 
 ## On Linux
 

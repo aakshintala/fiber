@@ -563,25 +563,14 @@ pub(crate) fn snapshot_with_identity(
     } else {
         Vec::new()
     };
-    let mut entries = Vec::new();
-    let mut recorded = BTreeSet::new();
+    let mut snapshot = SnapshotBuilder::new(&main_root);
     if found.in_repository {
         let common = &found.path;
-        record(
-            &mut entries,
-            &mut recorded,
-            &main_root,
-            &common.join("config"),
-        )?;
-        record(
-            &mut entries,
-            &mut recorded,
-            &main_root,
-            &common.join("hooks"),
-        )?;
+        snapshot.record(&common.join("config"))?;
+        snapshot.record(&common.join("hooks"))?;
     }
     for metadata in &git_metadata {
-        record(&mut entries, &mut recorded, &main_root, &metadata.path)?;
+        snapshot.record(&metadata.path)?;
     }
     for worktree in &worktrees {
         let pointer = worktree.root.join(".git");
@@ -591,38 +580,45 @@ pub(crate) fn snapshot_with_identity(
         let is_shared_dir = pointer.is_dir()
             && canonical(&pointer).is_some_and(|resolved| Some(resolved) == canonical(&found.path));
         if !is_shared_dir {
-            record(&mut entries, &mut recorded, &main_root, &pointer)?;
+            snapshot.record(&pointer)?;
             if pointer.is_file() {
                 let text = super::super::read_capped(&pointer)
                     .map_err(|error| format!("cannot read {}: {error}", pointer.display()))?;
                 if let Some(gitdir) = super::super::pointer_gitdir(&worktree.root, &text) {
-                    record(
-                        &mut entries,
-                        &mut recorded,
-                        &main_root,
-                        &gitdir.join("commondir"),
-                    )?;
+                    snapshot.record(&gitdir.join("commondir"))?;
                 }
             }
         }
         let fiber = worktree.root.join(".fiber");
-        record(&mut entries, &mut recorded, &main_root, &fiber)?;
+        snapshot.record(&fiber)?;
     }
-    Ok(entries)
+    Ok(snapshot.entries)
 }
 
-/// Records a path once, preserving one restore operation per filesystem path.
 #[cfg(any(target_os = "linux", test))]
-fn record(
-    entries: &mut Vec<Entry>,
-    recorded: &mut BTreeSet<PathBuf>,
-    root: &Path,
-    path: &Path,
-) -> Result<(), String> {
-    if recorded.insert(path.to_path_buf()) {
-        entries.push(snapshot_entry(path, &display(root, path))?);
+struct SnapshotBuilder<'a> {
+    entries: Vec<Entry>,
+    recorded: BTreeSet<PathBuf>,
+    root: &'a Path,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl SnapshotBuilder<'_> {
+    fn new(root: &Path) -> SnapshotBuilder<'_> {
+        SnapshotBuilder {
+            entries: Vec::new(),
+            recorded: BTreeSet::new(),
+            root,
+        }
     }
-    Ok(())
+
+    fn record(&mut self, path: &Path) -> Result<(), String> {
+        if self.recorded.insert(path.to_path_buf()) {
+            self.entries
+                .push(snapshot_entry(path, &display(self.root, path))?);
+        }
+        Ok(())
+    }
 }
 
 /// The report name: relative to the project's main checkout, else absolute.

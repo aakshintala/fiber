@@ -1117,7 +1117,7 @@ fn an_oversized_first_message_closes_1009() {
 }
 
 #[test]
-fn a_large_in_limit_message_after_authentication_is_accepted() {
+fn an_authenticated_message_at_max_line_is_accepted() {
     let temp = Temp::new();
     let clock = FakeClock::new();
     let (port, _hub, _got, _done) = serve_with_port(&temp, Vec::new(), clock);
@@ -1125,8 +1125,8 @@ fn a_large_in_limit_message_after_authentication_is_accepted() {
     let client = helloed(port, None);
     let accepted = authenticate(&client, "c1", "t0k3n");
     assert_eq!(accepted["kind"], "command_accepted");
-    let big = format!("\"{}\"", "a".repeat(1_048_574));
-    let bytes = masked(0x1, big.as_bytes());
+    let at_limit = format!("\"{}\"", "a".repeat(support::framing::MAX_LINE - 2));
+    let bytes = masked(0x1, at_limit.as_bytes());
     client
         .try_send_bytes(&bytes)
         .expect("the in-limit frame sends");
@@ -1164,6 +1164,7 @@ fn an_authenticated_message_over_max_line_closes_1009() {
             "oversized send failed before peer close: {error}"
         ),
     }
+    // `docs/invocation.md` line 416 promises this close code and no answer.
     assert_eq!(
         client.next("the over-limit message close"),
         Item::Close(1009, String::new())
