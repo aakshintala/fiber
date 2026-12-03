@@ -439,9 +439,6 @@ crates/tui/src/view/snapshots/tui__view__model_picker__tests__scoped-all.snap	fi
 crates/tui/src/view/snapshots/tui__view__model_picker__tests__trim-cut.snap	fiber-4689	grant	2026-12-03T14:25:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4689-picker-footer-fit	
 crates/tui/src/view/snapshots/tui__view__model_picker__tests__trim-keep.snap	fiber-4689	grant	2026-12-03T14:25:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4689-picker-footer-fit	
 docs/tui.md	fiber-4689	grant	2026-12-03T14:25:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4689-picker-footer-fit	
-crates/main/tests/commands/resume.rs:201-202	fiber-5368	plan	2026-12-03T14:47:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
-crates/main/tests/commands/resume.rs:231-232	fiber-5368	plan	2026-12-03T14:47:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
-crates/main/tests/commands/resume.rs:270-271	fiber-5368	plan	2026-12-03T14:47:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5368-macos-resume-wait	
 crates/fakes/src/temp_dir.rs:8-8	fiber-5380	plan	2026-12-03T14:55:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
 crates/fakes/src/temp_dir.rs:24-24	fiber-5380	plan	2026-12-03T14:55:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
 crates/fakes/src/temp_dir.rs:59-60	fiber-5380	plan	2026-12-03T14:55:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
