@@ -1,4 +1,48 @@
 use fakes::MUST_SUCCEED_WITHIN;
+use std::path::Path;
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches the shell execution inputs"
+)]
+fn execute(
+    program: &Path,
+    command: &str,
+    workdir: &Path,
+    timeout: Option<Duration>,
+    clock: &dyn contract::clock::Clock,
+    cancel: &dyn contract::tool::Cancel,
+    emit: &dyn contract::emit::Emit,
+    policy: super::MovePolicy,
+    jobs: Option<&dyn super::Jobs>,
+    spill: Option<super::SpillConfig>,
+    matches: Option<&Path>,
+    sandbox_settings: &super::super::sandbox::Settings,
+    sandbox_workspace: &Path,
+    protection: Option<&super::ProtectedPaths>,
+) -> Result<super::Ran, std::io::Error> {
+    super::execute_inner_with_session(
+        program,
+        command,
+        workdir,
+        timeout,
+        clock,
+        cancel,
+        emit,
+        policy,
+        jobs,
+        spill,
+        matches,
+        sandbox_settings,
+        sandbox_workspace,
+        protection,
+        None,
+        support::group::alive,
+        Path::new("ps"),
+        super::super::sandbox::install,
+    )
+}
+
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::process::Command;
@@ -410,7 +454,7 @@ fn run(dir: &std::path::Path, command: String) -> mpsc::Receiver<super::Finished
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = execute(
             std::path::Path::new("/bin/sh"),
             &command,
             &dir,
@@ -1269,7 +1313,7 @@ impl Job {
             fiber_home: std::path::PathBuf::new(),
         };
         let workspace = dir.path().to_path_buf();
-        let ran = super::execute(
+        let ran = execute(
             std::path::Path::new("/bin/sh"),
             &command,
             dir.path(),
@@ -1500,7 +1544,7 @@ fn a_foreground_command_past_a_mebibyte_spills() {
                 fiber_home: std::path::PathBuf::new(),
             };
             let workspace = work.clone();
-            super::execute(
+            execute(
                 std::path::Path::new("/bin/sh"),
                 "head -c 1048577 /dev/zero | tr '\\0' a",
                 &work,
@@ -1563,7 +1607,7 @@ fn a_command_moved_at_once_never_spills() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1640,7 +1684,7 @@ fn a_resumed_command_with_a_file_does_not_arm_the_spill() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -1721,7 +1765,7 @@ fn a_resumed_command_arms_the_spill() {
                     fiber_home: std::path::PathBuf::new(),
                 };
                 let workspace = work.clone();
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -2171,7 +2215,7 @@ fn sandbox_enabled_runs_a_confined_echo() {
         "a confined echo",
         Deadline::after(JOB_DEADLINE),
         move || {
-            super::execute(
+            execute(
                 std::path::Path::new("/bin/sh"),
                 "echo hi",
                 &work,
@@ -2214,7 +2258,7 @@ fn sandbox_unavailable_fails_closed_without_running() {
     };
     let marker = work.join("marker");
     let command = format!("touch {} && echo hi", marker.display());
-    let result = super::execute(
+    let result = execute(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2262,7 +2306,7 @@ fn sandbox_setup_failure_aborts_spawn_without_running() {
         fiber_home,
     };
     let command = format!("touch {} && echo hi", marker.display());
-    let result = super::execute(
+    let result = execute(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2400,7 +2444,7 @@ fn sandbox_denies_sockets_with_abi2_rules_on_this_host() {
         "a confined socket attempt",
         Deadline::after(JOB_DEADLINE),
         move || {
-            super::execute(
+            execute(
                 std::path::Path::new("/bin/sh"),
                 &command,
                 &work,
@@ -2516,7 +2560,7 @@ fn an_unchanged_command_reports_a_transaction_only_with_enabled_protection() {
             "the unchanged command finishes",
             Deadline::after(Duration::from_secs(10)),
             move || {
-                super::execute(
+                execute(
                     std::path::Path::new("/bin/sh"),
                     "printf unchanged",
                     &work,
@@ -2559,7 +2603,7 @@ fn a_confined_call_restores_its_protected_paths_and_reports() {
     let (sandbox, handle) = protected_pair(home_dir.path(), &work, true);
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let ran = super::execute(
+    let ran = execute(
         std::path::Path::new("/bin/sh"),
         "echo changed > .fiber/note.txt",
         &work,
@@ -2603,7 +2647,7 @@ fn an_unconfined_call_takes_no_guard() {
     let (sandbox, handle) = protected_pair(home_dir.path(), &work, false);
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let ran = super::execute(
+    let ran = execute(
         std::path::Path::new("/bin/sh"),
         "echo hi",
         &work,
@@ -2651,7 +2695,7 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
     let command = format!("touch {} && echo hi", marker.display());
     let clock = FakeClock::new();
     let cancel = CancelToken::new();
-    let result = super::execute(
+    let result = execute(
         std::path::Path::new("/bin/sh"),
         &command,
         &work,
@@ -2713,7 +2757,7 @@ fn an_adopted_call_ends_its_guard_exactly_once() {
             let sandbox = sandbox.clone();
             let handle = Arc::clone(&handle);
             move || {
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -2821,7 +2865,7 @@ fn a_failed_job_open_preserves_the_guard_on_resume() {
             let sandbox = sandbox.clone();
             let handle = Arc::clone(&handle);
             move || {
-                let ran = super::execute(
+                let ran = execute(
                     std::path::Path::new("/bin/sh"),
                     &held,
                     &work,
@@ -2962,7 +3006,7 @@ fn execute_hooked(
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = execute(
             &program,
             &command,
             &work,
@@ -3005,7 +3049,7 @@ fn execute_hooked_on(
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         };
-        let ran = super::execute(
+        let ran = execute(
             &program,
             &command,
             &work,
