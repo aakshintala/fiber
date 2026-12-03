@@ -91,7 +91,7 @@ fn the_policy_column_stays_whole_at_forty_columns() {
     assert!(line.contains("before_tool"), "{line}");
 }
 
-/// With none registered, the view says exactly `No hooks` (`docs/tui.md`,
+/// With none registered, the view says exactly `No hooks.` (`docs/tui.md`,
 /// "Swapped views").
 #[test]
 fn an_empty_session_says_no_hooks() {

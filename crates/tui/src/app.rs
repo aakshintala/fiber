@@ -285,6 +285,8 @@ pub(crate) struct App {
     /// report write is pending: completion clears the draft only when it
     /// still holds this text, so text typed meanwhile survives.
     feedback_submitted: Option<String>,
+    /// The successful `/feedback` result, while its overlay is open.
+    pub(crate) feedback_overlay: Option<crate::feedback_view::Feedback>,
     /// The one clipboard image read at a time, and its ticket.
     paste: paste::Paste,
     phase: Phase,
@@ -498,6 +500,7 @@ impl App {
             home_path,
             draft: Draft::default(),
             feedback_submitted: None,
+            feedback_overlay: None,
             paste: paste::Paste::default(),
             phase: Phase::Starting,
             outbox: outbox::Outbox::default(),

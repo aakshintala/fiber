@@ -34,8 +34,9 @@ pub(in crate::app) const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 /// offer asserts apart below: see #3000's `overlay integration` ruling
 /// (the offer takes precedence over background questions) for its place
 /// above the delete question and the input box; `docs/tui.md`, "Keys",
-/// "Rules" names the Overlay context but promises no order past that.
-const ORDER: [Surface; 19] = [
+/// "Rules" names the Overlay context. `docs/tui.md`, "Feedback report"
+/// specifies Feedback above Notice and below Picker and ConfigView.
+const ORDER: [Surface; 20] = [
     Surface::Quit,
     Surface::Report,
     Surface::KeysScreen,
@@ -53,12 +54,13 @@ const ORDER: [Surface; 19] = [
     Surface::Focus,
     Surface::Completion,
     Surface::Job,
+    Surface::Feedback,
     Surface::Notice,
     Surface::Draft,
 ];
 
 /// The surfaces [`open`] can open on a session.
-pub(in crate::app) const ON_SESSION: [Surface; 17] = [
+pub(in crate::app) const ON_SESSION: [Surface; 18] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
@@ -75,11 +77,12 @@ pub(in crate::app) const ON_SESSION: [Surface; 17] = [
     Surface::Focus,
     Surface::Completion,
     Surface::Job,
+    Surface::Feedback,
     Surface::Notice,
 ];
 
 /// The surfaces [`open`] can open on home.
-pub(in crate::app) const ON_HOME: [Surface; 10] = [
+pub(in crate::app) const ON_HOME: [Surface; 11] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
@@ -89,6 +92,7 @@ pub(in crate::app) const ON_HOME: [Surface; 10] = [
     Surface::ConfigView,
     Surface::DeleteQuestion,
     Surface::WorkspacePicker,
+    Surface::Feedback,
     Surface::Notice,
 ];
 
@@ -360,6 +364,11 @@ fn launch(app: &mut App, surface: Surface) {
             job_started(app, "j_9", "run the editor", 0, "a_1");
             app.open_item(&JobId("j_9".to_owned()));
         }
+        Surface::Feedback => app.open_feedback_overlay(crate::FeedbackDone {
+            path: PathBuf::from("/w/report.md"),
+            link: "https://example.test/new".to_owned(),
+            attach: false,
+        }),
         Surface::Notice => {
             app.notices.push(
                 ErrorCode::ExtensionFailed,
@@ -428,11 +437,12 @@ fn two_surfaces_list_in_the_declared_order_whichever_opened_first() {
     }
 }
 
-/// The pairs `docs/tui.md` lets co-occur, from the ticket's pair table;
+/// The pairs `docs/tui.md`, "Feedback report" lets co-occur, alongside
+/// the other documented surface pairs, from the ticket's pair table;
 /// the table's pairs with the draft are single surfaces and the panel
 /// hides a tty job, so neither is a pair here. Opening the import
 /// report closes the completion panels, so the report pairs with none.
-const PLAN_PAIRS: [(Surface, Surface); 34] = [
+const PLAN_PAIRS: [(Surface, Surface); 37] = [
     (Surface::HooksOffer, Surface::Notice),
     (Surface::Quit, Surface::Report),
     (Surface::Quit, Surface::Notice),
@@ -456,6 +466,7 @@ const PLAN_PAIRS: [(Surface, Surface); 34] = [
     (Surface::Keymap, Surface::Picker),
     (Surface::KeysScreen, Surface::Notice),
     (Surface::ConfigView, Surface::Notice),
+    (Surface::ConfigView, Surface::Feedback),
     (Surface::SessionView, Surface::Notice),
     (Surface::DeleteQuestion, Surface::Notice),
     (Surface::WorkspacePicker, Surface::Notice),
@@ -466,6 +477,8 @@ const PLAN_PAIRS: [(Surface, Surface); 34] = [
     (Surface::Results, Surface::Notice),
     (Surface::Find, Surface::Notice),
     (Surface::Focus, Surface::Notice),
+    (Surface::Picker, Surface::Feedback),
+    (Surface::Feedback, Surface::Notice),
     (Surface::Completion, Surface::Focus),
 ];
 
