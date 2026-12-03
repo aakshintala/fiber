@@ -409,6 +409,30 @@ fn feed(client: &Socket) {
     assert_eq!(ack["payload"]["command_id"], "c_feed");
 }
 
+fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value]) -> String {
+    let directories = ids
+        .iter()
+        .map(|id| format!("{id}: {}", session_dir(setup, id).exists()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let states = ids
+        .iter()
+        .map(|id| {
+            let state = feed_lines
+                .iter()
+                .rev()
+                .find(|line| line["kind"] == "session_status" && line["session_id"] == *id)
+                .map(|line| line["payload"].clone());
+            format!("{id}: {state:?}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "session directories: {directories}; hub session states: {states}; hub log tail:\n{}\n",
+        hub_log_tail(&setup.hub_log())
+    )
+}
+
 /// A standing rule allowing the blocked script's shell call, so the
 /// turn runs instead of waiting on an approval.
 fn allow_shell(setup: &Setup, command: &str) {
@@ -785,7 +809,8 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
                 .map(|panic| panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "feed diagnostic failed".to_owned()))
                 .unwrap_or_default();
             format!(
-                "delete diagnostics; feed after delete:\n{feed}\nrecent answers: {recents}\n{failure}\n"
+                "delete diagnostics; feed after delete:\n{feed}\nrecent answers: {recents}\n{failure}\n{}",
+                delete_timeout_diagnostics(&setup, &[&a, b, c], &feed_lines)
             )
         },
     );
@@ -990,9 +1015,11 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         setup.hub_log(),
         fs::read_to_string(session_dir(&setup, &parent).join("events.jsonl")).unwrap_or_default()
     );
-    run.wait_screen("home after the exact-set delete", |grid| {
-        grid.contents.contains("No sessions yet.")
-    });
+    run.wait_screen_leading(
+        "home after the exact-set delete",
+        |grid| grid.contents.contains("No sessions yet."),
+        || delete_timeout_diagnostics(&setup, &[&parent, &delegate], &[]),
+    );
     assert!(
         !session_dir(&setup, &parent).exists(),
         "the parent was deleted"
