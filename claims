@@ -419,7 +419,8 @@ crates/tui/src/settings_view.rs	fiber-5197	plan	2026-12-03T18:06:28Z	box:/srv/la
 crates/tui/src/skills_view.rs	fiber-5197	plan	2026-12-03T18:06:28Z	box:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/tui/src/usage_view.rs	fiber-5197	plan	2026-12-03T18:06:28Z	box:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/tui/src/view/model_picker/install_tests.rs	fiber-5197	plan	2026-12-03T18:06:28Z	box:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
-crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5440	grant	2026-12-03T18:07:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5440-fixture-walk-marker	
 crates/tui/src/app/hooks_view_tests.rs	fiber-5416	grant	2026-12-03T18:24:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5416-hooks-comment	
 crates/loop/src/process.rs	fiber-5151	grant	2026-12-03T19:40:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5151-eventkind-classifier	
 crates/loop/src/process_tests.rs	fiber-5151	grant	2026-12-03T19:40:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5151-eventkind-classifier	
+crates/tools/src/shell/sandbox/sandbox_tests.rs:1068-1068	fiber-5440	plan	2026-12-03T19:52:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5440-fixture-walk-marker	
+crates/tools/src/shell/sandbox/sandbox_tests.rs:1074-1077	fiber-5440	plan	2026-12-03T19:52:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5440-fixture-walk-marker	
