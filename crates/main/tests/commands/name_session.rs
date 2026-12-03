@@ -23,16 +23,32 @@ use std::thread;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{
-    Deadline, HELLO_KINDS, MODEL_NAME_CALL_APPLIED, MODEL_NAME_CALL_REQUEST, PERSON_NAME_CHANGE,
-    PINNED_MODEL_NAME_CALL, RESUMED_TURN_START, Running, Setup, Socket, TEXT_REPLY, answered,
-    expired, function_call, hello, is_status, read_kinds, run_to_exit, stream, until,
+    COUNT_DOC, Deadline, HELLO_KINDS, MODEL_NAME_CALL_APPLIED, MODEL_NAME_CALL_REQUEST,
+    PERSON_NAME_CHANGE, PINNED_MODEL_NAME_CALL, RESUMED_TURN_START, Running, Setup, Socket,
+    TEXT_REPLY, answered, expired, function_call, hello, is_status, read_kinds, run_to_exit,
+    stream, until,
 };
-
-const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
 
 /// A finished `function_call` for `name_session` with `arguments`.
 fn name_call(call_id: &str, arguments: &Value) -> Value {
     function_call(call_id, "name_session", arguments)
+}
+
+/// Checks the documented position of `preamble_built` relative to a startup event.
+fn assert_preamble_built_after(lines: &[Value], preceding_kind: &str) {
+    let ordered = support::kinds(lines);
+    let preamble = ordered
+        .iter()
+        .position(|kind| *kind == "preamble_built")
+        .unwrap();
+    let preceding = ordered
+        .iter()
+        .position(|kind| *kind == preceding_kind)
+        .unwrap();
+    assert!(
+        preceding < preamble,
+        "`docs/events.md`, \"preamble_built\": \"`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request\""
+    );
 }
 
 /// Runs `fiber ask` with a model that answers `responses`, then returns
@@ -183,6 +199,7 @@ fn length_limits_fail_invalid_arguments_and_write_no_name() {
     expected.extend(["tool_call_completed"; 2]);
     expected.extend(MODEL_NAME_CALL_APPLIED);
     support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     let id = session_id(&lines).to_owned();
     let log = read_lines(&session_dir(&setup, &id).join("events.jsonl"));
     let completed: Vec<&Value> = log
@@ -228,6 +245,7 @@ fn the_latest_name_is_the_session_name_after_a_resume() {
     expected.extend(MODEL_NAME_CALL_REQUEST);
     expected.extend(MODEL_NAME_CALL_APPLIED);
     support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     let id = session_id(&lines).to_owned();
     let log = read_lines(&session_dir(&setup, &id).join("events.jsonl"));
     let named: Vec<&Value> = log
@@ -260,6 +278,7 @@ fn the_latest_name_is_the_session_name_after_a_resume() {
     resumed_expected.extend(TEXT_REPLY);
     resumed_expected.push("fiber_exited");
     support::assert_kinds_multiset(&resumed_lines, &resumed_expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&resumed_lines, "fiber_started");
     let status = resumed
         .iter()
         .filter(|line| is_status(line))
@@ -348,6 +367,7 @@ fn a_person_name_pins_the_session_after_a_resume() {
     expected.extend(MODEL_NAME_CALL_APPLIED);
     expected.extend(PERSON_NAME_CHANGE);
     support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     // Only the subscribe's attach writes `clients`: one line, with count 1.
     let clients: Vec<&Value> = lines
         .iter()
@@ -380,6 +400,7 @@ fn a_person_name_pins_the_session_after_a_resume() {
     resumed_expected.extend(TEXT_REPLY);
     resumed_expected.push("fiber_exited");
     support::assert_kinds_multiset(&resumed_lines, &resumed_expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&resumed_lines, "fiber_started");
     let log = read_lines(&session_dir(&setup, &id).join("events.jsonl"));
     let named: Vec<&Value> = log
         .iter()
@@ -604,6 +625,7 @@ fn the_person_name_pins_refuses_the_model_and_clears() {
     expected.extend(PERSON_NAME_CHANGE);
     expected.extend(PERSON_NAME_CHANGE);
     support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     let clients: Vec<&Value> = lines
         .iter()
         .filter(|line| line["kind"] == "clients")

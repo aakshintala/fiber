@@ -2899,6 +2899,10 @@ impl EventKind for String {
     }
 }
 
+/// The verbatim count rule the multiset calls cite
+/// (`docs/testing.md`, "Event streams").
+pub(crate) const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
+
 #[track_caller]
 pub(crate) fn assert_kinds_multiset(
     lines: &[impl EventKind],
