@@ -352,11 +352,11 @@ fn holder_pids(path: &Path) -> Vec<u32> {
     };
     let own = std::process::id();
     let mut holders = Vec::new();
-    for pid in candidate_pids().pids {
+    for pid in candidate_pids() {
         if !scanned_pid(pid, own) {
             continue;
         }
-        if holds(&dir, pid).unwrap_or(false) {
+        if holds(&dir, pid) {
             holders.push(pid);
         }
     }
@@ -373,25 +373,17 @@ fn scanned_pid(pid: u32, own: u32) -> bool {
 
 /// Every pid the scan filters: the `/proc` entries naming one.
 #[cfg(target_os = "linux")]
-fn candidate_pids() -> CandidatePids {
+fn candidate_pids() -> Vec<u32> {
     let Ok(entries) = fs::read_dir("/proc") else {
-        return CandidatePids {
-            pids: Vec::new(),
-            complete: false,
-        };
+        return Vec::new();
     };
     let mut pids = Vec::new();
-    let mut complete = true;
-    for entry in entries {
-        let Ok(entry) = entry else {
-            complete = false;
-            continue;
-        };
+    for entry in entries.flatten() {
         if let Some(pid) = parse_pid(&entry.file_name()) {
             pids.push(pid);
         }
     }
-    CandidatePids { pids, complete }
+    pids
 }
 
 /// The pid a `/proc` entry names: all digits, fitting in a pid.
@@ -404,50 +396,34 @@ fn parse_pid(name: &std::ffi::OsStr) -> Option<u32> {
 /// Whether `pid` holds `dir`: its working directory, its executable image
 /// or one of its open files resolves under it.
 #[cfg(target_os = "linux")]
-fn holds(dir: &Path, pid: u32) -> io::Result<bool> {
+fn holds(dir: &Path, pid: u32) -> bool {
     let proc = Path::new("/proc").join(pid.to_string());
     for file in ["cwd", "exe"] {
-        let Some(target) = proc_entry(fs::read_link(proc.join(file)))? else {
-            continue;
-        };
-        if support::peer::within_dir(dir, &target) {
-            return Ok(true);
+        if let Ok(target) = fs::read_link(proc.join(file))
+            && support::peer::within_dir(dir, &target)
+        {
+            return true;
         }
     }
-    let Some(fds) = proc_entry(fs::read_dir(proc.join("fd")))? else {
-        return Ok(false);
+    let Ok(fds) = fs::read_dir(proc.join("fd")) else {
+        return false;
     };
-    for fd in fds {
-        let Some(fd) = proc_entry(fd)? else {
-            continue;
-        };
-        let Some(target) = proc_entry(fs::read_link(fd.path()))? else {
-            continue;
-        };
-        if support::peer::within_dir(dir, &target) {
-            return Ok(true);
+    for fd in fds.flatten() {
+        if let Ok(target) = fs::read_link(fd.path())
+            && support::peer::within_dir(dir, &target)
+        {
+            return true;
         }
     }
-    Ok(false)
-}
-
-#[cfg(target_os = "linux")]
-fn proc_entry<T>(result: io::Result<T>) -> io::Result<Option<T>> {
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
+    false
 }
 
 /// Every pid the scan filters: whatever the kernel lists.
 #[cfg(target_os = "macos")]
 // Mutants run on Linux, where it is not compiled.
 #[cfg_attr(false, mutants::skip)]
-fn candidate_pids() -> CandidatePids {
-    let pids = support::peer::all_pids();
-    let complete = !pids.is_empty();
-    CandidatePids { pids, complete }
+fn candidate_pids() -> Vec<u32> {
+    support::peer::all_pids()
 }
 
 /// Whether `pid` holds `dir`: its working directory or executable image
@@ -455,10 +431,10 @@ fn candidate_pids() -> CandidatePids {
 #[cfg(target_os = "macos")]
 // Mutants run on Linux, where it is not compiled.
 #[cfg_attr(false, mutants::skip)]
-fn holds(dir: &Path, pid: u32) -> io::Result<bool> {
-    Ok(support::peer::dirs_of(support::peer::Pid(pid))
+fn holds(dir: &Path, pid: u32) -> bool {
+    support::peer::dirs_of(support::peer::Pid(pid))
         .iter()
-        .any(|candidate| support::peer::within_dir(dir, candidate)))
+        .any(|candidate| support::peer::within_dir(dir, candidate))
 }
 
 /// Eight lowercase hex digits. A process-wide counter is hashed so two calls
@@ -539,7 +515,7 @@ fn sweep_directory_with_uids(
     let Some(pid) = owner_pid(marker, current_uid) else {
         return;
     };
-    if sweep_must_keep_directory(pid_alive(pid), || sweep_has_holders(path)) {
+    if sweep_must_keep_directory(pid_alive(pid), || !holder_pids(path).is_empty()) {
         return;
     }
     if remove(path) {
@@ -577,54 +553,6 @@ fn owner_pid(marker: &Path, current_uid: u32) -> Option<u32> {
         Some(pid)
     } else {
         None
-    }
-}
-
-fn sweep_has_holders(path: &Path) -> bool {
-    let Ok(dir) = fs::canonicalize(path) else {
-        return true;
-    };
-    sweep_holder_status(candidate_pids(), |pid| holds(&dir, pid)).blocks_sweep()
-}
-
-struct CandidatePids {
-    pids: Vec<u32>,
-    complete: bool,
-}
-
-/// An incomplete process scan cannot prove that the directory is unheld.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SweepHolderStatus {
-    Unheld,
-    Held,
-    Unknown,
-}
-
-impl SweepHolderStatus {
-    fn blocks_sweep(self) -> bool {
-        !matches!(self, Self::Unheld)
-    }
-}
-
-fn sweep_holder_status(
-    candidates: CandidatePids,
-    mut holds: impl FnMut(u32) -> io::Result<bool>,
-) -> SweepHolderStatus {
-    if !candidates.complete {
-        return SweepHolderStatus::Unknown;
-    }
-    let mut unreadable = false;
-    for pid in candidates.pids {
-        match holds(pid) {
-            Ok(true) => return SweepHolderStatus::Held,
-            Ok(false) => {}
-            Err(_) => unreadable = true,
-        }
-    }
-    if unreadable {
-        SweepHolderStatus::Unknown
-    } else {
-        SweepHolderStatus::Unheld
     }
 }
 

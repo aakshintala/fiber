@@ -26,13 +26,6 @@ fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, perms).unwrap();
 }
 
-fn complete_candidate_scan(pids: Vec<u32>) -> super::CandidatePids {
-    super::CandidatePids {
-        pids,
-        complete: true,
-    }
-}
-
 fn name_is(path: &Path, prefix: &str) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
@@ -309,64 +302,6 @@ fn a_killed_run_leaves_a_directory_a_later_one_does_not_reuse() {
     );
     assert_empty_dir_and_sibling_owner_marker(next.path());
     fs::write(next.path().join("probe"), "ok").unwrap();
-}
-
-#[test]
-fn unreadable_process_list_blocks_sweeping() {
-    let status = super::sweep_holder_status(
-        super::CandidatePids {
-            pids: Vec::new(),
-            complete: false,
-        },
-        |_| Ok(false),
-    );
-    assert_eq!(status, super::SweepHolderStatus::Unknown);
-    assert!(status.blocks_sweep());
-}
-
-#[test]
-fn unreadable_process_entry_blocks_sweeping() {
-    let status = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| {
-        Err(std::io::Error::other("process entry unreadable"))
-    });
-    assert_eq!(status, super::SweepHolderStatus::Unknown);
-    assert!(status.blocks_sweep());
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn sweep_treats_an_unreadable_proc_entry_as_a_holder() {
-    let status = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| {
-        super::proc_entry::<()>(Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "process entry unreadable",
-        )))
-        .map(|entry| entry.is_some())
-    });
-    assert_eq!(status, super::SweepHolderStatus::Unknown);
-    assert!(status.blocks_sweep());
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn sweep_ignores_a_proc_entry_that_disappeared_during_the_scan() {
-    let status = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| {
-        super::proc_entry::<()>(Err(std::io::Error::from(std::io::ErrorKind::NotFound)))
-            .map(|entry| entry.is_some())
-    });
-    assert_eq!(status, super::SweepHolderStatus::Unheld);
-    assert!(!status.blocks_sweep());
-}
-
-#[test]
-fn sweep_holder_scan_distinguishes_held_and_unheld() {
-    let held = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| Ok(true));
-    assert_eq!(held, super::SweepHolderStatus::Held);
-    assert!(held.blocks_sweep());
-
-    let unheld = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| Ok(false));
-    assert_eq!(unheld, super::SweepHolderStatus::Unheld);
-    assert!(!unheld.blocks_sweep());
 }
 
 #[test]
@@ -1066,11 +1001,9 @@ fn scanned_pid_refuses_small_ids_and_the_test_itself() {
 fn linux_candidate_scan_includes_the_test_process_id() {
     let own = std::process::id();
     let candidates = super::candidate_pids();
-    assert!(candidates.complete, "the /proc scan was incomplete");
     assert!(
-        candidates.pids.contains(&own),
-        "the /proc scan omitted its actual process id {own}: {:?}",
-        candidates.pids
+        candidates.contains(&own),
+        "the /proc scan omitted its actual process id {own}: {candidates:?}"
     );
 }
 
