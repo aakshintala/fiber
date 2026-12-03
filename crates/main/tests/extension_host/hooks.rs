@@ -18,6 +18,7 @@ use crate::extension_harness;
 use crate::support;
 
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -107,7 +108,8 @@ impl Setup {
         };
         assert!(
             !fakes::group_alive(group),
-            "`fiber` left a process in its group behind"
+            "`fiber` left a process in its group behind: {}",
+            group_members(group)
         );
         std::mem::forget(guard);
         watchdog.stand_down(self.deadline.cleanup_phase());
@@ -133,6 +135,53 @@ impl Setup {
         assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
         (run, server)
     }
+}
+
+fn group_members(group: u32) -> String {
+    let output = fakes::wait_output(
+        Command::new("pgrep")
+            .args(["-g", &group.to_string()])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+        "process-group member listing",
+    );
+    if !output.status.success() {
+        return format!(
+            "pgrep exited {} while checking group {group}",
+            output.status
+        );
+    }
+
+    let pids = String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .filter_map(|pid| pid.parse::<u32>().ok())
+        .collect::<Vec<_>>();
+    if pids.is_empty() {
+        return format!("pgrep found no members in group {group} at capture time");
+    }
+
+    let mut command = Command::new("ps");
+    command.args(["-o", "pid=,ppid=,etime=,command=", "-p"]);
+    for pid in pids {
+        command.arg(pid.to_string());
+    }
+    let output = fakes::wait_output(
+        command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+        "process-group member details",
+    );
+    format!(
+        "group {group} members (ps status {}): {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout).trim()
+    )
 }
 
 fn write(file: &Path, text: &str) {
