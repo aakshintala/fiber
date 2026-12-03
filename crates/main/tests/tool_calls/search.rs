@@ -31,6 +31,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::new("fa"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.workspace()).unwrap();
         setup

@@ -13,18 +13,15 @@ static ALLOC: fakes::alloc::Counting = fakes::alloc::Counting;
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
 fn envelope(kind: &str, payload: serde_json::Value) -> Envelope {
-    {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
-    }
+    crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name(kind),
+        SessionId(SESSION.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        payload.as_object().cloned().unwrap_or_default(),
+    )
 }
 
 fn started(paths: &[&str]) -> Envelope {
@@ -200,16 +197,15 @@ fn called_with(path: &str, mime: &str) -> Vec<Envelope> {
     let mut acted = |kind: &str, action: Option<&str>, payload: serde_json::Value| {
         seq += 1;
         {
-            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-            test_value.kind = EventKind::from_name(kind);
-            test_value.session_id = SessionId(SESSION.to_owned());
-            test_value.ts = 0;
-            test_value.schema_version = contract::SCHEMA_VERSION;
-            test_value.turn_id = None;
-            test_value.action_id = action.map(|action| contract::ActionId(action.to_owned()));
-            test_value.seq = Some(Seq(seq));
-            test_value.payload = payload.as_object().cloned().unwrap_or_default();
-            test_value
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                SessionId(SESSION.to_owned()),
+                0,
+                None,
+                action.map(|action| contract::ActionId(action.to_owned())),
+                Some(Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         }
     };
     vec![

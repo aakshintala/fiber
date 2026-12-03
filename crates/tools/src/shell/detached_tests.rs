@@ -17,7 +17,7 @@ use fakes::jobs::FakeJobs;
 use fakes::{CancelToken, Recorder};
 use serde_json::{Map, Value, json};
 
-use super::{Spawner, create_log, launch, receipt};
+use super::{Spawner, create_log, launch_with_session, receipt};
 
 /// The Fiber pid the log names: fixed, so a stale file from an earlier
 /// process with a reused pid is just another collision.
@@ -193,12 +193,13 @@ fn launch_streams_both_outputs_to_the_log_and_reports_the_child() {
         ),
     );
     let command = format!("sh {}", script.display());
-    let started = launch(
+    let started = launch_with_session(
         dir.path(),
         FIBER_PID,
         super::super::shell_program(),
         &command,
         dir.path(),
+        None,
     )
     .unwrap();
     let line = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
@@ -230,7 +231,7 @@ fn launch_streams_both_outputs_to_the_log_and_reports_the_child() {
 fn launch_sets_the_session_id_after_scrubbing_the_environment() {
     let dir = fakes::TempDir::new("fiber-detached-session-id");
     let session_id = contract::SessionId("s_0123456789abcdef".into());
-    let started = super::launch_with_session(
+    let started = launch_with_session(
         dir.path(),
         FIBER_PID,
         super::super::shell_program(),
@@ -258,12 +259,13 @@ fn launch_leaves_a_group_no_shutdown_list_holds() {
         &format!("echo $$ > {}\n{LINGER}", ready.path().display()),
     );
     let command = format!("sh {}", script.display());
-    let started = launch(
+    let started = launch_with_session(
         dir.path(),
         FIBER_PID,
         super::super::shell_program(),
         &command,
         dir.path(),
+        None,
     )
     .unwrap();
     let pgid = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
@@ -287,12 +289,13 @@ fn launch_leaves_a_group_no_shutdown_list_holds() {
 #[test]
 fn launch_removes_the_log_when_spawn_fails() {
     let dir = fakes::TempDir::new("fiber-detached-no-spawn");
-    let failed = launch(
+    let failed = launch_with_session(
         dir.path(),
         FIBER_PID,
         Path::new("/no/such/fiber-detached-program"),
         "true",
         dir.path(),
+        None,
     );
     assert!(failed.is_err(), "a missing program starts nothing");
     assert!(
@@ -306,12 +309,13 @@ fn launch_fails_when_the_directory_is_a_regular_file() {
     let dir = fakes::TempDir::new("fiber-detached-file-dir");
     let taken = dir.path().join("taken");
     std::fs::write(&taken, b"x").unwrap();
-    let failed = launch(
+    let failed = launch_with_session(
         &taken,
         FIBER_PID,
         super::super::shell_program(),
         "true",
         dir.path(),
+        None,
     );
     assert!(failed.is_err(), "a file is no log directory");
 }
@@ -335,12 +339,13 @@ fn launch_with_a_non_utf8_directory_fails_before_spawn() {
         .path()
         .join(std::ffi::OsStr::from_bytes(b"bad-\xff-dir"));
     let command = format!("sh {}", script.display());
-    let failed = launch(
+    let failed = launch_with_session(
         &bad,
         FIBER_PID,
         super::super::shell_program(),
         &command,
         dir.path(),
+        None,
     );
     assert!(failed.is_err(), "a log with no readable path fails");
     // No process started: the script would have left its marker, and a wait
@@ -623,7 +628,15 @@ fn restored_fixture(
     u32,
     fakes::Watchdog,
 ) {
-    let started = launch(dir, FIBER_PID, super::super::shell_program(), command, dir).unwrap();
+    let started = launch_with_session(
+        dir,
+        FIBER_PID,
+        super::super::shell_program(),
+        command,
+        dir,
+        None,
+    )
+    .unwrap();
     let pgid = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
     let watchdog = fakes::Watchdog::group(pgid);
     let control = super::StopControl::new();
@@ -868,12 +881,13 @@ fn restored_confirmed_leader_uses_bare_kill_fast_path() {
 
     let dir = fakes::TempDir::new("fiber-detached-restored-owned-kill");
     let ready = Ready::new(dir.path());
-    let started = launch(
+    let started = launch_with_session(
         dir.path(),
         FIBER_PID,
         super::super::shell_program(),
         &format!("echo $$ > '{}'; exec sleep 60", ready.path().display()),
         dir.path(),
+        None,
     )
     .unwrap();
     let pgid = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];

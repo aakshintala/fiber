@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use jiff::tz::{Offset, TimeZone};
+
 use contract::clock::Clock;
 use contract::events::Event;
 use contract::events::EventKind;
@@ -20,7 +22,7 @@ use contract::provider::Input;
 use contract::{Envelope, Seq, SessionId};
 use fakes::clock::FakeClock;
 
-use super::{collect, collect_with_added, date_of, render};
+use super::{collect, collect_with_added, date_in_zone, date_of, render};
 use crate::prompt::PromptInputs;
 
 fn clock() -> Arc<FakeClock> {
@@ -64,8 +66,8 @@ fn canon(path: &Path) -> PathBuf {
 #[test]
 fn date_of_pins_epoch_leap_day_year_end_and_midnight_edge() {
     // Each `(seconds, date)` is midnight UTC of `date`, written as
-    // literals independent of the code under test: flipping any operator
-    // in `contract::clock::utc_date_of_secs` moves one of them.
+    // literals independent of the code under test: moving a boundary in
+    // the date conversion moves one of them.
     let cases = [
         (0_u64, "1970-01-01"),
         (946_598_400_u64, "1999-12-31"),
@@ -86,13 +88,10 @@ fn date_of_pins_epoch_leap_day_year_end_and_midnight_edge() {
             "{secs}s"
         );
     }
-    // One second before midnight UTC is still the old date: 2000-03-01
-    // minus one second is 2000-02-29, a leap day.
     assert_eq!(
         date_of(UNIX_EPOCH + Duration::from_secs(951_868_799)),
         "2000-02-29"
     );
-    // One second before midnight UTC is still the old date.
     assert_eq!(
         date_of(UNIX_EPOCH + Duration::from_secs(1_700_006_399)),
         "2023-11-14"
@@ -101,10 +100,26 @@ fn date_of_pins_epoch_leap_day_year_end_and_midnight_edge() {
         date_of(UNIX_EPOCH + Duration::from_secs(1_700_006_400)),
         "2023-11-15"
     );
-    // Before the epoch reads as the epoch's date.
     assert_eq!(date_of(UNIX_EPOCH - Duration::from_secs(60)), "1970-01-01");
-    // The fake clock's wall is 2023-11-14T22:13:20Z.
     assert_eq!(date_of(clock().wall()), "2023-11-14");
+    let beyond_jiff = UNIX_EPOCH + Duration::from_secs(253_402_300_800);
+    assert_eq!(
+        date_in_zone(beyond_jiff, &TimeZone::UTC),
+        date_of(beyond_jiff)
+    );
+}
+
+#[test]
+fn opening_date_uses_fixed_local_zone_across_utc_midnight() {
+    let (home, _held) = dir();
+    let workspace = home.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    // The fake wall is 2023-11-14T22:13:20Z; UTC+03:00 is already
+    // 2023-11-15, so UTC date conversion fails this opening assertion.
+    let mut prompt = inputs(&home, &clock());
+    prompt.time_zone = TimeZone::fixed(Offset::from_hours(3).unwrap());
+    let message = collect(&prompt, &workspace).message;
+    assert_eq!(message.environment.date, "2023-11-15");
 }
 
 #[test]

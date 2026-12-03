@@ -103,7 +103,7 @@ fn started_before(
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -113,6 +113,7 @@ fn started_before(
                 content.as_ref(),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -131,7 +132,7 @@ fn started_with_continues(hub: Hub, workspace: String, continues: Option<Session
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -141,6 +142,7 @@ fn started_with_continues(hub: Hub, workspace: String, continues: Option<Session
                 None,
                 continues.as_ref(),
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -164,7 +166,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
-    let Outcome::Accepted { session_id, .. } = run(
+    let Outcome::Accepted { session_id, .. } = run_with_pre_session_exit(
         &hub,
         &CommandId("c_first".to_owned()),
         &workspace,
@@ -174,6 +176,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
         None,
         None,
         false,
+        None,
     ) else {
         panic!("the start admitted before the store binds");
     };
@@ -182,7 +185,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
         "the admitted start bound its socket"
     );
     hub.sessions_stopping.store(true, Ordering::SeqCst);
-    let Outcome::Rejected(refused) = run(
+    let Outcome::Rejected(refused) = run_with_pre_session_exit(
         &hub,
         &CommandId("c_second".to_owned()),
         &workspace,
@@ -192,6 +195,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
         None,
         None,
         false,
+        None,
     ) else {
         panic!("the start after the store is refused");
     };
@@ -358,7 +362,7 @@ fn a_start_that_times_out_kills_its_starter() {
     let starter = FakeStarter::hang(&temp.dir);
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
-    let Outcome::Rejected(refused) = run(
+    let Outcome::Rejected(refused) = run_with_pre_session_exit(
         &hub,
         &CommandId("c_start".to_owned()),
         &workspace,
@@ -368,6 +372,7 @@ fn a_start_that_times_out_kills_its_starter() {
         None,
         None,
         false,
+        None,
     ) else {
         panic!("the start that binds nothing is rejected");
     };
@@ -603,7 +608,7 @@ fn held(temp: &Temp, starter: FakeStarter, content: &Value) -> (Arc<Hub>, Box<He
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = run(
+            let outcome = run_with_pre_session_exit(
                 &running,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -613,6 +618,7 @@ fn held(temp: &Temp, starter: FakeStarter, content: &Value) -> (Arc<Hub>, Box<He
                 Some(&content),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })

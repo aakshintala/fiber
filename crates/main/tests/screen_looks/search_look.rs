@@ -688,6 +688,7 @@ fn running_setup() -> (Setup, Hold, String) {
     let setup = Setup {
         root,
         deadline: support::Deadline::start(),
+        hub_slots: std::sync::Mutex::new(Vec::new()),
     };
     let command = format!("head -n 1 {}", setup.workspace().join("hold").display());
     write_json(
