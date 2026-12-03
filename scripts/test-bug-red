@@ -689,4 +689,56 @@ if grep -q '^bug-red: seed copy' "$tmp/out-seed-none.txt"; then
   fail "no restored target/debug case printed a seed copy timing line"
 fi
 
+# A red-commit scripts/test-* self-test runs from the red tree. A failing
+# self-test proves the bug; a passing self-test does not. Report and collector
+# keep this result distinct from nextest's numeric statuses.
+repo_script="$tmp/repo-script"
+new_repo "$repo_script"
+mkdir -p "$repo_script/scripts"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$repo_script/scripts/test-regression"
+git -C "$repo_script" add scripts/test-regression
+git -C "$repo_script" commit -q -m red
+printf '#!/usr/bin/env bash\nexit 0\n' >"$repo_script/scripts/test-regression"
+git -C "$repo_script" add scripts/test-regression
+git -C "$repo_script" commit -q -m fix
+base_script=$(git -C "$repo_script" rev-parse HEAD~2)
+head_script=$(git -C "$repo_script" rev-parse HEAD)
+: >"$tmp/github-output-script.txt"
+cd "$repo_script"
+GITHUB_OUTPUT="$tmp/github-output-script.txt" "$bug_red" --report "$base_script" "$head_script" >"$tmp/out-script-failed.txt" 2>&1 || {
+  cat "$tmp/out-script-failed.txt" >&2
+  fail "failing red-commit self-test was rejected"
+}
+cd "$top"
+grep -Fxq 'status=script-failed' "$tmp/github-output-script.txt" || fail "failing script self-test did not report script-failed"
+grep -Fq 'running script self-test scripts/test-regression at' "$tmp/out-script-failed.txt" || fail "script self-test did not run from red commit"
+"$bug_red" --collect script-failed script-failed >"$tmp/out-collect-script-failed.txt" 2>&1 || {
+  cat "$tmp/out-collect-script-failed.txt" >&2
+  fail "agreeing failing script statuses were rejected"
+}
+repo_script_pass="$tmp/repo-script-pass"
+new_repo "$repo_script_pass"
+mkdir -p "$repo_script_pass/scripts" "$repo_script_pass/crates/a/tests"
+printf '// regression test\n' >"$repo_script_pass/crates/a/tests/red.rs"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$repo_script_pass/scripts/test-regression"
+git -C "$repo_script_pass" add scripts/test-regression crates/a/tests/red.rs
+git -C "$repo_script_pass" commit -q -m red-passes
+printf '#!/usr/bin/env bash\n# fixed\nexit 0\n' >"$repo_script_pass/scripts/test-regression"
+git -C "$repo_script_pass" add scripts/test-regression
+git -C "$repo_script_pass" commit -q -m fix
+base_script_pass=$(git -C "$repo_script_pass" rev-parse HEAD~2)
+head_script_pass=$(git -C "$repo_script_pass" rev-parse HEAD)
+: >"$tmp/github-output-script-pass.txt"
+cd "$repo_script_pass"
+GITHUB_OUTPUT="$tmp/github-output-script-pass.txt" "$bug_red" --report "$base_script_pass" "$head_script_pass" >"$tmp/out-script-passed.txt" 2>&1 || {
+  cat "$tmp/out-script-passed.txt" >&2
+  fail "passing red-commit self-test report failed"
+}
+cd "$top"
+grep -Fxq 'status=100' "$tmp/github-output-script-pass.txt" || fail "passing script self-test did not preserve the failing nextest result"
+grep -Fq 'every red-commit script self-test passes at the red commit' "$tmp/out-script-passed.txt" || fail "mixed case did not run the passing script self-test"
+rc=0
+"$bug_red" --collect script-failed 100 >"$tmp/out-collect-script-mixed.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-script-mixed.txt" >&2; fail "script-failed and nextest result disagreement exited $rc, want 1"; }
+
 echo "scripts/test-bug-red: all cases passed"
