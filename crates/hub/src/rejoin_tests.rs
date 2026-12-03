@@ -1200,6 +1200,7 @@ fn accepted_local_connection_retains_its_kernel_attribution() {
     let expected_session_process_pids = support::peer::walk_ancestors(
         support::peer::Pid(std::process::id()),
         &support::peer::KernelProcessRead,
+        None,
         contract::session_process::is_session_process,
         contract::session_process::is_keeper_process,
     )

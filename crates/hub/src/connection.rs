@@ -945,9 +945,23 @@ impl Attribution {
     }
 }
 
+/// The process that receives this hub's socket connections.
+#[cfg(test)]
+pub(crate) fn current_hub_pid() -> support::peer::Pid {
+    // In-process tests have the hub and socket peer in one process; reserve
+    // an unreachable pid so scripted trees can model their real boundary.
+    support::peer::Pid(u32::MAX)
+}
+
+/// The process that receives this hub's socket connections.
+#[cfg(not(test))]
+pub(crate) fn current_hub_pid() -> support::peer::Pid {
+    support::peer::Pid(std::process::id())
+}
+
 /// The attribution of one accepted local connection: the kernel peer pid
-/// first, then every session-process pid on its walk. A failed peer
-/// credential or walk reads as [`Attribution::Incomplete`], never as
+/// first, then every session-process pid below this hub on its walk. A failed
+/// peer credential or walk reads as [`Attribution::Incomplete`], never as
 /// remote. The accepted socket peer's own arguments are never read: only
 /// strict ancestors are walked.
 pub(crate) fn attribute_peer(
@@ -964,6 +978,7 @@ pub(crate) fn attribute_peer(
             match support::peer::walk_ancestors(
                 peer_pid,
                 read,
+                Some(current_hub_pid()),
                 contract::session_process::is_session_process,
                 contract::session_process::is_keeper_process,
             ) {

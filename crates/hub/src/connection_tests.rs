@@ -4745,12 +4745,14 @@ mod session_refusal_tests {
 
     #[test]
     fn sandbox_to_a_shell_direct_parent_is_refused() {
+        let hub = crate::connection::current_hub_pid();
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, PEER),
                 (PEER, CALLER_HOST),
-                (CALLER_HOST, support::peer::Pid(1)),
+                (CALLER_HOST, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -4880,11 +4882,13 @@ mod session_refusal_tests {
 
     #[test]
     fn steer_sharing_a_session_process_with_the_target_is_refused() {
+        let hub = crate::connection::current_hub_pid();
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, SHARED_HOST),
-                (SHARED_HOST, support::peer::Pid(1)),
+                (SHARED_HOST, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -4921,11 +4925,13 @@ mod session_refusal_tests {
 
     #[test]
     fn steer_sharing_a_keeper_ancestor_with_the_target_is_refused() {
+        let hub = crate::connection::current_hub_pid();
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, SHARED_HOST),
-                (SHARED_HOST, support::peer::Pid(1)),
+                (SHARED_HOST, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -4964,11 +4970,13 @@ mod session_refusal_tests {
 
     #[test]
     fn a_question_reply_sharing_a_session_process_with_the_target_is_refused() {
+        let hub = crate::connection::current_hub_pid();
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, SHARED_HOST),
-                (SHARED_HOST, support::peer::Pid(1)),
+                (SHARED_HOST, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5069,12 +5077,14 @@ mod session_refusal_tests {
 
     #[test]
     fn the_direct_shell_parent_is_refused() {
+        let hub = crate::connection::current_hub_pid();
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, PEER),
                 (PEER, CALLER_HOST),
-                (CALLER_HOST, support::peer::Pid(1)),
+                (CALLER_HOST, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5106,6 +5116,55 @@ mod session_refusal_tests {
             matches!(std::io::Read::read(&mut peer, &mut forwarded), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
             "a shell-parent command never reaches the target"
         );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
+    }
+
+    /// `docs/permissions.md`, "Sessions on the sockets": this hub's own
+    /// session still refuses a prompt to its keeper-hosted delegate.
+    #[test]
+    fn an_owning_session_is_refused_when_prompting_its_delegate() {
+        let hub = crate::connection::current_hub_pid();
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, hub),
+                (TARGET, SHARED_HOST),
+                (SHARED_HOST, CALLER_HOST),
+                (hub, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                PEER,
+                CALLER_HOST,
+                TARGET,
+                SHARED_HOST,
+                hub,
+                support::peer::Pid(1),
+            ]
+            .into_iter()
+            .map(|pid| (pid, support::peer::EffectiveUid(1000)))
+            .collect(),
+            argvs: [
+                (CALLER_HOST, host_argv()),
+                (SHARED_HOST, keeper_argv()),
+                (hub, vec![b"/path/to/fiber-hub".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let (_peer, _tx) = rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
+        let read = crate::connection::read_for(&rig.hub);
+        let attribution = attribute_peer(Ok(PEER), read.as_ref());
+
+        rig.relay("c_delegate", OWNED, prompt("c_delegate"), &attribution);
         let line = rig.next_client_line();
         assert_eq!(line["kind"], "command_rejected");
         assert_eq!(line["payload"]["code"], "from_session");
@@ -5323,25 +5382,35 @@ mod session_refusal_tests {
 
     fn session_walk() -> Script {
         let own = support::peer::Pid(std::process::id());
+        let session = support::peer::Pid(50);
+        let hub = crate::connection::current_hub_pid();
         Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (own, support::peer::Pid(1)),
+                (own, session),
+                (session, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            euids: [(support::peer::Pid(1), support::peer::EffectiveUid(1000))]
-                .into_iter()
-                .collect(),
-            argvs: [(
-                support::peer::Pid(1),
-                vec![
-                    b"/path/to/fiber".to_vec(),
-                    b"session".to_vec(),
-                    format!("--id={OWNED}").into_bytes(),
-                ],
-            )]
+            euids: [
+                (session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (
+                    session,
+                    vec![
+                        b"/path/to/fiber".to_vec(),
+                        b"session".to_vec(),
+                        format!("--id={OWNED}").into_bytes(),
+                    ],
+                ),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -5424,14 +5493,18 @@ mod session_refusal_tests {
         (rig, listener)
     }
 
+    /// `docs/permissions.md`, "Sessions on the sockets": this caller's
+    /// session counts because the walk reaches its owning hub above it.
     #[test]
     fn a_first_command_from_a_session_caller_is_refused_before_it_publishes() {
         let own = support::peer::Pid(std::process::id());
+        let hub = crate::connection::current_hub_pid();
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (own, TARGET),
-                (TARGET, support::peer::Pid(1)),
+                (TARGET, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5455,14 +5528,14 @@ mod session_refusal_tests {
             ..Default::default()
         };
         let (mut rig, listener) = first_command_rig(script, OTHER);
-        // The opener's peer is this test process, whose walk passes the
-        // session host above it; the target's own walk shares that host
-        // with the caller's, so the command is refused.
+        let read = crate::connection::read_for(&rig.hub);
+        let attribution = attribute_peer(Ok(own), read.as_ref());
         let accepted = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             stream
         });
-        rig.relay("c_1", OTHER, steer("c_1"), &session_caller(&[TARGET]));
+        rig.relay("c_1", OTHER, steer("c_1"), &attribution);
+        let _accepted = accepted.join().unwrap();
         let line = rig.next_client_line();
         assert_eq!(line["kind"], "command_rejected");
         assert_eq!(line["payload"]["code"], "from_session");
@@ -5470,7 +5543,6 @@ mod session_refusal_tests {
             crate::connection::lock(&rig.relays).entries.is_empty(),
             "no relay publishes on a refused first command"
         );
-        drop(accepted.join().unwrap());
     }
 
     #[test]
@@ -5539,7 +5611,7 @@ mod session_refusal_tests {
     /// session does not make a connection session-owned.
     #[test]
     fn foreign_hub_session_sibling_prompt_and_approval_reply_are_forwarded() {
-        let hub = support::peer::Pid(std::process::id());
+        let hub = crate::connection::current_hub_pid();
         let foreign = support::peer::Pid(333);
         let script = scripted_processes(
             &[
@@ -5588,7 +5660,7 @@ mod session_refusal_tests {
     /// session still refuses a prompt from one of its processes.
     #[test]
     fn this_hubs_session_prompt_is_refused() {
-        let hub = support::peer::Pid(std::process::id());
+        let hub = crate::connection::current_hub_pid();
         let script = scripted_processes(
             &[
                 (PEER, CALLER_HOST),
@@ -5618,7 +5690,7 @@ mod session_refusal_tests {
     /// not an argv lookalike such as `fiber hub`, identifies this hub's session.
     #[test]
     fn fake_fiber_hub_wrapper_does_not_hide_own_session_refusal() {
-        let hub = support::peer::Pid(std::process::id());
+        let hub = crate::connection::current_hub_pid();
         let wrapper = support::peer::Pid(888);
         let script = scripted_processes(
             &[
@@ -5669,11 +5741,13 @@ mod session_refusal_tests {
     /// The caller walk with a session-hosting `ask` above the peer: the
     /// shared predicate marks it without any session id.
     fn ask_walk() -> PeerScript {
+        let hub = crate::connection::current_hub_pid();
         PeerScript {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (support::peer::Pid(10), support::peer::Pid(20)),
-                (support::peer::Pid(20), support::peer::Pid(1)),
+                (support::peer::Pid(20), hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
@@ -5694,6 +5768,8 @@ mod session_refusal_tests {
         }
     }
 
+    /// `docs/permissions.md`, "Sessions on the sockets": the session host
+    /// counts because this same walk reaches its owning hub above it.
     #[test]
     fn ask_argv_on_the_caller_walk_marks_the_session_process_pid() {
         let attribution = attribute_peer(
@@ -5710,6 +5786,8 @@ mod session_refusal_tests {
         assert!(session_process_pids.contains(&support::peer::Pid(20)));
     }
 
+    /// `docs/permissions.md`, "Sessions on the sockets": the session host
+    /// counts because this same walk reaches its owning hub above it.
     #[test]
     fn extension_case_argv_on_the_caller_walk_marks_the_session_process_pid() {
         let mut walk = ask_walk();
@@ -5733,11 +5811,13 @@ mod session_refusal_tests {
     /// target shares a session process with a caller below that host.
     fn ask_target() -> Script {
         const ASK: support::peer::Pid = support::peer::Pid(440);
+        let hub = crate::connection::current_hub_pid();
         Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (TARGET, ASK),
-                (ASK, support::peer::Pid(1)),
+                (ASK, hub),
+                (hub, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()

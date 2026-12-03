@@ -308,6 +308,7 @@ pub(crate) fn session_command_refusal(
     let target_walk = match support::peer::walk_ancestors(
         target_pid,
         read,
+        Some(crate::connection::current_hub_pid()),
         contract::session_process::is_session_process,
         contract::session_process::is_keeper_process,
     ) {

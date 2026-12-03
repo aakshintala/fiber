@@ -143,7 +143,9 @@ pub(crate) fn serve(
     let Some(writer) = stream.get_ref().try_clone().ok() else {
         return;
     };
-    serve_connection(stream, Box::new(writer), gate, id, peer);
+    let read = read_for(&gate);
+    let hub_pid = recorded_hub_pid(read.as_ref());
+    serve_connection(stream, Box::new(writer), gate, id, peer, read, hub_pid);
 }
 
 /// Reads `stream` and writes through `writer`. The connection's ender was
@@ -157,6 +159,8 @@ fn serve_connection(
     gate: Arc<Gate>,
     id: u64,
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+    read: std::sync::Arc<dyn support::peer::ProcessRead + Send + Sync>,
+    hub_pid: Option<support::peer::Pid>,
 ) {
     let _finish = Finish {
         gate: Arc::clone(&gate),
@@ -165,7 +169,15 @@ fn serve_connection(
     let Some(direct) = stream.get_ref().try_clone().ok() else {
         return;
     };
-    let attribution = attribute_peer(peer, read_for(&gate).as_ref());
+    let attribution = match (peer, hub_pid) {
+        (peer, Some(stop_pid)) => attribute_peer_until(peer, read.as_ref(), Some(stop_pid)),
+        (Err(error), None) => attribute_peer_until(Err(error), read.as_ref(), None),
+        (Ok(peer_pid), None) => Attribution::Incomplete {
+            peer_pid: Some(peer_pid),
+            pid: None,
+            peer_error: None,
+        },
+    };
     let mut conn = Conn {
         id,
         gate,
@@ -270,14 +282,17 @@ pub(crate) fn dispatch(conn: &mut Conn, line: CommandLine, name: &str) {
     if let Some(attribution) = conn.attribution.as_ref() {
         let read = read_for(&conn.gate);
         let handover_peers = conn.gate.handover_peers();
-        if let Some(refused) = session_command_refusal_inner(
+        if let Some(refused) = session_command_refusal_until(
             attribution,
             &line.command,
             &conn.gate.session_id,
             support::peer::Pid(std::process::id()),
-            read.as_ref(),
-            conn.gate.lifeline_query.get(),
-            &handover_peers,
+            RefusalWalk {
+                read: read.as_ref(),
+                lifeline: conn.gate.lifeline_query.get(),
+                handover_peers: &handover_peers,
+                stop_pid: recorded_hub_pid(read.as_ref()),
+            },
         ) {
             reject(conn, Some(id), refused.code, &refused.message);
             return;
@@ -1139,14 +1154,48 @@ pub(crate) fn read_for(_gate: &Gate) -> Arc<dyn support::peer::ProcessRead + Sen
     Arc::new(support::peer::KernelProcessRead)
 }
 
+// ADR 0009 gives each session its own process, so this cache is per session.
+#[cfg(not(test))]
+static RECORDED_HUB_PID: std::sync::OnceLock<Option<support::peer::Pid>> =
+    std::sync::OnceLock::new();
+
+fn recorded_hub_pid(read: &dyn support::peer::ProcessRead) -> Option<support::peer::Pid> {
+    #[cfg(test)]
+    {
+        owning_hub_pid(support::peer::Pid(std::process::id()), read)
+    }
+    #[cfg(not(test))]
+    {
+        *RECORDED_HUB_PID
+            .get_or_init(|| owning_hub_pid(support::peer::Pid(std::process::id()), read))
+    }
+}
+
+/// The hub that owns a session socket: its parent, or the keeper's parent
+/// when this session was started by a keeper. The kernel parent chain, not an
+/// argv lookalike, identifies the hub.
+pub(crate) fn owning_hub_pid(
+    session_pid: support::peer::Pid,
+    read: &dyn support::peer::ProcessRead,
+) -> Option<support::peer::Pid> {
+    let parent = read.parent(session_pid).ok()?;
+    let parent_argv = read.argv(parent).ok()?;
+    if contract::session_process::is_keeper_process(&parent_argv) {
+        read.parent(parent).ok()
+    } else {
+        Some(parent)
+    }
+}
+
 /// The attribution of one accepted local connection: the kernel peer pid
-/// first, then every session-process pid on its walk. A failed peer
-/// credential or walk reads as [`Attribution::Incomplete`], never as
-/// remote. The accepted socket peer's own arguments are never read: only
-/// strict ancestors are walked.
-pub(crate) fn attribute_peer(
+/// first, then session-process pids only when this socket's owning hub is on
+/// the walk. A failed peer credential or walk reads as
+/// [`Attribution::Incomplete`], never as remote. The accepted socket peer's
+/// own arguments are never read: only strict ancestors are walked.
+pub(crate) fn attribute_peer_until(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
+    stop_pid: Option<support::peer::Pid>,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
@@ -1157,6 +1206,7 @@ pub(crate) fn attribute_peer(
         Ok(peer_pid) => match support::peer::walk_ancestors(
             peer_pid,
             read,
+            stop_pid,
             contract::session_process::is_session_process,
             contract::session_process::is_keeper_process,
         ) {
@@ -1186,15 +1236,26 @@ fn is_approval_reply(command: &Command) -> bool {
     )
 }
 
-fn session_command_refusal_inner(
+struct RefusalWalk<'a> {
+    read: &'a dyn support::peer::ProcessRead,
+    lifeline: Option<&'a crate::signals::LifelineQuery>,
+    handover_peers: &'a [support::peer::Pid],
+    stop_pid: Option<support::peer::Pid>,
+}
+
+fn session_command_refusal_until(
     attribution: &Attribution,
     command: &Command,
     target: &contract::SessionId,
     target_pid: support::peer::Pid,
-    read: &dyn support::peer::ProcessRead,
-    lifeline: Option<&crate::signals::LifelineQuery>,
-    handover_peers: &[support::peer::Pid],
+    walk: RefusalWalk<'_>,
 ) -> Option<Refused> {
+    let RefusalWalk {
+        read,
+        lifeline,
+        handover_peers,
+        stop_pid,
+    } = walk;
     let caller_matches: &[support::peer::Pid] = match attribution {
         Attribution::Local {
             session_process_pids,
@@ -1270,6 +1331,7 @@ fn session_command_refusal_inner(
     let target_walk = match support::peer::walk_ancestors(
         target_pid,
         read,
+        stop_pid,
         contract::session_process::is_session_process,
         contract::session_process::is_keeper_process,
     ) {

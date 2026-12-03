@@ -150,6 +150,14 @@ pub struct ProcessWalk {
 /// reparented (`docs/permissions.md`, "Sessions on the sockets"). PID 1
 /// itself always terminates the walk.
 pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, IncompleteWalk> {
+    ancestors_until(pid, read, None).map(|(ancestors, _)| ancestors)
+}
+
+fn ancestors_until(
+    pid: Pid,
+    read: &dyn ProcessRead,
+    stop_pid: Option<Pid>,
+) -> Result<(Vec<ProcessInfo>, bool), IncompleteWalk> {
     let mut ancestors = Vec::new();
     let mut seen = HashSet::new();
     seen.insert(pid);
@@ -186,7 +194,10 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
             }
         };
         if parent == Pid(0) {
-            return Ok(ancestors);
+            return Ok((ancestors, false));
+        }
+        if stop_pid == Some(parent) {
+            return Ok((ancestors, true));
         }
         if !seen.insert(parent) {
             return Err(IncompleteWalk { pid: parent });
@@ -206,7 +217,10 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
                 }
                 parent = reread;
                 if parent == Pid(0) {
-                    return Ok(ancestors);
+                    return Ok((ancestors, false));
+                }
+                if stop_pid == Some(parent) {
+                    return Ok((ancestors, true));
                 }
                 if !seen.insert(parent) {
                     return Err(IncompleteWalk { pid: parent });
@@ -220,7 +234,7 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
         };
         if parent == Pid(1) {
             ancestors.push(ProcessInfo { pid: parent, euid });
-            return Ok(ancestors);
+            return Ok((ancestors, false));
         }
         if ancestors.len() >= 4096 {
             return Err(IncompleteWalk { pid: parent });
@@ -237,10 +251,12 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
 /// so a foreign-owned ancestor contributes nothing and its arguments are
 /// never read. An unreadable owner, parent, or same-owner argument vector
 /// names its pid. The accepted socket peer's own arguments are never read:
-/// only strict ancestors are walked.
+/// only strict ancestors are walked. When `stop_pid` is set, the walk ends
+/// before reading that process; matches count only if the walk reaches it.
 pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
+    stop_pid: Option<Pid>,
     mut predicate: F,
     mut is_keeper: K,
 ) -> Result<ProcessWalk, IncompleteWalk>
@@ -251,7 +267,7 @@ where
     let current = read
         .current_euid()
         .map_err(|_| IncompleteWalk { pid: peer_pid })?;
-    let ancestors = ancestors(peer_pid, read)?;
+    let (ancestors, reached_stop) = ancestors_until(peer_pid, read, stop_pid)?;
     let parent_pid = ancestors.first().map(|ancestor| ancestor.pid);
     let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid);
     let mut matched_pids = Vec::new();
@@ -269,6 +285,14 @@ where
         if predicate(&argv) {
             matched_pids.push(ancestor.pid);
         }
+    }
+    if stop_pid.is_some() && !reached_stop {
+        return Ok(ProcessWalk {
+            parent_pid: None,
+            grandparent_pid: None,
+            parent_is_keeper: false,
+            matched_pids: Vec::new(),
+        });
     }
     Ok(ProcessWalk {
         parent_pid,

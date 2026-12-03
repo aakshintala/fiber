@@ -6801,16 +6801,19 @@ mod shell_parent_refusal_tests {
             current: support::peer::EffectiveUid(1000),
             ..Default::default()
         };
+        let hub = crate::connection::current_hub_pid();
         for (child, parent) in parents {
-            script.parents.insert(*child, *parent);
+            let parent = if *parent == INIT { hub } else { *parent };
+            script.parents.insert(*child, parent);
             script
                 .euids
                 .insert(*child, support::peer::EffectiveUid(1000));
             script
                 .euids
-                .insert(*parent, support::peer::EffectiveUid(1000));
-            script.argvs.insert(*parent, vec![b"/bin/sh".to_vec()]);
+                .insert(parent, support::peer::EffectiveUid(1000));
+            script.argvs.insert(parent, vec![b"/bin/sh".to_vec()]);
         }
+        script.parents.insert(hub, INIT);
         script.parents.insert(INIT, support::peer::Pid(0));
         script.euids.insert(INIT, support::peer::EffectiveUid(0));
         script.argvs.insert(INIT, vec![b"/sbin/init".to_vec()]);
@@ -6847,6 +6850,50 @@ mod shell_parent_refusal_tests {
             crate::relay::RelayTarget::Live { pid: TARGET },
             script,
         )
+    }
+
+    /// `docs/permissions.md`, "Sessions on the sockets": a session above
+    /// the hub that owns this socket does not own its target session.
+    #[test]
+    fn target_walk_stops_at_the_receiving_hub() {
+        let hub = crate::connection::current_hub_pid();
+        let foreign = support::peer::Pid(888);
+        let script = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, hub),
+                (hub, foreign),
+                (foreign, INIT),
+                (INIT, support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [TARGET, hub, foreign, INIT]
+                .into_iter()
+                .map(|pid| (pid, support::peer::EffectiveUid(1000)))
+                .collect(),
+            argvs: [
+                (foreign, session_argv()),
+                (INIT, vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        let caller = crate::connection::Attribution::Local {
+            peer_pid: PEER,
+            session_process_pids: vec![foreign],
+        };
+        let refused = crate::relay::session_command_refusal(
+            &caller,
+            json!({"id":"c_1", "command":"steer", "args":{}})
+                .as_object()
+                .unwrap(),
+            &contract::SessionId(OWNED.to_owned()),
+            crate::relay::RelayTarget::Live { pid: TARGET },
+            &script,
+        );
+        assert!(refused.is_none());
     }
 
     #[test]

@@ -450,6 +450,7 @@ impl Setup {
             let walk = support::peer::walk_ancestors(
                 pid,
                 &support::peer::KernelProcessRead,
+                None,
                 |argv| {
                     argv.first().is_some_and(|arg| {
                         std::path::Path::new(std::ffi::OsStr::from_bytes(arg)).file_name()
