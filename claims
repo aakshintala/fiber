@@ -450,12 +450,6 @@ crates/main/tests/tool_calls/approve.rs:35-36	fiber-5363	plan	2026-12-03T01:17:0
 crates/main/tests/tool_calls/sandbox.rs:38-39	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/search.rs:33-34	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/tools.rs:51-51	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
-docs/events.md:1766-1767	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/user/hub-clients.md:17-17	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/user/install.md:11-11	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/user/login.md:5-5	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/user/login.md:11-11	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
-docs/user/login.md:15-15	fiber-5393	plan	2026-12-03T01:32:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5393-user-page-drift	
 crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
