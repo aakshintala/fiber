@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
-assertion_line: 4716
 expression: "drawn(&settings, None, 80, 24)"
 ---
  Settings  /settings                                                 Esc returns
@@ -8,22 +7,22 @@ Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
 
+  Hover         [x] On
 
-    Hover         [x] On
+  Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
 
-    Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
+  Theme         Default
 
-    Theme         Default
+› Editor        vim5
 
-    Editor      vim5
-
-    Key bindings  Open /keys ›
-
+  Key bindings  Open /keys ›
 
 
 
 
 
-  About tui.editor.
-  tui.editor · set in project · Applies when the terminal starts again.
+
+
+About tui.editor.
+tui.editor · set in project · Applies when the terminal starts again.
 Enter save · Esc cancel

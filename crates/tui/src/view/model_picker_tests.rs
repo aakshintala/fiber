@@ -1,5 +1,5 @@
 //! Tests for the model picker's overlay drawing: snapshots, cell
-//! colours, focus gutters, and the scroll window (`docs/tui.md`, "Swapped
+//! colours, the bar, and the scroll window (`docs/tui.md`, "Swapped
 //! views", "Look", "Overlays").
 
 use ratatui::buffer::Buffer;
@@ -719,43 +719,27 @@ fn narrow_scope() {
 }
 
 #[test]
-fn exactly_one_row_has_a_focus_gutter_while_a_model_shows() {
+fn exactly_one_row_bars_while_a_model_shows() {
     let app = choosing(160, 48);
     let view = app.model_picker_view().expect("open");
     assert_eq!(view.focused, Some(3));
-    let rows = body(&view, 160, 48);
-    let focused: Vec<_> = rows
-        .iter()
-        .filter(|row| row.spans.first().is_some_and(|span| span.content == "› "))
-        .collect();
-    assert_eq!(focused.len(), 1);
-    assert!(!focused[0].barred);
-    assert!(focused[0].targets.contains(&(
-        0,
-        u16::MAX,
-        TargetId::View(Spot::Row(view.focused.expect("focused model")))
-    )));
-    assert!(barred(&buffer(&app, 160, 48)).is_empty());
-
-    // Moving the selection moves the single gutter marker to the next model.
+    let bars = body(&view, 160, 48).iter().filter(|row| row.barred).count();
+    assert_eq!(bars, 1);
+    // Moving the selection moves the bar with it.
     let mut app = choosing(160, 48);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Down, now), Effect::None);
     let view = app.model_picker_view().expect("open");
     assert_eq!(view.focused, Some(4));
-    let rows = body(&view, 160, 48);
-    let focused: Vec<_> = rows
+    let bars: Vec<usize> = body(&view, 160, 48)
         .iter()
-        .filter(|row| row.spans.first().is_some_and(|span| span.content == "› "))
+        .enumerate()
+        .filter(|(_, row)| row.barred)
+        .map(|(at, _)| at)
         .collect();
-    assert_eq!(focused.len(), 1);
-    assert!(!focused[0].barred);
-    assert!(focused[0].targets.contains(&(
-        0,
-        u16::MAX,
-        TargetId::View(Spot::Row(view.focused.expect("focused model")))
-    )));
-    assert!(barred(&buffer(&app, 160, 48)).is_empty());
+    assert_eq!(bars.len(), 1);
+    // On screen the bar covers exactly one row.
+    assert_eq!(barred(&buffer(&app, 160, 48)).len(), 1);
 }
 
 #[test]
@@ -907,7 +891,8 @@ fn ids_draw_in_accent_with_the_query_bold() {
     let buf = buffer(&app, 80, 24);
     let text = crate::view::text(&buf);
     let (y, line) = find_row(&text, "z2");
-    // Focus uses the gutter, so only the query hit in `z2` is bold.
+    // Off the bar the id reads in `accent`: the hit bold, the rest
+    // plain. (`z1` holds the bar, which bolds its whole row.)
     let x = cell_x(&line, "z2");
     assert_eq!(buf[(x, y)].fg, Role::Accent.color());
     assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
@@ -973,7 +958,7 @@ fn choice_rows_open_with_a_gutter() {
     let app = choosing(80, 24);
     let buf = buffer(&app, 80, 24);
     let text = crate::view::text(&buf);
-    // The focused row carries "› " in its gutter...
+    // The barred row carries "› " in its gutter...
     let (_, m1) = find_row(&text, "m1");
     assert!(m1.contains("› m1"), "{m1}");
     // ...every other choice row two blank columns, with the levels hung
@@ -1256,7 +1241,7 @@ fn a_refreshing_empty_filter_reserves_its_status_and_message_rows() {
 }
 
 #[test]
-fn the_checklist_focus_uses_the_gutter_and_keeps_mark_styles() {
+fn the_checklist_mark_is_bold_on_focus_and_dim_unmarked() {
     let mut app = attached(80, 24);
     app.on_models(Ok(catalogue()));
     assert_eq!(app.scoped_models_command(), Effect::None);
@@ -1267,22 +1252,18 @@ fn the_checklist_focus_uses_the_gutter_and_keeps_mark_styles() {
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
     let buf = buffer(&app, 80, 24);
     let text = crate::view::text(&buf);
-    assert_eq!(text.lines().filter(|line| line.contains("› ")).count(), 1);
-    assert!(barred(&buf).is_empty(), "{text}");
+    // The focused mark is bold and black on `accent`, and dim while
+    // unmarked: the bar keeps a span's dim.
     let (y, line) = find_row(&text, "[ ] m1");
-    assert!(line.contains("› [ ] m1"), "{line}");
-    let x = cell_x(&line, "›");
-    assert_eq!(buf[(x, y)].fg, Role::Accent.color());
-    assert_eq!(buf[(x, y)].bg, Role::Surface.color());
-    assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
-    // The focused unmarked checkbox stays dim and is not bold.
     let x = cell_x(&line, "[ ]");
+    assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
     assert!(buf[(x, y)].modifier.contains(Modifier::DIM));
-    assert!(!buf[(x, y)].modifier.contains(Modifier::BOLD));
-    // The focused id stays in accent without inheriting a bar's bold.
+    assert_eq!(buf[(x, y)].fg, crate::look::BAR_TEXT);
+    assert_eq!(buf[(x, y)].bg, Role::Accent.color());
+    // The focused id reads bold in black on `accent`.
     let x = cell_x(&line, "m1");
-    assert_eq!(buf[(x, y)].fg, Role::Accent.color());
-    assert!(!buf[(x, y)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(x, y)].fg, crate::look::BAR_TEXT);
+    assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
     // An unfocused marked mark is neither bold nor dim.
     let (y, line) = find_row(&text, "[x] m2");
     let x = cell_x(&line, "[x]");
@@ -1421,15 +1402,11 @@ fn a_huge_checklist_id_saturates_its_click_targets() {
     assert_eq!(view.sections[0].models[0].id.len(), 65_530);
     // Rendering the rows never overflows: every endpoint saturates.
     let rows = body(&view, 160, 48);
-    let focused: Vec<_> = rows
-        .iter()
-        .filter(|row| row.spans.first().is_some_and(|span| span.content == "› "))
-        .collect();
-    assert_eq!(focused.len(), 1);
-    assert!(!focused[0].barred);
+    let barred: Vec<_> = rows.iter().filter(|row| row.barred).collect();
+    assert_eq!(barred.len(), 1);
     let at = view.sections[0].models[0].at;
     assert_eq!(
-        focused[0].targets,
+        barred[0].targets,
         vec![
             (0, u16::MAX, TargetId::View(Spot::Row(at))),
             (2, 6, TargetId::View(Spot::Cell(at, 0))),
@@ -1508,16 +1485,12 @@ fn a_short_overlay_keeps_the_focused_model_row() {
             if height == 9 {
                 assert!(!text.contains("Enter choose"), "footer remains: {text}");
             }
-            // The focused row uses its accent gutter marker on the surface, not a bar.
-            let (y, line) = find_row(&text, "m1");
-            let focused_name = if choose { "› m1" } else { "› [ ] m1" };
-            assert!(line.contains(focused_name), "{line}");
-            assert_eq!(text.lines().filter(|line| line.contains("› ")).count(), 1);
-            let x = cell_x(&line, "›");
-            assert_eq!(buf[(x, y)].fg, Role::Accent.color());
-            assert_eq!(buf[(x, y)].bg, Role::Surface.color());
-            assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
-            assert!(barred(&buf).is_empty(), "{text}");
+            // The focused row sits on the bar.
+            let (y, _) = find_row(&text, "m1");
+            assert!(
+                (0..area.width).any(|x| buf[(x, y)].bg == Role::Accent.color()),
+                "no bar on {text}"
+            );
         }
     }
 }
@@ -1804,10 +1777,10 @@ fn compact_model_rows_keep_the_whole_row_for_both_focus_states() {
     let mut view = choosing_current("acme/m1");
     let m1 = view.sections[0].models[0].at;
 
-    for (focused, is_focused) in [(None, false), (Some(m1), true)] {
+    for (focused, expected_bar) in [(None, false), (Some(m1), true)] {
         view.focused = focused;
         let rows = compact_model_rows(&view, false, 1).expect("one compact row");
-        let expected = model_first_row(&view.sections[0].models[0], is_focused, false);
+        let expected = model_first_row(&view.sections[0].models[0], expected_bar, false);
 
         assert_eq!(rows.len(), 1);
         assert_picker_row_eq(&rows[0], &expected);

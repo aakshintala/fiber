@@ -386,7 +386,7 @@ fn changed_files_editor_remote() {
     run.write(b"\x1b[D");
     run.wait_bytes(list_from, FRAME_END, "the returned list frame");
     let grid = run.wait_screen("the refreshed row", |screen| {
-        shows(screen, "open in editor") && shows(screen, "›   M  only-on-a.txt  +2 −0")
+        shows(screen, "open in editor") && shows(screen, "    M  only-on-a.txt  +2 −0")
     });
     let _ = row_with(&grid, "only-on-a.txt");
     // A second Ctrl+G fetches the edited file; a hub-side edit in
@@ -493,7 +493,7 @@ fn changed_files_remote_untracked_file_draws_a_with_hub_line_counts() {
     // The hub-side untracked file draws A with its line counts, dimmed
     // nowhere: the tracking answer carries what the hub counted.
     run.wait_screen("the untracked file row", |screen| {
-        screen.rows[0].contains("Changed files") && shows(screen, "›   A  hub-new.txt  +3 −0")
+        screen.rows[0].contains("Changed files") && shows(screen, "    A  hub-new.txt  +3 −0")
     });
     // Enter reads its diff through --no-index as lines, never empty.
     let diff_from = run.output().len();

@@ -346,21 +346,6 @@ impl App {
             return Some(Effect::None);
         }
         let (rows, height) = self.session_view_list_metrics()?;
-        if let Some(Open::ReleaseNotes(list)) = self.session_views.open.as_mut() {
-            // These rows are informational, so there is no visible focused
-            // row. Scroll the window itself so every scroll key has an
-            // immediate visual effect.
-            let up = matches!(key, Key::Up | Key::PageUp);
-            let step = if matches!(key, Key::PageUp | Key::PageDown) {
-                height.saturating_sub(1).max(1)
-            } else {
-                1
-            };
-            if matches!(key, Key::Up | Key::Down | Key::PageUp | Key::PageDown) {
-                list.wheel(up, rows, height, step);
-            }
-            return Some(Effect::None);
-        }
         if matches!(
             self.session_views.open,
             Some(Open::Delegates(_)) | Some(Open::Jobs(_)) | Some(Open::AllDelegates(_))
@@ -546,6 +531,18 @@ impl App {
                 return self.session_view_file_enter(at);
             }
             return Effect::None;
+        }
+        if let Spot::Row(at) = spot
+            && let Some(
+                Open::Usage(list)
+                | Open::Quota(list)
+                | Open::Context(list)
+                | Open::Status(list)
+                | Open::ReleaseNotes(list)
+                | Open::Hooks(list),
+            ) = self.session_views.open.as_mut()
+        {
+            list.select(at, rows, height);
         }
         Effect::None
     }

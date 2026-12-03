@@ -87,13 +87,6 @@ fn screen(app: &App, width: u16, height: u16) -> (String, Vec<Target>) {
     (text, targets)
 }
 
-fn changed_file_row_is_visible(shown: &str, row: &str) -> bool {
-    shown.contains(row)
-        || row
-            .strip_prefix("    ")
-            .is_some_and(|row| shown.contains(&format!("›   {row}")))
-}
-
 fn slash_usage(app: &mut App) -> Effect {
     app.on_edit(Edit::Paste("/usage".to_owned()));
     app.on_key(Key::Enter, now())
@@ -241,19 +234,19 @@ fn the_close_target_closes_the_view() {
 }
 
 #[test]
-fn clicking_an_informational_usage_row_cannot_focus_it() {
+fn clicking_a_row_selects_it() {
     let mut app = attached(80, 24);
     app.on_line(usage_line(SESSION, "g1", "model/m", None));
     open_usage(&mut app);
     let (_, targets) = screen(&app, 80, 24);
     assert!(
-        !targets
+        targets
             .iter()
-            .any(|target| matches!(target.id, TargetId::View(ViewSpot::Row(_)))),
-        "informational usage rows have no click target: {targets:?}"
+            .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
     );
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(1))), Effect::None);
-    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 0);
+    app.on_click(TargetId::View(ViewSpot::Row(1)));
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
+    assert!(screen(&app, 80, 24).0.contains("model/m"));
 }
 
 #[test]
@@ -642,20 +635,19 @@ fn context_folds_the_preamble_rate_total_compaction_and_tool_results() {
 }
 
 #[test]
-fn clicking_a_context_row_cannot_focus_it() {
+fn clicking_a_context_row_selects_it() {
     let mut app = attached(100, 40);
     app.on_line(context_preamble());
     app.on_line(context_status(50, 100));
     open_context(&mut app);
     let (_, targets) = screen(&app, 100, 40);
     assert!(
-        !targets
+        targets
             .iter()
-            .any(|target| matches!(target.id, TargetId::View(ViewSpot::Row(_)))),
-        "informational context rows have no click target: {targets:?}"
+            .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
     );
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(1))), Effect::None);
-    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 0);
+    app.on_click(TargetId::View(ViewSpot::Row(1)));
+    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 1);
 }
 
 #[test]
@@ -1096,7 +1088,7 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
         .collect();
     // No answer yet, so every row shows the card's figures with M.
     let expected: Vec<String> = (0..7)
-        .map(|at| format!("  M  file-{at}.rs  +{} −0", 7 - at))
+        .map(|at| format!("    M  file-{at}.rs  +{} −0", 7 - at))
         .collect();
     assert_eq!(rows[0], "src/");
     assert_eq!(&rows[1..8], expected.as_slice());
@@ -1704,21 +1696,16 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
             ));
         }
         assert_eq!(app.open_session_view(view), Effect::None);
-        let (_, targets) = screen(&app, 80, 24);
-        assert!(
-            !targets
-                .iter()
-                .any(|target| matches!(target.id, TargetId::View(ViewSpot::Row(_)))),
-            "{view:?} informational rows have no click target: {targets:?}"
-        );
-        assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(1))), Effect::None);
-        assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 0);
+        app.on_click(TargetId::View(ViewSpot::Row(1)));
+        let selected = app.session_view_screen(80).unwrap().list.selected();
+        assert_eq!(selected, 1);
+        // A click that names no row selects nothing: only a row click moves.
         assert_eq!(
             app.on_click(TargetId::View(ViewSpot::Item(7))),
             Effect::None
         );
         assert!(app.session_view_open());
-        assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 0);
+        assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
     }
 }
 
@@ -2567,8 +2554,8 @@ fn wheel_over_release_notes_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         frame.list.selected(),
-        frame.list.top(),
-        "a selection scrolled out of view moves to the first visible row"
+        3,
+        "a selection still on screen stays where it was"
     );
 }
 
@@ -2774,10 +2761,7 @@ fn the_matching_numstat_answer_shows_git_figures_in_the_rows() {
         })
         .unwrap_or_else(|| panic!("one request is the numstat query: {lines:?}"));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +2 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +2 −0"), "{shown}");
     app.on_line(accepted_figures(
         request["id"].as_str().unwrap_or_default(),
         "5\t0\tsrc/file-0.rs\n0\t3\tsrc/file-1.rs\nExit code 0.\n",
@@ -2786,14 +2770,8 @@ fn the_matching_numstat_answer_shows_git_figures_in_the_rows() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +5 −0"),
-        "{shown}"
-    );
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-1.rs  +0 −3"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
+    assert!(shown.contains("    D  file-1.rs  +0 −3"), "{shown}");
 }
 
 #[test]
@@ -2831,10 +2809,7 @@ fn a_rejected_numstat_query_keeps_the_card_figures() {
     ));
     // The figures answer never arrives, so the row stays card and M.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 fn files_attached_in(root: &std::path::Path, width: u16, height: u16) -> App {
@@ -2959,10 +2934,7 @@ fn a_numstat_answer_ended_by_a_signal_keeps_the_card_figures() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -2979,10 +2951,7 @@ fn a_timed_out_numstat_answer_keeps_the_card_figures() {
     ));
     // The figures answer never arrives, so the row stays card and M.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -2999,10 +2968,7 @@ fn a_numstat_answer_with_a_failure_exit_keeps_the_card_figures() {
     ));
     // A refused answer stores nothing: the row stays card and M.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -3030,10 +2996,7 @@ fn an_empty_numstat_answer_with_exit_zero_counts_untracked_lines() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    A  file-0.rs  +4 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    A  file-0.rs  +4 −0"), "{shown}");
     assert!(shown.contains("1 file  +4 −0"), "{shown}");
 }
 
@@ -3050,10 +3013,7 @@ fn an_empty_numstat_answer_with_a_failure_exit_keeps_the_card_figures() {
     app.on_line(accepted_figures(&id, "", 128, None, false));
     let shown = screen(&app, 120, 35).0;
     // The workspace file exists, so its letter stays changed.
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -3071,10 +3031,7 @@ fn a_refused_numstat_query_drops_its_late_answer() {
     ));
     // The refused query drops its late answer.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -3091,10 +3048,7 @@ fn a_refusal_for_another_command_keeps_the_numstat_query_pending() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +5 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
 }
 
 /// Opens the Changed files list on `app` holding two changed files.
@@ -3617,10 +3571,7 @@ fn a_remote_numstat_answer_matches_hub_absolute_paths_by_the_viewed_workspace() 
     let shown = screen(&app, 120, 35).0;
     // A remote terminal has no local root to stat, so the letter stays
     // changed.
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +2 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +2 −0"), "{shown}");
 }
 
 #[test]
@@ -3675,10 +3626,7 @@ fn a_remote_reported_deletion_draws_d_without_a_local_root() {
     // No local root exists to stat: only the hub-reported deletion
     // draws D.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +2 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +2 −0"), "{shown}");
 }
 
 /// The workspace path of the first changed file.
@@ -3774,10 +3722,7 @@ fn the_resent_requests_fill_the_diff_and_move_the_row_when_they_answer() {
     assert!(shown.contains("new hunk"), "{shown}");
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +5 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
 }
 
 #[test]
@@ -3806,7 +3751,7 @@ fn an_empty_diff_answer_marks_the_path_so_its_row_turns_dim() {
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let frame = app.session_view_screen(0).expect("changed-files frame");
     let text: String = frame.rows[1].iter().map(|cell| cell.0.as_str()).collect();
-    assert_eq!(text, "  ·  file-0.rs  no changes");
+    assert_eq!(text, "    ·  file-0.rs  no changes");
     assert!(
         frame.rows[1]
             .iter()
@@ -3814,7 +3759,7 @@ fn an_empty_diff_answer_marks_the_path_so_its_row_turns_dim() {
     );
     // The unmarked file keeps its figures.
     let text: String = frame.rows[2].iter().map(|cell| cell.0.as_str()).collect();
-    assert_eq!(text, "  D  file-1.rs  +0 −1");
+    assert_eq!(text, "    D  file-1.rs  +0 −1");
 }
 
 #[test]
@@ -3833,10 +3778,11 @@ fn a_later_diff_answer_unmarks_the_path_so_its_row_returns() {
     let id = request["id"].as_str().unwrap_or_default().to_owned();
     app.on_line(accepted_diff_exited(&id, "Exit code 0.\n", 0));
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
-    assert!(changed_file_row_is_visible(
-        &screen(&app, 120, 35).0,
-        "    ·  file-0.rs  no changes"
-    ));
+    assert!(
+        screen(&app, 120, 35)
+            .0
+            .contains("    ·  file-0.rs  no changes")
+    );
     let request = command(app.on_key(Key::Enter, now()));
     app.on_line(accepted_diff(
         request["id"].as_str().unwrap_or_default(),
@@ -3844,10 +3790,7 @@ fn a_later_diff_answer_unmarks_the_path_so_its_row_returns() {
     ));
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +2 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +2 −0"), "{shown}");
     assert!(!shown.contains("no changes"), "{shown}");
 }
 
@@ -3877,10 +3820,7 @@ fn an_untracked_path_s_diff_answer_is_lines_so_its_row_never_dims() {
         None,
         false,
     ));
-    assert!(changed_file_row_is_visible(
-        &screen(&app, 120, 35).0,
-        "    A  file-0.rs  +4 −0"
-    ));
+    assert!(screen(&app, 120, 35).0.contains("    A  file-0.rs  +4 −0"));
     let request = command(app.on_key(Key::Enter, now()));
     app.on_line(accepted_diff(
         request["id"].as_str().unwrap_or_default(),
@@ -3888,10 +3828,7 @@ fn an_untracked_path_s_diff_answer_is_lines_so_its_row_never_dims() {
     ));
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    A  file-0.rs  +4 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    A  file-0.rs  +4 −0"), "{shown}");
     assert!(!shown.contains("no changes"), "{shown}");
 }
 
@@ -3917,10 +3854,7 @@ fn returning_from_the_editor_with_an_empty_diff_marks_the_path_dim() {
     );
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    ·  file-0.rs  no changes"),
-        "{shown}"
-    );
+    assert!(shown.contains("    ·  file-0.rs  no changes"), "{shown}");
 }
 
 #[test]
@@ -3935,10 +3869,7 @@ fn a_locally_deleted_file_draws_d_in_removed() {
     let (numstat_id, _) = open_figures(&mut app, 120, 35);
     // The presence read stays off until the figures answer arrives.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     app.on_line(accepted_figures(
         &numstat_id,
         "Exit code 0.\n",
@@ -3947,16 +3878,13 @@ fn a_locally_deleted_file_draws_d_in_removed() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
     std::fs::remove_file(dir.path().join("src/file-0.rs"))
         .unwrap_or_else(|error| panic!("delete workspace file: {error}"));
     // The presence read runs at frame time, so no reopen is needed.
     let frame = app.session_view_screen(0).expect("changed-files frame");
     let text: String = frame.rows[1].iter().map(|cell| cell.0.as_str()).collect();
-    assert_eq!(text, "  D  file-0.rs  +1 −0");
+    assert_eq!(text, "    D  file-0.rs  +1 −0");
     assert!(matches!(
         frame.rows[1][1].2,
         crate::swapped::Ink::Role(crate::theme::Role::Removed)
@@ -3965,10 +3893,7 @@ fn a_locally_deleted_file_draws_d_in_removed() {
     std::fs::write(dir.path().join("src/file-0.rs"), "a\n")
         .unwrap_or_else(|error| panic!("restore workspace file: {error}"));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -4024,14 +3949,8 @@ fn figures_answer_reaches_its_handler_and_settles_its_tag() {
     ));
     assert_eq!(app.outbox.waiting(&id), None);
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +5 −0"),
-        "{shown}"
-    );
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-1.rs  +0 −3"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
+    assert!(shown.contains("    D  file-1.rs  +0 −3"), "{shown}");
 }
 
 #[test]
@@ -4045,10 +3964,7 @@ fn figures_refusal_settles_its_tag_and_keeps_the_card_figures() {
     assert_eq!(app.outbox.waiting(&id), None);
     // The figures answer never arrives, so the row stays card and M.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -4079,35 +3995,20 @@ fn the_fold_answers_in_either_order() {
         if tracking_first {
             app.on_line(tracking);
             // The figures answer is still missing: the rows hold.
-            assert!(changed_file_row_is_visible(
-                &screen(&app, 120, 35).0,
-                "    M  file-0.rs  +2 −0"
-            ));
+            assert!(screen(&app, 120, 35).0.contains("    M  file-0.rs  +2 −0"));
             app.on_line(numstat);
         } else {
             app.on_line(numstat);
             // The tracking answer is still missing: git figures show
             // with M, and nothing joins no-diff yet.
             let shown = screen(&app, 120, 35).0;
-            assert!(
-                changed_file_row_is_visible(&shown, "    D  file-0.rs  +2 −0"),
-                "{shown}"
-            );
-            assert!(
-                changed_file_row_is_visible(&shown, "    D  file-1.rs  +1 −0"),
-                "{shown}"
-            );
+            assert!(shown.contains("    D  file-0.rs  +2 −0"), "{shown}");
+            assert!(shown.contains("    D  file-1.rs  +1 −0"), "{shown}");
             app.on_line(tracking);
         }
         let shown = screen(&app, 120, 35).0;
-        assert!(
-            changed_file_row_is_visible(&shown, "    D  file-0.rs  +2 −0"),
-            "{shown}"
-        );
-        assert!(
-            changed_file_row_is_visible(&shown, "    ·  file-1.rs  no changes"),
-            "{shown}"
-        );
+        assert!(shown.contains("    D  file-0.rs  +2 −0"), "{shown}");
+        assert!(shown.contains("    ·  file-1.rs  no changes"), "{shown}");
     }
 }
 
@@ -4137,11 +4038,11 @@ fn a_clean_omitted_path_joins_no_diff_without_being_chosen() {
         .map(|row| row.iter().map(|cell| cell.0.as_str()).collect())
         .collect();
     assert!(
-        dimmed.contains(&"  D  file-0.rs  +2 −0".to_owned()),
+        dimmed.contains(&"    D  file-0.rs  +2 −0".to_owned()),
         "{dimmed:?}"
     );
     assert!(
-        dimmed.contains(&"  ·  file-1.rs  no changes".to_owned()),
+        dimmed.contains(&"    ·  file-1.rs  no changes".to_owned()),
         "{dimmed:?}"
     );
 }
@@ -4172,10 +4073,7 @@ fn a_deleted_path_with_a_row_draws_d() {
     ));
     // The file exists locally: only the query-reported deletion draws D.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -4198,10 +4096,7 @@ fn a_stale_tracking_answer_folds_nowhere() {
     assert_eq!(app.outbox.waiting(&tracking_id), None);
     let shown = screen(&app, 120, 35).0;
     assert!(!shown.contains("no changes"), "{shown}");
-    assert!(
-        !changed_file_row_is_visible(&shown, "    A  file-0.rs"),
-        "{shown}"
-    );
+    assert!(!shown.contains("    A  file-0.rs"), "{shown}");
 }
 
 #[test]
@@ -4215,10 +4110,7 @@ fn a_tracking_refusal_settles_its_tag_and_keeps_the_card_figures() {
     assert_eq!(app.outbox.waiting(&tracking_id), None);
     // Without tracking no class applies: the row stays card and M.
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    M  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -4245,14 +4137,8 @@ fn a_tracking_answer_ended_by_a_signal_keeps_the_card_figures() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +1 −0"),
-        "{shown}"
-    );
-    assert!(
-        !changed_file_row_is_visible(&shown, "    A  file-0.rs"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +1 −0"), "{shown}");
+    assert!(!shown.contains("    A  file-0.rs"), "{shown}");
 }
 
 #[test]
@@ -4288,10 +4174,7 @@ fn a_refusal_for_another_command_keeps_the_tracking_query_pending() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    A  file-0.rs  +1 −0"),
-        "{shown}"
-    );
+    assert!(shown.contains("    A  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -4314,14 +4197,8 @@ fn a_second_figures_answer_after_settle_changes_nothing() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-0.rs  +5 −0"),
-        "{shown}"
-    );
-    assert!(
-        changed_file_row_is_visible(&shown, "    D  file-1.rs  +0 −3"),
-        "{shown}"
-    );
+    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
+    assert!(shown.contains("    D  file-1.rs  +0 −3"), "{shown}");
 }
 
 #[test]

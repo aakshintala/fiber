@@ -1,12 +1,9 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
-assertion_line: 637
 expression: screen(&settings)
 ---
  Repository extensions  /settings                                    Esc returns
-
-  › + Add
-
+› + Add
 
 
 
@@ -25,5 +22,7 @@ expression: screen(&settings)
 
 
 
-  No repository to pick folders from.
+
+
+No repository to pick folders from.
 Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back

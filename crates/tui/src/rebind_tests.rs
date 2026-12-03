@@ -110,7 +110,7 @@ fn moving_wraps_at_both_ends() {
 fn paging_moves_by_the_fitting_actions_less_one() {
     let keys = keys();
     let grown = heights(&keys, WIDTH);
-    let shown = HEIGHT.saturating_sub(3);
+    let shown = HEIGHT.saturating_sub(2);
     let fitting = fits_from(0, &grown, shown);
     let mut screen = keys_screen();
     assert!(matches!(
@@ -771,25 +771,18 @@ fn a_click_above_the_window_resets_the_scroll_for_the_next_page() {
     assert!(matches!(outcome, Outcome::Nothing), "{outcome:?}");
     assert_eq!(selected(&screen, &keys), first_line(&keys, 0));
     assert_eq!(top(&screen, &keys), first_line(&keys, 0));
-    // The shared frame fits eleven whole actions in its 21-row body at
-    // this width, so PageDown advances ten actions (one less than a page).
-    let shown = crate::swapped::rows_height(&screen.frame(&keys, WIDTH, HEIGHT), HEIGHT);
-    let fitting = fits_from(0, &heights(&keys, WIDTH), shown);
-    assert_eq!(fitting, 11);
     assert!(matches!(
         press(&mut screen, &keys, &["pagedown"]),
         Outcome::Nothing
     ));
-    assert_eq!(
-        selected(&screen, &keys),
-        first_line(&keys, fitting.saturating_sub(1))
-    );
+    assert_eq!(selected(&screen, &keys), first_line(&keys, 11));
 }
 
 /// A wheel step clamps a selection sitting outside the window to the
 /// action at the nearer edge: the last shown line's action keeps it.
 /// The step is three display lines, so from the top the window rests
-/// inside the second action and its five lines hold lines 3 through 7.
+/// inside the second action and the window of six lines holds lines 3
+/// through 8.
 #[test]
 fn wheel_clamps_a_selection_sitting_on_the_window_edge() {
     let keys = keys();
@@ -804,7 +797,7 @@ fn wheel_clamps_a_selection_sitting_on_the_window_edge() {
     ));
     let frame = screen.frame(&keys, WIDTH, 8);
     assert_eq!(frame.list.top(), 3);
-    assert_eq!(frame.list.selected(), first_line(&keys, 4));
+    assert_eq!(frame.list.selected(), first_line(&keys, 5));
 }
 
 /// The wheel clamps at the last action: wheeling down to the bottom
@@ -826,7 +819,7 @@ fn wheel_clamps_at_the_last_action() {
         "the tail takes one line back inside the third-to-last action"
     );
     let total: usize = grown.iter().sum();
-    let shown = HEIGHT.saturating_sub(3);
+    let shown = HEIGHT.saturating_sub(2);
     let end = total.saturating_sub(shown);
     // The selected line always starts its action: that action's span
     // meets the window, so the selection shows even when the window
@@ -877,7 +870,7 @@ fn wheel_moves_short_steps_at_the_ends_and_holds_at_them() {
     let keys = keys();
     let grown = heights(&keys, WIDTH);
     let total: usize = grown.iter().sum();
-    let shown = HEIGHT.saturating_sub(3);
+    let shown = HEIGHT.saturating_sub(2);
     let end = total.saturating_sub(shown);
     let mut screen = keys_screen();
     let mut top = 0;
@@ -1016,8 +1009,7 @@ fn reflow_keeps_the_wheel_top_and_shows_the_selected_first_line() {
     assert_eq!(&grown_80[..2], &[2, 2], "wrapped actions sit in view");
     let grown_160 = heights(&keys, 160);
     let shown: usize = grown_160.iter().sum();
-    // The shared frame reserves a top row, a blank body row and a footer.
-    let height = shown.saturating_add(3);
+    let height = shown.saturating_add(2);
     let total_80: usize = grown_80.iter().sum();
     assert!(
         total_80.saturating_sub(shown) >= 3,
@@ -1054,7 +1046,7 @@ fn an_action_taller_than_the_window_shows_its_top_lines() {
     let height: usize = 6;
     let grown = heights(&keys, width);
     assert!(
-        grown[6] > height.saturating_sub(3),
+        grown[6] > height.saturating_sub(2),
         "rail_row_n overflows the window"
     );
     let mut screen = keys_screen();
@@ -1077,7 +1069,7 @@ fn wheel_moves_three_display_lines_at_a_taller_than_window_action() {
     let height: usize = 6;
     let grown = heights(&keys, width);
     assert!(
-        grown[6] > height.saturating_sub(3),
+        grown[6] > height.saturating_sub(2),
         "the tall action overflows the window: {grown:?}"
     );
     let first = |at: usize| grown.iter().take(at).sum::<usize>();
@@ -1162,32 +1154,31 @@ fn wheel_in_a_clash_keeps_the_prompt() {
     );
 }
 
-/// The columns share the draw width inside the two-column inset, past
-/// the gutter and two separators: at 80 the keys take 15, the id 20 and
-/// the description 37 (`docs/tui.md`, "Bindings", "Swapped views").
+/// The columns share the draw width past the gutter and the two
+/// separators: at 80 the keys take 16, the id 20 and the description
+/// 40 (`docs/tui.md`, "Bindings").
 #[test]
 fn columns_share_the_draw_width_past_the_gutter_and_separators() {
     let keys = keys();
-    // `docs/tui.md`, "Bindings" — each column wraps inside its own width; (15, 20, 37) is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
-    assert_eq!(columns(&keys, 80), (15, 20, 37));
+    // `docs/tui.md`, "Bindings" — each column wraps inside its own width; (16, 20, 40) is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
+    assert_eq!(columns(&keys, 80), (16, 20, 40));
     // Where the share runs, the three columns with their two
-    // single-space separators and the two gutter columns fill the body
-    // width inside the inset exactly, so no column overlaps.
+    // single-space separators and the two gutter columns fill the draw
+    // width exactly, so no key is cut and no column overlaps.
     for width in [40, 80, 102] {
         let (label, id, description) = columns(&keys, width);
         assert_eq!(
             label + 1 + id + 1 + description + 2,
-            crate::swapped::body_width(width),
+            width,
             "columns at {width}"
         );
     }
-    // No overlap at any supported width: below room for three 1-wide
-    // columns, two separators and the gutter inside the inset, layout
-    // is out of scope.
-    for width in 11..=200 {
+    // No overlap at any supported width: below three 1-wide columns
+    // plus separators the layout is out of scope.
+    for width in 7..=200 {
         let (label, id, description) = columns(&keys, width);
         assert!(
-            label + 1 + id + 1 + description + 2 <= crate::swapped::body_width(width),
+            label + 1 + id + 1 + description + 2 <= width,
             "columns at {width}"
         );
     }
@@ -1242,7 +1233,7 @@ fn delete_session_wraps_after_the_comma_at_80() {
 fn an_overlong_word_breaks_inside_at_a_narrow_width() {
     let keys = keys();
     let (label, id, description) = columns(&keys, 44);
-    assert_eq!((label, id, description), (5, 18, 13));
+    assert_eq!((label, id, description), (6, 20, 14));
     let delete_word = BINDINGS
         .iter()
         .position(|binding| binding.id == "delete_word")
@@ -1250,31 +1241,30 @@ fn an_overlong_word_breaks_inside_at_a_narrow_width() {
     assert_eq!(delete_word, 14);
     let grown = heights(&keys, 44);
     // `docs/tui.md`, "Bindings" — each column wraps inside its own width; grown[delete_word] == 6 is that mechanism's deterministic output on the current BINDINGS widths (Column share: splits are the policy's output, pinned by test).
-    assert_eq!(grown[delete_word], 8);
+    assert_eq!(grown[delete_word], 6);
     let screen = keys_screen();
     let frame = screen.frame(&keys, 44, HEIGHT);
     let start: usize = grown.iter().take(delete_word).sum();
-    assert_eq!(frame.rows[start][0].0.trim_end(), "⌥Back");
+    assert_eq!(frame.rows[start][0].0.trim_end(), "⌥Backs");
     assert_eq!(&frame.joins[start..start + 2], &[Join::Break, Join::Wrap]);
 }
 
-/// The focused wrapped row fills the inset body whole: the columns
-/// were budgeted inside its gutter and margins, so the last description
-/// cell draws in full instead of cut at the edge.
+/// The focused wrapped row fills the draw width whole: the columns
+/// were budgeted inside the gutter, so the last description cell draws
+/// in full instead of cut at the edge.
 #[test]
 fn the_focused_wrapped_row_fills_the_draw_width_whole() {
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     let keys = keys();
     let (label, id, description) = columns(&keys, WIDTH);
-    assert_eq!((label, id, description), (15, 20, 37));
+    assert_eq!((label, id, description), (16, 20, 40));
     let screen = keys_screen();
     let frame = screen.frame(&keys, WIDTH, HEIGHT);
     let grown = heights(&keys, WIDTH);
     let area = Rect::new(0, 0, 80, 24);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&frame, area, &mut buf, &mut Vec::new());
-    assert!((0..80).all(|x| buf[(x, 1)].symbol() == " "));
     // The focused action is send: its keys, id and description lines,
     // padded to their columns, with the gutter mark on the first only.
     let send = BINDINGS
@@ -1287,13 +1277,13 @@ fn the_focused_wrapped_row_fills_the_draw_width_whole() {
     // id, as the frame draws the cells with no gap between them.
     let id_line = format!(" send{} ", " ".repeat(id - 4));
     // The first description line is 36 columns wide, padded to its
-    // 37-column width.
+    // column.
     let description_line = format!(
         "Send a prompt, or a steering message{}",
         " ".repeat(description - 36)
     );
     for line in 0..grown[send] {
-        let y = u16::try_from(2 + line).expect("a row");
+        let y = u16::try_from(1 + line).expect("a row");
         let text: String = (0..80).map(|x| buf[(x, y)].symbol()).collect();
         let mark = if line == 0 { "› " } else { "  " };
         let key = if line == 0 {
@@ -1311,7 +1301,7 @@ fn the_focused_wrapped_row_fills_the_draw_width_whole() {
         } else {
             format!("during a turn{}", " ".repeat(description - 13))
         };
-        assert_eq!(text, format!("  {mark}{key}{id}{rest}  "), "line {line}");
+        assert_eq!(text, format!("{mark}{key}{id}{rest}"), "line {line}");
     }
 }
 
@@ -1348,14 +1338,14 @@ fn settle_moves_the_window_until_the_selection_fits_whole() {
 fn settle_clamps_a_past_the_end_selection_to_the_last_action() {
     let keys = keys();
     let grown = heights(&keys, WIDTH);
-    let shown = HEIGHT.saturating_sub(3);
+    let shown = HEIGHT.saturating_sub(2);
     let mut screen = keys_screen();
     screen.selected = BINDINGS.len();
     screen.top = 0;
     screen.settle(&grown, shown);
     assert_eq!(screen.selected, BINDINGS.len().saturating_sub(1));
-    // At width 80, the inset columns and 21 body rows settle at line 47.
-    assert_eq!(screen.top, 47);
+    // The window moves down to show the last action's first line.
+    assert_eq!(screen.top, 44);
 }
 
 /// A window of nothing shown keeps the clamped top: with no rows to
@@ -1371,14 +1361,14 @@ fn place_with_nothing_shown_keeps_the_clamped_top() {
 }
 
 /// The shares leave no spare column at the exact boundary: at width
-/// 56, the two-column inset leaves a body of 52. Past the gutter and two
-/// separators, the room is 48; the id keeps 20, and the keys and
-/// description shares of the rest are exactly 8 and 20. Allowing the
-/// boundary would hand the keys a 29th column the room does not hold.
+/// 52 the room past the gutter is 48, the id keeps 20, and the keys
+/// and description shares of the rest are exactly 8 and 20, so no
+/// column is left for the keys to take. Allowing the boundary would
+/// hand the keys a 29th column the room does not hold.
 #[test]
 fn columns_leave_no_spare_column_at_the_exact_share_boundary() {
     let keys = keys();
-    assert_eq!(columns(&keys, 56), (8, 20, 20));
+    assert_eq!(columns(&keys, 52), (8, 20, 20));
 }
 
 /// The natural column widths the share math rests on: longer label, id

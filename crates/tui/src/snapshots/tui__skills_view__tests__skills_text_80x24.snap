@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/skills_view_tests.rs
+assertion_line: 866
 expression: "text.join(\"\\n\")"
 ---
  Skill tdd  /skills                                                  Esc returns

@@ -421,7 +421,8 @@ fn slash_settings_opens_the_view_attached_and_on_home() {
         "{rows:?}"
     );
     assert!(
-        rows.iter().any(|row| row.contains("› compaction.tokens")),
+        rows.iter()
+            .any(|row| row.starts_with("› compaction.tokens")),
         "{rows:?}"
     );
     assert!(
@@ -440,7 +441,8 @@ fn slash_settings_opens_the_view_attached_and_on_home() {
         "{rows:?}"
     );
     assert!(
-        rows.iter().any(|row| row.contains("› compaction.tokens")),
+        rows.iter()
+            .any(|row| row.starts_with(" › compaction.tokens")),
         "{rows:?}"
     );
 }

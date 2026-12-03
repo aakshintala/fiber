@@ -125,16 +125,11 @@ fn heading_row(provider: &str, state: &Fresh, spinner: &str) -> Row {
     }
 }
 
-/// A choice row's gutter: "› " in bold `accent` on the focused row,
-/// two blank columns elsewhere.
+/// A choice row's gutter: "› " on the focused row, two blank columns
+/// elsewhere (`docs/tui.md`, "Look", "Overlays", "Choices").
 fn gutter(focused: bool) -> Span<'static> {
     if focused {
-        Span::styled(
-            "› ".to_owned(),
-            Style::new()
-                .fg(Role::Accent.color())
-                .add_modifier(Modifier::BOLD),
-        )
+        Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::BOLD))
     } else {
         Span::raw("  ".to_owned())
     }
@@ -179,8 +174,8 @@ fn id_spans(id: &str, hits: &[bool]) -> Vec<Span<'static>> {
 /// session's model, "· scoped" dim while every model shows, and the
 /// input and output prices dim, and the labelled switch cost dim at the
 /// right end. The name and roles cells take
-/// clicks; the row takes clicks anywhere, selecting it. Its focus uses the
-/// gutter marker and surface tint, not a bar.
+/// clicks; the row takes clicks anywhere, selecting it. The focused row
+/// sits on the bar.
 fn model_first_row(model: &ModelRow, focused: bool, priced: bool) -> Row {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let mut spans = vec![gutter(focused)];
@@ -230,7 +225,7 @@ fn model_first_row(model: &ModelRow, focused: bool, priced: bool) -> Row {
             })
             .unwrap_or_default(),
         targets,
-        barred: false,
+        barred: focused,
     }
 }
 
@@ -315,10 +310,10 @@ fn session_row(model: &ModelRow) -> Row {
 /// One checklist row: the gutter, the mark, a space, the id in `accent`
 /// with each query hit bold and underlined, each role dim in brackets,
 /// "● current" bold in `accent` on the on-screen model, prices dim, and the
-/// labelled switch cost dim at the right end. An unmarked checkbox is dim;
-/// the mark is not bold by itself. The mark and id cells take clicks as Enter
-/// does; the roles cell and the whole row select the model. Focus uses the
-/// gutter marker and surface tint, not a bar.
+/// labelled switch cost dim at the right end. The mark reads dim exactly when unmarked
+/// and takes no bold of its own: the bar bolds the focused row. The mark
+/// and id cells take clicks as Enter does; the roles cell and the row
+/// take clicks anywhere, selecting it. The focused row sits on the bar.
 fn scope_row(model: &ModelRow, focused: bool, priced: bool) -> Row {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let marked = model.mark.unwrap_or(false);
@@ -372,7 +367,7 @@ fn scope_row(model: &ModelRow, focused: bool, priced: bool) -> Row {
             })
             .unwrap_or_default(),
         targets,
-        barred: false,
+        barred: focused,
     }
 }
 

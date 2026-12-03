@@ -29,8 +29,7 @@ fn dim() -> Style {
 /// One logged-out row: the gutter, the provider's name in `accent` with
 /// each query hit bold and underlined, then its credential hint or
 /// " · not logged in" dim. The name takes clicks as Enter does; the row
-/// takes clicks anywhere, focusing it. Its focus uses the gutter marker and
-/// surface tint, not a bar.
+/// takes clicks anywhere, focusing it. The focused row sits on the bar.
 pub(super) fn logged_out_row(row: &LoggedOutRow, focused: bool) -> Row {
     let suffix = match &row.hint {
         Some(hint) => format!(" · set {hint} to log in"),
@@ -50,7 +49,7 @@ pub(super) fn logged_out_row(row: &LoggedOutRow, focused: bool) -> Row {
                 TargetId::View(Spot::Cell(row.at, 0)),
             ),
         ],
-        barred: false,
+        barred: focused,
     }
 }
 
@@ -58,8 +57,7 @@ pub(super) fn logged_out_row(row: &LoggedOutRow, focused: bool) -> Row {
 /// with each query hit bold and underlined, then " · not installed" dim,
 /// or " ⟳ installing" and the spinner in `attention` while its install
 /// runs. The name takes clicks as Enter does; the row takes clicks
-/// anywhere, focusing it. Its focus uses the gutter marker and surface tint,
-/// not a bar.
+/// anywhere, focusing it. The focused row sits on the bar.
 pub(super) fn install_row(row: &InstallRow, focused: bool, spinner: &str) -> Row {
     let mut spans = vec![gutter(focused)];
     spans.extend(id_spans(&row.provider, &row.hits));
@@ -81,7 +79,7 @@ pub(super) fn install_row(row: &InstallRow, focused: bool, spinner: &str) -> Row
                 TargetId::View(Spot::Cell(row.at, 0)),
             ),
         ],
-        barred: false,
+        barred: focused,
     }
 }
 

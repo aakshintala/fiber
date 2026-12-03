@@ -1222,10 +1222,7 @@ fn shortening_the_open_text_clamps_the_pane_and_keeps_the_row() {
     let frame = skills.frame(80, 6);
     assert_eq!(frame.rows.len(), 1);
     assert_eq!(frame.rows[0][0].0, "only");
-    assert!(
-        frame.rows[0].iter().all(|(_, spot, _)| spot.is_none()),
-        "the open text is informational, not actionable: {frame:?}"
-    );
+    assert!(frame_has_row(&frame, 6, 0), "{frame:?}");
 }
 
 /// Four skills each with two details lines, so every selection shrinks
