@@ -23,7 +23,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    command, common_dir_above, hooked_command, is_bare, output, read_bounded, read_gitdir_pointer,
+    OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
+    output, read_bounded, read_gitdir_pointer, read_limited,
 };
 
 /// A normal repository resolves directly to its shared `.git` directory.
@@ -400,6 +401,79 @@ fn bounded_reader_returns_bound_plus_one_bytes() {
     assert_eq!(bytes.len(), 4);
     // Kills the `+`-to-`*` mutant: the extra byte must be the file's fourth byte.
     assert_eq!(bytes, b"abcd");
+}
+
+/// Output capture reads no more than the file size recorded at collection.
+#[test]
+fn output_reader_stops_at_its_byte_limit() {
+    let temp = fakes::TempDir::new("support-git-output-limit");
+    let file = temp.path().join("bytes");
+    fs::write(&file, b"abcde").unwrap();
+
+    assert_eq!(read_limited(&file, 3).unwrap(), b"abc");
+    assert_eq!(read_limited(&file, 0).unwrap(), b"");
+}
+
+/// A collision retries, while other create errors return without another candidate.
+#[test]
+fn output_directory_retries_only_name_collisions() {
+    let temp = fakes::TempDir::new("support-git-output-directory");
+    let collision = temp.path().join("collision");
+    let available = temp.path().join("available");
+    fs::create_dir(&collision).unwrap();
+
+    let mut candidates = [collision.clone(), available.clone()].into_iter();
+    let mut attempts = 0;
+    let created = create_output_directory(|| {
+        attempts += 1;
+        candidates.next().unwrap_or_else(|| available.clone())
+    })
+    .unwrap();
+    assert_eq!(created, available);
+    assert_eq!(attempts, 2);
+
+    let blocker = temp.path().join("not-a-directory");
+    fs::write(&blocker, b"file").unwrap();
+    let mut attempts = 0;
+    let error = create_output_directory(|| {
+        attempts += 1;
+        blocker.join("child")
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotADirectory);
+    assert_eq!(attempts, 1);
+}
+
+/// A run of colliding directory names stops at the fixed attempt limit.
+#[test]
+fn output_directory_stops_after_32_collisions() {
+    let temp = fakes::TempDir::new("support-git-output-collisions");
+    let collision = temp.path().join("collision");
+    fs::create_dir(&collision).unwrap();
+    let mut attempts = 0;
+
+    let error = create_output_directory(|| {
+        attempts += 1;
+        collision.clone()
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(attempts, 32);
+}
+
+/// Dropping output files removes the private directory that holds them.
+#[test]
+fn output_files_remove_their_private_directory_on_drop() {
+    let (files, stdout, stderr) = OutputFiles::create().unwrap();
+    let directory = files.directory.clone();
+    assert!(directory.is_dir());
+    assert!(files.stdout.is_file());
+    assert!(files.stderr.is_file());
+
+    drop(stdout);
+    drop(stderr);
+    drop(files);
+    assert!(!directory.exists());
 }
 
 /// Bare-repository detection requires every marker and accepts dangling symlinks.
