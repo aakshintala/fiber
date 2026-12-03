@@ -92,7 +92,7 @@ fn the_policy_column_stays_whole_at_forty_columns() {
 }
 
 /// With none registered, the view says exactly `No hooks.` (`docs/tui.md`,
-/// "Swapped views").
+/// "The hooks view").
 #[test]
 fn an_empty_session_says_no_hooks() {
     let frame = frame(&[], List::default(), 40);
