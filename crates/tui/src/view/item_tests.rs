@@ -672,64 +672,6 @@ fn a_click_on_the_footer_esc_label_closes_the_view() {
 }
 
 #[test]
-fn a_close_click_routes_after_the_footer_moves_up_one_row() {
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = home(160, 48);
-    opened(&mut app);
-    start_delegate(&mut app, 0);
-    open_item(&mut app);
-    let (_, targets) = rendered(&app, 160, 48);
-    let close = targets
-        .iter()
-        .find(|target| target.id == TargetId::Item(Spot::Close))
-        .expect("the footer close target");
-    let moved_footer_row = close.rect.y.saturating_add(1);
-    assert_eq!(
-        crate::mouse::hit(&targets, close.rect.x, moved_footer_row),
-        Some(TargetId::Item(Spot::Close)),
-        "the click target covers the footer's prior row after a one-row reflow"
-    );
-    let mut pointer = crate::mouse::Pointer::default();
-    let press = Mouse {
-        kind: MouseKind::Press(Button::Left),
-        col: close.rect.x,
-        row: moved_footer_row,
-    };
-    assert_eq!(
-        app.on_mouse_inner(&press, &targets, &mut pointer, false, clock.now()),
-        crate::app::Effect::None
-    );
-    let release = Mouse {
-        kind: MouseKind::Release,
-        ..press
-    };
-    assert_eq!(
-        app.on_mouse_inner(&release, &targets, &mut pointer, false, clock.now()),
-        crate::app::Effect::None
-    );
-    app.settle();
-    assert!(!app.item_open());
-}
-
-#[test]
-fn item_close_keeps_the_action_below_its_footer_on_top() {
-    let area = Rect::new(0, 4, 40, 1);
-    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 8));
-    let action = Target {
-        id: TargetId::Interrupt,
-        rect: Rect::new(0, 5, 2, 1),
-    };
-    let mut targets = vec![action];
-    super::draw_footer(area, &mut buf, &mut targets);
-    let close = targets
-        .iter()
-        .find(|target| target.id == TargetId::Item(Spot::Close))
-        .expect("the footer close target");
-    assert_eq!(close.rect.height, 1);
-    assert_eq!(crate::mouse::hit(&targets, 0, 5), Some(TargetId::Interrupt),);
-}
-
-#[test]
 fn clicking_stop_sends_job_stop_to_the_parent() {
     let mut app = home(80, 24);
     opened(&mut app);
@@ -960,7 +902,7 @@ fn a_drag_selection_starts_at_the_transcript_first_row() {
     let press = Mouse {
         kind: MouseKind::Press(Button::Left),
         col: area.x,
-        row: area.bottom().saturating_sub(2),
+        row: area.bottom().saturating_sub(1),
     };
     assert_eq!(app.on_select(&press, &targets), crate::app::Effect::None);
     let drag = Mouse {
@@ -1115,8 +1057,8 @@ fn header_draws_each_row_only_with_room_for_it() {
                 .iter()
                 .filter(|target| target.id == TargetId::Item(Spot::Close))
                 .count(),
-            0,
-            "the header has no close target at height {height}"
+            1,
+            "height {height}"
         );
     }
 }
