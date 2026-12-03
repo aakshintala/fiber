@@ -5512,6 +5512,146 @@ mod session_refusal_tests {
         );
     }
 
+    fn scripted_processes(
+        parents: &[(support::peer::Pid, support::peer::Pid)],
+        argvs: &[(support::peer::Pid, Vec<Vec<u8>>)],
+    ) -> Script {
+        let euids = parents
+            .iter()
+            .flat_map(|(child, parent)| [*child, *parent])
+            .filter(|pid| *pid != support::peer::Pid(0))
+            .map(|pid| (pid, support::peer::EffectiveUid(1000)))
+            .collect();
+        Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: parents.iter().copied().collect(),
+            euids,
+            argvs: argvs.iter().cloned().collect(),
+            ..Default::default()
+        }
+    }
+
+    fn init_argv() -> Vec<Vec<u8>> {
+        vec![b"/sbin/init".to_vec()]
+    }
+
+    /// `docs/permissions.md`, "Sessions on the sockets": a foreign hub's
+    /// session does not make a connection session-owned.
+    #[test]
+    fn foreign_hub_session_sibling_prompt_and_approval_reply_are_forwarded() {
+        let hub = support::peer::Pid(std::process::id());
+        let foreign = support::peer::Pid(333);
+        let script = scripted_processes(
+            &[
+                (PEER, foreign),
+                (foreign, support::peer::Pid(1)),
+                (TARGET, hub),
+                (hub, foreign),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ],
+            &[
+                (foreign, host_argv()),
+                (hub, vec![b"/path/to/fiber-hub".to_vec()]),
+                (support::peer::Pid(1), init_argv()),
+            ],
+        );
+        let mut rig = Rig::new(script);
+        let read = crate::connection::read_for(&rig.hub);
+        let attribution = attribute_peer(Ok(PEER), read.as_ref());
+        let (peer, _tx) = rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
+        let mut peer = std::io::BufReader::new(peer);
+
+        rig.relay(
+            "c_foreign_prompt",
+            OWNED,
+            prompt("c_foreign_prompt"),
+            &attribution,
+        );
+        let mut forwarded = String::new();
+        peer.read_line(&mut forwarded).unwrap();
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "prompt");
+
+        rig.relay(
+            "c_foreign_reply",
+            OWNED,
+            reply_with("c_foreign_reply", approval_args("r_1")),
+            &attribution,
+        );
+        forwarded.clear();
+        peer.read_line(&mut forwarded).unwrap();
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "reply");
+    }
+
+    /// `docs/permissions.md`, "Sessions on the sockets": this hub's own
+    /// session still refuses a prompt from one of its processes.
+    #[test]
+    fn this_hubs_session_prompt_is_refused() {
+        let hub = support::peer::Pid(std::process::id());
+        let script = scripted_processes(
+            &[
+                (PEER, CALLER_HOST),
+                (CALLER_HOST, hub),
+                (hub, support::peer::Pid(1)),
+                (TARGET, CALLER_HOST),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ],
+            &[
+                (CALLER_HOST, host_argv()),
+                (hub, vec![b"/path/to/fiber-hub".to_vec()]),
+                (support::peer::Pid(1), init_argv()),
+            ],
+        );
+        let mut rig = Rig::new(script);
+        let read = crate::connection::read_for(&rig.hub);
+        let attribution = attribute_peer(Ok(PEER), read.as_ref());
+        let (_peer, _tx) = rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
+
+        rig.relay("c_own_prompt", OWNED, prompt("c_own_prompt"), &attribution);
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
+    }
+
+    /// `docs/permissions.md`, "Sessions on the sockets": process ancestry,
+    /// not an argv lookalike such as `fiber hub`, identifies this hub's session.
+    #[test]
+    fn fake_fiber_hub_wrapper_does_not_hide_own_session_refusal() {
+        let hub = support::peer::Pid(std::process::id());
+        let wrapper = support::peer::Pid(888);
+        let script = scripted_processes(
+            &[
+                (PEER, wrapper),
+                (wrapper, CALLER_HOST),
+                (CALLER_HOST, hub),
+                (hub, support::peer::Pid(1)),
+                (TARGET, CALLER_HOST),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ],
+            &[
+                (wrapper, vec![b"fiber".to_vec(), b"hub".to_vec()]),
+                (CALLER_HOST, host_argv()),
+                (hub, vec![b"/path/to/fiber-hub".to_vec()]),
+                (support::peer::Pid(1), init_argv()),
+            ],
+        );
+        let mut rig = Rig::new(script);
+        let read = crate::connection::read_for(&rig.hub);
+        let attribution = attribute_peer(Ok(PEER), read.as_ref());
+        let (_peer, _tx) = rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
+
+        rig.relay(
+            "c_wrapped_prompt",
+            OWNED,
+            prompt("c_wrapped_prompt"),
+            &attribution,
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_rejected");
+        assert_eq!(line["payload"]["code"], "from_session");
+    }
+
     fn ask_argv() -> Vec<Vec<u8>> {
         ["/path/to/fiber", "ask", "--prompt=hi"]
             .iter()
