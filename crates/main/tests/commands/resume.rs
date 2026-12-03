@@ -199,6 +199,7 @@ fn continue_finds_session_in_deleted_external_worktree() {
     ask.current_dir(&workspace);
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
+    let workspace = std::fs::canonicalize(&workspace).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();
 
     let mut run = support::pty::Run::spawn(&setup, 240, 32, &["continue"], &[]);
@@ -268,6 +269,7 @@ fn resume_finds_session_in_deleted_external_worktree() {
     let started = support::run_to_exit(setup.deadline, "fiber ask", ask);
     assert_eq!(started.status.code(), Some(0), "{:?}", started.stderr);
     let session = session_id(&started.stdout);
+    let workspace = std::fs::canonicalize(&workspace).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();
 
     let mut run = support::pty::Run::spawn(&setup, 240, 32, &["resume", &session], &[]);
