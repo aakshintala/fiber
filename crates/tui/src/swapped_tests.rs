@@ -328,7 +328,7 @@ fn surface_selection_separates_action_controls_without_focusing_the_gap() {
 }
 
 #[test]
-fn a_surface_gutter_tints_only_the_selected_row_without_reverse_video() {
+fn a_selected_action_uses_surface_tint_without_reverse_video() {
     let area = Rect::new(0, 0, 40, 6);
     let mut buf = Buffer::empty(area);
     let mut shown = frame(3);
@@ -346,7 +346,15 @@ fn a_surface_gutter_tints_only_the_selected_row_without_reverse_video() {
     plain.list.select(1, 3, rows_height(&plain, 6));
     let mut plain_buf = Buffer::empty(area);
     render(&plain, area, &mut plain_buf, &mut Vec::new());
-    assert!(plain_buf[(2, 3)].modifier.contains(Modifier::REVERSED));
+    let text_start = crate::text::to_u16(super::INSET + super::GUTTER);
+    assert_eq!(plain_buf[(2, 3)].fg, Role::Accent.color());
+    assert!(plain_buf[(2, 3)].modifier.contains(Modifier::BOLD));
+    assert_eq!(plain_buf[(text_start, 3)].bg, Role::Surface.color());
+    assert!(
+        !plain_buf[(text_start, 3)]
+            .modifier
+            .contains(Modifier::REVERSED)
+    );
 }
 
 /// A frame of `rows` one-cell rows, one line below and a footer.
