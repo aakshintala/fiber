@@ -350,6 +350,7 @@ fn draw_frame(
         Frame::Quit => quit::draw(app, area, buf, targets),
         Frame::Clear => clear::draw(app, area, buf, targets),
         Frame::HooksOffer => hooks_offer::draw(app, area, buf, targets),
+        Frame::Feedback => crate::feedback_view::draw(app, area, buf, targets),
         Frame::DeleteQuestion => {
             // This frame exists only while a command delete question is open.
             let Some((question, scroll)) = app.delete_command_frame() else {

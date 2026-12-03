@@ -162,7 +162,13 @@ fn finish_home(
         Err(payload) => {
             let threads = match hub.lock() {
                 Ok(slot) => match slot.as_ref() {
-                    Some(process) => hub_start::hub_threads(process.child.id()),
+                    Some(process) => hub_start::hub_threads(
+                        process
+                            .child
+                            .as_ref()
+                            .expect("the hub child is still owned")
+                            .id(),
+                    ),
                     None => String::from(
                         "hub threads:\n(no hub pid under the handle: the starter never recorded one)",
                     ),
@@ -847,14 +853,15 @@ fn losing_the_hub_mid_install_fails_without_retry_or_session() {
     // the release below, so the group cannot be empty yet: wait for
     // the hub leader's exit first, assert while the gate is held, then
     // release and drain the group under the deadline.
-    let process = cleanup.process.take().expect("the hub serves");
+    let mut process = cleanup.process.take().expect("the hub serves");
     process.kill("TERM");
-    let HubProc {
-        mut child,
-        watchdog,
-        group,
-        deadline,
-    } = process;
+    let mut child = process.child.take().expect("the hub child is still owned");
+    let watchdog = process
+        .watchdog
+        .take()
+        .expect("the hub watchdog is still owned");
+    let group = process.group;
+    let deadline = process.deadline;
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         done.send(child.wait().expect("the hub leader reaped"))

@@ -167,7 +167,11 @@ fn setup_within(deadline: Deadline) -> support::Setup {
     let root = fakes::TempDir::new("ft");
     fs::create_dir_all(root.path().join("h")).unwrap();
     fs::create_dir_all(root.path().join("w")).unwrap();
-    support::Setup { root, deadline }
+    support::Setup {
+        root,
+        deadline,
+        hub_slots: std::sync::Mutex::new(Vec::new()),
+    }
 }
 
 /// Whether the grid shows a working line with its elapsed count:
