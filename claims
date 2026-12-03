@@ -360,3 +360,4 @@ crates/main/tests/screens/journeys.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roun
 docs/mcp.md	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 providers/opencode/providers/opencode-go.json	fiber-5405	grant	2026-12-03T07:37:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
 docs/configuration.md,docs/tui.md,crates/main/src/cli.rs,crates/main/src/cli_tests.rs,docs/user/commands.md,docs/invocation.md	fiber-5387	grant	2026-12-03T07:55:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
+xtask/src/models_dev_table.rs	fiber-5405	grant	2026-12-03T07:57:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
