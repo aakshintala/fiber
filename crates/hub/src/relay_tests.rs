@@ -6850,6 +6850,39 @@ mod shell_parent_refusal_tests {
     }
 
     #[test]
+    fn target_walk_stops_at_the_receiving_hub() {
+        let hub = support::peer::Pid(std::process::id());
+        let foreign = support::peer::Pid(888);
+        let script = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET, hub),
+                (hub, foreign),
+                (foreign, INIT),
+                (INIT, support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [TARGET, hub, foreign, INIT]
+                .into_iter()
+                .map(|pid| (pid, support::peer::EffectiveUid(1000)))
+                .collect(),
+            argvs: [
+                (foreign, session_argv()),
+                (INIT, vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        let caller = crate::connection::Attribution::Local {
+            peer_pid: PEER,
+            session_process_pids: vec![foreign],
+        };
+        assert!(refusal(&caller, &script).is_none());
+    }
+
+    #[test]
     fn shell_direct_parent_is_refused() {
         let script = build(
             &[(TARGET, SHELL), (SHELL, PEER), (PEER, HOST), (HOST, INIT)],
