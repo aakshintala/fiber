@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use super::{OWNER_MARKER, TempDir};
+use super::{OWNER_MARKER, TempDir, owner_marker_path};
 use crate::MUST_SUCCEED_WITHIN;
 use crate::children::Ready;
 use crate::clock::FakeClock;
@@ -26,6 +26,13 @@ fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, perms).unwrap();
 }
 
+fn complete_candidate_scan(pids: Vec<u32>) -> super::CandidatePids {
+    super::CandidatePids {
+        pids,
+        complete: true,
+    }
+}
+
 fn name_is(path: &Path, prefix: &str) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
@@ -39,13 +46,7 @@ fn name_is(path: &Path, prefix: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
-fn owner_marker_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap().to_os_string();
-    name.push(OWNER_MARKER);
-    path.with_file_name(name)
-}
-
-fn assert_only_owner_marker(path: &Path) {
+fn assert_empty_dir_and_sibling_owner_marker(path: &Path) {
     assert_eq!(
         fs::read_dir(path).unwrap().count(),
         0,
@@ -65,7 +66,7 @@ fn under_places_the_directory_under_its_parent_and_removes_it_on_drop() {
     assert_eq!(child.path().parent(), Some(parent.path()));
     assert!(name_is(child.path(), "kid"), "{}", child.path().display());
     assert!(child.path().is_dir());
-    assert_only_owner_marker(child.path());
+    assert_empty_dir_and_sibling_owner_marker(child.path());
     let path = child.path().to_path_buf();
     let marker = owner_marker_path(&path);
     drop(child);
@@ -103,8 +104,8 @@ fn two_directories_differ_and_leave_nothing() {
     assert_eq!(b.path().parent(), Some(parent.as_path()));
     assert!(a.path().is_dir());
     assert!(b.path().is_dir());
-    assert_only_owner_marker(a.path());
-    assert_only_owner_marker(b.path());
+    assert_empty_dir_and_sibling_owner_marker(a.path());
+    assert_empty_dir_and_sibling_owner_marker(b.path());
     assert!(name_is(a.path(), "t"), "{}", a.path().display());
     assert!(name_is(b.path(), "t"), "{}", b.path().display());
     let path_a = a.path().to_path_buf();
@@ -130,8 +131,8 @@ fn new_leaves_a_live_owner_alone() {
     let next = TempDir::new(&prefix);
 
     assert!(live.path().is_dir(), "the live owner's directory was swept");
-    assert_only_owner_marker(live.path());
-    assert_only_owner_marker(next.path());
+    assert_empty_dir_and_sibling_owner_marker(live.path());
+    assert_empty_dir_and_sibling_owner_marker(next.path());
 }
 
 #[test]
@@ -306,15 +307,73 @@ fn a_killed_run_leaves_a_directory_a_later_one_does_not_reuse() {
         !leftover_marker.exists(),
         "the next directory removed the killed run's sibling marker"
     );
-    assert_only_owner_marker(next.path());
+    assert_empty_dir_and_sibling_owner_marker(next.path());
     fs::write(next.path().join("probe"), "ok").unwrap();
 }
 
 #[test]
-fn unreadable_process_entries_block_sweeping() {
-    assert!(super::sweep_blocks_on_unknown(None));
-    assert!(super::sweep_blocks_on_unknown(Some(true)));
-    assert!(!super::sweep_blocks_on_unknown(Some(false)));
+fn unreadable_process_list_blocks_sweeping() {
+    let status = super::sweep_holder_status(
+        super::CandidatePids {
+            pids: Vec::new(),
+            complete: false,
+        },
+        |_| Ok(false),
+    );
+    assert_eq!(status, super::SweepHolderStatus::Unknown);
+    assert!(status.blocks_sweep());
+}
+
+#[test]
+fn unreadable_process_entry_blocks_sweeping() {
+    let status = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| {
+        Err(std::io::Error::other("process entry unreadable"))
+    });
+    assert_eq!(status, super::SweepHolderStatus::Unknown);
+    assert!(status.blocks_sweep());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sweep_treats_an_unreadable_proc_entry_as_a_holder() {
+    let status = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| {
+        super::proc_entry::<()>(Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "process entry unreadable",
+        )))
+        .map(|entry| entry.is_some())
+    });
+    assert_eq!(status, super::SweepHolderStatus::Unknown);
+    assert!(status.blocks_sweep());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sweep_ignores_a_proc_entry_that_disappeared_during_the_scan() {
+    let status = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| {
+        super::proc_entry::<()>(Err(std::io::Error::from(std::io::ErrorKind::NotFound)))
+            .map(|entry| entry.is_some())
+    });
+    assert_eq!(status, super::SweepHolderStatus::Unheld);
+    assert!(!status.blocks_sweep());
+}
+
+#[test]
+fn sweep_holder_scan_distinguishes_held_and_unheld() {
+    let held = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| Ok(true));
+    assert_eq!(held, super::SweepHolderStatus::Held);
+    assert!(held.blocks_sweep());
+
+    let unheld = super::sweep_holder_status(complete_candidate_scan(vec![123]), |_| Ok(false));
+    assert_eq!(unheld, super::SweepHolderStatus::Unheld);
+    assert!(!unheld.blocks_sweep());
+}
+
+#[test]
+fn sweep_keeps_a_directory_for_either_a_live_owner_or_a_holder() {
+    assert!(super::sweep_must_keep_directory(true, || false));
+    assert!(super::sweep_must_keep_directory(false, || true));
+    assert!(!super::sweep_must_keep_directory(false, || false));
 }
 
 #[test]
@@ -326,23 +385,82 @@ fn owner_uid_must_match_the_current_effective_uid() {
 }
 
 #[test]
-fn owner_marker_pid_bounds_are_checked() {
-    let parent = TempDir::new("owner-pid-bounds");
+fn sweep_skips_foreign_uid_directories_and_markers() {
+    let parent = TempDir::new("sweep-foreign-owner");
+    let stale = parent.path().join("foreign-stale");
+    fs::create_dir(&stale).unwrap();
+    let marker = owner_marker_path(&stale);
+    let owner = Command::new("true").spawn().unwrap();
+    let owner_pid = owner.id();
+    assert!(
+        crate::wait_output(owner, "the foreign marker owner")
+            .status
+            .success()
+    );
+    fs::write(&marker, owner_pid.to_string()).unwrap();
+
+    let current_uid = rustix::process::geteuid().as_raw();
+    let foreign_uid = current_uid.wrapping_add(1);
+    super::sweep_directory_with_uids(&stale, &marker, current_uid, foreign_uid, current_uid);
+    assert!(stale.is_dir(), "a foreign-euid directory was swept");
+    assert!(marker.exists(), "its marker was removed");
+
+    super::sweep_directory_with_uids(&stale, &marker, current_uid, current_uid, foreign_uid);
+    assert!(
+        stale.is_dir(),
+        "a directory with a foreign-euid marker was swept"
+    );
+    assert!(marker.exists(), "the foreign-euid marker was removed");
+}
+
+#[test]
+fn owner_marker_pid_rejects_zero_and_one() {
+    let parent = TempDir::new("owner-pid-lower-bound");
     let marker = parent.path().join("owned.fiber-owner-pid");
     let current = rustix::process::geteuid().as_raw();
 
     for pid in [0, 1] {
         fs::write(&marker, pid.to_string()).unwrap();
-        assert_eq!(super::owner_pid(&marker, current), None);
+        assert_eq!(super::owner_pid(&marker, current), None, "pid {pid}");
     }
     fs::write(&marker, "2").unwrap();
     assert_eq!(super::owner_pid(&marker, current), Some(2));
+}
 
+#[test]
+fn owner_marker_pid_rejects_values_above_the_process_id_range() {
+    let parent = TempDir::new("owner-pid-upper-bound");
+    let marker = parent.path().join("owned.fiber-owner-pid");
+    let current = rustix::process::geteuid().as_raw();
     let max = u32::try_from(i32::MAX).unwrap();
+
     fs::write(&marker, max.to_string()).unwrap();
     assert_eq!(super::owner_pid(&marker, current), Some(max));
     fs::write(&marker, (max + 1).to_string()).unwrap();
     assert_eq!(super::owner_pid(&marker, current), None);
+}
+
+#[test]
+fn remove_treats_a_missing_directory_as_removed_and_reports_other_errors() {
+    let parent = TempDir::new("remove-results");
+    let missing = parent.path().join("missing");
+    assert!(super::remove(&missing));
+
+    let file = parent.path().join("not-a-directory");
+    fs::write(&file, "keep").unwrap();
+    assert!(!super::remove(&file));
+    assert_eq!(fs::read_to_string(file).unwrap(), "keep");
+}
+
+#[test]
+fn remove_marker_treats_missing_as_success_and_reports_other_errors() {
+    let parent = TempDir::new("remove-marker-results");
+    let marker = parent.path().join("missing.marker");
+    assert!(super::remove_marker(&marker).is_ok());
+
+    fs::create_dir(&marker).unwrap();
+    assert!(super::remove_marker(&marker).is_err());
+    assert!(marker.is_dir());
 }
 
 #[test]
@@ -464,7 +582,7 @@ fn under_removes_an_exited_owner_and_keeps_a_live_owner() {
         fs::read_to_string(live_marker).unwrap(),
         std::process::id().to_string()
     );
-    assert_only_owner_marker(next.path());
+    assert_empty_dir_and_sibling_owner_marker(next.path());
 }
 
 #[test]
@@ -489,7 +607,7 @@ fn under_leaves_an_exited_owner_outside_its_prefix_alone() {
         outside_marker.exists(),
         "the sweep removed an outside marker"
     );
-    assert_only_owner_marker(next.path());
+    assert_empty_dir_and_sibling_owner_marker(next.path());
 }
 
 #[test]
@@ -504,7 +622,7 @@ fn under_leaves_a_pid_one_marker_alone() {
     let next = TempDir::under(parent.path(), prefix);
     assert!(pid_one.is_dir(), "the PID 1 marker directory was removed");
     assert_eq!(fs::read_to_string(marker).unwrap(), "1");
-    assert_only_owner_marker(next.path());
+    assert_empty_dir_and_sibling_owner_marker(next.path());
 }
 
 #[test]
@@ -941,6 +1059,19 @@ fn scanned_pid_refuses_small_ids_and_the_test_itself() {
     assert!(!super::scanned_pid(1, 99));
     assert!(!super::scanned_pid(0, 99));
     assert!(!super::scanned_pid(99, 99));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_candidate_scan_includes_the_test_process_id() {
+    let own = std::process::id();
+    let candidates = super::candidate_pids();
+    assert!(candidates.complete, "the /proc scan was incomplete");
+    assert!(
+        candidates.pids.contains(&own),
+        "the /proc scan omitted its actual process id {own}: {:?}",
+        candidates.pids
+    );
 }
 
 #[cfg(target_os = "linux")]
