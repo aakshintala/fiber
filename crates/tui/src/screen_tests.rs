@@ -581,6 +581,13 @@ fn crossterm_background_parser_models_clear_all_and_clear_from_cursor() {
         rgb_cell,
         "clear-from-cursor leaves earlier rows untouched"
     );
+
+    let foreground_zeroes = b"\x1b[48;2;4;5;6;38;2;0;0;0mX";
+    assert_eq!(
+        crossterm_background_at(foreground_zeroes, 0, 0).value,
+        "48;2;4;5;6",
+        "RGB foreground components do not reset the background"
+    );
 }
 
 /// The background active at each cell after processing Crossterm bytes. The
@@ -641,6 +648,12 @@ fn crossterm_background_grid(
                         background = format!("48;5;{}", value.saturating_sub(40));
                     } else if (100..=107).contains(&value) {
                         background = format!("48;5;{}", value.saturating_sub(92));
+                    } else if value == 38 {
+                        match values.get(index.saturating_add(1)).copied() {
+                            Some(5) => index = index.saturating_add(2),
+                            Some(2) => index = index.saturating_add(4),
+                            Some(_) | None => {}
+                        }
                     } else if value == 48 {
                         match values.get(index.saturating_add(1)).copied() {
                             Some(5) => {
