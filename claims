@@ -402,9 +402,6 @@ crates/main/tests/extension_host/extension_codemode.rs	fiber-4430	grant	2026-12-
 crates/hub/src/port_tests.rs	fiber-5395	grant	2026-12-03T04:13:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 crates/tui/src/view/chrome.rs	fiber-5366	grant	2026-12-03T04:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/main/src/cli_tests.rs	fiber-5387	grant	2026-12-03T04:18:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
-crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:775-777	fiber-4901	plan	2026-12-03T04:28:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/src/switch/read.rs:18-19	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/main/src/switch/read.rs:351-351	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/main/src/switch/read.rs:377-378	fiber-5390	plan	2026-12-03T04:30:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
@@ -470,3 +467,10 @@ docs/state.md:694-695	fiber-5388	plan	2026-12-03T04:53:31Z	Amoghs-MacBook-Pro:/U
 docs/tui.md:677-677	fiber-5388	plan	2026-12-03T04:53:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 docs/tui.md:1291-1291	fiber-5388	plan	2026-12-03T04:53:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 docs/tui.md:2876-2877	fiber-5388	plan	2026-12-03T04:53:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
+crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:720-720	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:723-723	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:790-790	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:797-797	fiber-4901	plan	2026-12-03T04:56:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
