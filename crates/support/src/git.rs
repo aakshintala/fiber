@@ -144,6 +144,15 @@ impl OutputFiles {
         let len = usize::try_from(fs::metadata(path)?.len()).unwrap_or(usize::MAX);
         read_limited(path, len).ok_or_else(|| io::Error::other("could not read git output"))
     }
+
+    /// Builds a command's captured output from the files it wrote.
+    fn collect(&self, status: std::process::ExitStatus) -> io::Result<Output> {
+        Ok(Output {
+            status,
+            stdout: self.read(&self.stdout)?,
+            stderr: self.read(&self.stderr)?,
+        })
+    }
 }
 
 /// Creates a private output directory, retrying only when a candidate exists.
@@ -204,23 +213,22 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
         .stderr(Stdio::from(stderr))
         .spawn()?
         .wait()?;
-    Ok(Output {
-        status,
-        stdout: files.read(&files.stdout)?,
-        stderr: files.read(&files.stderr)?,
-    })
+    files.collect(status)
 }
 
 /// Runs git with file-backed output and returns a timed-out error if its leader
 /// has not exited within `bound`. Its process group is killed on timeout.
-pub fn output_bounded(command: &mut Command, bound: Duration) -> io::Result<Output> {
+pub fn output_bounded(
+    command: &mut Command,
+    bound: Duration,
+    clock: &dyn Clock,
+) -> io::Result<Output> {
     let (files, stdout, stderr) = OutputFiles::create()?;
     command.process_group(0);
     let mut child = command
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
         .spawn()?;
-    let clock = crate::clock::System;
     let started = clock.now();
     let status = loop {
         match child.try_wait() {
@@ -241,11 +249,7 @@ pub fn output_bounded(command: &mut Command, bound: Duration) -> io::Result<Outp
         }
         clock.sleep(Duration::from_millis(10).min(bound.saturating_sub(elapsed)));
     };
-    Ok(Output {
-        status,
-        stdout: files.read(&files.stdout)?,
-        stderr: files.read(&files.stderr)?,
-    })
+    files.collect(status)
 }
 
 /// Kills and reaps a bounded command's process group after an error or timeout.

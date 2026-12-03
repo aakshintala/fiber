@@ -31,6 +31,11 @@ pub fn project(launch: &Path) -> PathBuf {
 /// without the bare markers is not a repository git accepts, so the
 /// fallback decides instead of claiming its parent.
 pub fn resolve_project(launch: &Path) -> Project {
+    resolve_project_with_clock(launch, &support::clock::System)
+}
+
+/// Resolves a project's identity using the supplied clock for the bounded git probe.
+fn resolve_project_with_clock(launch: &Path, clock: &dyn support::clock::Clock) -> Project {
     let direct =
         support::git::common_dir_above(launch).filter(|common| support::git::is_bare(common));
     let (identity, in_repository) = match direct {
@@ -42,7 +47,7 @@ pub fn resolve_project(launch: &Path) -> Project {
                 "--path-format=absolute",
                 "--git-common-dir",
             ]);
-            let common = support::git::output_bounded(&mut command, GIT_PROBE_BOUND);
+            let common = support::git::output_bounded(&mut command, GIT_PROBE_BOUND, clock);
             match common {
                 Ok(out) if out.status.success() => (
                     PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n')),

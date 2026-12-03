@@ -133,12 +133,12 @@ fn remote_texts(workspace: &Path) -> Vec<String> {
 }
 
 fn remote_urls(workspace: &Path) -> Vec<(String, String)> {
-    let output = support::git::output(
-        support::git::command("git")
-            .arg("-C")
-            .arg(workspace)
-            .args(["remote", "-v"]),
-    );
+    let output = support::git::command("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(["remote", "-v"])
+        .stderr(std::process::Stdio::null())
+        .output();
     let Ok(output) = output else {
         return Vec::new();
     };

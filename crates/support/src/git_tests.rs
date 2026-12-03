@@ -18,14 +18,15 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use super::{
     OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
-    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    output, output_bounded, read_bounded, read_gitdir_pointer, read_limited,
 };
+use crate::clock::{Clock, Manual, Miss, Sleep};
 
 /// A normal repository resolves directly to its shared `.git` directory.
 #[test]
@@ -286,6 +287,80 @@ fn stdin_is_null() {
     );
 }
 
+/// Drives bounded output by advancing only after its poll clock parks.
+fn bounded_output_result(
+    clock: &Manual,
+    result: &mpsc::Receiver<std::io::Result<std::process::Output>>,
+) -> std::io::Result<std::process::Output> {
+    const POLL: Duration = Duration::from_millis(10);
+
+    let deadline = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    loop {
+        match result.try_recv() {
+            Ok(output) => return output,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("bounded-output worker disconnected"),
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        let pause = POLL.min(deadline.left());
+        assert!(!pause.is_zero(), "bounded-output worker did not finish");
+        let expected = clock.now() + POLL;
+        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
+            Ok(_) | Err(Miss::NoPark) => {}
+            Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
+        }
+    }
+}
+
+/// The unbounded helper returns while an escaping process holds stdout.
+#[test]
+fn output_returns_while_an_escaping_child_holds_stdout() {
+    use std::io::Write;
+
+    let temp = fakes::TempDir::new("support-git-unbounded-output-holder");
+    let ready = fakes::children::Ready::new(temp.path());
+    let ready_path = fakes::shell_quote(ready.path());
+    let script = format!(
+        "echo $$ > {ready_path}\nperl -e 'setpgrp(0,0); open my $f, \">>\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' {ready_path} &\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n"
+    );
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut child = Command::new("sh");
+    child
+        .process_group(0)
+        .args(["-c", script.as_str()])
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || drop(finished.send(output(&mut child))));
+    let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+    let leader_watchdog = fakes::Watchdog::group(leader);
+    let outside = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+    let outside_watchdog = fakes::Watchdog::group(outside);
+
+    let mut release = release;
+    release.write_all(b"\n").unwrap();
+    let output = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&result, "git output while an outside process holds stdout")
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"git stdout\n");
+    assert_eq!(output.stderr, b"git stderr\n");
+    assert!(fakes::kill_group(outside, "KILL").unwrap());
+    assert!(fakes::group_empties(
+        outside,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    assert!(fakes::group_empties(
+        leader,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    fakes::within(
+        "the git output worker",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+    outside_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
 /// A child whose stdout is held by an escaping process must not hold the git output call.
 #[test]
 fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
@@ -303,9 +378,15 @@ fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
         .process_group(0)
         .args(["-c", script.as_str()])
         .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock = Arc::clone(&clock);
     let (finished, result) = mpsc::channel();
     let worker = thread::spawn(move || {
-        drop(finished.send(output_bounded(&mut child, fakes::MUST_SUCCEED_WITHIN)));
+        drop(finished.send(output_bounded(
+            &mut child,
+            fakes::MUST_SUCCEED_WITHIN,
+            worker_clock.as_ref(),
+        )));
     });
     let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
     let leader_watchdog = fakes::Watchdog::group(leader);
@@ -314,9 +395,7 @@ fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
 
     let mut release = release;
     release.write_all(b"\n").unwrap();
-    let output = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        .recv_or_fail(&result, "git output while an outside process holds stdout")
-        .unwrap();
+    let output = bounded_output_result(&clock, &result).unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"git stdout\n");
     assert_eq!(output.stderr, b"git stderr\n");
@@ -355,9 +434,15 @@ wait
     let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
     let mut command = Command::new("sh");
     command.process_group(0).args(["-c", script.as_str()]);
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock = Arc::clone(&clock);
     let (finished, result) = mpsc::channel();
     let worker = thread::spawn(move || {
-        drop(finished.send(output_bounded(&mut command, Duration::from_secs(2))));
+        drop(finished.send(output_bounded(
+            &mut command,
+            Duration::from_secs(2),
+            worker_clock.as_ref(),
+        )));
     });
     let pids = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     assert_eq!(pids.len(), 2, "the leader and descendant report readiness");
@@ -369,9 +454,7 @@ wait
         "the descendant is running before timeout"
     );
 
-    let error = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        .recv_or_fail(&result, "bounded output to time out")
-        .expect_err("the command outlives its bound");
+    let error = bounded_output_result(&clock, &result).expect_err("the command outlives its bound");
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     fakes::within(
         "the bounded-output worker",

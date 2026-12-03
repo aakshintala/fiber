@@ -13,14 +13,15 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use super::{project, resolve_project};
+use super::{GIT_PROBE_BOUND, project, resolve_project, resolve_project_with_clock};
 use fakes::Deadline;
 use fakes::children::Ready;
 use fakes::git::git;
+use support::clock::{Clock, Miss, Sleep};
 
 /// A re-run child's own bound: it fires before the parent's wait, so the
 /// two no longer contradict.
@@ -430,39 +431,51 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
         let ready_path = PathBuf::from(std::env::var(READY).unwrap());
         let ready = Ready::at(&ready_path, &|| RERUN_WITHIN);
         let expected = fs::canonicalize(&repo).unwrap();
+        let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
+        let clock_started = clock.now();
+        let resolver_clock = Arc::clone(&clock);
         let (done, finished) = mpsc::channel();
         let resolver = thread::spawn(move || {
-            drop(done.send(resolve_project(&repo)));
+            drop(done.send(resolve_project_with_clock(&repo, resolver_clock.as_ref())));
         });
         let probe = ready.wait(Deadline::after(RERUN_WITHIN))[0];
         let watchdog = fakes::Watchdog::group(probe);
-        let result = Deadline::after(PROBE_RESULT_GUARD).recv(&finished);
-        let returned_within_guard = result.is_ok();
-
-        if !returned_within_guard {
-            match fakes::kill_group(probe, "KILL") {
-                Ok(_) | Err(_) => {}
+        let deadline = Deadline::after(PROBE_RESULT_GUARD);
+        let resolved = loop {
+            match finished.try_recv() {
+                Ok(resolved) => break resolved,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    panic!("the resolver disconnected before the fake probe deadline")
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
             }
-        }
+            let poll = Duration::from_millis(10);
+            let pause = poll.min(deadline.left());
+            assert!(
+                !pause.is_zero(),
+                "the resolver missed the fake probe deadline"
+            );
+            let expected = clock.now() + poll;
+            match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
+                Ok(_) | Err(Miss::NoPark) => {}
+                Err(miss) => panic!("the probe parked unexpectedly: {miss}"),
+            }
+        };
+        assert_eq!(
+            clock.now().saturating_duration_since(clock_started),
+            GIT_PROBE_BOUND,
+            "the git probe returned at its injected-clock bound"
+        );
         assert!(fakes::group_empties(
             probe,
             Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         ));
-        let resolved = match result {
-            Ok(resolved) => resolved,
-            Err(_) => Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-                .recv_or_fail(&finished, "the resolver after killing the stuck probe"),
-        };
         fakes::within(
             "the resolver thread",
             Deadline::after(fakes::MUST_SUCCEED_WITHIN),
             move || resolver.join().unwrap(),
         );
         watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
-        assert!(
-            returned_within_guard,
-            "the never-exiting git probe did not return"
-        );
         assert_eq!(resolved.path, expected);
         assert!(!resolved.in_repository);
         return;
