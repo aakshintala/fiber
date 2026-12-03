@@ -355,9 +355,6 @@ crates/main/tests/support/mod.rs:2637-2637	fiber-5157	plan	2026-12-02T21:35:22Z	
 crates/main/tests/support/mod.rs:2643-2643	fiber-5157	plan	2026-12-02T21:35:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/support/mod.rs:2652-2652	fiber-5157	plan	2026-12-02T21:35:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
 crates/main/tests/support/mod.rs:2663-2663	fiber-5157	plan	2026-12-02T21:35:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p1-event-kind-constants	
-crates/main/src/delegates.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
-crates/main/src/delegates_tests.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
-crates/main/tests/providers/scripted.rs	fiber-5359	grant	2026-12-02T22:11:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
 crates/tui/src/app/rewind/fold.rs:70-71	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 crates/tui/src/app/rewind/fold.rs:92-93	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
 crates/tui/src/app/rewind/fold.rs:327-328	fiber-5190	plan	2026-12-02T22:18:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5190-rewind-rows	
@@ -519,3 +516,14 @@ crates/main/src/switch/read.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-
 crates/main/src/switch/read_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/tui/src/catalogue.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/tui/src/catalogue_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/src/delegates.rs:517-518	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates.rs:537-538	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates.rs:720-721	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates.rs:807-807	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates.rs:812-812	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates_tests.rs:542-543	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates_tests.rs:551-560	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates_tests.rs:609-610	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates_tests.rs:622-622	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/src/delegates_tests.rs:642-643	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
+crates/main/tests/providers/scripted.rs:668-669	fiber-5359	plan	2026-12-03T01:36:14Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5359-scripted-role-model	
