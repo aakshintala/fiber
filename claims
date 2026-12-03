@@ -279,8 +279,6 @@ docs/invocation.md	fiber-5387	grant	2026-12-03T02:28:40Z	roundhouse-7010-plus-1:
 crates/tui/src/look.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/tui/src/screen.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/tui/src/screen_tests.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
-crates/tui/src/app/testkit.rs	fiber-5158	grant	2026-12-03T04:04:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src	fiber-5158	grant	2026-12-03T04:04:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
 crates/main/tests/extension_host/hooks.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
 crates/main/tests/support/mod.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
 crates/fakes/src/process_group.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
@@ -397,17 +395,6 @@ xtask/tests/cli.rs:603-603	fiber-5343	plan	2026-12-03T06:00:22Z	roundhouse-7010-
 crates/tui/src/view.rs	fiber-5366	grant	2026-12-03T06:05:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/tui/src/swapped.rs	fiber-5366	grant	2026-12-03T06:05:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/tui/src/layout.rs	fiber-5366	grant	2026-12-03T06:05:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
-crates/tui/src/app/screen_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/approvals/form_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/approvals/one_question_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/approvals_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/event_loop/attach_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/event_loop_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/offer_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/paging_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/turn/answers_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/view/request_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
-crates/tui/src/window/images_tests.rs	fiber-5158	plan	2026-12-03T06:08:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5158-testkit-part2	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:873-873	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:932-955	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
