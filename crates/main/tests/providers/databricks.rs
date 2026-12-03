@@ -694,7 +694,7 @@ fn hub_turn(
     workspace: &str,
     id: &str,
     overrides: &[&str],
-) -> Vec<Value> {
+) -> (Vec<Value>, String) {
     // #4901, RULING-4901-5: snapshot discovery-cache state at this turn's failure point.
     let cache_path = setup.home().join("cache/models/databricks.json");
     let dump = format!(
@@ -730,10 +730,11 @@ fn hub_turn(
     stream.extend(until_after(client, &sub, "fiber_exited", |line| {
         line["kind"] == "fiber_exited"
     }));
-    stream
+    let notices = stream
         .into_iter()
         .filter(|line| line["kind"] == "notice" && line["payload"]["code"] == "config_invalid")
-        .collect()
+        .collect();
+    (notices, dump)
 }
 
 #[test]
@@ -785,10 +786,18 @@ fn request_tags_hub_overrides_are_session_local() {
     let first = r#"providers.databricks.request_tags={"run":"r1"}"#;
     let second = r#"providers.databricks.request_tags={"run":"r2","source":"mine"}"#;
     let mut invalid = Vec::new();
-    invalid.extend(hub_turn(&setup, &client, &workspace, "c_one", &[first]));
-    invalid.extend(hub_turn(&setup, &client, &workspace, "c_two", &[second]));
-    invalid.extend(hub_turn(&setup, &client, &workspace, "c_none", &[]));
-    assert!(invalid.is_empty(), "{invalid:?}");
+    let mut dumps = Vec::new();
+    for (id, overrides) in [
+        ("c_one", vec![first]),
+        ("c_two", vec![second]),
+        ("c_none", vec![]),
+    ] {
+        let (notices, dump) = hub_turn(&setup, &client, &workspace, id, &overrides);
+        invalid.extend(notices);
+        dumps.push(dump);
+    }
+    let dumps = dumps.join("\n");
+    assert!(invalid.is_empty(), "{invalid:?}\n{dumps}");
 
     let requests = server.requests();
     let models: Vec<&Request> = requests.iter().filter(|r| r.path == MODEL_PATH).collect();
@@ -800,14 +809,14 @@ fn request_tags_hub_overrides_are_session_local() {
             json!({"source": "fiber", "run": "r2"}),
             json!({"source": "fiber"}),
         ],
-        "{requests:?}"
+        "{requests:?}\n{dumps}"
     );
     // Discovery, wherever a session ran it, stays source-only.
     for request in requests.iter().filter(|r| r.path != MODEL_PATH) {
         assert_eq!(
             tags_header(request),
             json!({"source": "fiber"}),
-            "{request:?}"
+            "{request:?}\n{dumps}"
         );
     }
 
