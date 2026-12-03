@@ -155,6 +155,29 @@ fn texts(rules: &Rules) -> Vec<String> {
 }
 
 #[test]
+fn empty_rules_follow_the_documented_sentence() {
+    let fake = fake(Vec::new(), Ok(Vec::new()));
+    let rules = open(&fake);
+
+    assert_eq!(
+        lines(&rules)[1],
+        "No rules yet. Rules appear when you allow a call always."
+    );
+}
+
+#[test]
+fn named_session_is_shown_in_rule_row() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    let rules = open(&fake);
+
+    assert!(
+        texts(&rules)
+            .iter()
+            .any(|line| line.contains("in review #688"))
+    );
+}
+
+#[test]
 fn global_then_project_each_under_its_heading() {
     let fake = fake(vec![full(), hand()], Ok(vec![full()]));
     let rules = open(&fake);
