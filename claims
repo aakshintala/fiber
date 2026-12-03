@@ -508,3 +508,7 @@ crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T02:
 crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:790-790	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/main/tests/providers/databricks.rs:797-797	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+docs/system-prompt.md	fiber-5386	grant	2026-12-03T02:17:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+docs/model-routing.md	fiber-5386	grant	2026-12-03T02:17:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+crates/loop/src/opening.rs	fiber-5386	grant	2026-12-03T02:17:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
+crates/loop/src/opening_tests.rs	fiber-5386	grant	2026-12-03T02:17:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5386-prompt-routing-drift	
