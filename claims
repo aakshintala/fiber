@@ -446,11 +446,6 @@ crates/main/tests/tool_calls/approve.rs:35-36	fiber-5363	plan	2026-12-03T01:17:0
 crates/main/tests/tool_calls/sandbox.rs:38-39	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/search.rs:33-34	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 crates/main/tests/tool_calls/tools.rs:51-51	fiber-5363	plan	2026-12-03T01:17:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
-crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:790-790	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
-crates/main/tests/providers/databricks.rs:797-797	fiber-4901	plan	2026-12-03T01:33:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
 crates/worktree/src/project.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/main/src/switch/read.rs	fiber-5390	grant	2026-12-03T01:34:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
@@ -508,3 +503,8 @@ scripts/bug-red:68-69	fiber-5376	plan	2026-12-03T02:16:04Z	Amoghs-MacBook-Pro:/U
 scripts/bug-red:70-75	fiber-5376	plan	2026-12-03T02:16:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
 scripts/bug-red:181-182	fiber-5376	plan	2026-12-03T02:16:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
 scripts/test-bug-red:691-692	fiber-5376	plan	2026-12-03T02:16:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5376-bug-red-script-selftests	
+crates/main/tests/providers/databricks.rs:691-691	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:704-704	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:775-778	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:790-790	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
+crates/main/tests/providers/databricks.rs:797-797	fiber-4901	plan	2026-12-03T02:17:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4901-databricks-flake	
