@@ -71,7 +71,7 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
         list,
         gutter_mark: ratatui::style::Style::default(),
         below: empty
-            .then(|| "No delegates".to_owned())
+            .then(|| "No delegates.".to_owned())
             .into_iter()
             .collect(),
         field: None,
