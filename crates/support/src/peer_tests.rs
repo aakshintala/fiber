@@ -1135,6 +1135,7 @@ fn walk_stops_before_reading_the_stop_process_and_keeps_below_it() {
     )
     .unwrap();
     assert_eq!(direct_parent.parent_pid, Some(Pid(20)));
+    assert_eq!(direct_parent.grandparent_pid, None);
     assert!(direct_parent.matched_pids.is_empty());
     assert!(!direct_parent_read.argv_reads.borrow().contains(&Pid(20)));
 }

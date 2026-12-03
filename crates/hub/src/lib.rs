@@ -83,6 +83,13 @@ pub use crate::machine::{
 pub use crate::recent::{Left, RecentError, RecentRow, append, append_exited};
 pub use crate::spawn::{HUB_SESSION_MARKER, SpawnStarter};
 
+/// Returns the production hub PID for integration tests.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub fn current_hub_pid_for_test() -> support::peer::Pid {
+    connection::current_hub_pid()
+}
+
 /// What the hub reads from the configuration when it starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {

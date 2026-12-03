@@ -271,12 +271,11 @@ where
     let (ancestors, reached_stop) = ancestors_until(peer_pid, read, stop_pid)?;
     let parent_pid = match ancestors.first() {
         Some(ancestor) => Some(ancestor.pid),
-        None if reached_stop => stop_pid,
-        None => None,
+        None => stop_pid,
     };
     let grandparent_pid = match ancestors.get(1) {
         Some(ancestor) => Some(ancestor.pid),
-        None if reached_stop && ancestors.len() == 1 => stop_pid,
+        None if ancestors.len() == 1 => stop_pid,
         None => None,
     };
     let mut matched_pids = Vec::new();
