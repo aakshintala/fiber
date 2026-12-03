@@ -643,7 +643,11 @@ pub(crate) fn frame(
             ListRow::Folder(folder) => {
                 let folder = safe_line(folder);
                 content_w = content_w.max(crate::text::width(&folder));
-                rows.push(vec![(folder, None, Ink::Heading)]);
+                rows.push(vec![(
+                    folder,
+                    None,
+                    Ink::BoldPath(crate::theme::Role::Accent),
+                )]);
             }
             ListRow::Rule => {
                 rows.push(vec![(

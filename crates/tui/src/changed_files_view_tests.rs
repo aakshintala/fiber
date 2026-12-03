@@ -315,7 +315,10 @@ fn a_file_row_shows_its_letter_name_and_right_aligned_figures() {
     let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
     // The folder row, the file row, then the rule above the totals.
     assert_eq!(frame.rows.len(), 3);
-    assert_eq!(frame.rows[0], [("src/".to_owned(), None, Ink::Heading)]);
+    assert_eq!(
+        frame.rows[0],
+        [("src/".to_owned(), None, Ink::BoldPath(Role::Accent))]
+    );
     assert_eq!(
         frame.rows[1],
         [
@@ -488,6 +491,33 @@ fn folder_and_rule_rows_hold_no_path_while_file_rows_do() {
     assert_eq!(row_path(&plan, 3), Some("src/b.rs"));
     assert_eq!(row_path(&plan, 4), None);
     assert_eq!(row_path(&plan, 5), None);
+}
+
+#[test]
+fn narrow_folder_heading_keeps_the_last_path_component_and_heading_ink() {
+    let card = changes(&[("src/very-long-folder/subdirectory/file.rs", 1, 0)]);
+    let frame = list_frame(&card, List::default());
+    assert_eq!(
+        frame.rows[0][0].2,
+        crate::swapped::Ink::BoldPath(crate::theme::Role::Accent)
+    );
+
+    let area = Rect::new(0, 0, 25, 8);
+    let mut buffer = Buffer::empty(area);
+    crate::swapped::render(&frame, area, &mut buffer, &mut Vec::new());
+    let heading = (0..area.width)
+        .map(|x| buffer[(x, 2)].symbol())
+        .collect::<String>();
+    assert!(
+        heading.contains("src/…/subdirectory/"),
+        "the narrow heading keeps its last component: {heading:?}"
+    );
+    assert_eq!(buffer[(2, 2)].fg, crate::theme::Role::Accent.color());
+    assert!(
+        buffer[(2, 2)]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD)
+    );
 }
 
 #[test]

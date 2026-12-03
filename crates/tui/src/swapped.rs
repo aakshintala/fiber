@@ -1156,10 +1156,13 @@ fn cut_path_middle(path: &str, width: usize) -> String {
     if width == 0 {
         return String::new();
     }
-    if path.matches('/').count() >= 2 {
-        let first = path.split('/').next().unwrap_or_default();
-        let last = path.rsplit('/').next().unwrap_or_default();
-        let ends = format!("{first}/…/{last}");
+    let trailing_slash = path.ends_with('/');
+    let components = path.strip_suffix('/').unwrap_or(path);
+    if components.contains('/') {
+        let first = components.split('/').next().unwrap_or_default();
+        let last = components.rsplit('/').next().unwrap_or_default();
+        let slash = if trailing_slash { "/" } else { "" };
+        let ends = format!("{first}/…/{last}{slash}");
         if crate::text::width(&ends) <= width {
             return ends;
         }

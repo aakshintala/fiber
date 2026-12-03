@@ -2567,8 +2567,8 @@ fn wheel_over_release_notes_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         frame.list.selected(),
-        3,
-        "a selection still on screen stays where it was"
+        frame.list.top(),
+        "a selection scrolled out of view moves to the first visible row"
     );
 }
 

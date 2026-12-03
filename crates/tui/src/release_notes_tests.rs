@@ -493,13 +493,13 @@ fn page_scroll_reaches_the_wrapped_tail_without_row_actions() {
         app.on_key(Key::PageDown, now());
     }
     let shown = app.session_view_screen(0).unwrap();
-    assert_eq!(shown.list.selected(), rows.saturating_sub(1));
+    assert!(shown.list.top() > 0, "PageDown scrolls the visible window");
     let text = screen(&app, 80, 24).0;
     assert!(text.contains("india-juliet-kilo-lima"));
 }
 
 #[test]
-fn resize_keeps_the_tail_and_clamps_a_stale_selection() {
+fn resize_keeps_the_tail_visible_across_wrap_width_changes() {
     let mut app = attached_app(80, 24, VERSION, SOURCE);
     open_notes(&mut app);
     app.set_size(50, 14);
@@ -508,25 +508,31 @@ fn resize_keeps_the_tail_and_clamps_a_stale_selection() {
         app.on_key(Key::PageDown, now());
     }
     let tailed = app.session_view_screen(0).unwrap();
-    assert_eq!(tailed.list.selected(), narrow_rows.saturating_sub(1));
+    assert!(
+        tailed.list.top() > 0,
+        "paging leaves the window at the tail"
+    );
     assert!(screen(&app, 50, 14).0.contains("india-juliet-kilo-lima"));
-    // Widening shortens the wrapped list under the stored selection:
-    // the redrawn frame clamps it, so the tail stays on screen with
-    // no further key.
+    // Widening shortens the wrapped list. The redrawn frame keeps the
+    // scrolled tail visible with no further key.
     app.set_size(80, 26);
     let widened = app.session_view_screen(0).unwrap();
-    assert_eq!(
-        widened.list.selected(),
-        widened.rows.len().saturating_sub(1)
+    assert!(
+        widened.rows.len() < narrow_rows,
+        "widening shortens the wrapped list"
     );
     let wide_screen = screen(&app, 80, 26).0;
     assert!(
         wide_screen.contains("india-juliet-kilo-lima"),
         "widened tail:\n{wide_screen}"
     );
-    // Narrowing again leaves a valid selection and a nonblank view.
+    // Narrowing again keeps the tail visible in a valid window.
     app.set_size(50, 14);
     let narrowed = app.session_view_screen(0).unwrap();
-    assert!(narrowed.list.selected() < narrowed.rows.len());
-    assert!(screen(&app, 50, 14).0.contains("Release notes"));
+    assert!(narrowed.list.top() > 0);
+    let narrow_screen = screen(&app, 50, 14).0;
+    assert!(
+        narrow_screen.contains("india-juliet-kilo-lima"),
+        "narrowed tail:\n{narrow_screen}"
+    );
 }

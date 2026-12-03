@@ -1013,9 +1013,9 @@ install still running.
   not make; the row under the top row says "N files · diff against HEAD",
   dim.
   - **Folders:** paths are relative to the workspace. Each folder holding a
-    listed file is one dim row ("delegate/src/session/"), in path order,
-    and its files follow it, indented four columns, in name order. A file
-    at the workspace's top level sits under a "./" row.
+    listed file is one bold `accent` heading ("delegate/src/session/"), in
+    path order. Its files follow, indented four columns, in name order. A
+    file at the workspace's top level sits under a "./" row.
   - **A file's row:** a letter, then the file name bold, then "+N" in
     `added` and "−N" in `removed`, right-aligned in one column. The letter
     is M in `attention` for a changed file, A in `added` for a new or

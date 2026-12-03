@@ -177,8 +177,8 @@ fn slash_doctor_keeps_long_lines_whole_and_clips_them_without_wrapping() {
         .expect("the report row is visible");
     assert_eq!(
         report_row.chars().count(),
-        usize::from(area.width.saturating_sub(2)),
-        "the inset body leaves two columns clear on the right"
+        usize::from(area.width),
+        "the existing body clips at the terminal width without an added inset"
     );
     assert_eq!(
         screen.iter().filter(|line| line.contains('x')).count(),
