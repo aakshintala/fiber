@@ -1137,6 +1137,15 @@ fn sole_session_directory(setup: &Setup) -> PathBuf {
 
 #[test]
 fn a_resumed_multi_window_session_pages_up_to_its_first_reply() {
+    resumed_multi_window_session_pages_up_to_its_first_reply(false);
+}
+
+#[test]
+fn a_cold_resume_after_paging_starts_a_turn_keeps_history_and_quits() {
+    resumed_multi_window_session_pages_up_to_its_first_reply(true);
+}
+
+fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_paging: bool) {
     let setup = Setup::new();
     let markers: Vec<_> = (0..41).map(|turn| format!("seed-{turn:02}")).collect();
     let steps: Vec<_> = markers
@@ -1215,7 +1224,10 @@ fn a_resumed_multi_window_session_pages_up_to_its_first_reply() {
 
     support::write_json(
         &setup.workspace().join("s.json"),
-        &json!({"steps": [{"text": "resumed-answer\\nresumed-body"}]}),
+        &json!({"steps": [
+            {"text": "resumed-answer\\nresumed-body"},
+            {"text": "after-paging-answer\\nafter-paging-body"},
+        ]}),
     );
     // The resumed run must outlive the paging below.
     support::write_json(
@@ -1318,6 +1330,39 @@ fn a_resumed_multi_window_session_pages_up_to_its_first_reply() {
     run.wait_screen("stage=history returned to resumed tail", |grid| {
         grid.alternate_screen && grid.contents.contains("resumed-answer")
     });
+
+    if send_prompt_after_paging {
+        let from = run.output().len();
+        run.write(b"after-paging\r");
+        run.wait_screen_leading(
+            "stage=post-paging resumed turn starts",
+            |grid| grid.alternate_screen && grid.contents.contains("after-paging-answer"),
+            || {
+                format!(
+                    "session trace:\n{}\nhub trace:\n{}",
+                    fs::read_to_string(&events).unwrap_or_default(),
+                    setup.hub_log()
+                )
+            },
+        );
+        run.turn_finished(from);
+        let events_for_wait = events.clone();
+        fakes::wait_until(
+            "stage=post-paging prompt turn completes",
+            setup.deadline,
+            move || {
+                fs::read_to_string(&events_for_wait).is_ok_and(|text| {
+                    support::complete_lines(&text).iter().any(|line| {
+                        line["kind"] == "turn_started" && line.to_string().contains("after-paging")
+                    })
+                })
+            },
+        );
+        assert!(
+            String::from_utf8_lossy(&fs::read(&events).expect("stage=post-paging log remains"))
+                .contains("after-paging")
+        );
+    }
 
     run.write(b"\x03\x03\r");
     run.wait_screen(
