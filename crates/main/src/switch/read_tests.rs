@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use contract::ErrorCode;
 use contract::clock::Clock;
 
-use super::{CancelOnDrop, Reads, deadline_due};
+use super::{CancelOnDrop, Reads, deadline_due, stdout_has_writer};
 use fakes::Deadline;
 use fakes::children::Ready;
 use fakes::clock::{FakeClock, Mark, Miss, SystemClock};
@@ -589,6 +589,37 @@ fn a_leader_that_exits_while_its_descendant_holds_stdout_times_out_and_the_group
 }
 
 #[test]
+fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
+    use rustix::fs::{Mode, OFlags};
+    use std::fs::File;
+    use std::io::Write;
+
+    let temp = fakes::TempDir::new("fiber-read-stdout-writer");
+    let pipe = temp.path().join("stdout");
+    fakes::fifo(&pipe);
+    let stdout =
+        rustix::fs::open(&pipe, OFlags::RDONLY.union(OFlags::NONBLOCK), Mode::empty()).unwrap();
+    let mut writer = File::from(
+        rustix::fs::open(&pipe, OFlags::WRONLY.union(OFlags::NONBLOCK), Mode::empty()).unwrap(),
+    );
+
+    assert!(
+        stdout_has_writer(&stdout).unwrap(),
+        "an open empty pipe has a writer"
+    );
+    writer.write_all(b"held output").unwrap();
+    assert!(
+        stdout_has_writer(&stdout).unwrap(),
+        "readable data without hangup still has a writer"
+    );
+    drop(writer);
+    assert!(
+        !stdout_has_writer(&stdout).unwrap(),
+        "unread data with hangup has no writer"
+    );
+}
+
+#[test]
 fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() {
     let root = fakes::TempDir::new("fiber-read-credential-escaped-stdout");
     let ready = Ready::new(root.path());
@@ -600,7 +631,7 @@ fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() 
     let (noted, is_noted) = mpsc::channel();
     reads.note_completions(noted);
     let script = format!(
-        "echo $$ > '{}'; perl -e 'setpgrp(0,0); open my $f, \">\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' '{}' '{}' & wait",
+        "echo $$ > '{}'; perl -e 'setpgrp(0,0); open my $f, \">\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; print STDOUT \"held output\\n\"; sleep 600' '{}' '{}' & wait",
         ready.path().display(),
         ready.path().display(),
         token.display()

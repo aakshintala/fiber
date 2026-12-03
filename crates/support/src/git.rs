@@ -82,6 +82,11 @@ fn read_pointer(path: &Path) -> Option<Vec<u8>> {
 
 /// Read at most `bound + 1` bytes from a regular file without following a symlink.
 pub fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
+    read_limited(path, bound.saturating_add(1))
+}
+
+/// Read at most `limit` bytes from a regular file without following a symlink.
+fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
     use rustix::fs::OFlags;
     let flags = OFlags::RDONLY
         .union(OFlags::NOFOLLOW)
@@ -93,7 +98,9 @@ pub fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(bound as u64 + 1).read_to_end(&mut bytes).ok()?;
+    file.take(u64::try_from(limit).unwrap_or(u64::MAX))
+        .read_to_end(&mut bytes)
+        .ok()?;
     Some(bytes)
 }
 
@@ -107,24 +114,9 @@ struct OutputFiles {
 impl OutputFiles {
     /// Creates output files under a private temporary directory.
     fn create() -> io::Result<(Self, File, File)> {
-        const DIRECTORY_TRIES: usize = 32;
-
-        let mut tried = 0;
-        let directory = loop {
-            if tried == DIRECTORY_TRIES {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "no free temporary directory for git output",
-                ));
-            }
-            tried += 1;
-            let candidate = std::env::temp_dir().join(crate::mint("fiber-git-output-"));
-            match fs::DirBuilder::new().mode(0o700).create(&candidate) {
-                Ok(()) => break candidate,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        };
+        let directory = create_output_directory(|| {
+            std::env::temp_dir().join(crate::mint("fiber-git-output-"))
+        })?;
         let files = Self {
             stdout: directory.join("stdout"),
             stderr: directory.join("stderr"),
@@ -143,17 +135,30 @@ impl OutputFiles {
         Ok((files, stdout, stderr))
     }
 
-    /// Reads only the bytes present when collection starts. The file size
-    /// supplies `read_bounded`'s limit, so later writes by an outside
-    /// descriptor holder cannot turn capture into a wait for EOF.
+    /// Reads only the bytes present when collection starts. Later writes by
+    /// an outside descriptor holder cannot extend the captured output.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        let len = fs::metadata(path)?.len();
-        if len == 0 {
-            return Ok(Vec::new());
-        }
-        let bound = usize::try_from(len - 1).unwrap_or(usize::MAX - 1);
-        read_bounded(path, bound).ok_or_else(|| io::Error::other("could not read git output"))
+        let len = usize::try_from(fs::metadata(path)?.len()).unwrap_or(usize::MAX);
+        read_limited(path, len).ok_or_else(|| io::Error::other("could not read git output"))
     }
+}
+
+/// Creates a private output directory, retrying only when a candidate exists.
+fn create_output_directory(mut candidate: impl FnMut() -> PathBuf) -> io::Result<PathBuf> {
+    const DIRECTORY_TRIES: usize = 32;
+
+    for _ in 0..DIRECTORY_TRIES {
+        let path = candidate();
+        match fs::DirBuilder::new().mode(0o700).create(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free temporary directory for git output",
+    ))
 }
 
 impl Drop for OutputFiles {
