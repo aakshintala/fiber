@@ -319,7 +319,6 @@ xtask/tests/models-dev.json:14252-14274	fiber-5405	plan	2026-12-03T11:30:16Z	rou
 xtask/tests/models-dev.json:14319-14342	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
 xtask/tests/models-dev.json:14946-14947	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
 xtask/tests/models_dev.rs	fiber-5405	plan	2026-12-03T12:01:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
-crates/main/tests/session_turns/stop.rs	fiber-4711	grant	2026-12-03T14:05:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
 crates/loop/src/skills.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/loop/src/skills_tests.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/loop/src/skill_rows_tests.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
@@ -442,3 +441,7 @@ crates/worktree/src/project.rs:36-41	fiber-5390	plan	2026-12-03T15:47:46Z	roundh
 crates/worktree/src/project_tests.rs:15-16	fiber-5390	plan	2026-12-03T15:47:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T15:47:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T15:47:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/main/tests/session_turns/stop.rs:98-98	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
+crates/main/tests/session_turns/stop.rs:259-260	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
+crates/main/tests/session_turns/stop.rs:385-388	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
+crates/main/tests/session_turns/stop.rs:490-493	fiber-4711	plan	2026-12-03T16:08:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
