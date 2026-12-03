@@ -1608,9 +1608,9 @@ fn workspace_skill(setup: &Setup, name: &str, header: &str) {
     .unwrap();
 }
 
-/// Writes a skill under Fiber home's `skills/<name>/`.
+/// Writes a skill under the person's `~/.agents/skills/<name>/`.
 fn personal_skill(setup: &Setup, name: &str, header: &str) {
-    let dir = setup.home().join("skills").join(name);
+    let dir = setup.root.path().join(".agents/skills").join(name);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("SKILL.md"),
@@ -1761,17 +1761,19 @@ fn skills_answers_from_two_sources_with_the_shadowed_and_switched_off_marked() {
         .display()
         .to_string();
     let loser = setup
-        .home()
+        .root
+        .path()
         .canonicalize()
         .unwrap()
-        .join("skills/review/SKILL.md")
+        .join(".agents/skills/review/SKILL.md")
         .display()
         .to_string();
     let old = setup
-        .home()
+        .root
+        .path()
         .canonicalize()
         .unwrap()
-        .join("skills/old/SKILL.md")
+        .join(".agents/skills/old/SKILL.md")
         .display()
         .to_string();
     assert_eq!(

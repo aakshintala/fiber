@@ -2903,7 +2903,7 @@ fn a_personal_init_template_overrides_the_first_party_one() {
         None,
     );
     setup.provider(&server);
-    let dir = setup.home().join("skills/init");
+    let dir = setup.root.path().join(".agents/skills/init");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("SKILL.md"),
@@ -2931,9 +2931,11 @@ fn a_personal_init_template_overrides_the_first_party_one() {
 
 #[test]
 fn twenty_five_shadowed_skills_raise_one_grouped_notice() {
-    // One notice per code, per pass: a home with 25 skills each shadowed
-    // by the same name in the person's `~/.agents/skills` raises exactly
-    // one `skill_shadowed` notice listing all 25 (`#3679`, "The rule";
+    // The ask workspace is HOME, so its Repository and Personal
+    // `.agents/skills` places resolve to one canonical directory. Put 25
+    // winners there and same-name losers in the installed fake extension;
+    // discovery raises exactly one `skill_shadowed` notice listing all 25
+    // (`#3679`, "The rule";
     // `docs/tui.md`, "Notices": one notice per code, count and items;
     // `docs/system-prompt.md`, "Skills": one `skill_shadowed` notice per
     // pass). The notice lands at the opening flush, after
@@ -2945,10 +2947,10 @@ fn twenty_five_shadowed_skills_raise_one_grouped_notice() {
         let name = format!("dup{index:02}");
         let body =
             format!("---\nname: {name}\ndescription: {name} skill.\n---\n{name} does things.\n");
-        let winner = setup.home().join("skills").join(&name);
+        let winner = setup.root.path().join(".agents/skills").join(&name);
         fs::create_dir_all(&winner).unwrap();
         fs::write(winner.join("SKILL.md"), &body).unwrap();
-        let loser = setup.root.path().join(".agents").join("skills").join(&name);
+        let loser = setup.home().join("extensions/fake/skills").join(&name);
         fs::create_dir_all(&loser).unwrap();
         fs::write(loser.join("SKILL.md"), &body).unwrap();
     }

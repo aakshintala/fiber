@@ -237,6 +237,8 @@ codes! {
     SessionNotFound = "session_not_found",
     /// A process killed by a signal Fiber did not send.
     Signal = "signal",
+    /// A skill directory remains in a location discovery no longer reads.
+    SkillDirIgnored = "skill_dir_ignored",
     /// A skill's header does not parse or lacks `name` or `description`.
     SkillInvalid = "skill_invalid",
     /// Two skills share a name.

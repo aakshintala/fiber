@@ -285,28 +285,48 @@ fn a_new_instruction_file_is_created_at_the_next_turn_start() {
 
 #[test]
 fn two_new_shadowed_skills_group_at_the_next_turn_start() {
-    // Two skills, each shadowed by the same name in the other repo place:
+    // Two repository skills are shadowed by same-name Personal skills:
     // the next turn-start check raises one grouped `skill_shadowed`
     // notice naming both, before `skills_changed` (`docs/errors.md`,
     // "Registry": one per code; `docs/system-prompt.md`, "Added and
     // removed skills": the turn-start check raises `skill_shadowed`
-    // naming both paths).
-    let mut session = Session::new(vec![Scripted::text("One."), Scripted::text("Two.")], None);
-    session.inbox.send(delivery("hi")).unwrap();
-    session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    // naming both paths). The workspace differs from both homes.
+    let mut session = Resumed::new(vec![Scripted::text("One."), Scripted::text("Two.")]);
+    let agents_home = session.root.path().join("person");
+    std::fs::create_dir_all(&agents_home).unwrap();
+    session.agents_home = Some(agents_home.clone());
+    let (tx, rx) = mpsc::channel();
+    let looped = session.start(rx);
+    let (looped, outcome) = session.drive_loop(looped, &tx, "hi");
+    assert!(matches!(outcome, TurnOutcome::Completed));
+    assert_eq!(kinds(&session.lines()), resumed_first_text_turn());
     for name in ["alpha", "beta"] {
         let body = format!("---\nname: {name}\ndescription: {name} skill.\n---\n{name} body.\n");
-        let winner = session.workspace.join(".fiber").join("skills").join(name);
+        let winner = session.workspace.join(".agents/skills").join(name);
         std::fs::create_dir_all(&winner).unwrap();
         std::fs::write(winner.join("SKILL.md"), &body).unwrap();
-        let loser = session.workspace.join(".agents").join("skills").join(name);
+        let loser = agents_home.join(".agents/skills").join(name);
         std::fs::create_dir_all(&loser).unwrap();
         std::fs::write(loser.join("SKILL.md"), &body).unwrap();
     }
-    session.inbox.send(delivery("again")).unwrap();
-    session.turn();
-    let lines = session.lines();
+    assert_eq!(
+        session.prompt().agents_home.as_deref(),
+        Some(agents_home.as_path())
+    );
+    let rows = r#loop::skills(&session.prompt(), &session.workspace);
+    assert_eq!(
+        rows.iter()
+            .filter(|skill| skill.shadowed_by.is_some())
+            .count(),
+        2,
+        "{rows:?}"
+    );
+    let watcher = session.log.watch();
+    let (_, outcome) = session.drive_loop(looped, &tx, "again");
+    assert!(matches!(outcome, TurnOutcome::Completed));
+    let (_, lines) = support::read_until(watcher, "the second turn completed", |line| {
+        line.kind() == EventKind::TurnCompleted
+    });
     let mut expected: Vec<EventKind> = ["notice", "skills_changed"]
         .into_iter()
         .map(EventKind::from_name)
@@ -1346,6 +1366,7 @@ struct Resumed {
     log: Arc<Log>,
     clock: Arc<fakes::clock::FakeClock>,
     workspace: PathBuf,
+    agents_home: Option<PathBuf>,
     credentials: PathBuf,
     rules: Arc<support::FakeRules>,
     provider: Arc<ScriptedProvider>,
@@ -1369,6 +1390,7 @@ impl Resumed {
             log,
             clock,
             workspace,
+            agents_home: None,
             credentials,
             rules: Arc::new(support::FakeRules::empty()),
             provider: Arc::new(ScriptedProvider::new(script)),
@@ -1435,6 +1457,30 @@ impl Resumed {
             .expect("turn ended")
     }
 
+    /// Sends `prompt`, runs one turn, and returns the loop for another turn.
+    #[track_caller]
+    fn drive_loop(
+        &self,
+        looped: Loop,
+        tx: &mpsc::Sender<Delivery>,
+        prompt: &str,
+    ) -> (Loop, TurnOutcome) {
+        tx.send(Delivery::Prompt(
+            support::message(prompt),
+            support::ignore(),
+        ))
+        .unwrap();
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut looped = looped;
+            let outcome = looped.turn().unwrap().unwrap();
+            done.send((looped, outcome)).unwrap();
+        });
+        Deadline::after(support::DEADLINE)
+            .recv(&finished)
+            .expect("turn ended")
+    }
+
     /// The lines written since the resume.
     fn new_lines(&self) -> Vec<Envelope> {
         self.lines()[self.history_len..].to_vec()
@@ -1451,6 +1497,7 @@ impl Resumed {
             fakes::CONTEXT_WINDOW,
         );
         prompt.skills_disabled_now = self.reader.clone();
+        prompt.agents_home = self.agents_home.clone();
         prompt
     }
 

@@ -313,8 +313,8 @@ Fiber finds skills in these places, read once at session start and checked again
 
 | Source | Where |
 |---|---|
-| Repository | `.fiber/skills/` and `.agents/skills/` at the top of the git repository, or in the workspace outside git |
-| Personal | `skills/` in Fiber home, and `~/.agents/skills/` |
+| Repository | `.agents/skills/` at the top of the git repository, or in the workspace outside git |
+| Personal | `~/.agents/skills/` |
 | Extension | each installed extension's `skills/` and `prompts/` directories (`docs/extensions.md`, "What a package holds") |
 | Built-in | `docs/skills/` in Fiber home, from the docs archive (`docs/releasing.md`), such as the recipe that recommends `cache.warm_cap` from the person's own sessions (`docs/prompt-cache.md`) |
 
@@ -322,6 +322,11 @@ Each place holds one directory per skill, at a fixed depth. Fiber never walks
 the tree below it, so the cost does not grow with the repository.
 `~/.agents/skills/` is the directory pi reads, so skills shared with pi and
 Claude Code need no copy.
+
+Fiber no longer reads `.fiber/skills/` or `skills/` in Fiber home. A directory
+with `SKILL.md` left in either place raises a `skill_dir_ignored` notice naming
+its path and where to move it. Several such directories are grouped into one
+notice. The notice appears once in each session while the directory remains.
 
 When two skills share a name, the more specific source wins: the repository,
 then personal, then an extension, then built-in. One `skill_shadowed` notice
