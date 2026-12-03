@@ -47,6 +47,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-export"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         fs::create_dir_all(setup.workspace()).unwrap();

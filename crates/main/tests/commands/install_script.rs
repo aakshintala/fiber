@@ -75,6 +75,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::new("fis"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         for dir in ["stub", "home", "tmp", "release"] {
             fs::create_dir(setup.path(dir)).unwrap();
