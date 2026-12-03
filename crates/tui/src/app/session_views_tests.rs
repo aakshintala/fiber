@@ -197,9 +197,13 @@ fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
     app.on_key(Key::PageDown, now());
     assert!(app.session_view_screen(0).unwrap().list.selected() > 1);
     let before = app.session_view_screen(0).unwrap();
-    let page = crate::swapped::rows_height(&before, app.conversation_height())
-        .saturating_sub(1)
-        .max(1);
+    let page = crate::swapped::rows_height_at_width(
+        &before,
+        app.conversation_height(),
+        usize::from(app.screen_size().0),
+    )
+    .saturating_sub(1)
+    .max(1);
     let remaining = before
         .rows
         .len()
@@ -1581,13 +1585,30 @@ fn jobs_command_and_focus_start_on_the_first_job_row() {
     let frame = app.session_view_screen(0).expect("the jobs frame");
     assert_eq!(frame.command, "/jobs");
     assert_eq!(frame.rows[0][0].2, crate::swapped::Ink::Heading);
+    assert!(frame.rows[2].is_empty(), "the spacer row has no cells");
+    assert_eq!(frame.rows[3][0].2, crate::swapped::Ink::Hint);
     assert_eq!(frame.list.selected(), 1);
+    let (_, targets) = screen(&app, 80, 24);
+    for row in [0, 2, 3] {
+        assert!(
+            targets
+                .iter()
+                .all(|target| target.id != TargetId::View(ViewSpot::Row(row))),
+            "non-action row {row} has no mouse target"
+        );
+    }
 
     app.on_key(Key::Up, now());
     assert_eq!(
         selected(&app),
         1,
         "the only job remains focused when Up wraps"
+    );
+    app.on_key(Key::Down, now());
+    assert_eq!(
+        selected(&app),
+        1,
+        "the only job remains focused when Down wraps"
     );
 }
 
@@ -1774,13 +1795,22 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
     open_jobs(&mut app);
     app.on_key(Key::Down, now());
     app.on_key(Key::Down, now());
-    assert_eq!(selected(&app), 2, "the blank tail follows the job row");
-    let (before, _) = screen(&app, 80, 24);
+    assert_eq!(selected(&app), 1, "only job rows take keyboard focus");
+    let (before, targets) = screen(&app, 80, 24);
     assert!(before.contains("a row opens that item's view"), "{before}");
-    assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(ViewSpot::Row(2))),
+        "the trailing blank row has no mouse target"
+    );
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(2))), Effect::None);
     assert!(!app.item_open());
     assert!(app.session_view_open());
-    assert_eq!(selected(&app), 2);
+    assert_eq!(selected(&app), 1);
+    assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
+    assert!(app.item_open());
+    assert!(!app.session_view_open());
 }
 
 #[test]
@@ -2628,7 +2658,7 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     let shown_top = app.session_view_screen(0).expect("a list frame").list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2639,7 +2669,7 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         selected(&app),
-        3,
+        4,
         "a selection still on screen stays where it was"
     );
 }

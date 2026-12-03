@@ -2,7 +2,7 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: "drawn(&settings, None, 80, 24)"
 ---
- Settings  /settings                                                 Esc returns
+ Settings  /settings
 Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -22,7 +22,7 @@ Changes save automatically
 
 
 
-
 About compaction.tokens.
 compaction.tokens · using the default · changing compaction.tokens needs a reloa
-←→ tab · / search · Enter change · Tab layer · Delete reset
+↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+Tab layer · Delete reset · Ctrl+G open file · Esc close

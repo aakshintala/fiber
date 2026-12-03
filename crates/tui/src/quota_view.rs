@@ -180,7 +180,7 @@ pub(crate) fn frame(
         }
         entry_rows(&mut out, info, notice_at, width, now_ms);
     }
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: "Quota".to_owned(),
@@ -195,7 +195,9 @@ pub(crate) fn frame(
         below: Vec::new(),
         field: None,
         footer: String::new(),
-    }
+    };
+    frame.set_list_footer();
+    frame
 }
 
 #[cfg(test)]

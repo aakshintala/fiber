@@ -308,8 +308,9 @@ fn the_frame_names_the_kind_and_target_with_a_copy_footer() {
     let top = shown.lines().next().unwrap_or_default().to_owned();
     assert!(top.contains("Shell"), "{top:?}");
     assert!(top.contains(COMMAND), "{top:?}");
-    assert!(top.contains("Esc returns"), "{top:?}");
-    assert!(shown.contains("y copies the whole call"), "{shown:?}");
+    assert!(!top.contains("Esc returns"), "the title has no Esc label");
+    assert!(shown.contains("y copy"), "{shown:?}");
+    assert!(shown.contains("Esc close"), "{shown:?}");
     // The whole call draws with no 20-line cap: the shell's command
     // row and its closing draw around the pages.
     let rows = frame_text(&app);
@@ -498,7 +499,7 @@ fn following_many_pages_keeps_the_tail_visible_after_page_out() {
     let shown = rows
         .iter()
         .skip(view.list.top())
-        .take(crate::swapped::rows_height(&view.frame(), 24));
+        .take(crate::swapped::rows_height_at_width(&view.frame(), 24, 80));
     let shown = shown
         .flat_map(|row| row.cells.iter())
         .map(|(text, _)| text.as_str())

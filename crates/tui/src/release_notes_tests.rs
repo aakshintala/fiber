@@ -317,7 +317,7 @@ fn frame_clamps_a_list_stranded_past_its_last_row() {
     let shown = frame(SOURCE, VERSION, list, 48, 24);
     let last = shown.rows.len().saturating_sub(1);
     assert_eq!(shown.list.selected(), last);
-    let visible = crate::swapped::rows_height(&shown, 24);
+    let visible = crate::swapped::rows_height_at_width(&shown, 24, 48);
     assert_eq!(shown.list.top() + visible, shown.rows.len());
 }
 
@@ -464,7 +464,7 @@ fn escape_closes_and_reopening_starts_at_the_top() {
 }
 
 #[test]
-fn header_close_returns() {
+fn footer_close_returns() {
     let mut app = attached_app(80, 24, VERSION, SOURCE);
     open_notes(&mut app);
     let (_, targets) = screen(&app, 80, 24);

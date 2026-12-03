@@ -4,7 +4,7 @@
 //! embedded source and the launch version, so no test reads a file and
 //! nothing here touches the network.
 
-use crate::swapped::{Frame, Ink, List, Spot, rows_height};
+use crate::swapped::{Frame, Ink, List, Spot, rows_height_at_width};
 use crate::theme::Role;
 
 /// The bullet's marker: accent, as reply bullets draw
@@ -77,9 +77,10 @@ pub(crate) fn frame(
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
         field: None,
-        footer: "↑↓ scroll · PgUp/PgDn page · Esc close".to_owned(),
+        footer: String::new(),
     };
-    let visible = rows_height(&frame, height);
+    frame.set_footer_parts(&[("↑↓", " scroll"), ("PgUp/PgDn", " page"), ("Esc", " close")]);
+    let visible = rows_height_at_width(&frame, height, width);
     let last = frame.rows.len();
     frame.list.select(frame.list.selected(), last, visible);
     frame

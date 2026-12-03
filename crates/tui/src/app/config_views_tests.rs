@@ -509,7 +509,9 @@ fn an_explicitly_injected_fake_opens_settings() {
     assert!(app.config_view_open());
     assert_eq!(
         app.config_view_screen().map(|frame| frame.footer),
-        Some("←→ tab · / search · Enter change · Tab layer · Delete reset".to_owned())
+        Some(
+            "↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close".to_owned(),
+        )
     );
 }
 
@@ -1157,7 +1159,7 @@ fn priced(reference: &str, micros: Option<u64>) -> crate::catalogue::ModelEntry 
 
 /// The tools view's last row on an app that made a call of `usage` tokens
 /// on model `a/b`, with `entry` in the catalogue.
-fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>) -> String {
+fn tools_last_body_row(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>) -> String {
     let mut app = connected(fake());
     app.on_line(preamble("a/b"));
     if let Some(tokens) = usage {
@@ -1176,27 +1178,32 @@ fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>)
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
-    app.config_view_screen().expect("the view is open").footer
+    app.config_view_screen()
+        .expect("the view is open")
+        .below
+        .last()
+        .cloned()
+        .unwrap_or_default()
 }
 
 #[test]
 fn the_tools_last_row_says_what_the_rebuild_costs() {
     // 84,000 tokens at $3.69 per million is $0.30996.
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", Some(3_690_000)))),
+        tools_last_body_row(Some(84_000), Some(priced("a/b", Some(3_690_000)))),
         "a change rebuilds the cache (~84k tokens · $0.31) on reload"
     );
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", None))),
+        tools_last_body_row(Some(84_000), Some(priced("a/b", None))),
         "a change rebuilds the cache (~84k tokens) on reload"
     );
     // Another model's price is not this one's.
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/c", Some(3_690_000)))),
+        tools_last_body_row(Some(84_000), Some(priced("a/c", Some(3_690_000)))),
         "a change rebuilds the cache (~84k tokens) on reload"
     );
     assert_eq!(
-        tools_footer(None, Some(priced("a/b", Some(3_690_000)))),
+        tools_last_body_row(None, Some(priced("a/b", Some(3_690_000)))),
         "a change rebuilds the cache on reload"
     );
 }
@@ -1234,9 +1241,10 @@ fn the_tools_last_row_prices_the_status_model_over_the_preamble() {
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
     );
 }
 
@@ -1262,9 +1270,10 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
             .unwrap_or_default();
         test_value
     }));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
     );
 }
 
@@ -3511,11 +3520,11 @@ fn panel_cards_opens_checklist() {
     app.open_config_view_on(ConfigView::Settings, Some("tui.panel.cards"));
     app.on_key(Key::Enter, now());
     let frame = app.config_view_screen().expect("panel cards checklist");
-    // The page kind first: today's generic string-list page stands in
-    // here, with its own footer.
+    // The checklist names its navigation, paging, toggle, reorder and
+    // back controls.
     assert_eq!(
-        frame.footer, "Enter/Space tick · ⌥↑⌥↓ move",
-        "generic entries page stands in for the checklist",
+        frame.footer,
+        "↑↓ move · PgUp/PgDn page · Enter/Space tick · ⌥↑⌥↓ move · Esc back",
     );
     // Every built-in card is listed, the ticked entries first in the
     // saved list's order, then the unticked ones in the launch default's
@@ -3836,7 +3845,10 @@ fn panel_cards_checklist_esc_returns_with_the_key_row_focused() {
     // checklist again.
     app.on_key(Key::Enter, now());
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · PgUp/PgDn page · Enter/Space tick · ⌥↑⌥↓ move · Esc back"
+    );
 }
 
 #[test]
@@ -3845,23 +3857,21 @@ fn panel_cards_checklist_footer_names_every_key_bold() {
     let mut app = connected(Arc::clone(&seam));
     open_panel_cards(&mut app);
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · PgUp/PgDn page · Enter/Space tick · ⌥↑⌥↓ move · Esc back"
+    );
     let bold = ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::BOLD);
     let chrome = frame.chrome.as_ref().expect("checklist chrome");
-    assert!(
-        chrome
-            .footer
-            .iter()
-            .any(|(text, style)| text == "Enter/Space" && *style == bold),
-        "{chrome:?}"
-    );
-    assert!(
-        chrome
-            .footer
-            .iter()
-            .any(|(text, style)| text == "⌥↑⌥↓" && *style == bold),
-        "{chrome:?}"
-    );
+    for key in ["↑↓", "PgUp/PgDn", "Enter/Space", "⌥↑⌥↓", "Esc"] {
+        assert!(
+            chrome
+                .footer
+                .iter()
+                .any(|(text, style)| text == key && *style == bold),
+            "{key} is bold: {chrome:?}"
+        );
+    }
 }
 
 #[test]
@@ -3915,7 +3925,10 @@ fn panel_cards_checklist_tab_and_delete_do_nothing() {
             .unwrap_or_default()
     );
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · PgUp/PgDn page · Enter/Space tick · ⌥↑⌥↓ move · Esc back"
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Drawing the repository offer into the conversation area (`docs/tui.md`,
 //! "Approving what a repository ships", "Swapped views"), with its chips,
-//! Send row and ✕ as click targets.
+//! Send row and footer Esc target.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -9,8 +9,9 @@ use ratatui::widgets::Widget;
 
 use super::paragraph;
 use crate::mouse::{Target, TargetId};
-use crate::offer::Row;
+use crate::offer::{Row, Spot};
 use crate::rows::Join;
+use crate::swapped::{draw_footer_lines, footer_height_from_spans, footer_lines_from_spans};
 use crate::text::to_u16;
 
 /// Draws `rows` from wrapped row `top` into `area`, pushing a target over
@@ -22,7 +23,22 @@ pub(super) fn render(
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
 ) {
-    let height = usize::from(area.height);
+    let (_, footer_spans) = footer(rows);
+    let footer_lines = footer_lines_from_spans(&footer_spans, usize::from(area.width));
+    let footer_height = footer_height_from_spans(&footer_spans, usize::from(area.width));
+    let available_footer = footer_height.min(usize::from(area.height));
+    let footer_skip = footer_lines.len().saturating_sub(available_footer);
+    let footer_start = area
+        .bottom()
+        .saturating_sub(to_u16(available_footer))
+        .max(area.y);
+    let body_area = Rect::new(
+        area.x,
+        area.y,
+        area.width,
+        area.height.saturating_sub(to_u16(available_footer)),
+    );
+    let height = usize::from(body_area.height);
     let total: usize = rows.iter().map(|row| row.height(area.width)).sum();
     let top = top.min(total.saturating_sub(height));
     let end = top.saturating_add(height);
@@ -32,9 +48,9 @@ pub(super) fn render(
         let next = start.saturating_add(row.height(area.width));
         let count = next.min(end).saturating_sub(start.max(top));
         if count > 0 {
-            let rect = Rect::new(area.x, y, area.width, to_u16(count));
+            let rect = Rect::new(area.x, y, body_area.width, to_u16(count));
             if row.clip {
-                buf.set_line(area.x, y, &row.line, area.width);
+                buf.set_line(area.x, y, &row.line, body_area.width);
                 for (from, to, spot) in &row.spots {
                     targets.push(Target {
                         id: TargetId::Offer(*spot),
@@ -59,6 +75,24 @@ pub(super) fn render(
         }
         start = next;
     }
+    draw_footer_lines(
+        &footer_lines,
+        footer_skip,
+        area,
+        footer_start,
+        TargetId::Offer(Spot::Close),
+        buf,
+        targets,
+    );
+}
+
+/// The offer footer follows the view mode: its Send target exists only on
+/// the main offer, while the source pane has a back action.
+fn footer(rows: &[Row]) -> (String, Vec<crate::swapped::Span>) {
+    let source = !rows
+        .iter()
+        .any(|row| row.spots.iter().any(|(_, _, spot)| *spot == Spot::Send));
+    crate::offer::view_footer(source)
 }
 
 /// The offer's drawn rows as selection text at `area` with the `top`
@@ -69,7 +103,9 @@ pub(super) fn render(
 /// does.
 pub(super) fn selection_rows(rows: &[Row], top: usize, area: Rect) -> Vec<crate::app::SpanRow> {
     let width = area.width;
-    let height = usize::from(area.height);
+    let footer_spans = footer(rows).1;
+    let footer_height = footer_height_from_spans(&footer_spans, usize::from(width));
+    let height = usize::from(area.height).saturating_sub(footer_height);
     let total: usize = rows.iter().map(|row| row.height(width)).sum();
     let top = top.min(total.saturating_sub(height));
     let end = top.saturating_add(height);
@@ -80,8 +116,8 @@ pub(super) fn selection_rows(rows: &[Row], top: usize, area: Rect) -> Vec<crate:
         let next = start.saturating_add(row.height(width));
         let count = next.min(end).saturating_sub(start.max(top));
         if count > 0 {
-            // The title row names the view and carries its close hint;
-            // only the body rows read as selection text.
+            // The title row names the view; only the body rows read as
+            // selection text.
             if at > 0 {
                 let skip = top.saturating_sub(start);
                 for (dy, (text, join)) in note_row(row, skip, count, width).into_iter().enumerate()

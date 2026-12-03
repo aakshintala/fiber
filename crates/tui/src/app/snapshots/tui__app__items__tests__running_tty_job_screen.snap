@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/app/items_tests.rs
+assertion_line: 967
 expression: "rows.join(\"\\n\")"
 ---
-  Job  ◆ run the editor                                              Esc returns
+  Job  ◆ run the editor
  fix the parser › ▸ run the editor
  job j_9 · run the editor · running 11s · ■ stop j_9
  live screen · 80 columns × 24 rows from attach
@@ -18,7 +19,7 @@ expression: "rows.join(\"\\n\")"
 ⋮
 
 
-
+ Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›                                                           type into the job
  ▌─────────────────────────────────────────────────────────────────────────────

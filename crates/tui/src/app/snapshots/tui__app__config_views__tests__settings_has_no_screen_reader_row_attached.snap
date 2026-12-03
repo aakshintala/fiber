@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/app/config_views_tests.rs
+assertion_line: 482
 expression: text
 ---
-  Settings  /settings                                                Esc returns
+  Settings  /settings
  Changes save automatically
 
   Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -17,10 +18,10 @@ expression: text
 ⋮
 ⋮
 
-
  About compaction.tokens.
  compaction.tokens · using the default · changing compaction.tokens needs a relo
- ←→ tab · / search · Enter change · Tab layer · Delete reset
+ ↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+ Tab layer · Delete reset · Ctrl+G open file · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

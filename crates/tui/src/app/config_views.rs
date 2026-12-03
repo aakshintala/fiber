@@ -598,14 +598,15 @@ impl App {
             return None;
         }
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
-            let pick = picker.key(key, height);
+            let pick = picker.key(key, height, width);
             return Some(self.credential_pick(pick));
         }
         // `/doctor` shows a local snapshot through no seam: Esc and
         // scrolling never reach the configure seam or a workspace.
         if let Some(Open::Doctor(doctor)) = &mut self.config_views.open {
-            let act = doctor.key(key, height);
+            let act = doctor.key(key, height, width);
             return Some(self.config_act(act));
         }
         let Some(seam) = self.configure_seam() else {
@@ -658,13 +659,14 @@ impl App {
     pub(in crate::app) fn config_view_wheel(&mut self, up: bool) -> Option<Effect> {
         self.config_views.open.as_ref()?;
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
-            let pick = picker.wheel(up, height);
+            let pick = picker.wheel(up, height, width);
             return Some(self.credential_pick(pick));
         }
         // `/doctor` shows a local snapshot through no seam, as its keys do.
         if let Some(Open::Doctor(doctor)) = &mut self.config_views.open {
-            let act = doctor.wheel(up, height);
+            let act = doctor.wheel(up, height, width);
             return Some(self.config_act(act));
         }
         let Some(seam) = self.configure_seam() else {
@@ -736,8 +738,9 @@ impl App {
     /// A click on the open view's `spot`.
     pub(in crate::app) fn config_view_click(&mut self, spot: Spot) -> Effect {
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
-            let pick = picker.click(spot, height);
+            let pick = picker.click(spot, height, width);
             return self.credential_pick(pick);
         }
         // `/doctor` shows a local snapshot through no seam: a report

@@ -26,9 +26,39 @@ use contract::commands::Command;
 /// The line every offer shows.
 pub(crate) const TUI_FILES: &str = "A package's TUI files are never installed from a repository.";
 
-/// The hint closing every offer.
-pub(crate) const HINT: &str =
-    "↑↓ choose an item · ←→ its answer · Send answers them all · Esc puts it aside";
+/// The hint below every offer item.
+pub(crate) const HINT: &str = "↑↓ choose an item · ←→ its answer · Send answers them all";
+
+/// The offer footer for its main list or source pane: every key matches
+/// the action taken in that mode.
+pub(crate) fn view_footer(source: bool) -> (String, Vec<crate::swapped::Span>) {
+    let parts: &[(&str, &str)] = if source {
+        &[
+            ("↑↓", " scroll"),
+            ("PgUp/PgDn", " page"),
+            ("←→", " file"),
+            ("Esc", " back"),
+        ]
+    } else {
+        &[
+            ("↑↓", " move"),
+            ("PgUp/PgDn", " page"),
+            ("←→", " answer"),
+            ("Enter/Space", " open or send"),
+            ("Esc", " close"),
+        ]
+    };
+    crate::swapped::footer_parts(parts)
+}
+
+/// The body's visible row count after the offer footer wraps at `width`.
+fn shown_height(width: u16, height: usize, source: bool) -> usize {
+    let (_, spans) = view_footer(source);
+    height.saturating_sub(crate::swapped::footer_height_from_spans(
+        &spans,
+        usize::from(width),
+    ))
+}
 
 /// The decisions in the order ← → step through them.
 const DECISIONS: [OfferDecision; 3] = [
@@ -49,7 +79,7 @@ pub(crate) enum Spot {
     Item(usize),
     /// The Send row.
     Send,
-    /// The header's ✕: puts the offer aside.
+    /// The footer's Esc action: puts the offer aside, or backs from source.
     Close,
 }
 
@@ -272,16 +302,18 @@ impl Offer {
             return None;
         }
         let total = self.total(width);
+        let source_open = self.source_open();
+        let shown = shown_height(width, height, source_open);
         let held = self.held.as_mut()?;
         if let Some(source) = held.source.as_mut() {
             if matches!(key, Key::Esc | Key::F1 | Key::AltA | Key::CtrlC) {
                 return None;
             }
-            source.on_key(key, total, height);
+            source.on_key(key, total, shown.saturating_add(1));
             return Some(OfferKey::Handled);
         }
         let send = held.items.len();
-        let page = height.saturating_sub(1).max(1);
+        let page = shown.max(1);
         if key.is_enter_or_space() {
             return Some(if held.cursor == send {
                 OfferKey::Send
@@ -298,7 +330,7 @@ impl Offer {
                 return Some(OfferKey::Handled);
             }
             Key::PageDown => {
-                let last = total.saturating_sub(height);
+                let last = total.saturating_sub(shown);
                 held.top = held.top.saturating_add(page).min(last);
                 return Some(OfferKey::Handled);
             }
@@ -323,7 +355,7 @@ impl Offer {
             | Key::AltR
             | Key::AltDigit(_) => return Some(OfferKey::Handled),
         }
-        self.keep_in_view(width, height);
+        self.keep_in_view(width, shown);
         Some(OfferKey::Handled)
     }
 
@@ -373,7 +405,8 @@ impl Offer {
     }
 
     /// A click on `spot` while open: a chip sets its item's decision and
-    /// moves the cursor there, Send sends, ✕ puts the offer aside.
+    /// moves the cursor there, Send sends, the footer's Esc action closes
+    /// the offer or backs from its source pane.
     pub(crate) fn click(&mut self, spot: Spot) -> OfferKey {
         if !self.open() {
             return OfferKey::Handled;
@@ -563,15 +596,17 @@ impl Offer {
             return;
         }
         let total = self.total(width);
-        if total == 0 {
+        let source_open = self.source_open();
+        let shown = shown_height(width, height, source_open);
+        if shown == 0 || total == 0 {
             return;
         }
-        let end = total.saturating_sub(height);
+        let end = total.saturating_sub(shown);
         let Some(held) = self.held.as_mut() else {
             return;
         };
         if let Some(source) = held.source.as_mut() {
-            source.wheel(up, total, height);
+            source.wheel(up, total, shown);
             return;
         }
         held.top = if up {
@@ -599,7 +634,7 @@ impl Offer {
         };
         let (from, to) = span(held.cursor);
         let top = held.top;
-        let bottom = top.saturating_add(height);
+        let bottom = top.saturating_add(shown);
         // `above` is read once for the outside check and the direction:
         // re-testing `from < top` inside would leave equivalent mutants on
         // the equality case, which never reaches the inner branch since a
@@ -712,46 +747,37 @@ fn dim_row(text: &str) -> Row {
     )))
 }
 
-/// The top row's layout at `width`: the name, the command when the
-/// name, the command and `Esc returns` all fit, Esc when it fits
-/// beside the name, and the trailing padding. `" " + name` always
-/// draws, truncated at its cells when narrower than the row; nothing
-/// else truncates, so the command gives way whole before Esc does
-/// (`docs/tui.md`, "Swapped views").
+/// The top row's layout at `width`: the name, then its command when
+/// they both fit, followed by blank space. The command gives way whole
+/// before the name is cut (`docs/tui.md`, "Swapped views").
 pub(crate) struct TitleLayout {
     /// `" " + name`, cut to `width` when narrower.
     pub(crate) name: String,
-    /// `"  " + command`, when it fits beside the name and Esc.
+    /// `"  " + command`, when it fits beside the name.
     pub(crate) command: Option<String>,
-    /// Whether `Esc returns` ends the row.
-    pub(crate) esc: bool,
     /// The trailing padding after the last part.
     pub(crate) pad: usize,
 }
 
 /// The top row's parts for `name` and `command` at `width` columns.
 pub(crate) fn title_layout(name: &str, command: &str, width: usize) -> TitleLayout {
-    const ESC: &str = "Esc returns";
     let name_full = format!(" {name}");
     let command_full = format!("  {command}");
-    let (name_cells, command_cells, esc_cells) = (
+    let (name_cells, command_cells) = (
         crate::format::width(&name_full),
         crate::format::width(&command_full),
-        crate::format::width(ESC),
     );
-    if name_cells + command_cells + 1 + esc_cells <= width {
+    if name_cells + command_cells <= width {
         TitleLayout {
             name: name_full,
             command: Some(command_full),
-            esc: true,
-            pad: width - name_cells - command_cells - esc_cells,
+            pad: width - name_cells - command_cells,
         }
-    } else if name_cells + 1 + esc_cells <= width {
+    } else if name_cells <= width {
         TitleLayout {
             name: name_full,
             command: None,
-            esc: true,
-            pad: width - name_cells - esc_cells,
+            pad: width - name_cells,
         }
     } else {
         let name = crate::format::cut(&name_full, width);
@@ -759,19 +785,15 @@ pub(crate) fn title_layout(name: &str, command: &str, width: usize) -> TitleLayo
         TitleLayout {
             name,
             command: None,
-            esc: false,
             pad: width.saturating_sub(shown),
         }
     }
 }
 
-/// The swapped view's top row: `Offer` bold, `repository code` dim and
-/// `Esc returns` dim right-aligned, on the `surface` tint across the full
-/// width including padding (`docs/tui.md`, "Swapped views"). A click
-/// anywhere on it puts the offer aside: a click on the top row returns.
-/// The command gives way first, then Esc, so `Offer` always draws.
+/// The swapped view's top row: `Offer` bold, `repository code` dim,
+/// on the `surface` tint across the full width (`docs/tui.md`,
+/// "Swapped views").
 fn title_row(width: u16) -> Row {
-    const ESC: &str = "Esc returns";
     let tint = Style::new().bg(Role::Surface.color());
     let fit = usize::from(width);
     let layout = title_layout("Offer", "repository code", fit);
@@ -791,19 +813,12 @@ fn title_row(width: u16) -> Row {
             style(Role::Muted).bg(Role::Surface.color()),
         ));
     }
-    // Esc needs a space before it, or it stays off.
     if layout.pad > 0 {
         spans.push(Span::styled(" ".repeat(layout.pad), tint));
     }
-    if layout.esc {
-        spans.push(Span::styled(
-            ESC,
-            style(Role::Muted).bg(Role::Surface.color()),
-        ));
-    }
     let mut line = Line::from(spans);
     line.style = tint;
-    clipped(line, vec![(0, width, Spot::Close)], width)
+    clipped(line, Vec::new(), width)
 }
 
 /// An item's header row: `▸ ` in secondary and the row in secondary on

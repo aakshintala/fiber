@@ -10,13 +10,8 @@ use crate::keyset::Keyset;
 use crate::keyset::edit::Refused;
 use crate::rows::Join;
 use crate::stroke::{Code, Mods, Stroke};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
-
-/// The browse footer: the screen's fixed controls.
-const BROWSE_FOOTER: &str = "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close";
-
-/// The clash prompt's footer.
-const SWAP_FOOTER: &str = "Enter swap · Esc cancel";
+use crate::swapped::{Frame, GUTTER, Ink, List, Span, Spot, footer_parts, rows_height_at_width};
+use ratatui::style::{Modifier, Style};
 
 /// What Enter, `r` and Delete say on `clear_then_quit`: Ctrl+C always
 /// clears, then quits, and cannot be rebound (`docs/tui.md`, "Bindings").
@@ -173,7 +168,7 @@ impl KeysScreen {
             return Outcome::Pass;
         }
         self.message = None;
-        let shown = rows_height(&self.frame(keys, width, height), height);
+        let shown = rows_height_at_width(&self.frame(keys, width, height), height, width);
         match std::mem::replace(&mut self.mode, Mode::Browse) {
             Mode::Browse => self.browse(stroke, keys, width, shown),
             Mode::Capture { at, mut got } => {
@@ -421,7 +416,7 @@ impl KeysScreen {
         if !matches!(self.mode, Mode::Browse) {
             return Outcome::Nothing;
         }
-        let shown = rows_height(&self.frame(keys, width, height), height);
+        let shown = rows_height_at_width(&self.frame(keys, width, height), height, width);
         if shown == 0 {
             return Outcome::Nothing;
         }
@@ -450,9 +445,9 @@ impl KeysScreen {
         Outcome::Nothing
     }
 
-    /// Handles a click: the ✕ closes in every mode, a display line
-    /// selects its action while browsing. `width` is the draw width in
-    /// columns, `height` the view's rows.
+    /// The footer Esc click closes in browse mode or cancels capture/clash,
+    /// a display line selects its action while browsing. `width` is the
+    /// draw width in columns; `height` is the view's rows.
     pub(crate) fn click(
         &mut self,
         spot: Spot,
@@ -461,11 +456,17 @@ impl KeysScreen {
         height: usize,
     ) -> Outcome {
         match spot {
+            Spot::Close if !matches!(self.mode, Mode::Browse) => {
+                self.mode = Mode::Browse;
+                self.message = None;
+                Outcome::Nothing
+            }
             Spot::Close => Outcome::Close,
             Spot::Row(line) => {
                 if matches!(self.mode, Mode::Browse) {
                     let grown = heights(keys, width);
-                    let shown = rows_height(&self.frame(keys, width, height), height);
+                    let shown =
+                        rows_height_at_width(&self.frame(keys, width, height), height, width);
                     self.selected = action_at(line, &grown).min(BINDINGS.len().saturating_sub(1));
                     self.settle(&grown, shown);
                 }
@@ -530,6 +531,7 @@ impl KeysScreen {
         } else if let Mode::Clash { other, stroke, .. } = &self.mode {
             below.push(clash_line(other, stroke));
         }
+        let (footer, footer_spans) = self.footer();
         let mut frame = Frame {
             title: "Keys".to_owned(),
             command: "/keys".to_owned(),
@@ -539,18 +541,26 @@ impl KeysScreen {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer: self.footer(),
+            footer: String::new(),
             chrome: None,
         };
-        let shown = rows_height(&frame, height);
+        frame.set_footer_spans(footer, footer_spans);
+        let shown = rows_height_at_width(&frame, height, width);
         frame.list = place(self.selected, self.top, &grown, shown);
         frame
     }
 
     /// The footer naming the mode's keys.
-    fn footer(&self) -> String {
+    fn footer(&self) -> (String, Vec<Span>) {
         match &self.mode {
-            Mode::Browse => BROWSE_FOOTER.to_owned(),
+            Mode::Browse => footer_parts(&[
+                ("↑↓", " move"),
+                ("PgUp/PgDn", " page"),
+                ("Enter", " rebind"),
+                ("r", " reset"),
+                ("Delete/Backspace", " unbind"),
+                ("Esc", " close"),
+            ]),
             Mode::Capture { at, got } => {
                 let capture = BINDINGS.get(*at).map_or_else(
                     || "?".to_owned(),
@@ -560,9 +570,18 @@ impl KeysScreen {
                         format!("{}{variant}", binding.description)
                     },
                 );
-                format!("Press the key for {capture} · Esc cancel")
+                let prompt = format!("Press the key for {capture}");
+                let muted = Ink::Muted.style();
+                let footer = format!("{prompt} · Esc cancel");
+                let spans = vec![
+                    (prompt, muted),
+                    (" · ".to_owned(), muted),
+                    ("Esc".to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+                    (" cancel".to_owned(), muted),
+                ];
+                (footer, spans)
             }
-            Mode::Clash { .. } => SWAP_FOOTER.to_owned(),
+            Mode::Clash { .. } => footer_parts(&[("Enter", " swap"), ("Esc", " cancel")]),
         }
     }
 }

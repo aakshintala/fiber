@@ -2,7 +2,7 @@
 source: crates/tui/src/changed_files_view_tests.rs
 expression: screen(&app_with_diff())
 ---
-  Changed files › src/a.rs · diff against HEAD  diff against HEAD    Esc returns
+  Changed files › src/a.rs · diff against HEAD  diff against HEAD
  src/a.rs                                                       Open in editor ›
    @@ -1 +1 @@
  1 -old
@@ -20,7 +20,7 @@ expression: screen(&app_with_diff())
 
 
 
- ↑↓ scroll · Ctrl+G edits · ← files · Esc close
+ ↑↓ scroll · PgUp/PgDn page · Ctrl+G edit · ← files · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

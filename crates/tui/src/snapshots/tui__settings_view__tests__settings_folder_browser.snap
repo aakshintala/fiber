@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 327
 expression: screen
 ---
- Sandbox writable paths  /settings                                   Esc returns
+ Sandbox writable paths  /settings
 › .hidden
   alpha
   zeta
@@ -25,4 +26,4 @@ expression: screen
 
 
 home
-↑↓ move · → open · ← up · Enter pick · Esc cancel
+↑↓ move · PgUp/PgDn page · → open · ← up · Enter pick · Esc back

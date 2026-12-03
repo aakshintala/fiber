@@ -13,6 +13,7 @@ use crate::app::Snippet;
 use crate::app::{App, Effect};
 use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::link::Line;
+use crate::mouse;
 use crate::mouse::TargetId;
 use crate::results_support::{SESSION, attached, now, reply};
 
@@ -183,17 +184,30 @@ fn the_entries_that_fit_are_three_rows_each() {
 }
 
 #[test]
-fn a_click_on_the_top_row_closes_results_and_keeps_the_bar() {
+fn a_click_on_the_footer_esc_closes_results_and_keeps_the_bar() {
     let mut app = turned(80, 24, &["needle"]);
     scan(&mut app, "needle");
     open(&mut app);
-    let (_, targets) = draw(&app, 80, 24);
+    let (buf, targets) = draw(&app, 80, 24);
+    let title: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
+    assert!(!title.contains("Esc"), "the title has no close label");
     let target = targets
         .iter()
         .find(|target| target.id == TargetId::CloseOverlay)
         .unwrap();
-    // The overlay row spans the column, past the grip.
-    assert_eq!(target.rect, Rect::new(1, 0, 79, 1));
+    assert_eq!(
+        target.rect.y,
+        u16::try_from(app.conversation_height().saturating_sub(1)).expect("footer row")
+    );
+    assert_eq!(
+        target.rect.width,
+        crate::text::to_u16(crate::text::width("Esc close"))
+    );
+    assert_eq!(
+        mouse::hit(&targets, target.rect.x, target.rect.y),
+        Some(TargetId::CloseOverlay),
+        "the visible footer label is the close target"
+    );
     app.on_click(target.id);
     assert!(!app.results_open());
     assert!(app.find_bar().is_some());

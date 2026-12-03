@@ -111,7 +111,7 @@ fn slash_doctor_opens_the_report_view_on_home_and_attached() {
     assert_eq!(frame.command, "/doctor");
     assert!(frame.below.is_empty());
     assert!(frame.field.is_none());
-    assert!(frame.footer.is_empty());
+    assert_eq!(frame.footer, "↑↓ move · PgUp/PgDn page · Esc close");
     // One plain row per snapshot line: the view renders the capture
     // verbatim, so it never differs from the headless door's output.
     let expected: Vec<String> = report.lines().map(str::to_owned).collect();
@@ -388,13 +388,13 @@ fn wheel_shifts_three_rows_and_keeps_a_visible_selection() {
         .join("\n");
     let mut view = Doctor::open(&report);
     for _ in 0..10 {
-        assert!(matches!(view.key(&Key::Down, 24), Act::Stay));
+        assert!(matches!(view.key(&Key::Down, 24, 80), Act::Stay));
     }
     assert_eq!(
         (view.frame().list.top(), view.frame().list.selected()),
         (0, 10)
     );
-    assert!(matches!(view.wheel(false, 24), Act::Stay));
+    assert!(matches!(view.wheel(false, 24, 80), Act::Stay));
     assert_eq!(view.frame().list.top(), 3);
     assert_eq!(
         view.frame().list.selected(),

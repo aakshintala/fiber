@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 4726
 expression: "drawn(&settings, None, 80, 24)"
 ---
- Settings  /settings                                                 Esc returns
+ Settings  /settings
 Changes save automatically
 
  Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -25,4 +26,4 @@ Changes save automatically
 
 About tui.editor.
 tui.editor · set in project · Applies when the terminal starts again.
-Enter save · Esc cancel
+←→ edit · Backspace/Delete edit · Enter save · Esc cancel

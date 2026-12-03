@@ -3275,7 +3275,12 @@ fn an_older_page_reseats_a_scrolled_selection_into_view() {
     let (selected, top) = (frame.list.selected(), frame.list.top());
     assert_eq!(rows(&app)[selected], ACTION);
     assert!(
-        selected - top < crate::swapped::rows_height(&frame, app.conversation_height()),
+        selected - top
+            < crate::swapped::rows_height_at_width(
+                &frame,
+                app.conversation_height(),
+                usize::from(app.screen_size().0),
+            ),
         "reseat kept the selection visible"
     );
 }

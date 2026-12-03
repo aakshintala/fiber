@@ -205,8 +205,8 @@ impl App {
         super::Effect::None
     }
 
-    /// A click on the open picker's `spot`: the ✕ closes it, the buttons
-    /// act as their keys, a row selects, a not-installed name installs, a
+    /// A click on the open picker's `spot`: the footer Esc target closes it,
+    /// the buttons act as their keys, a row selects, a not-installed name installs, a
     /// login-capable logged-out name opens `/login`, and a model name or
     /// chip chooses. A click always saves: Ctrl+S is the only path to a
     /// session-only choice.
@@ -922,6 +922,16 @@ impl App {
         self.model_picker.is_open()
     }
 
+    /// The open model picker's width: the screen on home, the conversation
+    /// column when attached.
+    fn model_picker_area_width(&self) -> u16 {
+        if self.session().is_none() {
+            self.screen.width()
+        } else {
+            self.column_width()
+        }
+    }
+
     /// The model picker's draw height below its one-row swapped-view
     /// header, matching the `area.height - 1` passed by `swapped::draw`.
     fn model_picker_area_height(&self) -> u16 {
@@ -940,11 +950,12 @@ impl App {
         let Some(view) = self.model_picker_view() else {
             return;
         };
+        let width = self.model_picker_area_width();
         let height = self.model_picker_area_height();
         let top = if reset {
-            crate::view::model_picker::focus_window_top(&view, height)
+            crate::view::model_picker::focus_window_top_at_width(&view, width, height)
         } else {
-            crate::view::model_picker::keep_focus_visible_top(&view, height)
+            crate::view::model_picker::keep_focus_visible_top_at_width(&view, width, height)
         };
         if let Some(open) = self.model_picker.open.as_mut() {
             open.top = top;
@@ -957,8 +968,10 @@ impl App {
         let Some(view) = self.model_picker_view() else {
             return super::Effect::None;
         };
+        let width = self.model_picker_area_width();
         let height = self.model_picker_area_height();
-        let (top, focus) = crate::view::model_picker::picker_wheel_window(&view, up, height);
+        let (top, focus) =
+            crate::view::model_picker::picker_wheel_window_at_width(&view, up, width, height);
         if let Some(open) = self.model_picker.open.as_mut() {
             open.top = top;
         }
@@ -1016,10 +1029,11 @@ impl App {
             Key::PageUp | Key::PageDown => {
                 // A page is the windowed models less one: the overlay's
                 // body height in models.
+                let width = self.model_picker_area_width();
                 let height = self.model_picker_area_height();
                 let step = self
                     .model_picker_view()
-                    .map(|view| crate::view::model_picker::page_step(&view, height))
+                    .map(|view| crate::view::model_picker::page_step_at_width(&view, width, height))
                     .unwrap_or(usize::from(height));
                 self.model_picker.move_page(key, step);
                 self.keep_model_picker_top(false);

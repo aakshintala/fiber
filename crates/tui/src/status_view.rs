@@ -79,7 +79,7 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
         entry("turns", status.map(turns)),
         entry("clients", status.map(|status| status.clients.to_string())),
     ];
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: "Status".to_owned(),
@@ -90,7 +90,9 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
         below: Vec::new(),
         field: None,
         footer: String::new(),
-    }
+    };
+    frame.set_list_footer();
+    frame
 }
 
 /// One row: `name` dim in its column, then `value`, or "not known yet"

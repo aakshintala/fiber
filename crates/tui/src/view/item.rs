@@ -43,9 +43,9 @@ fn card_row(buf: &mut Buffer, x: u16, y: u16, width: usize, parts: &[(&str, Styl
     }
 }
 
-/// Draws the item view's header: the top row, whose whole row returns,
-/// the bold breadcrumb, then the delegate's status card or the job's
-/// status rows (`docs/tui.md`, "Swapped views").
+/// Draws the item view's header: the top row, the bold breadcrumb, then
+/// the delegate's status card or the job's status rows
+/// (`docs/tui.md`, "Swapped views").
 pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
     let Some(view) = app.item_view() else {
         return;
@@ -53,8 +53,6 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
     if area.height == 0 || area.width == 0 {
         return;
     }
-    // The top row names the view on the `surface` tint: the whole row is
-    // one close target, with no ✕ drawn.
     let delegate = view.kind_glyph == "◆";
     let name = if delegate { "Delegate" } else { "Job" };
     swapped::draw_top_row(
@@ -62,8 +60,6 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
         Rect::new(area.x, area.y, area.width, 1),
         name,
         &format!("◆ {}", view.description),
-        TargetId::Item(Spot::Close),
-        targets,
     );
     if area.height < 2 {
         return;
@@ -377,6 +373,35 @@ pub(crate) fn draw_body(app: &App, area: Rect, buf: &mut Buffer) {
     for (index, row) in rows.iter().enumerate() {
         let y = area.y.saturating_add(top.saturating_add(to_u16(index)));
         buf.set_stringn(area.x, y, format::cut(row, wide), wide, style(Role::Text));
+    }
+}
+
+/// Draws the item's footer and the close target over its visible Esc label.
+pub(crate) fn draw_footer(area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let width = usize::from(area.width);
+    let (end, _) = buf.set_stringn(
+        area.x,
+        area.y,
+        "Esc",
+        width,
+        Style::new().add_modifier(Modifier::BOLD),
+    );
+    buf.set_stringn(
+        end,
+        area.y,
+        " close",
+        usize::from(area.right().saturating_sub(end)),
+        style(Role::Muted).add_modifier(Modifier::DIM),
+    );
+    let label_width = crate::text::width("Esc close").min(width);
+    if label_width > 0 {
+        targets.push(Target {
+            id: TargetId::Item(Spot::Close),
+            rect: Rect::new(area.x, area.y, to_u16(label_width), 1),
+        });
     }
 }
 

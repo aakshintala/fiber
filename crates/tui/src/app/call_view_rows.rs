@@ -245,7 +245,7 @@ pub(in crate::app) fn build_frame(
     list: List,
     below: Vec<String>,
 ) -> Frame {
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: title.to_owned(),
@@ -263,8 +263,16 @@ pub(in crate::app) fn build_frame(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "y copies the whole call".to_owned(),
-    }
+        footer: String::new(),
+    };
+    frame.set_footer_parts(&[
+        ("↑↓", " scroll"),
+        ("PgUp/PgDn", " page"),
+        ("y", " copy"),
+        ("Ctrl+F", " find"),
+        ("Esc", " close"),
+    ]);
+    frame
 }
 
 /// Restyles matched body rows with the query's hits: every hit on the

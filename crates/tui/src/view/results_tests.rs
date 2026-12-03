@@ -173,7 +173,7 @@ fn the_view_matches_the_doc() {
         .map(|row| row.chars().skip(1).collect())
         .collect();
     assert!(rows[0].starts_with(" Search  ⌕ needle"));
-    assert!(rows[0].ends_with("Esc returns"));
+    assert!(!rows[0].contains("Esc"));
     assert_eq!(rows[1], "1 of 3 · ⌕ needle");
     assert_eq!(rows[2], "");
     assert!(buf[(1, 1)].modifier.contains(Modifier::DIM));
@@ -182,7 +182,12 @@ fn the_view_matches_the_doc() {
         .filter(|target| target.id == crate::mouse::TargetId::CloseOverlay)
         .collect();
     assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(1, 0, 79, 1));
+    assert_eq!(close[0].rect.y, 23);
+    assert_eq!(
+        close[0].rect.width,
+        crate::text::to_u16(crate::text::width("Esc close"))
+    );
+    assert!(rows[23].contains("Esc close"));
     for (at, y) in [(0, 3), (1, 6), (2, 9)] {
         let rows: Vec<_> = targets
             .iter()

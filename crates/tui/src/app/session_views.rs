@@ -164,7 +164,14 @@ impl App {
             SessionView::ChangedFiles => Open::Files(List::gutter_accent()),
             SessionView::ReleaseNotes => Open::ReleaseNotes(List::default()),
             SessionView::Delegates => Open::Delegates(List::default()),
-            SessionView::Jobs => Open::Jobs(List::default()),
+            SessionView::Jobs => {
+                let mut list = List::default();
+                let count = self.panel_state.running_jobs().len();
+                if count > 0 {
+                    list.select(1, count.saturating_add(3), 1);
+                }
+                Open::Jobs(list)
+            }
             SessionView::AllDelegates => Open::AllDelegates(List::default()),
             SessionView::Call(id) => return self.open_call_view_inner(id),
             SessionView::Rewind => {
@@ -356,10 +363,17 @@ impl App {
             if key.is_enter_or_space() {
                 return Some(self.session_view_open_selected());
             }
-            if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
-                self.session_views.open.as_mut()
-            {
-                list.key(key, rows, height);
+            match self.session_views.open.as_mut() {
+                Some(Open::Jobs(list)) => {
+                    let takes: Vec<usize> = (1..=self.panel_state.running_jobs().len()).collect();
+                    if !takes.is_empty() {
+                        list.key_over(key, rows, height, &takes);
+                    }
+                }
+                Some(Open::Delegates(list) | Open::AllDelegates(list)) => {
+                    list.key(key, rows, height);
+                }
+                _ => {}
             }
             return Some(Effect::None);
         }
@@ -470,12 +484,18 @@ impl App {
                 Spot::Close => self.close_session_view(),
                 Spot::Item(serial) => return self.open_serial(serial),
                 Spot::Row(at) => {
-                    if let Some((rows, height)) = self.session_view_list_metrics()
-                        && let Some(
-                            Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list),
-                        ) = self.session_views.open.as_mut()
-                    {
-                        list.select(at, rows, height);
+                    if let Some((rows, height)) = self.session_view_list_metrics() {
+                        if let Some(Open::Jobs(list)) = self.session_views.open.as_mut() {
+                            let takes: Vec<usize> =
+                                (1..=self.panel_state.running_jobs().len()).collect();
+                            if takes.contains(&at) {
+                                list.select(at, rows, height);
+                            }
+                        } else if let Some(Open::Delegates(list) | Open::AllDelegates(list)) =
+                            self.session_views.open.as_mut()
+                        {
+                            list.select(at, rows, height);
+                        }
                     }
                 }
                 Spot::Cell(_, _) | Spot::Switch { .. } | Spot::Revoke(_) => {}
@@ -483,8 +503,8 @@ impl App {
             return Effect::None;
         }
         if matches!(self.session_views.open, Some(Open::Call(_))) {
-            // The top row closes the view with the call's row still
-            // focused, as Esc does; a body row selects it.
+            // The footer Esc target closes the view with the call's row
+            // still focused, as Esc does; a body row selects it.
             if spot == Spot::Close {
                 self.close_call_view_inner();
                 return Effect::None;
@@ -693,7 +713,7 @@ impl App {
                 // Width zero means a metrics call, not a draw: wrap at
                 // the width the draw uses.
                 let width = if width == 0 {
-                    self.notes_width()
+                    self.session_view_width()
                 } else {
                     width
                 };
@@ -721,7 +741,8 @@ impl App {
     }
 
     fn session_view_list_metrics(&self) -> Option<(usize, usize)> {
-        let frame = self.session_view_screen(0)?;
+        let width = self.session_view_width();
+        let frame = self.session_view_screen(width)?;
         // The notes page the drawn height: the conversation's attached,
         // the whole screen's on home.
         let height = if matches!(self.session_views.open, Some(Open::ReleaseNotes(_))) {
@@ -731,14 +752,13 @@ impl App {
         };
         Some((
             frame.rows.len(),
-            crate::swapped::rows_height(&frame, height),
+            crate::swapped::rows_height_at_width(&frame, height, usize::from(width)),
         ))
     }
 
-    /// The width the release-notes frame wraps at when no draw width is
-    /// given: the conversation column attached, the whole screen on
-    /// home, matching the draw.
-    fn notes_width(&self) -> u16 {
+    /// The width the session view wraps at: the conversation column
+    /// attached, the whole screen on home, matching the draw.
+    fn session_view_width(&self) -> u16 {
         if self.session().is_some() {
             self.column_width()
         } else {

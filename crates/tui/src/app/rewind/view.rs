@@ -384,7 +384,7 @@ pub(super) fn render(
     } else {
         below.extend(detail(cursor.point(), fold, jobs));
     }
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: "Rewind".to_owned(),
@@ -394,8 +394,15 @@ pub(super) fn render(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "↑↓ move · Enter open/send · Esc close".to_owned(),
-    }
+        footer: String::new(),
+    };
+    frame.set_footer_parts(&[
+        ("↑↓", " move"),
+        ("PgUp/PgDn", " page"),
+        ("Enter/Space", " open/send"),
+        ("Esc", " close"),
+    ]);
+    frame
 }
 
 /// One step boundary's row: where it sits and, for a step, what the

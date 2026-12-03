@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: "draw(&app, 80, 24).0"
 ---
-  Offer  repository code                                             Esc returns
+  Offer  repository code
 
  ▸ MCP server db · declared in .fiber/config.json
    MCP server: db
@@ -12,7 +12,7 @@ expression: "draw(&app, 80, 24).0"
 
  A package's TUI files are never installed from a repository.
 
- ↑↓ choose an item · ←→ its answer · Send answers them all · Esc puts it aside
+ ↑↓ choose an item · ←→ its answer · Send answers them all
 ⋮  Send · 0 approve, 0 skip, 1 never
 ⋮
 ⋮
@@ -20,7 +20,7 @@ expression: "draw(&app, 80, 24).0"
 
 
 
-
+ ↑↓ move · PgUp/PgDn page · ←→ answer · Enter/Space open or send · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

@@ -663,7 +663,10 @@ fn render_frame(
             );
             item::draw_header(app, header, buf, &mut targets);
             let body_y = conversation.y.saturating_add(header_height);
-            let body_height = conversation.height.saturating_sub(header_height);
+            let body_height = conversation
+                .height
+                .saturating_sub(header_height)
+                .saturating_sub(1);
             let body = Rect::new(conversation.x, body_y, conversation.width, body_height);
             if app.item_view().is_some_and(|view| view.has_transcript) {
                 let inset = crate::layout::past_gutter(body, app.chrome().gutter());
@@ -672,6 +675,16 @@ fn render_frame(
             } else {
                 item::draw_body(app, body, buf);
             }
+            item::draw_footer(
+                Rect::new(
+                    conversation.x,
+                    conversation.bottom().saturating_sub(1),
+                    conversation.width,
+                    1,
+                ),
+                buf,
+                &mut targets,
+            );
             let slab = notice_rows::overlay(
                 app,
                 conversation,

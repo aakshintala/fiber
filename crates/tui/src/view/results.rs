@@ -22,14 +22,22 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
     if area.is_empty() {
         return;
     }
-    crate::swapped::draw_top_row(
-        buf,
-        area,
-        "Search",
-        &format!("⌕ {}", view.query),
-        TargetId::CloseOverlay,
-        targets,
-    );
+    crate::swapped::draw_top_row(buf, area, "Search", &format!("⌕ {}", view.query));
+    let (_, spans) = crate::swapped::footer_parts(&[
+        ("↑↓/j/k", " move"),
+        ("PgUp/PgDn", " page"),
+        ("Enter", " jump"),
+        ("Ctrl+F", " close results"),
+        ("Esc", " close"),
+    ]);
+    let footer_lines = crate::swapped::footer_lines_from_spans(&spans, usize::from(area.width));
+    let footer_height = footer_lines.len().max(1);
+    let available_footer = footer_height.min(usize::from(area.height));
+    let footer_skip = footer_height.saturating_sub(available_footer);
+    let footer_start = area
+        .bottom()
+        .saturating_sub(to_u16(available_footer))
+        .max(area.y);
     let dim = Style::new().add_modifier(Modifier::DIM);
     if area.height > 1 {
         buf.set_stringn(
@@ -40,7 +48,7 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             dim,
         );
     }
-    let height = usize::from(area.height).saturating_sub(4) / 3;
+    let height = usize::from(area.height).saturating_sub(3 + footer_height) / 3;
     let (matched, current) = super::marks::hit_styles();
     for (row, (at, entry)) in view
         .entries
@@ -89,15 +97,15 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
         }
     }
     // At one row the return target takes precedence over the hint.
-    if area.height > 1 {
-        buf.set_stringn(
-            area.x,
-            area.bottom() - 1,
-            "Enter jumps to the match",
-            usize::from(area.width),
-            dim,
-        );
-    }
+    crate::swapped::draw_footer_lines(
+        &footer_lines,
+        footer_skip,
+        area,
+        footer_start,
+        TargetId::CloseOverlay,
+        buf,
+        targets,
+    );
 }
 
 fn path_row(entry: &Snippet, area: Rect, buf: &mut Buffer) {

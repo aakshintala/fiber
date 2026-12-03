@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/settings_view_tests.rs
+assertion_line: 368
 expression: screen(&settings)
 ---
- Repository extensions  /settings                                    Esc returns
+ Repository extensions  /settings
 › nested
 
 
@@ -25,4 +26,4 @@ expression: screen(&settings)
 
 
 extensions
-↑↓ move · → open · ← up · Enter pick · Esc cancel
+↑↓ move · PgUp/PgDn page · → open · ← up · Enter pick · Esc back

@@ -2,7 +2,7 @@
 source: crates/tui/src/model_picker_view_tests.rs
 expression: "screen(&app, 80, 24)"
 ---
- Models  /model                                                      Esc returns
+ Models  /model
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
   Type to search
@@ -19,6 +19,6 @@ expression: "screen(&app, 80, 24)"
     z2 [chat]
         thinking low [high]
 
-  ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh · Esc c
+  ↑↓ move · PgUp/PgDn page · ←→ levels · Enter choose · Ctrl+S session · Ctrl+
 
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

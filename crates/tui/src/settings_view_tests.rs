@@ -1118,7 +1118,7 @@ fn the_view_opens_on_appearance_with_the_autosave_line_and_tab_bar() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1138,10 +1138,10 @@ fn the_view_opens_on_appearance_with_the_autosave_line_and_tab_bar() {
 |
 |
 |
-|
 |About tui.hover.
 |tui.hover · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
 }
@@ -1152,7 +1152,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
     expect(
         &screen(&tab(&fake, SettingsTab::Appearance)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1172,16 +1172,16 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About tui.hover.
 |tui.hover · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Notifications)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1201,16 +1201,16 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Models)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1230,16 +1230,16 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About model.
 |model · set in global · Applies to new sessions.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Permissions)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1259,16 +1259,16 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About reviewer.model.
 |reviewer.model · not set · changing reviewer.model needs a reload
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Sessions)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1288,16 +1288,16 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About compaction.tokens.
 |compaction.tokens · using the default · changing compaction.tokens needs a reloa
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Advanced)),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1317,10 +1317,10 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About diagnostics.level.
 |diagnostics.level · using the default · Applies when each Fiber process starts a
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
 }
@@ -1361,15 +1361,27 @@ fn the_open_tab_is_bold_on_an_accent_fill() {
         assert!(!cell.modifier.contains(Modifier::BOLD), "{name}");
         assert_ne!(cell.bg, Role::Accent.color(), "{name}");
     }
-    // The footer keys are bold and the words between them are dim.
-    let last = 23u16;
+    let footer_rows = crate::swapped::footer_height_from_spans(
+        &frame.chrome.as_ref().expect("styled footer").footer,
+        80,
+    );
+    let footer_start = 24 - u16::try_from(footer_rows).unwrap();
+    let footer_row = |text: &str| {
+        (footer_start..24)
+            .find(|y| {
+                text_of(&buf, 80, 24)
+                    .lines()
+                    .nth(usize::from(*y))
+                    .is_some_and(|line| line.contains(text))
+            })
+            .unwrap_or_else(|| panic!("no footer row with {text}"))
+    };
     for key in ["Enter", "Tab", "Delete"] {
-        assert!(
-            cell_at(key, last).modifier.contains(Modifier::BOLD),
-            "{key}"
-        );
+        let row = footer_row(key);
+        assert!(cell_at(key, row).modifier.contains(Modifier::BOLD), "{key}");
     }
-    assert!(cell_at("change", last).modifier.contains(Modifier::DIM));
+    let change = footer_row("change");
+    assert!(cell_at("change", change).modifier.contains(Modifier::DIM));
 }
 
 /// The Models tab paints each cell by meaning: the focused label bold
@@ -1671,7 +1683,7 @@ fn an_empty_tab_says_so_and_takes_no_focus() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1693,8 +1705,8 @@ fn an_empty_tab_says_so_and_takes_no_focus() {
 |
 |
 |
-|
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     assert!(matches!(one(&mut settings, &fake, Key::Down), Act::Stay));
@@ -1713,7 +1725,7 @@ fn a_failed_read_says_why_and_shows_no_rows() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1732,11 +1744,11 @@ fn a_failed_read_says_why_and_shows_no_rows() {
 |
 |
 |
-|
 |Rebind the terminal's keys, one action at a time.
 |/keys · opens its own screen
 |no config
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
 }
@@ -1753,13 +1765,12 @@ fn rows_space_one_blank_line_apart_only_when_the_frame_is_tall_enough() {
         .position(|l| l.contains("Default model"))
         .unwrap();
     assert_eq!(lines.get(at + 1), Some(&""), "{tall}");
-    // Below 18 rows the top rows drop their blank lines: two fixed rows,
-    // two lines under the list. A body of exactly nine lines is spaced.
-    let at_edge = settings.layout(80, 2 + 2 + 2 + 11, None);
+    // With the tall top rows and two detail rows, 20 rows leave 11
+    // body rows. One fewer row packs the list.
+    let at_edge = settings.layout(80, 20, None);
     assert_eq!(at_edge.body, 11);
     assert!(at_edge.lines.contains(&super::Line::Blank));
-    // One line fewer and the rows pack.
-    let packed = settings.layout(80, 2 + 2 + 2 + 10, None);
+    let packed = settings.layout(80, 19, None);
     assert_eq!(packed.body, 10);
     assert!(!packed.lines.contains(&super::Line::Blank));
     assert_eq!(packed.lines.len(), 6);
@@ -1777,7 +1788,7 @@ fn a_short_frame_drops_the_description_before_the_controls() {
         "no blank lines in the top rows below 18"
     );
     assert!(layout.body >= super::MIN_BODY, "body {}", layout.body);
-    assert_eq!(layout.below.len(), 10 - 2 - 2 - layout.body);
+    assert_eq!(layout.below.len(), 2);
     // Every row of the tab can still be reached by the keys, whatever
     // was dropped.
     let screen = drawn(&settings, None, 80, 10);
@@ -2186,6 +2197,20 @@ fn esc_in_a_field_cancels_with_no_write() {
     assert!(matches!(settings.mode, super::Mode::Rows));
     // A second Esc leaves the view: Esc in the rows closes it.
     assert!(matches!(one(&mut settings, &fake, Key::Esc), Act::Close));
+}
+
+#[test]
+fn clicking_the_field_footer_cancels_the_field_without_closing_settings() {
+    let fake = editor_fake();
+    let mut settings = at(&fake, "tui.editor");
+    open_other_field(&mut settings, &fake);
+    assert!(matches!(settings.mode, super::Mode::Field(_)));
+    assert!(matches!(
+        settings.click(Spot::Close, &ctx(&fake)),
+        Act::Stay
+    ));
+    assert!(matches!(settings.mode, super::Mode::Rows));
+    assert!(fake.writes().is_empty());
 }
 
 #[test]
@@ -2980,7 +3005,7 @@ fn a_list_opens_its_own_page_titled_with_its_label() {
     expect(
         &screen(&settings),
         r#"
-| Sandbox writable paths  /settings                                   Esc returns
+| Sandbox writable paths  /settings
 |› a/b
 |  c/d
 |  + Add
@@ -3003,7 +3028,7 @@ fn a_list_opens_its_own_page_titled_with_its_label() {
 |
 |
 |
-|Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+|↑↓ move · PgUp/PgDn page · Enter browse · Delete remove · ⌥↑⌥↓ move · Esc back
 "#,
     );
     assert_eq!(
@@ -3019,7 +3044,7 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
     expect(
         &screen(&empty),
         r#"
-| Sandbox writable paths  /settings                                   Esc returns
+| Sandbox writable paths  /settings
 |› + Add
 |
 |
@@ -3042,7 +3067,7 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
 |
 |
 |
-|Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+|↑↓ move · PgUp/PgDn page · Enter browse · Delete remove · ⌥↑⌥↓ move · Esc back
 "#,
     );
     let fake = Fake::new(extensions(
@@ -3052,7 +3077,7 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
     expect(
         &screen(&objects),
         r#"
-| Repository extensions  /settings                                    Esc returns
+| Repository extensions  /settings
 |› ext/a   [x] required
 |  ext/bb  [ ] required
 |  + Add
@@ -3074,8 +3099,8 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
 |
 |
 |
-|
-|Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+|↑↓ move · PgUp/PgDn page · Enter browse · Delete remove · ⌥↑⌥↓ move
+|Space required · Esc back
 "#,
     );
 }
@@ -3087,7 +3112,7 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
     let frame = settings.frame(80, 24, None, 80);
     assert_eq!(
         frame.footer,
-        "Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back"
+        "↑↓ move · PgUp/PgDn page · Enter browse · Delete remove · ⌥↑⌥↓ move · Esc back"
     );
     let spans = frame.chrome.unwrap().footer;
     let bold: Vec<&str> = spans
@@ -3095,7 +3120,7 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
         .filter(|(_, style)| style.add_modifier.contains(Modifier::BOLD))
         .map(|(text, _)| text.as_str())
         .collect();
-    assert_eq!(bold, ["Enter", "Delete", "⌥↑⌥↓", "Esc"]);
+    assert_eq!(bold, ["↑↓", "PgUp/PgDn", "Enter", "Delete", "⌥↑⌥↓", "Esc"]);
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(text, frame.footer);
 }
@@ -3127,7 +3152,7 @@ fn widgets_ctx(fake: &Fake, width: usize, height: usize) -> Ctx<'_> {
 }
 
 #[test]
-fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
+fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
         "Panel cards",
@@ -3138,13 +3163,12 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
         SettingControl::StringList,
     ));
     let settings = cards_settings(&fake);
-    // The top row is the key's label with `Esc back` at its right, and
-    // the shared `Esc returns` gives way (`docs/tui.md`, "Swapped
-    // views").
+    // The top row is the key's label only; the footer ends with `Esc back`
+    // (`docs/tui.md`, "Swapped views").
     expect(
         &drawn(&settings, None, 80, 24),
         r#"
-| Panel cards                                                            Esc back
+| Panel cards  /settings
 |› [x] session
 |  [ ] changed_files
 |  [ ] delegates
@@ -3167,25 +3191,28 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_top_row() {
 |
 |
 |
-|Enter/Space tick · ⌥↑⌥↓ move
+|↑↓ move · PgUp/PgDn page · Enter/Space tick · ⌥↑⌥↓ move · Esc back
 "#,
     );
 }
 
 #[test]
-fn panel_cards_top_row_cuts_the_label_to_leave_room_for_esc_back() {
-    // `Esc back` takes 8 columns plus one space: at width 20 the room is
-    // 19, so a longer label cuts to 10 columns with one pad space before
-    // `Esc back` (`docs/tui.md`, "Swapped views").
-    assert_eq!(
-        super::cards_top_row("abcdefghijklmnopqrstuvwxyz", 20),
-        "abcdefghi… Esc back"
-    );
-    // A label that fits keeps the pad space before `Esc back`.
-    assert_eq!(
-        super::cards_top_row("Panel cards", 80),
-        format!("Panel cards{}Esc back", " ".repeat(60))
-    );
+fn panel_cards_title_has_no_esc_label() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session","delegates","changed_files","jobs","quota","one/tasks","two/list"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = at(&fake, "tui.panel.cards");
+    let ctx = widgets_ctx(&fake, 80, 24);
+    settings.key(&Key::Enter, &ctx);
+    let frame = settings.frame(80, 24, None, 80);
+    assert_eq!(frame.title, "Panel cards");
+    assert!(frame.footer.ends_with("Esc back"));
 }
 
 #[test]
@@ -3214,12 +3241,12 @@ fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
     expect(
         &drawn(&settings, None, 80, 6),
         r#"
-| Panel cards                                                            Esc back
+| Panel cards  /settings
 |  [x] one/tasks
 |  [x] two/list
 |› [ ] quota
 |Saved to global config.
-|Enter/Space tick · ⌥↑⌥↓ move · Esc back
+|↑↓ move · PgUp/PgDn page · Enter/Space tick · ⌥↑⌥↓ move · Esc back
 "#,
     );
 }
@@ -3240,7 +3267,7 @@ fn adding_saves_the_whole_list_once_at_the_layer_the_value_comes_from() {
     expect(
         &screen(&settings),
         r#"
-| Hook order  /settings                                               Esc returns
+| Hook order  /settings
 |  a/b
 |  c/d
 |›
@@ -3263,7 +3290,7 @@ fn adding_saves_the_whole_list_once_at_the_layer_the_value_comes_from() {
 |
 |
 |
-|Enter save · Esc cancel
+|←→ edit · Backspace/Delete edit · Enter save · Esc cancel
 "#,
     );
     typed(&mut settings, &fake, "e/f");
@@ -3422,7 +3449,7 @@ fn a_refused_save_keeps_the_entries_the_focus_and_an_open_field() {
     expect(
         &screen(&settings),
         r#"
-| Hook order  /settings                                               Esc returns
+| Hook order  /settings
 |  a
 |  b
 |› zz
@@ -3445,7 +3472,7 @@ fn a_refused_save_keeps_the_entries_the_focus_and_an_open_field() {
 |
 |
 |hooks.order.before_tool must be strings
-|Enter save · Esc cancel
+|←→ edit · Backspace/Delete edit · Enter save · Esc cancel
 "#,
     );
     // Retry once the save works.
@@ -4175,7 +4202,7 @@ fn the_theme_command_opens_on_auto_dark_light_then_the_theme_files() {
     expect(
         &screen(&settings),
         r#"
-| Settings › tui.theme  /settings                                     Esc returns
+| Settings › tui.theme  /settings
 |› auto
 |  dark
 |  light
@@ -4198,7 +4225,7 @@ fn the_theme_command_opens_on_auto_dark_light_then_the_theme_files() {
 |
 |
 |
-|↑↓ move · Enter choose · Esc back
+|↑↓ move · PgUp/PgDn page · Enter/Space choose · Esc back
 "#,
     );
 }
@@ -4249,7 +4276,7 @@ fn choosing_a_theme_writes_the_global_tui_theme_queues_it_and_returns_to_the_tab
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -4268,11 +4295,11 @@ fn choosing_a_theme_writes_the_global_tui_theme_queues_it_and_returns_to_the_tab
 |
 |
 |
-|
 |About tui.theme.
 |tui.theme · not set · Applies now.
 |Saved to global config.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
 }
@@ -4773,15 +4800,15 @@ fn a_frame_is_compact_below_eighteen_rows_and_spaced_from_eighteen() {
 
 #[test]
 fn the_lines_under_the_list_leave_the_controls_their_rows() {
-    // Tall: 18 rows less the title and footer, four fixed rows and three
-    // controls' rows leave nine lines under the list, the latest said.
+    // Tall: 18 rows less the title, two footer rows, four fixed rows
+    // and three control rows leave eight lines under the list.
     let layout = said_layout(12, 18);
-    assert_eq!(layout.below.len(), 9);
+    assert_eq!(layout.below.len(), 8);
     assert_eq!(layout.below.last().map(String::as_str), Some("said 11"));
     assert_eq!(layout.body, 3);
-    // Compact: two fixed rows leave five.
+    // Compact: two footer rows and two fixed rows leave four.
     let layout = said_layout(12, 12);
-    assert_eq!(layout.below.len(), 5);
+    assert_eq!(layout.below.len(), 4);
     assert_eq!(layout.body, 3);
 }
 
@@ -5855,7 +5882,7 @@ fn settings_search_matches_label_and_path_across_tabs() {
     expect(
         &screen(&searched(&fake, "reviewer.model")),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ reviewer.model
@@ -5875,10 +5902,10 @@ fn settings_search_matches_label_and_path_across_tabs() {
 |
 |
 |
-|
 |About reviewer.model.
 |reviewer.model · not set · changing reviewer.model needs a reload
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ edit query · Enter change · Space type
+|Backspace edit query · Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
 }
@@ -6087,7 +6114,7 @@ fn settings_search_matches_zero_results_says_so_and_takes_no_row() {
     expect(
         &screen(&searched(&fake, "zzz")),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ zzz
@@ -6109,8 +6136,8 @@ fn settings_search_matches_zero_results_says_so_and_takes_no_row() {
 |
 |
 |
-|
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ edit query · Enter change · Space type
+|Backspace edit query · Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
 }
@@ -6184,7 +6211,7 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
     expect(
         &drawn(&searched(&fake, "sandbox"), None, 40, 24),
         r#"
-| Settings  /settings         Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ sandbox
@@ -6201,13 +6228,13 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
 |
 |
 |
-|
-|
-|
-|
 |About sandbox.allow_write.
 |sandbox.allow_write · set in global · ch
-|←→ tab · / search · Enter change · Tab l
+|↑↓ move · PgUp/PgDn page · ←→ edit query
+|Enter change · Space type
+|Backspace edit query · Tab layer
+|Delete reset · Ctrl+G open file
+|Esc close
 "#,
     );
 }
@@ -6249,7 +6276,7 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 |/ tui
@@ -6269,10 +6296,10 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |
 |
 |
-|
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ edit query · Enter change · Space type
+|Backspace edit query · Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     // The first Esc clears but stays open, on the match in its own tab.
@@ -6286,7 +6313,7 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
     expect(
         &screen(&settings),
         r#"
-| Settings  /settings                                                 Esc returns
+| Settings  /settings
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -6306,10 +6333,10 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |
 |
 |
-|
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset
+|↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search · Enter/Space change
+|Tab layer · Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     // The next Esc returns.

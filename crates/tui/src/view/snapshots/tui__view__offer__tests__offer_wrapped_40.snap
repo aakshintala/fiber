@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: screen
 ---
-  Offer  repository code     Esc returns
+  Offer  repository code
 
  ▸ Hook fmt
    runs: cargo fmt --all -- --check
@@ -11,8 +11,8 @@ expression: screen
 
 ⋮A package's TUI files are never
 ⋮installed from a repository.
-⋮
- ↑↓ choose an item · ←→ its answer ·
+⋮↑↓ move · PgUp/PgDn page · ←→ answer
+ Enter/Space open or send · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────

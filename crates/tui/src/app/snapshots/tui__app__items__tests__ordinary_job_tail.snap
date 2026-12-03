@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/app/items_tests.rs
+assertion_line: 988
 expression: "rows.join(\"\\n\")"
 ---
-  Job  ◆ build the workspace                                         Esc returns
+  Job  ◆ build the workspace
  fix the parser › ▸ build the workspace
  job j_2 · build the workspace · running 11s · ■ stop j_2
 
@@ -18,7 +19,7 @@ expression: "rows.join(\"\\n\")"
 ⋮
 
 
-
+ Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›                                                           type into the job
  ▌─────────────────────────────────────────────────────────────────────────────

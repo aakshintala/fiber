@@ -1627,6 +1627,24 @@ fn the_view_counts_the_scope_and_marks_its_models_when_shown_all() {
 }
 
 #[test]
+fn the_choose_footer_names_page_navigation() {
+    let picker = open_over(catalogue());
+    assert_eq!(
+        view_of(&picker).footer,
+        [
+            ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
+            ("←→", "levels"),
+            ("Enter", "choose"),
+            ("Ctrl+S", "session"),
+            ("Ctrl+R", "refresh"),
+            ("Backspace", "edit query"),
+            ("Esc", "close"),
+        ]
+    );
+}
+
+#[test]
 fn the_checklist_view_counts_marks_and_keeps_its_footer() {
     let mut picker = open_over(catalogue());
     picker.scoped = vec!["acme/m1".to_owned(), "zeta/z2".to_owned()];
@@ -1645,9 +1663,11 @@ fn the_checklist_view_counts_marks_and_keeps_its_footer() {
         view.footer,
         [
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("Enter", "toggle"),
             ("Ctrl+S", "save"),
-            ("Esc", "close")
+            ("Backspace", "edit query"),
+            ("Esc", "close"),
         ]
     );
     for model in view

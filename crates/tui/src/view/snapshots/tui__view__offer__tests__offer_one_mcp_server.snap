@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: "draw(&app, 80, 24).0"
 ---
-  Offer  repository code                                             Esc returns
+  Offer  repository code
 
  ▸ MCP server db · declared in .fiber/config.json
    MCP server: db
@@ -20,7 +20,7 @@ expression: "draw(&app, 80, 24).0"
 
 
 
-
+ Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

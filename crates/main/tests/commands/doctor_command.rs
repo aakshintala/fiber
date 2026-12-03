@@ -1,6 +1,6 @@
 //! Binary-level test of `/doctor` (`docs/tui.md`, "Swapped views"): the
 //! real binary on a pty shows the report `fiber doctor` prints for the
-//! same home, from the same capture, and both Esc and the top-row click
+//! same home, from the same capture, and both Esc and the footer Esc target
 //! return to the prior screen. Every run carries a wall-clock deadline,
 //! and every child runs in its own process group under a watchdog.
 
@@ -42,12 +42,6 @@ fn doctor_open(grid: &support::pty::Grid) -> bool {
     shows(grid, "  /doctor")
 }
 
-/// Clicks the cell at `(x, y)`: an SGR press then its release on the
-/// same cell.
-fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
-}
-
 /// Esc as the kitty keyboard protocol encodes it.
 const ESC: &[u8] = b"\x1b[27u";
 
@@ -85,7 +79,10 @@ fn doctor_view_matches_headless_doctor_output() {
         .iter()
         .position(|row| row.contains("  /doctor"))
         .expect("the doctor top row");
-    let mut body: Vec<String> = view.rows[top + 1..]
+    let footer = view
+        .text_at("Esc close")
+        .expect("the doctor footer's Esc close target");
+    let mut body: Vec<String> = view.rows[top + 1..usize::from(footer.1)]
         .iter()
         .map(|row| row.trim_end().to_owned())
         .collect();
@@ -118,9 +115,10 @@ fn doctor_view_matches_headless_doctor_output() {
         server.requests().is_empty(),
         "neither capture runs a provider request"
     );
-    // A click on the top row returns to the prior screen: row 0 is
-    // final, the matched frame drew it.
-    click(&mut run, 0, 0);
+    // A frame-locked click uses the visible Esc close footer target.
+    run.click_where("the doctor footer's Esc close target", |grid| {
+        grid.text_at("Esc close")
+    });
     run.wait_screen("home again after the click", |grid| {
         !doctor_open(grid) && shows(grid, "[fake/m]")
     });

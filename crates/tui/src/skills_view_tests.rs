@@ -16,7 +16,7 @@ use crate::configure_fake::{Fake, SkillSwitched};
 use crate::keys::{Edit, Key};
 use crate::mouse::{Target, TargetId};
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Spot, render, rows_height};
+use crate::swapped::{Spot, render, rows_height_at_width};
 use contract::events::{SkillInfo, SkillSource};
 
 use crate::text;
@@ -659,7 +659,10 @@ fn many_shadows_keep_rows_shown_and_navigable() {
         skills.said = said.clone();
         for height in [24, 6, 5, 4, 3] {
             let frame = skills.frame(80, height);
-            assert!(rows_height(&frame, height) >= 1, "height {height}");
+            assert!(
+                rows_height_at_width(&frame, height, 80) >= 1,
+                "height {height}"
+            );
             let area = Rect::new(0, 0, 80, u16::try_from(height).unwrap_or(u16::MAX));
             let mut buf = Buffer::empty(area);
             let mut targets = Vec::new();
@@ -1155,6 +1158,16 @@ fn a_new_width_rewraps_on_the_next_key() {
     };
     skills.key(&Key::Down, &wide);
     assert_eq!(skills.frame(40, 22).rows.len(), 2);
+}
+
+#[test]
+fn clicking_the_text_footer_returns_to_the_skills_list() {
+    let fake = text_fake("the skill body");
+    let mut skills = entered(&fake, &[repository("tdd")]);
+    assert_eq!(skills.frame(80, 22).title, "Skill tdd");
+    assert!(matches!(skills.click(Spot::Close, &ctx(&fake)), Act::Stay));
+    assert!(skills.text.is_none());
+    assert!(matches!(skills.click(Spot::Close, &ctx(&fake)), Act::Close));
 }
 
 #[test]

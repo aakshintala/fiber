@@ -493,7 +493,7 @@ pub(crate) fn frame(
             Ink::Muted,
         )));
     }
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: "Context".to_owned(),
@@ -504,7 +504,9 @@ pub(crate) fn frame(
         below,
         field: None,
         footer: String::new(),
-    }
+    };
+    frame.set_list_footer();
+    frame
 }
 
 fn label(category: Category) -> &'static str {

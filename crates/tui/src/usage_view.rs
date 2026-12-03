@@ -128,7 +128,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         }
         budget_row(&mut rows, budget, session.cost.unwrap_or(0.0));
     }
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: "Usage".to_owned(),
@@ -139,7 +139,9 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         below: Vec::new(),
         field: None,
         footer: String::new(),
-    }
+    };
+    frame.set_list_footer();
+    frame
 }
 
 /// One entry's row: its name, compact counts in and out, the cache

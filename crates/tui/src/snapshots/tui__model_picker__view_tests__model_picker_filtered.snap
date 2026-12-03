@@ -2,7 +2,7 @@
 source: crates/tui/src/model_picker_view_tests.rs
 expression: text
 ---
-  Models  /model                                                     Esc returns
+  Models  /model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
    › m1
@@ -11,7 +11,7 @@ expression: text
    › m1 [deep] [review]
          thinking low [high]
 
-   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh · Esc
+   ↑↓ move · PgUp/PgDn page · ←→ levels · Enter choose · Ctrl+S session · Ctrl
 
 ⋮▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ⋮

@@ -1,7 +1,7 @@
 //! The frame every configuration view draws in (`docs/tui.md`, "Swapped
-//! views"): a top row with the view's name, its command and `Esc
-//! returns`, the rows with one selected, the lines below them, an edit
-//! field when one is open, and a footer naming the view's keys.
+//! views"): a top row with the view's name and command, the rows with one
+//! selected, the lines below them, an edit field when one is open, and a
+//! footer naming the view's keys.
 //! Attached, a view takes the conversation area; on home it takes the
 //! whole screen.
 
@@ -27,7 +27,7 @@ const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
 /// A click target in a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spot {
-    /// The top row: closes the view.
+    /// The footer's Esc label: closes the view, or goes back one level.
     Close,
     /// A row, by its index: selects it, or chooses it in a choice list.
     Row(usize),
@@ -55,8 +55,10 @@ pub(crate) enum Ink {
     Plain,
     /// A heading: bold.
     Heading,
-    /// Dimmed text: faint in the muted role's colour.
+    /// Dimmed text such as a row's roles.
     Muted,
+    /// Dimmed helper text which cannot be focused or clicked.
+    Hint,
     /// One role's colour, such as a context category's.
     Role(Role),
     /// One role's colour in bold, such as a focused row's label.
@@ -71,7 +73,7 @@ impl Ink {
         match self {
             Ink::Plain => Style::default(),
             Ink::Heading => Style::new().add_modifier(Modifier::BOLD),
-            Ink::Muted => Style::new()
+            Ink::Muted | Ink::Hint => Style::new()
                 .fg(Role::Muted.color())
                 .add_modifier(Modifier::DIM),
             Ink::Role(role) => Style::new().fg(role.color()),
@@ -228,6 +230,27 @@ impl List {
                 .copied()
                 .find(|row| *row < at)
                 .or_else(|| takes.last().copied())
+        } else if *key == Key::PageUp || *key == Key::PageDown {
+            let page = height.saturating_sub(1).max(1);
+            let desired = if *key == Key::PageUp {
+                at.saturating_sub(page)
+            } else {
+                at.saturating_add(page).min(rows.saturating_sub(1))
+            };
+            if *key == Key::PageUp {
+                takes
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|row| *row <= desired)
+                    .or_else(|| takes.first().copied())
+            } else {
+                takes
+                    .iter()
+                    .copied()
+                    .find(|row| *row >= desired)
+                    .or_else(|| takes.last().copied())
+            }
         } else {
             return self.key(key, rows, height);
         };
@@ -479,8 +502,142 @@ pub(crate) struct Frame {
     pub(crate) chrome: Option<Chrome>,
 }
 
-/// A styled run of text.
 pub(crate) type Span = (String, Style);
+
+/// Builds the footer text and its key/description styling from named
+/// parts, rather than inferring keys from rendered text.
+pub(crate) fn footer_parts(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
+    let mut text = String::new();
+    let mut spans = Vec::new();
+    for (at, (key, description)) in parts.iter().enumerate() {
+        if at > 0 {
+            text.push_str(" · ");
+            spans.push((" · ".to_owned(), Ink::Muted.style()));
+        }
+        text.push_str(key);
+        spans.push(((*key).to_owned(), Style::new().add_modifier(Modifier::BOLD)));
+        text.push_str(description);
+        spans.push(((*description).to_owned(), Ink::Muted.style()));
+    }
+    (text, spans)
+}
+
+impl Frame {
+    /// Replaces the footer with structured key and description parts.
+    pub(crate) fn set_footer_parts(&mut self, parts: &[(&str, &str)]) {
+        let (text, spans) = footer_parts(parts);
+        self.set_footer_spans(text, spans);
+    }
+
+    /// Replaces the footer with its visible text and styled runs.
+    pub(crate) fn set_footer_spans(&mut self, text: String, spans: Vec<Span>) {
+        self.footer = text;
+        let chrome = self.chrome.get_or_insert_with(|| Chrome {
+            top: Vec::new(),
+            draft: None,
+            footer: Vec::new(),
+        });
+        chrome.footer = spans;
+    }
+
+    /// The footer shared by read-only list views.
+    pub(crate) fn set_list_footer(&mut self) {
+        self.set_footer_parts(&[("↑↓", " move"), ("PgUp/PgDn", " page"), ("Esc", " close")]);
+    }
+}
+
+/// A footer entry's key and dim description, kept together while lines
+/// wrap at the separator between entries.
+type FooterGroup = Vec<Span>;
+
+/// A visible footer line's structured entries.
+pub(crate) type FooterLine = Vec<FooterGroup>;
+
+/// The key/description entries in a footer. `Chrome.footer` carries the
+/// structured production form; the text fallback keeps hand-built frames
+/// useful in tests without inferring key names or click targets from it.
+fn footer_groups(frame: &Frame) -> Vec<FooterGroup> {
+    let spans = frame
+        .chrome
+        .as_ref()
+        .map(|chrome| chrome.footer.as_slice())
+        .filter(|spans| !spans.is_empty());
+    if let Some(spans) = spans {
+        return footer_groups_from_spans(spans);
+    }
+    if frame.footer.is_empty() {
+        Vec::new()
+    } else {
+        vec![vec![(frame.footer.clone(), Ink::Muted.style())]]
+    }
+}
+
+fn footer_groups_from_spans(spans: &[Span]) -> Vec<FooterGroup> {
+    let mut groups = Vec::new();
+    let mut group = Vec::new();
+    for span in spans {
+        if span.0 == " · " {
+            if !group.is_empty() {
+                groups.push(std::mem::take(&mut group));
+            }
+        } else {
+            group.push(span.clone());
+        }
+    }
+    if !group.is_empty() {
+        groups.push(group);
+    }
+    groups
+}
+
+/// Footer lines made from styled key and description runs, wrapped only
+/// between entries. A single entry wider than the screen stays whole and
+/// the renderer clips it at the edge.
+pub(crate) fn footer_lines_from_spans(spans: &[Span], width: usize) -> Vec<FooterLine> {
+    footer_lines_from_groups(footer_groups_from_spans(spans), width)
+}
+
+fn footer_lines_from_groups(groups: Vec<FooterGroup>, width: usize) -> Vec<FooterLine> {
+    let mut lines = Vec::new();
+    let mut line = Vec::new();
+    let mut used = 0usize;
+    for group in groups {
+        let group_width = group
+            .iter()
+            .map(|(text, _)| crate::text::width(text))
+            .sum::<usize>();
+        let separator = usize::from(!line.is_empty()) * crate::text::width(" · ");
+        if !line.is_empty() && used.saturating_add(separator).saturating_add(group_width) > width {
+            lines.push(std::mem::take(&mut line));
+            used = 0;
+        } else if !line.is_empty() {
+            used = used.saturating_add(separator);
+        }
+        used = used.saturating_add(group_width);
+        line.push(group);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+/// Wraps footer entries only at their separators, filling each row before
+/// starting the next. A single entry wider than the screen stays whole in
+/// the layout and is clipped by the row renderer.
+fn footer_lines(frame: &Frame, width: usize) -> Vec<FooterLine> {
+    footer_lines_from_groups(footer_groups(frame), width)
+}
+
+/// The rows reserved for the frame footer at this draw width. Empty
+/// footers keep the existing one-row bottom gutter.
+fn footer_height(frame: &Frame, width: usize) -> usize {
+    footer_lines(frame, width).len().max(1)
+}
+
+pub(crate) fn footer_height_from_spans(spans: &[Span], width: usize) -> usize {
+    footer_lines_from_spans(spans, width).len().max(1)
+}
 
 /// What a view with fixed top rows, an in-row field and a styled footer
 /// adds to its [`Frame`] (`/settings`).
@@ -514,10 +671,14 @@ fn top_rows(frame: &Frame) -> usize {
     frame.chrome.as_ref().map_or(0, |chrome| chrome.top.len())
 }
 
-/// The rows a view of `height` shows for `frame`: the height less the
-/// header, the fixed rows, the lines below, the field and the footer.
-pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let fixed = 2 + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
+/// The rows a view of `height` shows for `frame`, after reserving its
+/// title, fixed rows, body notes, field, and footer at `width` columns.
+pub(crate) fn rows_height_at_width(frame: &Frame, height: usize, width: usize) -> usize {
+    let fixed = 1
+        + footer_height(frame, width)
+        + top_rows(frame)
+        + frame.below.len()
+        + usize::from(frame.field.is_some());
     height.saturating_sub(fixed)
 }
 
@@ -531,24 +692,10 @@ pub(crate) fn tinted(style: Style) -> Style {
     }
 }
 
-/// The top row: `" " + name` bold, `"  " + command` dim and `Esc
-/// returns` dim right-aligned, all on the `surface` tint across the
-/// full width (`docs/tui.md`, "Swapped views"). The whole row is one
-/// click target closing the view, pushed before any row's own target,
-/// so a row's target still wins on its cells. With no colour the row
-/// is plain: bold and dim stay, with no tint and no box.
-pub(crate) fn draw_top_row(
-    buf: &mut Buffer,
-    area: Rect,
-    name: &str,
-    command: &str,
-    close: TargetId,
-    targets: &mut Vec<Target>,
-) {
-    targets.push(Target {
-        id: close,
-        rect: Rect::new(area.x, area.y, area.width, 1),
-    });
+/// The top row: the view's name bold and command dim on the `surface`
+/// tint across the full width (`docs/tui.md`, "Swapped views"). The
+/// footer carries the close/back action.
+pub(crate) fn draw_top_row(buf: &mut Buffer, area: Rect, name: &str, command: &str) {
     // The tint runs the whole row, padding included; each part paints
     // its own cells over it.
     let paint = tinted;
@@ -564,9 +711,6 @@ pub(crate) fn draw_top_row(
         parts.push((command, dim));
     }
     parts.push((" ".repeat(layout.pad), Style::new()));
-    if layout.esc {
-        parts.push(("Esc returns".to_owned(), dim));
-    }
     let mut x = area.x;
     for (text, style) in parts {
         let (end, _) = buf.set_stringn(
@@ -596,14 +740,7 @@ pub(crate) fn draw(
         return None;
     }
     if let Some(view) = app.model_picker_view() {
-        draw_top_row(
-            buf,
-            area,
-            "Models",
-            "/model",
-            TargetId::View(Spot::Close),
-            targets,
-        );
+        draw_top_row(buf, area, "Models", "/model");
         let below = Rect::new(
             area.x,
             area.y.saturating_add(1),
@@ -657,7 +794,8 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
     if area.is_empty() {
         return;
     }
-    let shown = rows_height(frame, usize::from(area.height));
+    let width = usize::from(area.width);
+    let shown = rows_height_at_width(frame, usize::from(area.height), width);
     let mut noted = Vec::new();
     let mut y = area
         .y
@@ -708,7 +846,11 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
             join: Join::Break,
         });
     }
-    let footer = area.bottom().saturating_sub(1);
+    let footer_rows = footer_height(frame, usize::from(area.width));
+    let footer = area
+        .bottom()
+        .saturating_sub(crate::text::to_u16(footer_rows))
+        .max(area.y.saturating_add(1));
     let mut y = footer
         .saturating_sub(u16::try_from(frame.below.len()).unwrap_or(u16::MAX))
         .saturating_sub(u16::from(frame.field.is_some()))
@@ -776,20 +918,20 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         return;
     }
     let width = usize::from(area.width);
-    draw_top_row(
-        buf,
-        area,
-        &frame.title,
-        &frame.command,
-        TargetId::View(Spot::Close),
-        targets,
-    );
-    let shown = rows_height(frame, usize::from(area.height));
-    let footer = area.bottom().saturating_sub(1);
+    draw_top_row(buf, area, &frame.title, &frame.command);
+    let shown = rows_height_at_width(frame, usize::from(area.height), width);
+    let footer_lines = footer_lines(frame, width);
+    let footer_height = footer_lines.len().max(1);
+    let available_footer = footer_height.min(usize::from(area.height.saturating_sub(1)));
+    let footer_skip = footer_lines.len().saturating_sub(available_footer);
+    let footer_start = area
+        .bottom()
+        .saturating_sub(crate::text::to_u16(available_footer))
+        .max(area.y);
     let mut y = area.y.saturating_add(1);
     if let Some(chrome) = &frame.chrome {
         for spans in &chrome.top {
-            if y >= footer {
+            if y >= footer_start {
                 break;
             }
             let mut x = area.x;
@@ -815,10 +957,16 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         .take(shown)
     {
         let line = Rect::new(area.x, y, area.width, 1);
-        targets.push(Target {
-            id: TargetId::View(Spot::Row(at)),
-            rect: line,
-        });
+        let row_takes = !cells.is_empty()
+            && !cells
+                .iter()
+                .all(|(_, spot, ink)| spot.is_none() && matches!(ink, Ink::Heading | Ink::Hint));
+        if row_takes {
+            targets.push(Target {
+                id: TargetId::View(Spot::Row(at)),
+                rect: Rect::new(area.x, y, area.width, 1),
+            });
+        }
         let gutter = frame.list.is_gutter();
         // The rebinding screen notes how its wrapped lines join: its
         // focused action reads barred on every display line, with the
@@ -882,44 +1030,104 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             "",
         );
     }
-    let mut y = footer
+    let mut y = footer_start
         .saturating_sub(u16::try_from(frame.below.len()).unwrap_or(u16::MAX))
         .saturating_sub(u16::from(frame.field.is_some()))
         .max(area.y.saturating_add(1));
     for line in &frame.below {
-        if y >= footer {
+        if y >= footer_start {
             break;
         }
         buf.set_stringn(area.x, y, line, width, Ink::Muted.style());
         y = y.saturating_add(1);
     }
     if let Some((text, caret)) = &frame.field
-        && y < footer
+        && y < footer_start
     {
         field_in(text, *caret, Rect::new(area.x, y, area.width, 1), buf, "> ");
     }
-    if footer > area.y {
-        let styled = frame
-            .chrome
-            .as_ref()
-            .map(|chrome| chrome.footer.as_slice())
-            .filter(|spans| !spans.is_empty());
-        if let Some(spans) = styled {
-            let mut x = area.x;
-            for (text, style) in spans {
+    draw_footer_lines(
+        &footer_lines,
+        footer_skip,
+        area,
+        footer_start,
+        TargetId::View(Spot::Close),
+        buf,
+        targets,
+    );
+}
+
+pub(crate) fn draw_footer_lines(
+    lines: &[FooterLine],
+    skip: usize,
+    area: Rect,
+    start_y: u16,
+    close_target: TargetId,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) {
+    for (row_at, line) in lines.iter().enumerate().skip(skip) {
+        let row_y = start_y.saturating_add(crate::text::to_u16(row_at - skip));
+        if row_y >= area.bottom() {
+            break;
+        }
+        let mut x = area.x;
+        for (group_at, group) in line.iter().enumerate() {
+            if group_at > 0 {
                 let (end, _) = buf.set_stringn(
                     x,
-                    footer,
+                    row_y,
+                    " · ",
+                    usize::from(area.right().saturating_sub(x)),
+                    Ink::Muted.style(),
+                );
+                x = end;
+            }
+            for (text, style) in group {
+                let (end, _) = buf.set_stringn(
+                    x,
+                    row_y,
                     text,
                     usize::from(area.right().saturating_sub(x)),
                     *style,
                 );
                 x = end;
             }
-        } else if !frame.footer.is_empty() {
-            buf.set_stringn(area.x, footer, &frame.footer, width, Ink::Muted.style());
+        }
+        if let Some(rect) = footer_close_target(line, area, row_y) {
+            targets.push(Target {
+                id: close_target,
+                rect,
+            });
         }
     }
+}
+
+/// The visible Esc close/back segment in one wrapped footer line.
+fn footer_close_target(line: &FooterLine, area: Rect, y: u16) -> Option<Rect> {
+    let mut offset = 0usize;
+    for (at, group) in line.iter().enumerate() {
+        if at > 0 {
+            offset = offset.saturating_add(crate::text::width(" · "));
+        }
+        if group.first().is_some_and(|(text, _)| text == "Esc") {
+            let width = group
+                .iter()
+                .map(|(text, _)| crate::text::width(text))
+                .sum::<usize>();
+            let x = area.x.saturating_add(crate::text::to_u16(offset));
+            let visible = width.min(usize::from(area.right().saturating_sub(x)));
+            let visible = crate::text::to_u16(visible);
+            return (visible > 0).then_some(Rect::new(x, y, visible, 1));
+        }
+        offset = offset.saturating_add(
+            group
+                .iter()
+                .map(|(text, _)| crate::text::width(text))
+                .sum::<usize>(),
+        );
+    }
+    None
 }
 
 /// The column an inline field starts at: the row's text start (after the

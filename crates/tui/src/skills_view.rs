@@ -14,7 +14,7 @@ use crate::format::{cut, wrap};
 use crate::keys::{Edit, Key};
 use crate::scope_switches::ScopeSwitches;
 use crate::settings_view::{Act, Ctx, applies_text};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
+use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height_at_width};
 use crate::text;
 
 /// A switch at its widest, as the room the row leaves for the switches
@@ -195,7 +195,7 @@ impl Skills {
 
     /// The rows the view shows at `height` and `width`.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
-        rows_height(&self.frame(ctx.width, ctx.height), ctx.height)
+        rows_height_at_width(&self.frame(ctx.width, ctx.height), ctx.height, ctx.width)
     }
 
     /// The selected skill: none with no answer.
@@ -305,10 +305,12 @@ impl Skills {
         }
     }
 
-    /// A click: the ✕ closes, a row opens its text, and a switch is
-    /// selected and flipped. In the text pane a row scrolls to the line.
+    /// The footer Esc click closes in list mode or returns from text to
+    /// list, a row opens its text or scrolls to a line, and a switch is
+    /// selected and flipped.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         match spot {
+            Spot::Close if self.text.is_some() => self.text_key(&Key::Esc, ctx),
             Spot::Close => Act::Close,
             Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
@@ -438,7 +440,7 @@ impl Skills {
     /// Keeps the selection on a row at `ctx`'s width and height: the
     /// pane's lines while open, else the skill rows'.
     fn clamp(&mut self, ctx: &Ctx<'_>) {
-        let shown = rows_height(&self.frame(ctx.width, ctx.height), ctx.height);
+        let shown = rows_height_at_width(&self.frame(ctx.width, ctx.height), ctx.height, ctx.width);
         if let Some(text) = &mut self.text {
             let selected = text.list.selected();
             text.list
@@ -477,7 +479,7 @@ impl Skills {
     /// intervening key.
     pub(crate) fn frame(&self, width: usize, height: usize) -> Frame {
         if let Some(text) = &self.text {
-            return Frame {
+            let mut frame = Frame {
                 joins: Vec::new(),
                 chrome: None,
                 title: format!("Skill {}", text.name),
@@ -490,8 +492,15 @@ impl Skills {
                 gutter_mark: ratatui::style::Style::default(),
                 below: self.said.clone(),
                 field: None,
-                footer: "↑↓ scroll · Ctrl+G open the file · Esc back".to_owned(),
+                footer: String::new(),
             };
+            frame.set_footer_parts(&[
+                ("↑↓", " scroll"),
+                ("PgUp/PgDn", " page"),
+                ("Ctrl+G", " open file"),
+                ("Esc", " back"),
+            ]);
+            return frame;
         }
         let rows = self
             .infos
@@ -507,7 +516,7 @@ impl Skills {
         if self.awaiting.is_some() {
             below.insert(0, "Reading the skills…".to_owned());
         }
-        Frame {
+        let mut frame = Frame {
             joins: Vec::new(),
             chrome: None,
             title: "Skills".to_owned(),
@@ -521,10 +530,17 @@ impl Skills {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer:
-                "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
-                    .to_owned(),
-        }
+            footer: String::new(),
+        };
+        frame.set_footer_parts(&[
+            ("↑↓", " move"),
+            ("PgUp/PgDn", " page"),
+            ("Enter/Space", " open or toggle"),
+            ("←→", " switch"),
+            ("Ctrl+G", " open file"),
+            ("Esc", " close"),
+        ]);
+        frame
     }
 
     /// The selected skill's details: its description, then one shadow

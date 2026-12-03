@@ -119,13 +119,25 @@ fn source_app(width: u16, height: u16, answer: Option<Result<&str, &str>>) -> Ap
 
 #[test]
 fn source_text() {
-    let app = source_app(80, 24, Some(Ok("#!/bin/sh\n\techo marker\nexit 0\n")));
+    let mut app = source_app(80, 24, Some(Ok("#!/bin/sh\n\techo marker\nexit 0\n")));
     let (screen, targets) = draw(&app, 80, 24);
+    assert_eq!(
+        screen.lines().last().unwrap_or_default().trim(),
+        "↑↓ scroll · PgUp/PgDn page · ←→ file · Esc back"
+    );
+    assert!(!screen.lines().next().unwrap_or_default().contains("Esc"));
     insta::assert_snapshot!("source_text", screen);
     assert_eq!(cursor(&app, Rect::new(0, 0, 80, 24)), None);
     let targets = offer_targets(&targets);
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].id, TargetId::Offer(Spot::Close));
+    assert_eq!(targets[0].rect.y, 23);
+    app.on_click(TargetId::Offer(Spot::Close));
+    let (screen, _) = draw(&app, 80, 24);
+    assert_eq!(
+        screen.lines().last().unwrap_or_default().trim(),
+        "↑↓ move · PgUp/PgDn page · ←→ answer · Enter/Space open or send · Esc close"
+    );
 }
 
 #[test]
@@ -224,7 +236,14 @@ fn a_line_past_65535_rows_scrolls_to_its_end() {
     }
     assert!(top > 65_535, "scroll top {top} is past 65,535 source rows");
 
-    let area = Rect::new(0, 0, 10, u16::try_from(total - top).unwrap());
+    let (_, footer) = crate::offer::view_footer(true);
+    let footer_height = crate::swapped::footer_height_from_spans(&footer, 10);
+    let area = Rect::new(
+        0,
+        0,
+        10,
+        u16::try_from(total - top + footer_height).unwrap(),
+    );
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     super::render(&rows, top, area, &mut buf, &mut targets);
@@ -235,7 +254,12 @@ fn a_line_past_65535_rows_scrolls_to_its_end() {
 #[test]
 fn one_mcp_server() {
     let app = offered(json!([server("db", true)]), 80, 24);
-    insta::assert_snapshot!("offer_one_mcp_server", draw(&app, 80, 24).0);
+    let (screen, _) = draw(&app, 80, 24);
+    assert_eq!(
+        screen.lines().last().unwrap_or_default().trim(),
+        "↑↓ move · PgUp/PgDn page · ←→ answer · Enter/Space open or send · Esc close"
+    );
+    insta::assert_snapshot!("offer_one_mcp_server", screen);
 }
 
 #[test]
@@ -440,8 +464,9 @@ fn clicking_a_chip_sets_its_decision_and_moves_the_cursor() {
 fn the_send_target_sends_and_the_cross_puts_it_aside() {
     let mut app = offered(json!([server("db", false)]), 80, 24);
     let (_, targets) = draw(&app, 80, 24);
-    // The title row spans the conversation column, past the grip.
-    assert_eq!(rect_of(&targets, Spot::Close), Some(Rect::new(1, 0, 79, 1)));
+    let close = rect_of(&targets, Spot::Close).expect("the footer close target");
+    assert_eq!(close.y, 23);
+    assert_eq!(close.width, 9);
     assert!(rect_of(&targets, Spot::Send).is_some());
     let Effect::Send(lines) = app.on_click(TargetId::Offer(Spot::Send)) else {
         panic!("Send sends");
@@ -708,9 +733,10 @@ fn selection_rows_skip_rows_scrolled_out() {
             clip: false,
         },
     ];
-    // One row shows from the second: the clipped row scrolled out
-    // notes nothing, and the body row notes where the draw put it.
-    let area = Rect::new(10, 5, 80, 1);
+    // One body row shows from the second, leaving the footer its own row:
+    // the clipped row scrolled out notes nothing, and the body row notes
+    // where the draw put it.
+    let area = Rect::new(10, 5, 80, 2);
     let noted = super::selection_rows(&rows, 2, area);
     assert_eq!(
         noted,

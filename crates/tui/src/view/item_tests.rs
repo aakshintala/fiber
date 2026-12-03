@@ -417,8 +417,7 @@ fn running_delegate_header_with_held_status() {
     })));
     open_item(&mut app);
     let (rows, targets) = rendered(&app, 80, 24);
-    assert!(rows[0].contains("Delegate  ◆ review the parser"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(!rows[0].contains("Esc"));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ◆ review the parser"));
     assert!(rows[2].contains("harness fiber"));
@@ -598,33 +597,46 @@ fn breadcrumb_names_the_session() {
 }
 
 #[test]
-fn a_click_anywhere_on_the_top_row_closes_the_view() {
+fn a_click_on_the_footer_esc_label_closes_the_view() {
+    use crate::theme::Role;
+    use ratatui::style::Modifier;
+
     let mut app = home(80, 24);
     opened(&mut app);
     start_delegate(&mut app, 0);
     open_item(&mut app);
-    let area = Rect::new(3, 2, 80, 5);
-    let mut buf = Buffer::empty(area);
-    let mut targets = Vec::new();
-    super::draw_header(&app, area, &mut buf, &mut targets);
-    let close: Vec<_> = targets
-        .iter()
-        .filter(|target| target.id == TargetId::Item(Spot::Close))
-        .collect();
-    assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(3, 2, 80, 1));
+    let (rows, targets) = rendered(&app, 80, 24);
+    assert!(!rows[0].contains("Esc"), "the title has no close label");
+    let footer = rows.last().expect("the rendered footer row");
     assert!(
-        !crate::view::text(&buf)
-            .lines()
-            .next()
-            .unwrap()
-            .contains('✕')
+        footer.contains("Esc close"),
+        "the footer names close: {footer:?}"
     );
-    for x in area.left()..area.right() {
-        assert_eq!(
-            crate::mouse::hit(&targets, x, area.y),
-            Some(TargetId::Item(Spot::Close))
-        );
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::Item(Spot::Close))
+        .expect("the footer Esc target");
+    assert_eq!(
+        close.rect.y,
+        u16::try_from(rows.len() - 1).expect("footer row")
+    );
+    assert_eq!(
+        close.rect.width,
+        crate::text::to_u16(crate::text::width("Esc close"))
+    );
+    assert_eq!(
+        crate::mouse::hit(&targets, close.rect.x, close.rect.y),
+        Some(TargetId::Item(Spot::Close)),
+        "the visible footer label is clickable"
+    );
+    let buf = rendered_buf(&app, 80, 24);
+    for x in close.rect.x..close.rect.x.saturating_add(3) {
+        assert!(buf[(x, close.rect.y)].modifier.contains(Modifier::BOLD));
+    }
+    for x in close.rect.x.saturating_add(3)..close.rect.right() {
+        let cell = &buf[(x, close.rect.y)];
+        assert!(cell.modifier.contains(Modifier::DIM), "dim footer cell {x}");
+        assert_eq!(cell.fg, Role::Muted.color(), "muted footer cell {x}");
     }
     let stop = targets
         .iter()
@@ -1223,8 +1235,7 @@ fn job_header_draws_the_status_and_live_screen_line() {
     ));
     open_job(&mut app, "j_2");
     let (rows, targets) = rendered(&app, 80, 24);
-    assert!(rows[0].contains("Job  ◆ build the workspace"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(!rows[0].contains("Esc"));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ▸ build the workspace"));
     assert!(rows[2].contains("job j_2 · build the workspace · running 11s"));

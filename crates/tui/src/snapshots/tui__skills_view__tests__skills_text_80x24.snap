@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/skills_view_tests.rs
-assertion_line: 866
 expression: "text.join(\"\\n\")"
 ---
- Skill tdd  /skills                                                  Esc returns
+ Skill tdd  /skills
 shadows /home/skills/tdd/SKILL.md
 
 Test first, then write the test.
@@ -26,4 +25,4 @@ A second paragraph.
 
 
 
-↑↓ scroll · Ctrl+G open the file · Esc back
+↑↓ scroll · PgUp/PgDn page · Ctrl+G open file · Esc back

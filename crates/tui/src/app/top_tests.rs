@@ -635,8 +635,8 @@ pub(in crate::app) fn press_at(
     )
 }
 
-/// The first screen corner outside `slab` that is no model-picker header
-/// cell: the header's whole top row closes the picker outright instead.
+/// The first screen corner outside `slab` that is not the model picker’s
+/// footer Esc target.
 #[track_caller]
 pub(in crate::app) fn outside_corner(
     label: &str,
@@ -1261,23 +1261,31 @@ fn the_workspace_picker_without_a_workspace_swallows_the_press() {
 }
 
 #[test]
-fn a_press_on_a_picker_header_cell_closes_it_outright() {
+fn a_press_on_a_picker_footer_esc_target_closes_it_outright() {
     let mut app = session_app();
     open(&mut app, Surface::Picker);
     app.on_key(Key::Char('m'), now());
     assert!(!app.model_picker.query().is_empty(), "a query is typed");
-    let (_, targets) = drawn(&app);
+    let (buf, targets) = drawn(&app);
+    assert!(crate::view::text(&buf).contains("Esc close"));
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(crate::swapped::Spot::Close))
+        .expect("the footer Esc target");
+    assert!(close.rect.y > 0, "the close target is in the footer");
+    let col = close.rect.x + close.rect.width / 2;
+    let row = close.rect.y;
     assert_eq!(
-        mouse::hit(&targets, 40, 0),
+        mouse::hit(&targets, col, row),
         Some(TargetId::View(crate::swapped::Spot::Close)),
-        "the header cell closes the picker"
+        "the footer cell closes the picker"
     );
     let mut pointer = Pointer::default();
     app.on_mouse(
         &Mouse {
             kind: MouseKind::Press(Button::Left),
-            col: 40,
-            row: 0,
+            col,
+            row,
         },
         &targets,
         &mut pointer,
@@ -1287,8 +1295,8 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
     app.on_mouse(
         &Mouse {
             kind: MouseKind::Release,
-            col: 40,
-            row: 0,
+            col,
+            row,
         },
         &targets,
         &mut pointer,
@@ -1299,8 +1307,8 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
         !app.top_surfaces().contains(&Surface::Picker),
         "the picker closed outright, where Esc would only clear the query"
     );
-    // With the quit question on top over the open picker the same
-    // header press is outside its frame and closes the question.
+    // A click in the header area is outside the quit question and closes
+    // only that question, leaving the picker open underneath.
     let mut app = session_app();
     open(&mut app, Surface::Picker);
     open(&mut app, Surface::Quit);

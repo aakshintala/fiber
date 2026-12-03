@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: screen
 ---
-  Offer  repository code                                             Esc returns
+  Offer  repository code
 
  ▸ Extension lint · 1.0.0
    extension lint
@@ -14,13 +14,13 @@ expression: screen
 
  A package's TUI files are never installed from a repository.
 ⋮
-⋮↑↓ choose an item · ←→ its answer · Send answers them all · Esc puts it aside
+⋮↑↓ choose an item · ←→ its answer · Send answers them all
 ⋮  Send · 0 approve, 1 skip, 0 never
 
 
 
 
-
+ ↑↓ move · PgUp/PgDn page · ←→ answer · Enter/Space open or send · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

@@ -242,7 +242,11 @@ list with its choices kept. The source view keeps the Offer top row, then
 shows the item's kind, name, path and file number above its full text,
 wrapped without highlighting or line numbers; while waiting it shows
 "Loading…", on refusal the message, and for empty text "(empty file)".
-The source view closes on reconnect; replay shows the offer list.
+The source view closes on reconnect; replay shows the offer list. Its source
+footer is "↑↓ scroll · PgUp/PgDn page · ←→ file · Esc back". The main offer
+footer is "↑↓ move · PgUp/PgDn page · ←→ answer · Enter/Space open or send ·
+Esc close". Clicking the footer's Esc label backs to the offer list from a
+source or puts the main offer aside.
 
 The view's top row names it "Offer", with "repository code" dim. Each item
 is a row naming its kind and name with what identifies it ("Extension notes ·
@@ -255,8 +259,8 @@ changed item says "the declaration changed", dim, then its diff drawn as
 "( ) approve", "( ) skip for this session" and "( ) never", the chosen one's
 mark "(•)" in `secondary` and its label bold, the other marks dim. After the
 items, "A package's TUI files are never installed from a repository." and
-the hint "↑↓ choose an item · ←→ its answer · Send answers them all · Esc
-puts it aside", both dim.
+the hint "↑↓ choose an item · ←→ its answer · Send answers them all", both
+dim.
 
 ### The session list
 
@@ -660,9 +664,8 @@ two-column gutter, as overlay choices do, without the bar.
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
 
-- **Esc** is named once. A swapped view names it in its top row, "Esc
-  returns", or "Esc back" on a sub-page, and its footer leaves it out. An
-  overlay has no top row, so its footer ends "Esc close".
+- **Esc** is named once, at the end of the footer: "Esc close", or "Esc
+  back" on a sub-page.
 - **The main action** on the focused row is Enter, and Space does the same,
   except in an approval and in the hooks install offer
   (`docs/extensions.md`), where Space does nothing. Each takes the keyboard
@@ -670,8 +673,9 @@ design:
   the call or install the extension. Delete removes or resets the row; Backspace is a synonym only where no
   text field is open.
 - **A footer** names every key the view takes, keys bold and words dim,
-  joined by " · ", on the last row. A view that takes only ↑↓ and Esc has
-  no footer.
+  joined by " · ", on the last row. A view with a sub-page ends "Esc back";
+  other views end "Esc close". Views that only move through rows still name
+  their movement keys. Entries wrap at separators when needed.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
   rules yet. Rules appear when you allow a call always.").
@@ -679,10 +683,11 @@ design:
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
 
-A view swaps into the conversation area and takes all of it. Esc returns to
-the conversation. Its top row, on the `surface` tint, is the view's name
-bold, its command dim ("  /context"), and "Esc returns" dim, right-aligned;
-a click on it returns too. The mouse wheel over a view moves its visible rows 3 a step and never the conversation under it. The views are:
+A view swaps into the conversation area and takes all of it. Its top row,
+on the `surface` tint, is the view's name in bold and its command in dim text.
+The footer names the close or back action and its Esc target closes the view
+or returns one level. The mouse wheel over a view moves its visible rows 3 a
+step and never the conversation under it. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
   ("main › ◆ review: …"). A status card gives harness, model, calls, elapsed
@@ -741,17 +746,21 @@ instead.
   the model, the thinking level, the calls and the session, then its spend,
   a 10-cell bar of how full its context is and the percentage. The bar is ▆
   in `accent` for the share used and in `rule` for the rest, the fill turning
-  the warning colour from 60% and the error colour from 85%, as a rail
+  the warning color from 60% and the error color from 85%, as a rail
   card's does. "Jobs · N running" bold heads the jobs, one row each: "◆
-  <command> · <elapsed> · <id>". The last row is "a row opens that item's
-  view", dim.
+  <command> · <elapsed> · <id>". The `/jobs` top row reads "Running jobs
+  /jobs". Its heading is bold on the page color and cannot be selected;
+  focus starts on the first job. The jobs footer is "↑↓ move · PgUp/PgDn
+  page · Enter/Space open · Esc close". The last row is "a row opens that
+  item's view", dim.
 - **Every delegate,** from `/delegates` (`/agents` runs the same
   command): running delegates in the order they started first, then
   finished ones in the order they started, two rows for each delegate
   in the Delegates card's format. A row opens that item's view; a
   finished row opens its replay. The top row is `Delegates` with
   `/delegates` dim; there is no heading row and no count. With no
-  delegates the view says "No delegates".
+  delegates the view says "No delegates". Its footer is "↑↓ move ·
+  PgUp/PgDn page · Enter/Space open · Esc close".
 
 #### The model picker
 
@@ -824,11 +833,12 @@ model's chips. A model chosen for this session only gets a third row,
 "ⓢ this session only · nothing saved" dim. While a query is typed, the
 characters of each id it matched are underlined and bold. If no model, count
 row, logged-out row or not-installed row matches, the picker shows one dim line,
-"No models match", and no provider sections. The footer is "↑↓ move · ←→ levels · Enter choose · Tab show all ·
-Ctrl+S session · Ctrl+R refresh · Esc close", keys bold. Its Tab entry
-names what Tab does next, as the count row's toggle does: "Tab show all"
-while only scoped models show, "Tab show scoped" while every model shows,
-and no Tab entry when `scoped_models` is unset.
+"No models match", and no provider sections. The footer is "↑↓ move ·
+PgUp/PgDn page · ←→ levels · Enter choose · Tab show all · Ctrl+S
+session · Ctrl+R refresh · Backspace edit query · Esc close", keys bold. Its Tab entry names what
+Tab does next, as the count row's toggle does: "Tab show all" while only
+scoped models show, "Tab show scoped" while every model shows, and no Tab
+entry when `scoped_models` is unset.
 
 On a screen too short for every row, the list scrolls in the rows left
 between the count row and the footer, and it always shows at least one
@@ -889,40 +899,41 @@ remote terminal, `/settings` and the other config views are refused with "a
 provider is installing; try again when it finishes" (a local terminal gets
 no such refusal), and on either terminal Esc closes the picker with the
 install still running.
-- The credential picker, `/credential`: the header reads "Credentials" bold,
-  "  /credential" dim and "Esc returns" dim, right-aligned. The provider's
+- The credential picker, `/credential`: the top row reads "Credentials" bold
+  and "  /credential" dim. Its footer is "↑↓ move · PgUp/PgDn page ·
+  Enter/Space choose · Ctrl+S this session · Esc close". The provider's
   labels follow the header in the answer's order,
   one per row. Only the current label has "  ● current" in `accent` after
   it and starts selected in reverse. With no current label, the first row
   starts selected. The plain line above the bottom footer reads the provider's name, such as
   "fake", or "Reading the labels…" before the answer, or
   "<provider> has no credential labels" for an empty answer. A rejected
-  query shows its message instead. The dim footer on the last row is
-  "↑↓ move · Enter choose · Ctrl+S this session · Esc close".
-  ↑ and ↓ move between rows. Enter or a click chooses a label and saves
-  it; Ctrl+S, `session_only`'s key, chooses it for this session only.
-  Esc closes. Typing does nothing: there is no filter. Choosing from an
-  empty list does nothing. A session-only choice adds no extra row.
+  query shows its message instead. ↑ and ↓ move between rows. Enter or a
+  click chooses a label and saves it; Ctrl+S, `session_only`'s key, chooses
+  it for this session only. Esc closes. Typing does nothing: there is no
+  filter. Choosing from an empty list does nothing. A session-only choice
+  adds no extra row.
 - **The usage view,** `/usage`: the session's `usage` (`docs/events.md`) broken
   down by turn, by model and by delegate, each with tokens by kind, cost billed
   and cost on subscription, and the budget left when `budget.usd` is set.
   "By turn", "By model" and "By delegate" are bold headings, then one row
   each: "turn 3 · 120k in · 15k out · $1.35 billed · $0.00 subscription".
-  The last row is "budget left $17.90 of $20.00", dim.
+  The last row is "budget left $17.90 of $20.00", dim. Its footer is
+  "↑↓ move · PgUp/PgDn page · Esc close".
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order, with the same name, figure and bar as
-  the panel card. The top row reads "Quota" bold, "  /quota" dim and
-  "Esc returns" dim, right-aligned. Each window's reset time follows its
+  the panel card. The top row reads "Quota" bold and "  /quota" dim. Each window's reset time follows its
   bar, dim ("resets in 3h12m"). An unreachable entry shows its last value
   and "unreachable" in `error`, or "unreachable" alone when it has no
   last value. With no entries, one dim line reads "No provider reports
   quota". While the fetch is in flight, the top row shows "fetching" dim.
   Opening the view sends `quota` with `fetch: true`.
   The view draws the cached answer at once and redraws on the fetch's
-  answer, which also updates the panel card.
+  answer, which also updates the panel card. Its footer is "↑↓ move ·
+  PgUp/PgDn page · Esc close".
 - **The status view,** `/status`: what the terminal already holds about the
-  session on screen, asking nothing. The top row reads "Status" bold, "  /status"
-  dim and "Esc returns" dim, right-aligned. Each row is a name dim, padded to
+  session on screen, asking nothing. The top row reads "Status" bold and
+  "  /status" dim. Each row is a name dim, padded to
   one column, then the value:
   - "session": the session's id, then " · " and its name;
   - "workspace": its workspace, then " · branch " and the branch in a git
@@ -943,15 +954,15 @@ install still running.
   The session's rows come from its latest `session_status`, and "credential"
   from its latest `preamble_built` or `model_changed` (`docs/events.md`); a
   value not received yet reads "not known yet", dim. The view redraws as
-  they change.
+  they change. Its footer is "↑↓ move · PgUp/PgDn page · Esc close".
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
   opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold,
-  "  /doctor" dim and "Esc returns" dim, right-aligned. ↑ ↓ and
-  PageUp/PageDown scroll; Esc or a click on the top row returns to the
-  conversation. The report is captured in the terminal's own process, so
-  on a remote terminal it describes the client machine, not the hub.
+  it, so the two never differ. The top row reads "Doctor" bold and
+  "  /doctor" dim. ↑ and ↓ and PageUp and PageDown scroll the report. Esc
+  closes it. Its footer is "↑↓ move · PgUp/PgDn page · Esc close". The
+  report is captured in the terminal's own process, so on a remote terminal
+  it describes the client machine, not the hub.
   When the capture fails, a notice says so and no view opens.
 - **The context breakdown:** one bar of context by category against the
   compaction point, with the largest tool results. The categories are the
@@ -975,13 +986,13 @@ install still running.
   one row per category, "■ " in its colour, the name padded to 20 columns,
   the size and its share dim; then "Largest tool results" bold, one row
   each, what it was dim and its size; and the note that sizes are
-  approximate, dim. Each category has its own colour; tool results are
-  `error`.
+  approximate, dim. Each category has its own color; tool results are
+  `error`. Its footer is "↑↓ move · PgUp/PgDn page · Esc close".
 - **Changed files:** the files Fiber changed, grouped by folder, with the
   chosen file's hunks. The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
   not make; the row under the top row says "N files · diff against HEAD",
-  dim.
+  dim. The top row reads "Changed files  /diff".
   - **Folders:** paths are relative to the workspace. Each folder holding a
     listed file is one dim row ("delegate/src/session/"), in path order,
     and its files follow it, indented four columns, in name order. A file
@@ -1019,10 +1030,12 @@ install still running.
     still has the fetched version. A hub-side edit in between leaves the
     file unwritten with the changed-file notice, and the view still reads
     the diff and numstat again.
-  - **Footer:** "↑↓ file · Ctrl+G open in editor", with the keys bold.
+  - **Footer:** the file list uses "↑↓ file · PgUp/PgDn page · Enter/Space
+    open diff · Ctrl+G open in editor · Esc close". A chosen diff uses
+    "↑↓ scroll · PgUp/PgDn page · Ctrl+G edit · ← files · Esc close".
 
   ```
-  Changed files  /diff                                         Esc returns
+  Changed files  /diff
   4 files · diff against HEAD
 
   delegate/src/session/
@@ -1040,9 +1053,9 @@ install still running.
   changelog"), embedded in the binary at build time, so the view asks
   nothing and opens with no session on screen. The section is the one
   headed by exactly `## <version>`; a version with no section shows "No
-  notes for this version." with the releases page instead. The top row
-  reads "Release notes" bold, "  /release-notes" dim and "Esc returns"
-  dim, right-aligned. A bullet is "• " in `accent`, its wrapped lines
+  notes for this version." with the releases page instead. The top row reads
+  "Release notes" bold and "  /release-notes" dim. Its footer is "↑↓ scroll ·
+  PgUp/PgDn page · Esc close". A bullet is "• " in `accent`, its wrapped lines
   hanging two columns in; other long lines wrap at the width.
 - **A call's view,** from an opened call: the whole call, drawn as it is
   inline ("Tool groups and the ledger") with no 20-line cap. The top row is
@@ -1056,39 +1069,39 @@ install still running.
   edge of the model's view, from the result's `kept`: "── end of the
   model's view ──" where it stops and "── the model's view resumes ──" where
   it resumes. A result cut at one end only has the one marker. The view
-  scrolls as the conversation does, y copies the whole call, and search
-  ("Search") matches inside the view only. The last row is "y copies the
-  whole call", dim. Esc returns to the conversation with the call's row
-  still focused.
+  scrolls as the conversation does, y copies the whole call, and Ctrl+F
+  opens find within the call. The footer is "↑↓ scroll · PgUp/PgDn page ·
+  y copy · Ctrl+F find · Esc close". While find is open, typing and
+  Backspace edit the query, Enter and ↑ or ↓ move between matches, Esc
+  closes find, and Esc closes the call view after the find bar closes.
 - **Search results:** every match with its surrounding lines ("Search").
   The first row is "3 of 5 · ⌕ <query>". Each match is the lines around it
   under a row with the file of the tool call it sits in, ending in `turn N`,
   dim and right-aligned. A match with no such file has `turn N` alone.
-  The match is on the `match` tint and the
-  current match on `match_current`. The last row is "Enter jumps to the
-  match", dim.
+  The match is on the `match` tint and the current match on
+  `match_current`. The footer is "↑↓/j/k move · PgUp/PgDn page · Enter
+  jump · Ctrl+F close results · Esc close". Clicking Esc close closes the
+  results view.
 - **The tools view,** `/tools` (`docs/tools.md`, "Seeing the tools"): every
   tool by source, full or deferred, and its approximate size. Each MCP
   server's or extension's tool has two on/off switches, this project and
   everywhere, that write that source's `tools.enabled` and `tools.disabled`
-  in the project's or the global file (`docs/configuration.md`). A change takes effect on
-  reload, and the view says what the reload's cache rebuild costs. Built-in
-  tools have no switch: they are always declared, so every session sends the
-  same tool list, and the view shows them as rows without a switch.
-  Each source is a bold heading ("Built-in", "MCP · linear", "Extension ·
-  notes"), then one row per tool: "<name> · full · ~1.2k", or "deferred",
-  then " · this project " and its switch and " · everywhere " and its switch.
-  A switch reads "[on]" bold or "[off]" dim. On the focused row, a bold "›"
-  marks the focused switch, and ← and → move it between the two. The mark
-  takes the place of the space before the switch, so columns do not move. It
-  shows on the focused row only. The last row is "a change rebuilds the
-  cache (~84k tokens · $0.31) on reload", dim.
+  in the project's or the global file (`docs/configuration.md`). A change
+  takes effect on reload, and the view says what the cache rebuild costs.
+  Built-in tools have no switch: they are always declared, so every session
+  sends the same tool list. When switches exist, cache-rebuild advice is the
+  last body row and the footer is "↑↓ move · PgUp/PgDn page · ←→ switch ·
+  Space toggle · Esc close". With no switch, the last body message is "Built-in
+  tools are always on. Tools from MCP servers and extensions get switches
+  here." It wraps at word boundaries when needed. Its footer is "↑↓ move ·
+  PgUp/PgDn page · Esc close".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
   registered, hooks first in hook-point table order and run order, then
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks`.
+  `", "`, and `watcher`. With none registered, it says `No hooks`. The footer
+  is "↑↓ move · PgUp/PgDn page · Esc close".
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
@@ -1105,15 +1118,17 @@ install still running.
   the view never approves it. Rows sort by server name. The last row is
   "Per-tool on/off switches stay in `/tools`.", dim. On a remote terminal
   the browser opens on the hub's machine, so the row's URL is the one to
-  open by hand.
+  open by hand. Its footer is "↑↓ move · PgUp/PgDn page · Enter/Space
+  reconnect or log in · Esc close".
 - **`/rules`:** every standing rule by scope, global and then this project.
   Each shows the prefix it allows, when and from which session it was added,
   and a ✕ that revokes it. Revoking deletes the line and applies to the next
   call judged. Ctrl+G opens the rules file (`docs/permissions.md`,
   "Remembering a decision"); on a remote terminal it opens the hub's file
   instead ("Swapped views"). "Global" and "This project" are bold headings;
-  a rule's row is "allow shell:git status · added 2d ago in review #688 · "
-  and the ✕ in `error`. The last row is "Ctrl+G opens the rules file", dim.
+  a rule's row is "allow shell:git status · added 2d ago in review #688 · ✕".
+  Delete and Backspace both revoke the focused rule. Its footer reads exactly
+  "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close".
 - **`/settings`:** every configuration key with no `*` in its path, sorted
   into tabs by what it is for, except `hub.port`, which `fiber config set`
   and `fiber hub install --port` write. The design is from #4280, and
@@ -1258,11 +1273,10 @@ install still running.
       at once, to the layer the value comes from. Tab and Delete do
       nothing inside the checklist. A key set by `-c` for this run is
       read-only, so the checklist does not open on it; a `tui.*` key
-      offers only the client's global layer, so the checklist saves
-      there. Esc goes back to `/settings` with the key's row focused.
-      The page has no search. The top row is the key's label with
-      "Esc back" at its right; the footer
-      is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
+      offers only the client's global layer, so the checklist saves there.
+      Esc goes back to `/settings` with the key's row focused. The title is
+      the key's label only. The footer is "↑↓ move · PgUp/PgDn page ·
+      Enter/Space tick · ⌥↑⌥↓ move · Esc back". Applies when the terminal
       starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
       `sandbox.deny_read`, `repository_extensions`, `hub.allowed_origins`)
@@ -1295,9 +1309,14 @@ install still running.
         through the same path as `fiber config set`, to the layer the value
         comes from (Saving). Nothing waits to be saved.
       - With no browser or field open, Esc returns to `/settings` with the
-        list row focused.
-      - The footer is "Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back",
-        with the keys bold.
+        list row focused. The footer names ↑↓ and PageUp/PageDown movement,
+        Enter browse or edit, Delete remove, ⌥↑ and ⌥↓ reorder, and Space
+        toggles `required` for object lists. It ends "Esc back".
+        Editing a value uses "←→ edit · Backspace/Delete edit · Enter save ·
+        Esc cancel".
+      - The folder browser footer is "↑↓ move · PgUp/PgDn page · → open ·
+        ← up · Enter pick · Esc back". Enter picks a folder; Esc returns to
+        the path list.
 
     Every change goes through the same path as `fiber config set`, which
     checks its type.
@@ -1316,16 +1335,28 @@ install still running.
     config.").
   - **Search:** `/`, or typing a letter, opens a search across every tab.
     It matches labels and key paths, hides the tab bar and adds each
-    match's tab, dim, at the right. Esc clears the search. Deleting the
-    query to empty closes the search, as Esc does. Focus stays on the match
-    it was on, in that match's tab; with no match, it goes back
-    to the row focused when the search opened. A second Esc returns.
-  - **Footer:** "←→ tab · / search · Enter change · Tab layer · Delete
-    reset", with the keys bold. Ctrl+G still opens the file; on a
-    remote terminal it opens the hub's file instead ("Swapped views").
+    match's tab, dim, at the right. The search footer is "↑↓ move ·
+    PgUp/PgDn page · ←→ edit query · Enter change · Space type · Backspace
+    edit query · Tab layer · Delete reset · Ctrl+G open file · Esc close".
+    Esc clears the search; the next Esc closes the view. Deleting the query
+    to empty also closes the search. Focus stays on the match it was on, in
+    that match's tab; with no match, it goes back to the row focused when the
+    search opened.
+  - **Field editing:** ← and → move the caret; Backspace and Delete remove
+    text; Enter saves; Esc cancels. Its footer is "←→ edit · Backspace/Delete
+    edit · Enter save · Esc cancel". Text entry goes to the focused field.
+  - **Footer:** in ordinary row mode it is "↑↓ move · PgUp/PgDn page · ←→
+    tab/adjust · / search · Enter/Space change · Tab layer · Delete reset ·
+    Ctrl+G open file · Esc close". Ctrl+G opens the file; on a remote
+    terminal it opens the hub's file instead ("Swapped views").
+
+  The top row reads "Settings  /settings" with no Esc label. The ordinary
+  footer is "↑↓ move · PgUp/PgDn page · ←→ tab/adjust · / search ·
+  Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc
+  close". The clickable mockup shows the ordinary row mode.
 
   ```
-  Settings  /settings                                         Esc returns
+  Settings  /settings
   Changes save automatically
 
    Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -1341,7 +1372,13 @@ install still running.
   The model that reviews actions the agent wants to take.
   reviewer.model · set in global · Applies at /reload (~4k tokens).
   ```
-- **`/keys`:** the rebinding screen ("Bindings").
+- **`/keys`:** the rebinding screen ("Bindings"). In browse mode, its footer
+  is "↑↓ move · PgUp/PgDn page · Enter rebind · r reset · Delete/Backspace
+  unbind · Esc close". Enter starts capture for the focused action; press a
+  key to bind it, or Esc to cancel. The capture footer names the action being
+  captured and ends "Esc cancel". If the key already belongs to another
+  action, the clash footer is "Enter swap · Esc cancel". The view has no
+  search mode.
 - **`/skills`:** one row per skill with its name, one-line description, where
   it comes from (`repo`, `personal`, an extension by its bare name, or
   `built in`; an extension named `repo`, `personal` or `built in` reads
@@ -1365,9 +1402,16 @@ install still running.
   the whole "shadows …" clause. When the row runs out of width
   the description is cut first, then the name, then the skill's own source,
   keeping room for " · shadows …"; the clause is left out only when the
-  fixed fields and both switches leave less than that minimum. The last row
-  is "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file", dim.
-- **`/rewind`** ("Rewind").
+  fixed fields and both switches leave less than that minimum. The list
+  footer is "↑↓ move · PgUp/PgDn page · Enter/Space open or toggle · ←→
+  switch · Ctrl+G open file · Esc close". Its text-pane footer is "↑↓ scroll ·
+  PgUp/PgDn page · Ctrl+G open file · Esc back". Esc in the text pane
+  returns to the skills list.
+- **`/rewind`:** shows the turns and step boundaries that can be chosen as
+  the rewind point ("Rewind"). Its footer is "↑↓ move · PgUp/PgDn page ·
+  Enter/Space open/send · Esc close". Enter or Space opens or closes a turn,
+  toggles the summary checkbox, or sends the rewind from the selected point.
+  Esc closes the view unless a rewind request is still pending.
 - **`/fork`:** rewinds to the end of the conversation ("Rewind").
 - **A repository's offer**, before a new session's first request ("Approving
   what a repository ships").
@@ -2629,7 +2673,7 @@ later release still applies.
 | `/model` | Opens the model picker. |
 | `/thinking [<level>]`, `/effort [<level>]` | Sets the thinking level for the session's model, saving `models."<model>".thinking`; the default model is unchanged. Sent while a turn runs, the choice applies when the turn ends. The notice appears when the choice is sent; if the session rejects the choice, the rejection's notice replaces it. With no level, opens the model picker on the model's chips: Enter saves the level, Ctrl+S applies it to this session only. |
 | `/credential [<label>]` | With no label, opens the credential picker ("Swapped views"): Enter switches to the chosen label and saves it as the provider's `credential`, Ctrl+S switches for this session only and saves nothing. With a label, switches to it and saves it. The label is saved under the provider the session accepted the switch on. The terminal first says the switch rebuilds the cache, with its size (`docs/model-routing.md`, "Which credential a session uses"). |
-| `/scoped-models` | Opens the model picker as a checklist over every installed model: each row starts marked from `scoped_models`. Typing filters the list as it does in the picker, Space included in the query. Enter or a click on the mark toggles the focused row's mark, and Ctrl+S, `session_only`'s key, saves the marked list as `scoped_models` instead. Esc clears the query first and closes on the next press, saving nothing. Marks survive a query change. Each row carries its mark between the gutter and the id: `[x]` marked, `[ ]` not, bold on the focused row and dim when unmarked. The count row reads ` {m} of {n} marked ` unfiltered and ` {v} of {n} models · {m} marked ` filtered, with no show-all toggle and no refresh button. The row below each model is its thinking row, dim with nothing to choose. Ctrl+S saves and closes. The footer is "↑↓ move · Enter toggle · Ctrl+S save · Esc close", keys bold. Marking none saves `[]`, which means every model; a saved entry that is not installed is kept. |
+| `/scoped-models` | Opens the model picker as a checklist over every installed model: each row starts marked from `scoped_models`. Typing filters the list as it does in the picker, Space included in the query. Enter or a click on the mark toggles the focused row's mark, and Ctrl+S, `session_only`'s key, saves the marked list as `scoped_models` instead. Esc clears the query first and closes on the next press, saving nothing. Marks survive a query change. Each row carries its mark between the gutter and the id: `[x]` marked, `[ ]` not, bold on the focused row and dim when unmarked. The count row reads ` {m} of {n} marked ` unfiltered and ` {v} of {n} models · {m} marked ` filtered, with no show-all toggle and no refresh button. The row below each model is its thinking row, dim with nothing to choose. Ctrl+S saves and closes. Backspace edits the query. The footer is "↑↓ move · PgUp/PgDn page · Enter toggle · Ctrl+S save · Backspace edit query · Esc close", keys bold. Marking none saves `[]`, which means every model; a saved entry that is not installed is kept. |
 | `/tools` | Opens the tools view. |
 | `/hooks` | Opens the hooks view. |
 | `/mcp` | Opens the MCP servers view. |

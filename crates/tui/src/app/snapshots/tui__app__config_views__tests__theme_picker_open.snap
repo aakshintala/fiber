@@ -1,8 +1,9 @@
 ---
 source: crates/tui/src/app/config_views_tests.rs
+assertion_line: 1847
 expression: painted_text(&open)
 ---
-  Settings › tui.theme  /settings                                    Esc returns
+  Settings › tui.theme  /settings
    auto
  › dark  (current)
    light
@@ -20,7 +21,7 @@ expression: painted_text(&open)
 
 
 
- ↑↓ move · Enter choose · Esc back
+ ↑↓ move · PgUp/PgDn page · Enter/Space choose · Esc back
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

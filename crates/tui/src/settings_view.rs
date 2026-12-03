@@ -16,7 +16,7 @@ use crate::configure::{Configure, Layer, SettingRow, Shown, WriteScope};
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_of};
-use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
+use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height_at_width};
 use crate::text;
 use crate::theme::Role;
 use crate::view::panel::{
@@ -968,8 +968,12 @@ impl Settings {
         let items = self.items();
         let focused = self.focused(&items);
         let compact = height < TALL;
-        // The fixed rows: what saving does, then the query or the tab
-        // bar. The query keeps the same rows, so the body never moves.
+        let editing = matches!(self.mode, Mode::Field(_)) && focused.is_some();
+        let (_, footer_spans) = footer(&rows_footer_parts(editing, self.search.is_some()));
+        let footer_rows = crate::swapped::footer_height_from_spans(&footer_spans, width);
+        // The fixed rows: title, footer, saving reminder, then the query
+        // or the tab bar. The query keeps the same rows, so the body never
+        // moves.
         let mut top = vec![vec![(
             "Changes save automatically".to_owned(),
             Ink::Muted.style(),
@@ -992,10 +996,10 @@ impl Settings {
         // The controls keep their room: a short frame drops the
         // description, then the detail line, and keeps what was said.
         let room = height
-            .saturating_sub(2 + top.len() + MIN_BODY)
+            .saturating_sub(1 + footer_rows + top.len() + MIN_BODY)
             .min(details.len());
         let below = details.split_off(details.len().saturating_sub(room));
-        let body = height.saturating_sub(2 + top.len() + below.len());
+        let body = height.saturating_sub(1 + footer_rows + top.len() + below.len());
         let spaced = !items.is_empty() && items.len().saturating_mul(2).saturating_sub(1) <= body;
         let mut lines = Vec::new();
         let mut takes = Vec::new();
@@ -1159,10 +1163,21 @@ impl Settings {
     /// The body rows that fit at `ctx`'s size. The frame is only
     /// measured, never drawn, so the suffix reads the draw width.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
-        rows_height(
+        rows_height_at_width(
             &self.frame(ctx.width, ctx.height, ctx.usage, ctx.width),
             ctx.height,
+            ctx.width,
         )
+    }
+
+    fn browser_shown(&self, ctx: &Ctx<'_>) -> usize {
+        self.browser.as_ref().map_or(0, |browser| {
+            rows_height_at_width(
+                &self.browser_frame(browser, ctx.width, ctx.height),
+                ctx.height,
+                ctx.width,
+            )
+        })
     }
 }
 
@@ -1432,13 +1447,12 @@ impl Settings {
     /// the list page swallow the wheel, so it never retargets what they
     /// edit.
     pub(crate) fn wheel(&mut self, up: bool, ctx: &Ctx<'_>) -> Act {
+        let browser_shown = self.browser_shown(ctx);
         if self.browser.is_some() {
             if let Some(browser) = &mut self.browser {
                 let children =
                     paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
-                browser
-                    .list
-                    .wheel(up, children.len(), ctx.height.saturating_sub(5), 3);
+                browser.list.wheel(up, children.len(), browser_shown, 3);
             }
             return Act::Stay;
         }
@@ -1589,11 +1603,21 @@ impl Settings {
         }
     }
 
-    /// A click: the ✕ closes, a row is focused, and a theme choice is
-    /// chosen.
+    /// The footer Esc click cancels an open field or closes the view;
+    /// a row is focused, and a theme choice is chosen.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
+        if self.browser.is_some() {
+            if spot == Spot::Close {
+                self.browser_key(&Key::Esc, ctx);
+            }
+            return Act::Stay;
+        }
         // A click on a checklist row does what Enter does on it.
         if self.cards.is_some() {
+            if spot == Spot::Close {
+                self.cards_key(&Key::Esc, ctx);
+                return Act::Stay;
+            }
             if let Spot::Row(at) = spot {
                 let rows = self
                     .cards
@@ -1607,14 +1631,25 @@ impl Settings {
             }
             return Act::Stay;
         }
-        if let Some(page) = &self.page {
-            if let (Spot::Row(at), None) = (spot, &page.field)
+        if self.page.is_some() {
+            if spot == Spot::Close {
+                self.page_key(&Key::Esc, ctx);
+                return Act::Stay;
+            }
+            if let (Spot::Row(at), Some(page)) = (spot, self.page.as_ref())
+                && page.field.is_none()
                 && at <= page.entries.len()
             {
                 self.page_select(at, ctx);
                 self.page_key(&Key::Enter, ctx);
             }
             return Act::Stay;
+        }
+        if spot == Spot::Close && matches!(self.mode, Mode::Field(_)) {
+            return self.key(&Key::Esc, ctx);
+        }
+        if spot == Spot::Close && matches!(self.mode, Mode::Choices { .. }) {
+            return self.key(&Key::Esc, ctx);
         }
         match (spot, &mut self.mode) {
             (Spot::Close, _) => Act::Close,
@@ -2316,6 +2351,7 @@ impl Settings {
             self.browser = None;
             return;
         }
+        let shown = self.browser_shown(ctx);
         let Some(browser) = self.browser.as_mut() else {
             return;
         };
@@ -2378,10 +2414,7 @@ impl Settings {
             return;
         }
         let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
-        if browser
-            .list
-            .key(key, children.len(), ctx.height.saturating_sub(6))
-        {
+        if browser.list.key(key, children.len(), shown) {
             self.said.clear();
         }
     }
@@ -2435,18 +2468,13 @@ impl Settings {
         ];
         let (footer, spans) = footer(&[
             ("↑↓", " move · "),
+            ("PgUp/PgDn", " page · "),
             ("→", " open · "),
             ("←", " up · "),
             ("Enter", " pick · "),
-            ("Esc", " cancel"),
+            ("Esc", " back"),
         ]);
-        let mut list = browser.list;
-        list.select(
-            browser.list.selected(),
-            rows.len(),
-            height.saturating_sub(4),
-        );
-        Frame {
+        let mut frame = Frame {
             joins: Vec::new(),
             title: self
                 .page
@@ -2454,7 +2482,7 @@ impl Settings {
                 .map_or_else(|| "Folders".to_owned(), |page| page.label.clone()),
             command: "/settings".to_owned(),
             rows,
-            list,
+            list: browser.list,
             gutter_mark: Style::new()
                 .fg(Role::Accent.color())
                 .add_modifier(Modifier::BOLD),
@@ -2466,7 +2494,12 @@ impl Settings {
                 draft: None,
                 footer: spans,
             }),
-        }
+        };
+        let shown = rows_height_at_width(&frame, height, width);
+        frame
+            .list
+            .select(browser.list.selected(), frame.rows.len(), shown);
+        frame
     }
 
     /// A key on the list sub-page.
@@ -2947,30 +2980,47 @@ fn new_entry(objects: bool, text: &str) -> Value {
 /// A footer of `keys` (bold) and what they do, as the doc words it:
 /// `("Enter", " save · ")`, ...
 fn footer(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
-    let bold = Style::new().add_modifier(Modifier::BOLD);
-    let mut plain = String::new();
-    let mut spans = Vec::new();
-    for (key, what) in parts {
-        plain.push_str(key);
-        plain.push_str(what);
-        spans.push(((*key).to_owned(), bold));
-        spans.push(((*what).to_owned(), Ink::Muted.style()));
-    }
-    (plain, spans)
+    let normalized: Vec<_> = parts
+        .iter()
+        .map(|(key, description)| (*key, description.strip_suffix(" · ").unwrap_or(description)))
+        .collect();
+    crate::swapped::footer_parts(&normalized)
 }
 
-/// The panel-cards checklist's top row, rendered locally: the key's
-/// label with `Esc back` at its right (`docs/tui.md`, "Swapped views",
-/// `/settings`). It is the frame's title, padded to the draw width so
-/// the shared top row draws it whole: with no room left, the shared
-/// row's own `Esc returns` gives way, as it does on a narrow screen.
-/// Every other view keeps the shared row.
-fn cards_top_row(label: &str, width: usize) -> String {
-    const ESC: &str = "Esc back";
-    let room = width.saturating_sub(1);
-    let label = text::cut(label, room.saturating_sub(ESC.len() + 1), "…");
-    let pad = room.saturating_sub(text::width(&label) + ESC.len());
-    format!("{label}{}Esc back", " ".repeat(pad))
+fn rows_footer_parts(editing: bool, searching: bool) -> Vec<(&'static str, &'static str)> {
+    if editing {
+        return vec![
+            ("←→", " edit · "),
+            ("Backspace/Delete", " edit · "),
+            ("Enter", " save · "),
+            ("Esc", " cancel"),
+        ];
+    }
+    if searching {
+        return vec![
+            ("↑↓", " move · "),
+            ("PgUp/PgDn", " page · "),
+            ("←→", " edit query · "),
+            ("Enter", " change · "),
+            ("Space", " type · "),
+            ("Backspace", " edit query · "),
+            ("Tab", " layer · "),
+            ("Delete", " reset · "),
+            ("Ctrl+G", " open file · "),
+            ("Esc", " close"),
+        ];
+    }
+    vec![
+        ("↑↓", " move · "),
+        ("PgUp/PgDn", " page · "),
+        ("←→", " tab/adjust · "),
+        ("/", " search · "),
+        ("Enter/Space", " change · "),
+        ("Tab", " layer · "),
+        ("Delete", " reset · "),
+        ("Ctrl+G", " open file · "),
+        ("Esc", " close"),
+    ]
 }
 
 impl Settings {
@@ -2998,31 +3048,40 @@ impl Settings {
                 current,
                 list,
                 ..
-            } => Frame {
-                joins: Vec::new(),
-                title: format!("Settings › {key}"),
-                command: "/settings".to_owned(),
-                rows: names
-                    .iter()
-                    .map(|name| {
-                        let mark = if Some(name.as_str()) == selected(key, current.as_deref()) {
-                            "  (current)"
-                        } else {
-                            ""
-                        };
-                        vec![(format!("{name}{mark}"), None, Ink::Plain)]
-                    })
-                    .collect(),
-                list: *list,
-                // The focused row's mark draws in `accent`, bold.
-                gutter_mark: Style::new()
-                    .fg(Role::Accent.color())
-                    .add_modifier(Modifier::BOLD),
-                below: self.said.clone(),
-                field: None,
-                footer: "↑↓ move · Enter choose · Esc back".to_owned(),
-                chrome: None,
-            },
+            } => {
+                let mut frame = Frame {
+                    joins: Vec::new(),
+                    title: format!("Settings › {key}"),
+                    command: "/settings".to_owned(),
+                    rows: names
+                        .iter()
+                        .map(|name| {
+                            let mark = if Some(name.as_str()) == selected(key, current.as_deref()) {
+                                "  (current)"
+                            } else {
+                                ""
+                            };
+                            vec![(format!("{name}{mark}"), None, Ink::Plain)]
+                        })
+                        .collect(),
+                    list: *list,
+                    // The focused row's mark draws in `accent`, bold.
+                    gutter_mark: Style::new()
+                        .fg(Role::Accent.color())
+                        .add_modifier(Modifier::BOLD),
+                    below: self.said.clone(),
+                    field: None,
+                    footer: String::new(),
+                    chrome: None,
+                };
+                frame.set_footer_parts(&[
+                    ("↑↓", " move"),
+                    ("PgUp/PgDn", " page"),
+                    ("Enter/Space", " choose"),
+                    ("Esc", " back"),
+                ]);
+                frame
+            }
             Mode::Rows | Mode::Field(_) => self.rows_frame(width, height, usage, suffix_width),
         }
     }
@@ -3068,17 +3127,7 @@ impl Settings {
             text: field.draft.expand(),
             caret: field.draft.position(),
         });
-        let (plain, spans) = if draft.is_some() {
-            footer(&[("Enter", " save · "), ("Esc", " cancel")])
-        } else {
-            footer(&[
-                ("←→", " tab · "),
-                ("/", " search · "),
-                ("Enter", " change · "),
-                ("Tab", " layer · "),
-                ("Delete", " reset"),
-            ])
-        };
+        let (plain, spans) = footer(&rows_footer_parts(draft.is_some(), self.search.is_some()));
         Frame {
             joins: Vec::new(),
             title: "Settings".to_owned(),
@@ -3318,23 +3367,50 @@ impl Settings {
             text: field.draft.expand(),
             caret: field.draft.position(),
         });
-        let room = height.saturating_sub(2 + MIN_BODY);
-        let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = if draft.is_some() {
-            footer(&[("Enter", " save · "), ("Esc", " cancel")])
+            footer(&[
+                ("←→", " edit · "),
+                ("Backspace/Delete", " edit · "),
+                ("Enter", " save · "),
+                ("Esc", " cancel"),
+            ])
+        } else if page.objects {
+            footer(&[
+                ("↑↓", " move · "),
+                ("PgUp/PgDn", " page · "),
+                ("Enter", " browse · "),
+                ("Delete", " remove · "),
+                ("⌥↑⌥↓", " move · "),
+                ("Space", " required · "),
+                ("Esc", " back"),
+            ])
+        } else if is_path_list(&page.key) {
+            footer(&[
+                ("↑↓", " move · "),
+                ("PgUp/PgDn", " page · "),
+                ("Enter", " browse · "),
+                ("Delete", " remove · "),
+                ("⌥↑⌥↓", " move · "),
+                ("Esc", " back"),
+            ])
         } else {
             footer(&[
-                ("Enter", " edit · "),
+                ("↑↓", " move · "),
+                ("PgUp/PgDn", " page · "),
+                ("Enter/Space", " edit · "),
                 ("Delete", " remove · "),
                 ("⌥↑⌥↓", " move · "),
                 ("Esc", " back"),
             ])
         };
+        let footer_rows = crate::swapped::footer_height_from_spans(&spans, width);
+        let room = height.saturating_sub(1 + footer_rows + MIN_BODY);
+        let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let mut list = page.list;
         list.select(
             page.list.selected(),
             rows.len(),
-            height.saturating_sub(2 + below.len()),
+            height.saturating_sub(1 + footer_rows + below.len()),
         );
         Frame {
             joins: Vec::new(),
@@ -3361,8 +3437,8 @@ impl Settings {
     /// ticked and `[ ]` when not, bold on the focused row and dim when
     /// unticked, as on `/scoped-models`. A name that is neither a
     /// built-in card nor an installed widget shows ticked in its place,
-    /// dim with "(not installed)" after it. The top row is the key's
-    /// label with `Esc back` at its right; Esc goes back to `/settings`
+    /// dim with "(not installed)" after it. The top row shows the key's
+    /// label; the footer names `Esc back`, which returns to `/settings`
     /// with the key's row focused.
     fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
         let rows_data = card_rows(&cards.saved, &cards.widgets);
@@ -3386,18 +3462,25 @@ impl Settings {
                 vec![(text, None, ink)]
             })
             .collect();
-        let room = height.saturating_sub(2 + MIN_BODY);
+        let (plain, spans) = footer(&[
+            ("↑↓", " move · "),
+            ("PgUp/PgDn", " page · "),
+            ("Enter/Space", " tick · "),
+            ("⌥↑⌥↓", " move · "),
+            ("Esc", " back"),
+        ]);
+        let footer_rows = crate::swapped::footer_height_from_spans(&spans, width);
+        let room = height.saturating_sub(1 + footer_rows + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
-        let (plain, spans) = footer(&[("Enter/Space", " tick · "), ("⌥↑⌥↓", " move")]);
         let mut list = cards.list;
         list.select(
             cards.list.selected(),
             rows_data.len(),
-            height.saturating_sub(2 + below.len()),
+            height.saturating_sub(1 + footer_rows + below.len()),
         );
         Frame {
             joins: Vec::new(),
-            title: cards_top_row(&cards.label, width),
+            title: cards.label.clone(),
             command: "/settings".to_owned(),
             rows,
             list,

@@ -9,7 +9,7 @@ use crate::keys::{Edit, Key};
 use crate::local_time::utc_minute;
 use crate::model_picker::age;
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
+use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height_at_width};
 use crate::text;
 use crate::theme::Role;
 
@@ -87,7 +87,7 @@ impl Rules {
 
     /// The rows the view shows at `ctx`'s height.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
-        rows_height(&self.frame(ctx.width, None), ctx.height)
+        rows_height_at_width(&self.frame(ctx.width, None), ctx.height, ctx.width)
     }
 
     /// The rows that take a key: Up and Down move between them only.
@@ -153,7 +153,7 @@ impl Rules {
         }
     }
 
-    /// A click: the ✕ closes, a row is selected, a rule's ✕ revokes it.
+    /// A click: the footer Esc target closes, a row is selected, a rule's ✕ revokes it.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         let shown = self.shown(ctx);
         match spot {
@@ -230,7 +230,7 @@ impl Rules {
         } else {
             self.list.blur()
         };
-        Frame {
+        let mut frame = Frame {
             joins: Vec::new(),
             chrome: None,
             title: "Rules".to_owned(),
@@ -245,8 +245,15 @@ impl Rules {
             gutter_mark: ratatui::style::Style::default(),
             below: self.said.clone(),
             field: None,
-            footer: "Ctrl+G opens the rules file".to_owned(),
-        }
+            footer: String::new(),
+        };
+        frame.set_footer_parts(&[
+            ("↑↓", " move"),
+            ("Delete/Backspace", " revoke"),
+            ("Ctrl+G", " open file"),
+            ("Esc", " close"),
+        ]);
+        frame
     }
 
     /// One row's cells.

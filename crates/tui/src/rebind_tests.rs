@@ -241,7 +241,7 @@ fn esc_in_a_capture_returns_to_browse_applying_nothing() {
     ));
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓ move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
 }
 
@@ -382,7 +382,7 @@ fn esc_at_a_prompt_cancels_everything() {
     ));
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓ move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
     assert!(below(&screen, &keys).is_empty());
 }
@@ -583,12 +583,12 @@ fn a_failed_save_shows_its_message_and_browses() {
     assert_eq!(below(&screen, &keys), ["Not saved: disk full"]);
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓ move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
 }
 
 #[test]
-fn the_cross_closes_in_every_mode() {
+fn the_cross_obeys_capture_and_clash_cancel_actions() {
     let keys = keys();
     let mut screen = keys_screen();
     assert!(matches!(
@@ -599,15 +599,23 @@ fn the_cross_closes_in_every_mode() {
     press(&mut screen, &keys, &["enter"]);
     assert!(matches!(
         screen.click(Spot::Close, &keys, WIDTH, HEIGHT),
-        Outcome::Close
+        Outcome::Nothing
     ));
+    assert_eq!(
+        footer(&screen, &keys),
+        "↑↓ move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
+    );
     let mut screen = keys_screen();
     select(&mut screen, &keys, 0);
     press(&mut screen, &keys, &["enter", "ctrl+o"]);
     assert!(matches!(
         screen.click(Spot::Close, &keys, WIDTH, HEIGHT),
-        Outcome::Close
+        Outcome::Nothing
     ));
+    assert_eq!(
+        footer(&screen, &keys),
+        "↑↓ move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
+    );
 }
 
 #[test]

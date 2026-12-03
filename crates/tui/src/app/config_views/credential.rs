@@ -6,7 +6,7 @@ use super::{App, Effect, Open};
 use crate::app::{Kind, session_line};
 use crate::input::Draft;
 use crate::keys::Key;
-use crate::swapped::{Frame, Ink, List, Spot, rows_height};
+use crate::swapped::{Frame, Ink, List, Spot, rows_height_at_width};
 use crate::theme::Role;
 use contract::ErrorCode;
 use contract::commands::{Command, CredentialArgs};
@@ -49,7 +49,13 @@ impl Picker {
     }
 
     /// Fills only the outstanding query, selecting its current label.
-    pub(crate) fn answered(&mut self, id: &str, labels: CredentialLabels, height: usize) {
+    pub(crate) fn answered(
+        &mut self,
+        id: &str,
+        labels: CredentialLabels,
+        height: usize,
+        width: usize,
+    ) {
         if !matches!(&self.state, State::Waiting(waiting) if waiting == id) {
             return;
         }
@@ -60,8 +66,7 @@ impl Picker {
             .unwrap_or(0);
         let count = labels.credentials.len();
         self.state = State::Answered(labels);
-        self.list
-            .select(selected, count, rows_height(&self.frame(), height));
+        self.list.select(selected, count, self.shown(height, width));
     }
 
     /// Shows only the outstanding query's rejection.
@@ -73,7 +78,7 @@ impl Picker {
     }
 
     /// Moves, chooses or closes; typing never filters.
-    pub(crate) fn key(&mut self, key: &Key, height: usize) -> Pick {
+    pub(crate) fn key(&mut self, key: &Key, height: usize, width: usize) -> Pick {
         if key.is_enter_or_space() {
             return self.choose(false);
         }
@@ -107,8 +112,7 @@ impl Picker {
             | Key::CtrlV
             | Key::CtrlL => {
                 let count = self.answer().map_or(0, |answer| answer.credentials.len());
-                self.list
-                    .key(key, count, rows_height(&self.frame(), height));
+                self.list.key(key, count, self.shown(height, width));
                 Pick::Stay
             }
         }
@@ -117,15 +121,14 @@ impl Picker {
     /// Shifts the window one wheel step: three rows, keeping the
     /// selection while it shows. Typing never filters, and the wheel
     /// never chooses: a click still does that.
-    pub(crate) fn wheel(&mut self, up: bool, height: usize) -> Pick {
+    pub(crate) fn wheel(&mut self, up: bool, height: usize, width: usize) -> Pick {
         let count = self.answer().map_or(0, |answer| answer.credentials.len());
-        self.list
-            .wheel(up, count, rows_height(&self.frame(), height), 3);
+        self.list.wheel(up, count, self.shown(height, width), 3);
         Pick::Stay
     }
 
-    /// A row click chooses and saves; the header closes.
-    pub(crate) fn click(&mut self, spot: Spot, height: usize) -> Pick {
+    /// A row click chooses and saves; the footer Esc target closes.
+    pub(crate) fn click(&mut self, spot: Spot, height: usize, width: usize) -> Pick {
         match spot {
             Spot::Close => Pick::Close,
             Spot::Row(at) => {
@@ -139,11 +142,8 @@ impl Picker {
                     label: label.clone(),
                     session_only: false,
                 };
-                self.list.select(
-                    at,
-                    answer.credentials.len(),
-                    rows_height(&self.frame(), height),
-                );
+                self.list
+                    .select(at, answer.credentials.len(), self.shown(height, width));
                 pick
             }
             Spot::Cell(..) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => Pick::Stay,
@@ -162,6 +162,10 @@ impl Picker {
                 label: label.clone(),
                 session_only,
             })
+    }
+
+    fn shown(&self, height: usize, width: usize) -> usize {
+        rows_height_at_width(&self.frame(), height, width)
     }
 
     fn answer(&self) -> Option<&CredentialLabels> {
@@ -197,7 +201,7 @@ impl Picker {
             }
             State::Waiting(_) => "Reading the labels…".to_owned(),
         };
-        Frame {
+        let mut frame = Frame {
             joins: Vec::new(),
             chrome: None,
             title: "Credentials".to_owned(),
@@ -207,8 +211,16 @@ impl Picker {
             gutter_mark: ratatui::style::Style::default(),
             below: vec![below],
             field: None,
-            footer: "↑↓ move · Enter choose · Ctrl+S this session · Esc close".to_owned(),
-        }
+            footer: String::new(),
+        };
+        frame.set_footer_parts(&[
+            ("↑↓", " move"),
+            ("PgUp/PgDn", " page"),
+            ("Enter/Space", " choose"),
+            ("Ctrl+S", " this session"),
+            ("Esc", " close"),
+        ]);
+        frame
     }
 }
 
@@ -407,8 +419,9 @@ impl App {
                     return Vec::new();
                 };
                 let height = self.config_view_height();
+                let width = self.config_view_width();
                 if let Some(Open::Credential(picker)) = &mut self.config_views.open {
-                    picker.answered(&accepted.command_id.0, labels.clone(), height);
+                    picker.answered(&accepted.command_id.0, labels.clone(), height, width);
                 }
                 if let Some(ask) = Waits::take(
                     &mut self.config_views.credential.ask,

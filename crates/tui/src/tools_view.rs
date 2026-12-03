@@ -11,7 +11,7 @@ use crate::format::tokens;
 use crate::keys::{Edit, Key};
 use crate::scope_switches::ScopeSwitches;
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, about, rows_height};
+use crate::swapped::{Frame, GUTTER, Ink, List, Spot, about, rows_height_at_width};
 use crate::text;
 
 /// A switch at its widest, as the name's room counts it.
@@ -114,6 +114,8 @@ struct ToolRow {
 pub(crate) struct Tools {
     /// The `tools` command's id until its answer arrives.
     awaiting: Option<String>,
+    /// Whether a tools answer arrived; a rejected request is not a result.
+    loaded: bool,
     /// The answer's tools.
     infos: Vec<ToolInfo>,
     /// Every group's lists, re-read after each switch.
@@ -140,6 +142,7 @@ impl Tools {
         };
         let mut tools = Self {
             awaiting: Some(id),
+            loaded: false,
             infos: Vec::new(),
             switches,
             unlisted: Vec::new(),
@@ -156,7 +159,7 @@ impl Tools {
 
     /// The rows the view shows at `ctx`'s height.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
-        rows_height(&self.frame(ctx.width, None), ctx.height)
+        rows_height_at_width(&self.frame(ctx.width, None), ctx.height, ctx.width)
     }
 
     /// The rows that take a switch: a tool with a group. Up and Down
@@ -206,8 +209,8 @@ impl Tools {
         self.focus.edit_key(edit);
     }
 
-    /// A click: the ✕ closes, a row is selected, and a switch is selected
-    /// and flipped.
+    /// A click: the footer Esc target closes, a row is selected, and a
+    /// switch is selected and flipped.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         match spot {
             Spot::Close => Act::Close,
@@ -286,6 +289,7 @@ impl Tools {
         }
         self.infos = tools.to_vec();
         self.awaiting = None;
+        self.loaded = true;
         self.rebuild(ctx);
     }
 
@@ -315,7 +319,7 @@ impl Tools {
             .collect();
         // Off rows join only once the answer is in: before it every
         // name is lacking, and the view shows no rows while it waits.
-        if self.awaiting.is_none() {
+        if self.loaded {
             for switches in &self.switches {
                 for name in switches
                     .project
@@ -360,7 +364,7 @@ impl Tools {
             rows.push(Entry::Tool(row));
         }
         self.rows = rows;
-        let shown = rows_height(&self.frame(ctx.width, None), ctx.height);
+        let shown = rows_height_at_width(&self.frame(ctx.width, None), ctx.height, ctx.width);
         // The selection rests on a row that takes a switch.
         self.list.rest_on(&self.takes(), self.rows.len(), shown);
     }
@@ -378,24 +382,34 @@ impl Tools {
                 Entry::Tool(row) => self.tool_cells(index, row, width),
             })
             .collect();
-        let below = if self.awaiting.is_some() {
+        let switchable = !self.takes().is_empty();
+        let no_switches = self.loaded && !switchable;
+        let mut below = if self.awaiting.is_some() {
             let mut below = vec!["Reading the tools…".to_owned()];
             below.extend(self.said.clone());
             below
         } else {
             self.said.clone()
         };
-        let footer = match cost {
-            Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
-            None => "a change rebuilds the cache on reload".to_owned(),
-        };
+        if no_switches {
+            below.extend(crate::format::wrap(
+                "Built-in tools are always on. Tools from MCP servers and extensions get switches here.",
+                usize::from(width),
+            ));
+        } else if switchable {
+            let cost = match cost {
+                Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
+                None => "a change rebuilds the cache on reload".to_owned(),
+            };
+            below.push(cost);
+        }
         // With no row that takes a switch there is nothing to focus.
         let list = if self.takes().is_empty() {
             self.list.blur()
         } else {
             self.list
         };
-        Frame {
+        let mut frame = Frame {
             joins: Vec::new(),
             chrome: None,
             title: "Tools".to_owned(),
@@ -405,8 +419,20 @@ impl Tools {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer,
+            footer: String::new(),
+        };
+        if !switchable {
+            frame.set_footer_parts(&[("↑↓", " move"), ("PgUp/PgDn", " page"), ("Esc", " close")]);
+        } else {
+            frame.set_footer_parts(&[
+                ("↑↓", " move"),
+                ("PgUp/PgDn", " page"),
+                ("←→", " switch"),
+                ("Space", " toggle"),
+                ("Esc", " close"),
+            ]);
         }
+        frame
     }
 
     /// One tool's cells: `<name> · <state> · <size>`, then for a tool

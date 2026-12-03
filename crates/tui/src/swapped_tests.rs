@@ -6,8 +6,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::{
-    Chrome, Frame, Ink, Inline, List, Spot, about, compact, render, rows_height, step_target,
-    wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
+    Chrome, Frame, Ink, Inline, List, Spot, about, compact, render, rows_height_at_width,
+    step_target, wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
 };
 use crate::keys::Key;
 use crate::mouse::TargetId;
@@ -333,13 +333,10 @@ fn the_frame_draws_the_header_rows_below_and_footer() {
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     let mut shown = frame(5);
-    shown.list.select(1, 5, rows_height(&shown, 6));
+    shown.list.select(1, 5, rows_height_at_width(&shown, 6, 40));
     render(&shown, area, &mut buf, &mut targets);
-    assert_eq!(rows_height(&shown, 6), 3);
-    assert_eq!(
-        text(&buf, 0),
-        format!(" Settings  /settings{}Esc returns", " ".repeat(9))
-    );
+    assert_eq!(rows_height_at_width(&shown, 6, 40), 3);
+    assert_eq!(text(&buf, 0), " Settings  /settings");
     assert_eq!(text(&buf, 1), "row 0");
     assert_eq!(text(&buf, 2), "row 1");
     assert_eq!(text(&buf, 3), "row 2");
@@ -351,7 +348,6 @@ fn the_frame_draws_the_header_rows_below_and_footer() {
     assert_eq!(
         ids,
         [
-            TargetId::View(Spot::Close),
             TargetId::View(Spot::Row(0)),
             TargetId::View(Spot::Row(1)),
             TargetId::View(Spot::Row(2)),
@@ -359,8 +355,8 @@ fn the_frame_draws_the_header_rows_below_and_footer() {
     );
 }
 
-/// The top row's cells at `width`: name bold, command and `Esc
-/// returns` dim, all on the `surface` tint.
+/// The top row's cells at `width`: name bold and command dim, on the
+/// `surface` tint.
 fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
     let area = Rect::new(0, 0, width, 3);
     let mut buf = Buffer::empty(area);
@@ -383,10 +379,7 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
 #[test]
 fn the_top_row_names_the_view_with_its_command_dim() {
     let buf = top_row("Context", "/context", 40);
-    assert_eq!(
-        text(&buf, 0),
-        format!(" Context  /context{}Esc returns", " ".repeat(11))
-    );
+    assert_eq!(text(&buf, 0), " Context  /context");
     // The whole row sits on the `surface` tint.
     for x in 0..40 {
         assert_eq!(buf[(x, 0)].bg, Role::Surface.color(), "no tint at {x}");
@@ -408,15 +401,8 @@ fn the_top_row_names_the_view_with_its_command_dim() {
             "not dim at {x}"
         );
     }
-    // `Esc returns` ends the row, dim.
-    for (at, cell) in "Esc returns".chars().enumerate() {
-        let x = u16::try_from(at + 29).expect("a column");
-        assert_eq!(buf[(x, 0)].symbol(), cell.to_string().as_str());
-        assert!(
-            buf[(x, 0)].modifier.contains(Modifier::DIM),
-            "Esc not dim at {x}"
-        );
-    }
+    // The title has no Esc label; the command is dim.
+    assert!(!text(&buf, 0).contains("Esc returns"));
     assert!(!text(&buf, 0).contains('✕'), "no cross on the top row");
 }
 
@@ -432,7 +418,7 @@ fn swapped_title_contains_only_the_name_and_command() {
 fn the_close_target_covers_the_footer_label_not_the_title() {
     let area = Rect::new(0, 0, 40, 4);
     let mut shown = frame(0);
-    shown.footer = "↑↓ move · Esc close".to_owned();
+    shown.set_footer_parts(&[("↑↓", " move"), ("Esc", " close")]);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&shown, area, &mut buf, &mut targets);
@@ -449,52 +435,28 @@ fn the_close_target_covers_the_footer_label_not_the_title() {
 }
 
 #[test]
-fn the_whole_top_row_is_the_close_target() {
+fn the_top_row_is_not_a_close_target() {
     for width in [21, 22, 40] {
         let area = Rect::new(0, 0, width, 3);
         let mut buf = Buffer::empty(area);
         let mut targets = Vec::new();
         render(&frame(1), area, &mut buf, &mut targets);
-        let close: Vec<Rect> = targets
-            .iter()
-            .filter(|target| target.id == TargetId::View(Spot::Close))
-            .map(|target| target.rect)
-            .collect();
-        assert_eq!(
-            close,
-            [Rect::new(0, 0, width, 1)],
-            "the whole row closes at width {width}"
+        assert!(
+            targets
+                .iter()
+                .all(|target| target.id != TargetId::View(Spot::Close))
         );
-        // The close target is pushed before every row's own target.
-        assert_eq!(targets[0].id, TargetId::View(Spot::Close));
     }
 }
 
 #[test]
 fn a_narrow_top_row_drops_the_command_before_esc() {
-    // `" Settings"` is 9 cells, `"  /settings"` 11, `Esc returns`
-    // 11: the full row needs 32, the name with Esc 21, the name 9.
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 40), 0),
-        format!(" Settings  /settings{}Esc returns", " ".repeat(9))
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 32), 0),
-        " Settings  /settings Esc returns"
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 31), 0),
-        format!(" Settings{}Esc returns", " ".repeat(11))
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 22), 0),
-        format!(" Settings{}Esc returns", " ".repeat(2))
-    );
-    assert_eq!(
-        text(&top_row("Settings", "/settings", 21), 0),
-        " Settings Esc returns"
-    );
-    assert_eq!(text(&top_row("Settings", "/settings", 20), 0), " Settings");
+    for width in [40, 32, 31, 22, 21, 20] {
+        assert_eq!(
+            text(&top_row("Settings", "/settings", width), 0),
+            " Settings  /settings"
+        );
+    }
     assert_eq!(text(&top_row("Settings", "/settings", 9), 0), " Settings");
     assert_eq!(text(&top_row("Settings", "/settings", 8), 0), " Setting");
 }
@@ -541,8 +503,6 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
     assert_eq!(
         ids,
         [
-            TargetId::View(Spot::Close),
-            TargetId::View(Spot::Row(0)),
             TargetId::View(Spot::Row(1)),
             TargetId::View(Spot::Cell(1, 0)),
             TargetId::View(Spot::Cell(1, 1)),
@@ -603,7 +563,7 @@ fn the_gutter_mark_draws_with_the_frames_style() {
     let mut buf = Buffer::empty(area);
     let mut shown = frame(5);
     shown.list = List::gutter();
-    shown.list.select(1, 5, rows_height(&shown, 6));
+    shown.list.select(1, 5, rows_height_at_width(&shown, 6, 40));
     shown.gutter_mark = Style::new()
         .fg(Role::Accent.color())
         .add_modifier(Modifier::BOLD);
@@ -615,7 +575,7 @@ fn the_gutter_mark_draws_with_the_frames_style() {
     let mut buf = Buffer::empty(area);
     let mut shown = frame(5);
     shown.list = List::gutter();
-    shown.list.select(1, 5, rows_height(&shown, 6));
+    shown.list.select(1, 5, rows_height_at_width(&shown, 6, 40));
     render(&shown, area, &mut buf, &mut Vec::new());
     assert_eq!(text(&buf, 2), "› row 1");
     assert_eq!(buf[(0, 2)].fg, Color::Reset);
@@ -630,7 +590,7 @@ fn a_gutter_list_marks_its_selected_row_and_draws_no_bar() {
     let mut shown = frame(5);
     shown.list = List::gutter();
     shown.rows[1][0].1 = Some(Spot::Revoke(1));
-    shown.list.select(1, 5, rows_height(&shown, 6));
+    shown.list.select(1, 5, rows_height_at_width(&shown, 6, 40));
     render(&shown, area, &mut buf, &mut targets);
     assert!(shown.list.is_gutter());
     assert!(!List::default().is_gutter());
@@ -722,13 +682,12 @@ fn arrows_move_only_between_the_rows_that_take_a_key() {
 }
 
 #[test]
-fn a_page_key_moves_as_the_plain_list_does() {
-    // Only ↑ and ↓ skip: a page lands where the plain list puts it.
+fn a_page_key_moves_to_the_next_taking_row() {
     let takes = [1, 3];
     let mut list = List::default();
     list.select(1, 10, 4);
     assert!(list.key_over(&Key::PageDown, 10, 4, &takes));
-    assert_eq!(list.selected(), 4);
+    assert_eq!(list.selected(), 3);
     assert!(list.key_over(&Key::PageUp, 10, 4, &takes));
     assert_eq!(list.selected(), 1);
 }
@@ -795,9 +754,9 @@ fn the_field_scrolls_to_show_its_caret() {
 fn the_field_takes_a_line_from_the_rows() {
     let mut shown = frame(0);
     shown.below.clear();
-    assert_eq!(rows_height(&shown, 6), 4);
+    assert_eq!(rows_height_at_width(&shown, 6, 40), 4);
     shown.field = Some(("x".to_owned(), 0));
-    assert_eq!(rows_height(&shown, 6), 3);
+    assert_eq!(rows_height_at_width(&shown, 6, 40), 3);
 }
 
 #[test]
@@ -817,8 +776,8 @@ fn a_one_row_view_draws_no_footer_over_its_header() {
     let area = Rect::new(0, 0, 20, 1);
     let mut buf = Buffer::empty(area);
     render(&frame(0), area, &mut buf, &mut Vec::new());
-    // Too narrow for the command with `Esc returns`: the name draws.
-    assert_eq!(text(&buf, 0), " Settings");
+    // The title keeps its name and command without drawing the footer over it.
+    assert_eq!(text(&buf, 0), " Settings  /settings");
 }
 
 #[test]
@@ -1262,7 +1221,11 @@ fn chromed(rows: usize, top: usize) -> Frame {
 fn fixed_rows_take_height_from_the_body_one_for_one() {
     // 6 rows high: the title, the footer and one line below leave 3.
     for (top, body) in [(0, 3), (1, 2), (2, 1), (3, 0), (9, 0)] {
-        assert_eq!(rows_height(&chromed(8, top), 6), body, "{top} fixed rows");
+        assert_eq!(
+            rows_height_at_width(&chromed(8, top), 6, 40),
+            body,
+            "{top} fixed rows"
+        );
     }
 }
 

@@ -519,7 +519,7 @@ fn a_view_with_no_switch_row_still_scrolls() {
     assert_eq!(selected(&tools), 1);
 }
 
-/// The view over forty MCP tools, taller than its 20-row window.
+/// The view over forty MCP tools, taller than its 19-row window.
 fn tall() -> (Fake, Tools) {
     let fake = fake_with(vec![group_switches(
         ToolGroup::Mcp("s".to_owned()),
@@ -536,21 +536,22 @@ fn tall() -> (Fake, Tools) {
 #[test]
 fn keys_scroll_the_window_to_keep_the_selection_in_view() {
     let (fake, mut tools) = tall();
-    // The heading is row 0, the first tool row 1; the window is 20 rows.
+    // The heading is row 0, the first tool row 1; the body note leaves 19
+    // rows for the list in this 22-row view.
     assert_eq!((selected(&tools), tools.list.top()), (1, 0));
     for _ in 0..30 {
         tools.key(&Key::Down, &ctx(&fake, None));
     }
-    assert_eq!((selected(&tools), tools.list.top()), (31, 12));
+    assert_eq!((selected(&tools), tools.list.top()), (31, 13));
 }
 
 #[test]
 fn a_click_scrolls_the_window_to_keep_the_row_in_view() {
     let (fake, mut tools) = tall();
     tools.click(Spot::Row(38), &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (38, 19));
+    assert_eq!((selected(&tools), tools.list.top()), (38, 20));
     tools.click(Spot::Switch { row: 40, at: 0 }, &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (40, 21));
+    assert_eq!((selected(&tools), tools.list.top()), (40, 22));
 }
 
 #[test]
@@ -627,17 +628,35 @@ fn built_in_only_tools_explain_why_there_are_no_switches() {
     let tools = opened(&fake, &[builtin("read"), builtin("write")], None);
     let frame = tools.frame(80, None);
 
-    assert_eq!(
-        frame.below.last().map(String::as_str),
-        Some(
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-        )
-    );
-    assert_eq!(frame.footer, "↑↓ move · Esc close");
+    let explanation =
+        "Built-in tools are always on. Tools from MCP servers and extensions get switches here.";
+    assert_eq!(frame.below, crate::format::wrap(explanation, 80));
+    assert_eq!(frame.footer, "↑↓ move · PgUp/PgDn page · Esc close");
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    render(&frame, area, &mut buf, &mut Vec::new());
+    let rendered = crate::view::text(&buf);
+    let displayed: Vec<_> = rendered
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("Built-in tools") || line.starts_with("extensions get"))
+        .collect();
+    assert_eq!(displayed.join(" "), explanation);
 }
 
 #[test]
-fn the_last_row_is_the_reload_cost_in_every_state() {
+fn rejected_builtin_only_tools_do_not_claim_a_successful_read() {
+    let fake = Fake::new(Vec::new());
+    let context = ctx(&fake, None);
+    let mut tools = Tools::open(ID.to_owned(), &context);
+    tools.rejected(ID, "Busy.");
+
+    assert_eq!(tools.frame(80, None).below, vec!["Busy.".to_owned()]);
+}
+
+#[test]
+fn cache_advice_is_the_last_body_row_and_footer_names_controls() {
     let fake = fake_with(vec![group_switches(
         ToolGroup::Mcp("gh".to_owned()),
         &[],
@@ -645,30 +664,40 @@ fn the_last_row_is_the_reload_cost_in_every_state() {
     )]);
     let context = ctx(&fake, None);
     let mut tools = Tools::open(ID.to_owned(), &context);
+    assert_eq!(tools.frame(80, None).below, vec!["Reading the tools…"]);
+    tools.answered(ID, &[mcp("mcp__gh__t", "gh", "t")], &context);
+    let frame = tools.frame(80, None);
     assert_eq!(
-        tools.frame(80, None).footer,
-        "a change rebuilds the cache on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
+    );
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · PgUp/PgDn page · ←→ switch · Space toggle · Esc close"
     );
     tools.answered(ID, &[mcp("mcp__gh__t", "gh", "t")], &context);
+    let frame = tools.frame(80, Some("~84k tokens"));
     assert_eq!(
-        tools.frame(80, Some("~84k tokens")).footer,
-        "a change rebuilds the cache (~84k tokens) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens) on reload")
     );
     assert_eq!(
-        tools.frame(80, Some("~84k tokens · $0.31")).footer,
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.footer,
+        "↑↓ move · PgUp/PgDn page · ←→ switch · Space toggle · Esc close"
+    );
+    let frame = tools.frame(80, Some("~84k tokens · $0.31"));
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
     );
     tools.key(&Key::Char(' '), &context);
     assert_eq!(
-        tools.frame(80, None).footer,
-        "a change rebuilds the cache on reload"
+        tools.frame(80, None).below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
     );
     let mut rejected = Tools::open(ID.to_owned(), &context);
     rejected.rejected(ID, "busy");
-    assert_eq!(
-        rejected.frame(80, None).footer,
-        "a change rebuilds the cache on reload"
-    );
+    assert_eq!(rejected.frame(80, None).below, vec!["busy".to_owned()]);
 }
 
 #[test]

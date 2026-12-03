@@ -6,6 +6,7 @@
 body{margin:0;background:#05060a;display:flex;flex-direction:column;align-items:center;font:15px/1 ui-monospace,"JetBrains Mono",Menlo,monospace;color:var(--fg)}
 .note{max-width:1000px;color:#9aa;font:13px/1.5 system-ui,sans-serif;margin:16px}
 .term{width:1000px;height:640px;background:var(--bg);border:1px solid #2a2e36;border-radius:8px;margin:8px 16px 24px;display:flex;flex-direction:column;overflow:hidden}
+.term.preview{height:260px}
 .top{padding:14px 24px 0;display:flex;justify-content:space-between;color:var(--dim)}
 .top b{color:var(--fg)}
 .sub{padding:8px 24px 0;color:var(--dim)}
@@ -30,15 +31,24 @@ body{margin:0;background:#05060a;display:flex;flex-direction:column;align-items:
 .foot b{color:var(--fg)}
 .empty{padding:0 38px;color:var(--dim)}
 </style></head><body>
-<div class="note">Mockup for the #4280 settings design. It's interactive: click the terminal, then use ←→ to change tab, ↑↓ to move, Enter or Space to change a value, Tab to move a value to another layer, Delete to remove an override, and / or typing to search. Esc clears the search. The values and layers are made up. Not to scale: rows are spaced at 1.5 lines to show the readability spacing.</div>
+<div class="note">Mockup for the #4280 settings design. It's interactive: click the terminal, then use ↑↓ and PageUp/PageDown to move, ←→ to change tabs or adjust a value, Enter or Space to change a value, Tab to move a value to another layer, Delete to remove an override, / or typing to search, Ctrl+G to open the file, and Esc to close. The values and layers are made up. Not to scale: rows are spaced at 1.5 lines to show the readability spacing.</div>
 <div class="term" id="t" tabindex="0">
-  <div class="top"><span><b>Settings</b>&nbsp;&nbsp;/settings</span><span>Esc returns</span></div>
+  <div class="top"><span><b>Settings</b>&nbsp;&nbsp;/settings</span></div>
   <div class="sub">Changes save automatically</div>
   <div class="tabs" id="tabs"></div>
   <div class="search" id="search"></div>
   <div class="list" id="list"></div>
   <div class="detail" id="detail"></div>
-  <div class="foot"><b>←→</b> tab · <b>/</b> search · <b>Enter</b> change · <b>Tab</b> layer · <b>Delete</b> reset</div>
+  <div class="foot"><b>↑↓</b> move · <b>PgUp/PgDn</b> page · <b>←→</b> tab/adjust · <b>/</b> search · <b>Enter/Space</b> change · <b>Tab</b> layer · <b>Delete</b> reset · <b>Ctrl+G</b> open file · <b>Esc</b> close</div>
+</div>
+<div class="note">Settings path-list sub-page. Esc returns to the settings rows.</div>
+<div class="term preview">
+  <div class="top"><span><b>Sandbox writable paths</b>&nbsp;&nbsp;/settings</span></div>
+  <div class="list" style="padding-top:18px;">
+    <div class="row sel"><span class="ptr">›</span><span class="lab">/workspace/src</span></div>
+    <div class="row"><span class="ptr"></span><span class="lab">+ Add</span></div>
+  </div>
+  <div class="foot"><b>↑↓</b> move · <b>PgUp/PgDn</b> page · <b>Enter</b> browse · <b>Delete</b> remove · <b>⌥↑⌥↓</b> move · <b>Esc</b> back</div>
 </div>
 <script>
 const B='bool',E='enum',M='model',N='num',L='list',G='goto';

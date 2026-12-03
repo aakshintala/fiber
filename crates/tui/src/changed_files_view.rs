@@ -7,9 +7,9 @@ use contract::events::CommandResult;
 
 use crate::diff::{DiffLine, diff_lines, gutter_prefix, gutter_width, ink_spans, safe_line};
 use crate::format;
-use crate::swapped::{Chrome, Frame, Ink, List, Span, Spot};
+use crate::swapped::{Chrome, Frame, Ink, List, Spot};
 use crate::theme::Role;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 
 /// Every changed path, most lines changed first, ties by path ascending.
 pub(crate) fn ranked(changes: &BTreeMap<String, (u64, u64)>) -> Vec<(&str, u64, u64)> {
@@ -684,21 +684,28 @@ pub(crate) fn frame(
     } else {
         Style::default()
     };
+    let (footer, footer_spans) = crate::swapped::footer_parts(&[
+        ("↑↓", " file"),
+        ("PgUp/PgDn", " page"),
+        ("Enter/Space", " open diff"),
+        ("Ctrl+G", " open in editor"),
+        ("Esc", " close"),
+    ]);
     Frame {
         joins: Vec::new(),
         chrome: Some(Chrome {
             top: Vec::new(),
             draft: None,
-            footer: footer_spans(),
+            footer: footer_spans,
         }),
         title: "Changed files".to_owned(),
-        command: "diff against HEAD".to_owned(),
+        command: "/diff".to_owned(),
         rows,
         list,
         gutter_mark,
         below: vec![below],
         field: None,
-        footer: "↑↓ file · Ctrl+G open in editor".to_owned(),
+        footer,
     }
 }
 
@@ -780,17 +787,6 @@ fn row_width(row: &[(String, Option<Spot>, Ink)]) -> usize {
         .sum()
 }
 
-/// The list footer's styled keys: the keys bold, what they do dim.
-fn footer_spans() -> Vec<Span> {
-    let bold = Style::new().add_modifier(Modifier::BOLD);
-    vec![
-        ("↑↓".to_owned(), bold),
-        (" file · ".to_owned(), Ink::Muted.style()),
-        ("Ctrl+G".to_owned(), bold),
-        (" open in editor".to_owned(), Ink::Muted.style()),
-    ]
-}
-
 /// The current diff frame, with its file in the title. Above the
 /// hunks, the path row names the file bold with the editor target in
 /// `secondary` right-aligned to the view width: a click on it runs the
@@ -848,7 +844,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         ),
     ]];
     framed.extend(rows);
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: format!("Changed files › {} · diff against HEAD", safe_line(path)),
@@ -858,8 +854,16 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "↑↓ scroll · Ctrl+G edits · ← files · Esc close".to_owned(),
-    }
+        footer: String::new(),
+    };
+    frame.set_footer_parts(&[
+        ("↑↓", " scroll"),
+        ("PgUp/PgDn", " page"),
+        ("Ctrl+G", " edit"),
+        ("←", " files"),
+        ("Esc", " close"),
+    ]);
+    frame
 }
 
 /// Counts all changed paths and their added and removed lines.

@@ -20,6 +20,7 @@ pub(crate) fn delegates_frame(app: &App, list: List) -> Frame {
     }
     frame(
         "Running delegates",
+        "delegates · jobs",
         "Delegates",
         count,
         rows,
@@ -59,10 +60,10 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
         rows.push(vec![(
             "a row opens that item's view".to_owned(),
             None,
-            Ink::Muted,
+            Ink::Hint,
         )]);
     }
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: "Delegates".to_owned(),
@@ -76,7 +77,14 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
             .collect(),
         field: None,
         footer: String::new(),
-    }
+    };
+    frame.set_footer_parts(&[
+        ("↑↓", " move"),
+        ("PgUp/PgDn", " page"),
+        ("Enter/Space", " open"),
+        ("Esc", " close"),
+    ]);
+    frame
 }
 
 /// One running delegate's two rows, as the card draws them.
@@ -139,8 +147,20 @@ pub(crate) fn jobs_frame(app: &App, list: List) -> Frame {
             )]
         })
         .collect();
+    let list = if count > 0 {
+        if list.selected() == 0 {
+            let mut list = list;
+            list.select(1, count.saturating_add(3), count.saturating_add(3));
+            list
+        } else {
+            list
+        }
+    } else {
+        list.blur()
+    };
     frame(
         "Running jobs",
+        "/jobs",
         "Jobs",
         count,
         rows,
@@ -218,6 +238,7 @@ fn bar(tokens: u64, window: u64) -> (usize, Role, u64) {
 
 fn frame(
     title: &str,
+    command: &str,
     heading: &str,
     count: usize,
     mut rows: Vec<Row>,
@@ -234,21 +255,28 @@ fn frame(
         rows.push(vec![(
             "a row opens that item's view".to_owned(),
             None,
-            Ink::Muted,
+            Ink::Hint,
         )]);
     }
-    Frame {
+    let mut frame = Frame {
         joins: Vec::new(),
         chrome: None,
         title: title.to_owned(),
-        command: "delegates · jobs".to_owned(),
+        command: command.to_owned(),
         rows,
         list,
         gutter_mark: ratatui::style::Style::default(),
         below: none.then(|| empty.to_owned()).into_iter().collect(),
         field: None,
         footer: String::new(),
-    }
+    };
+    frame.set_footer_parts(&[
+        ("↑↓", " move"),
+        ("PgUp/PgDn", " page"),
+        ("Enter/Space", " open"),
+        ("Esc", " close"),
+    ]);
+    frame
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: screen(&settings)
 ---
- Allowed origins  /settings                                          Esc returns
+ Allowed origins  /settings
 › https://bad.example/
 
 
@@ -25,4 +25,4 @@ expression: screen(&settings)
 
 Write the origin as a browser sends it, such as
 https://fiber.example.ts.net:8443: lowercase, and no path or default port.
-Enter save · Esc cancel
+←→ edit · Backspace/Delete edit · Enter save · Esc cancel

@@ -1,9 +1,9 @@
 ---
 source: crates/tui/src/app/session_views_tests.rs
+assertion_line: 1799
 expression: shown
 ---
-  Running jobs  delegates · jobs                                     Esc returns
- Jobs · 2 running
+  Running jobs  /jobs
  ◆ task j_1 · 0s · j_1
  ◆ task j_2 · 0s · j_2
 
@@ -13,6 +13,7 @@ expression: shown
 
 
 
+
 ⋮
 ⋮
 ⋮
@@ -20,7 +21,7 @@ expression: shown
 
 
 
-
+ ↑↓ move · PgUp/PgDn page · Enter/Space open · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

@@ -738,7 +738,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  ◆ kept work                                                   Esc returns",
+            "  Job  ◆ kept work",
             " main › ▸ kept work",
             " job j_keep · kept work · completed 4s",
             "",
@@ -775,7 +775,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  ◆ slow work                                                   Esc returns",
+            "  Job  ◆ slow work",
             " main › ▸ slow work",
             " job j_slow · slow work · failed 4s",
             "",

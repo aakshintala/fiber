@@ -12,7 +12,7 @@ use contract::events::{McpServerLayer, McpServerRow, McpServerState};
 use crate::format::{cut, width};
 use crate::keys::Key;
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Frame, Ink, List, Spot, rows_height};
+use crate::swapped::{Frame, Ink, List, Spot, rows_height_at_width};
 use crate::theme::Role;
 
 /// A server name's column.
@@ -127,7 +127,7 @@ impl Mcp {
         Act::Stay
     }
 
-    /// A click: the ✕ closes, a row is selected.
+    /// A click: the footer Esc target closes, and a row is selected.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         match spot {
             Spot::Close => Act::Close,
@@ -161,7 +161,7 @@ impl Mcp {
 
     /// The rows the view shows at `ctx`'s height.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
-        rows_height(&self.frame(ctx.usage), ctx.height)
+        rows_height_at_width(&self.frame(ctx.usage), ctx.height, ctx.width)
     }
 
     /// The answer to the sent command: any other answer, and an answer to
@@ -178,7 +178,7 @@ impl Mcp {
             .retain(|server, _| servers.iter().any(|row| row.name == *server));
         self.columns = ctx.width;
         self.awaiting = None;
-        let shown = rows_height(&self.frame(None), ctx.height);
+        let shown = rows_height_at_width(&self.frame(None), ctx.height, ctx.width);
         self.list.select(self.list.selected(), self.len(), shown);
     }
 
@@ -236,7 +236,7 @@ impl Mcp {
         } else {
             self.said.clone()
         };
-        Frame {
+        let mut frame = Frame {
             joins: Vec::new(),
             chrome: None,
             title: "MCP servers".to_owned(),
@@ -246,8 +246,15 @@ impl Mcp {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer: "↑↓ move · Enter reconnect or log in · Esc close".to_owned(),
-        }
+            footer: String::new(),
+        };
+        frame.set_footer_parts(&[
+            ("↑↓", " move"),
+            ("PgUp/PgDn", " page"),
+            ("Enter/Space", " reconnect or log in"),
+            ("Esc", " close"),
+        ]);
+        frame
     }
 
     /// One server's cells: its name, layer and state, with the login wait

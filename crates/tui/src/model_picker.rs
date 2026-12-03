@@ -1276,17 +1276,22 @@ impl ModelPicker {
             footer: if open.mode == Mode::Scope {
                 vec![
                     ("↑↓", "move"),
+                    ("PgUp/PgDn", "page"),
                     ("Enter", "toggle"),
                     ("Ctrl+S", "save"),
+                    ("Backspace", "edit query"),
                     ("Esc", "close"),
                 ]
             } else {
-                let mut footer = vec![("↑↓", "move"), ("←→", "levels"), ("Enter", "choose")];
+                let mut footer = vec![
+                    ("↑↓", "move"),
+                    ("PgUp/PgDn", "page"),
+                    ("←→", "levels"),
+                    ("Enter", "choose"),
+                ];
                 // The Tab entry names what Tab does next, as the count
                 // row's toggle does: hidden with no scope to show.
-                // debt: the full picker footer has no narrow-width variant;
-                // add one when a screen test shows it does not fit at a
-                // supported terminal width.
+                // Tab follows the same footer wrapping as the other keys.
                 if !self.scoped.is_empty() {
                     footer.push((
                         "Tab",
@@ -1300,6 +1305,7 @@ impl ModelPicker {
                 footer.extend([
                     ("Ctrl+S", "session"),
                     ("Ctrl+R", "refresh"),
+                    ("Backspace", "edit query"),
                     ("Esc", "close"),
                 ]);
                 footer

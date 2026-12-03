@@ -447,10 +447,11 @@ impl App {
 
     /// The view's rows and its height: what the cursor moves over.
     fn rewind_metrics(&self) -> Option<(usize, usize)> {
-        let frame = self.session_view_screen(0)?;
+        let width = usize::from(self.column_width());
+        let frame = self.session_view_screen(self.column_width())?;
         Some((
             frame.rows.len(),
-            crate::swapped::rows_height(&frame, self.conversation_height()),
+            crate::swapped::rows_height_at_width(&frame, self.conversation_height(), width),
         ))
     }
 
