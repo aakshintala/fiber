@@ -1045,14 +1045,20 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         "home after the exact-set delete",
         |grid| grid.contents.contains("No sessions yet."),
         || {
-            let recent = ask_recent(
-                &feed_watch,
-                &setup,
-                "c_recent_cascade_timeout",
-                "the test's recent answer at the cascade home wait expiry",
-            );
+            let recent = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ask_recent(
+                    &feed_watch,
+                    &setup,
+                    "c_recent_cascade_timeout",
+                    "the test's recent answer at the cascade home wait expiry",
+                )
+            }));
+            let recent = match recent {
+                Ok(rows) => format!("hub recent session states: {rows:?}"),
+                Err(_) => "hub recent session states unavailable".to_owned(),
+            };
             format!(
-                "{}; hub recent session states: {recent:?}",
+                "{}; {recent}",
                 delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines)
             )
         },
