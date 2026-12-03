@@ -216,7 +216,9 @@ links it ("When a doc should change").
 A pull request that resolves an issue labelled `bug` proves its fix with a
 red commit, then green. Its first commit, the red commit, holds the test that
 reproduces the bug and any new signature or test seam that test needs, but
-not the fix. CI runs the red commit's new and changed tests on Linux x86_64
+not the fix. This includes added or modified `scripts/test-*` self-tests,
+which `scripts/bug-red` runs with `bash` from the red commit's tree. CI runs
+the red commit's new and changed tests on Linux x86_64
 and macOS arm64. Both legs must build; at least one test must fail on at
 least one leg. A test may pass or have no match on the other leg. The head
 must pass every new and changed test on both platforms
@@ -228,7 +230,8 @@ passes the check with a message saying so: the doc was wrong and the code
 was right, so no test can show the bug. A pull request fixing a break or a
 budget breach that only a main-only job can show, such as a release build
 that fails to compile or the release size, states the cause and that job's
-result at base and head in place of a red commit.
+result at base and head in place of a red commit. Its PR body includes
+`<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-run=<run id> -->`.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
 configuration (`.github/` or a script only CI runs), carries the `test-only`

@@ -1,15 +1,19 @@
 ---
 source: crates/tui/src/app/rewind_tests.rs
+assertion_line: 1727
 expression: shot(&app)
 ---
  Rewind  /rewind                                                     Esc returns
-before: first
-  start of turn
-  after input
-  after step 1 · did things
-  end of turn
-[ ] Summarise the path after the point
-Rewind
+
+  › before: first
+      start of turn
+      after input
+      after step 1 · did things
+      end of turn
+    before: 1 job finished
+
+    [ ] Summarise the path after the point
+    Rewind
 
 
 
@@ -18,11 +22,8 @@ Rewind
 
 
 
-
-
-
-Files written since the point: /w/a.rs
-Calls that may have changed files: shell
-None of it is undone.
-Jobs that stop: task one, delegate work
-↑↓ move · Enter open/send · Esc close
+  Files written since the point: /w/a.rs
+  Calls that may have changed files: shell
+  None of it is undone.
+  Jobs that stop: task one, delegate work
+↑↓ move · Enter open/send · Space follows Enter · Esc close

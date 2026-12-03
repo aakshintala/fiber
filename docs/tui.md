@@ -685,29 +685,38 @@ bold, its command dim ("  /context"), and "Esc returns" dim, right-aligned;
 a click on it returns too. The mouse wheel over a view moves its visible rows 3 a step and never the conversation under it. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
-  ("main › ◆ review: …"). A status card gives harness, model, calls, elapsed
-  time and session, with a stop target. The transcript uses the same turn
-  cards as the conversation, and the input box sends steering messages to
-  that delegate. The breadcrumb is bold. The status card is a `surface`
-  slab: "harness <name>", then " · model <model> · <level>" dim; under it,
-  dim, the calls, "elapsed <time>" and "session <id>"; then "■ stop <session id>" in
-  `error`. While the delegate's turn runs, "⏸ interrupt" in `attention`
-  comes before the stop target, and the working line shows in the view as it
-  does in the conversation, ending " · ⌥I or click to interrupt" (the first
-  key bound to `interrupt_turn`, or " · click to interrupt" with none): a
-  click on either interrupts the delegate's turn, not the delegate. Both
-  disappear while the delegate is idle or finished. Esc still closes the view.
-  The input box's hint reads "steering goes to ◆ <description>",
-  dim. A delegate that has not bound its socket yet answers
-  `session_not_found`; while its parent lists it running, the terminal asks
-  again every 500 ms. A delegate or job that has finished opens the same
-  view read-only: its status row shows the outcome (`completed`, `failed`
-  or `cancelled`) where the stop target would be, the transcript is the
-  replay of its log, and Enter keeps the finished notice instead of
-  steering. A delegate on another harness, with no fiber log to replay,
-  shows one dim line under the path line instead: "No transcript for
-  <harness> delegates". A finished delegate whose log is missing or
-  unreadable shows "No transcript: <reason>", dim.
+  ("main › ◆ review: …"). A delegate's status card gives harness, model,
+  calls, elapsed time and session. The transcript uses the same turn cards
+  as the conversation, and the input box sends steering messages to that
+  delegate. The breadcrumb is bold. The status card is a `surface` slab.
+  For a delegate it reads "harness <name>", then " · model <model> ·
+  <level>" dim; under it, dim, the calls, "elapsed <time>" and "session
+  <id>"; then "■ stop <session id>" in `error`. While the delegate's turn
+  runs, "⏸ interrupt" in `attention` comes before the stop target, and the
+  working line shows in the view as it does in the conversation, ending
+  " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
+  or " · click to interrupt" with none): a click on either interrupts the
+  delegate's turn, not the delegate. Both disappear while the delegate is
+  idle or finished. Esc still closes the view. The input box's hint reads
+  "steering goes to ◆ <description>", dim. A delegate that has not bound its
+  socket yet answers `session_not_found`; while its parent lists it running,
+  the terminal asks again every 500 ms.
+
+  For a job, the top row is bold "Job" with "/jobs" dim. The breadcrumb
+  names the parent session and the full job description, bold. Its `surface`
+  slab has "job <id>" on the first row. The second row is dim: "running
+  <time>" or the outcome. While the job runs, " · " is dim and "■ stop" is
+  in `error`; the id appears only on the first row. A finished job has no
+  stop target. After the card is a blank row, then the dim heading "Output
+  since this terminal attached · <path>" and the job's output tail. The
+  command appears once, in the breadcrumb. A delegate or job that has
+  finished opens the same view read-only: its status shows the outcome
+  (`completed`, `failed` or `cancelled`) and the transcript is the replay of
+  its log; Enter keeps the finished notice instead of steering.
+  A delegate on another harness, with no fiber log to replay, shows one dim
+  line under the path line instead: "No transcript for <harness> delegates".
+  A finished delegate whose log is missing or unreadable shows "No
+  transcript: <reason>", dim.
 
 While a Fiber delegate's view is open, the Session status card, the
 input box's status row and the status line's cost and cache segments
@@ -728,10 +737,10 @@ instead.
   80 columns by 24 rows, drawn from the job's output since the terminal
   attached. Carriage return, line feed, backspace, tab, cursor movement and
   erasing in a line or the display are applied; other escape sequences are
-  dropped. Its status row is "job <id> · <command> · running <time>", then
-  " · " dim and "■ stop <job id>" in `error`; under it, "live screen · 80
-  columns × 24 rows from attach" dim. The screen sits on a `turn` slab 80
-  columns wide, and the input box's hint reads "type into the job", dim.
+  dropped. Its card uses the job rows above. The dim line "live screen · 80
+  columns × 24 rows from attach" follows the status row. A blank row
+  separates that line from the screen on a `turn` slab 80 columns wide. The
+  input box's hint reads "type into the job", dim.
 - **The running delegates or jobs,** from "N delegates running" or "N jobs
   running" in the narrow layout: two rows for each delegate, or one row for
   each job, in the order they started. `/jobs` (`/tasks` and `/ps` run the
@@ -1919,13 +1928,25 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
 "Rewind"). `/fork` is a rewind to the latest point: it sends `rewind` with
 `at_end`, opens no view and offers no summary.
 
-- Each turn is one row, "before: <prompt>", or "before: rewind summary" for
-  the turn a rewind's summary ran in. The chosen turn opens into every
-  step boundary: after the person's message and after each step, with the
-  step's summary. The default is the start of the latest turn that is not a rewind's summary.
+- Each turn is one row, `before: <prompt>`, or `before: rewind summary` for
+  the turn a rewind's summary ran in. A turn started by finished-job news reads
+  `before: N jobs finished`; a shell command, compaction or other promptless
+  input reads `before: shell command`, `before: compaction` or
+  `before: other input`. A driver message with no text (for example, an
+  image-only message) reads `before: message`; a rewind input reads
+  `before: rewind`. Repeated identical prompts stay separate and gain
+  stable oldest-first numbers, such as `(1)` and `(2)`. The chosen turn opens
+  into every step boundary: after the person's message and after each step,
+  with the step's summary. The default is the start of the latest turn that is
+  not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
   that may have changed files, and that none of it is undone. It lists every
   job that still runs, all of which stop.
+- The history and its details follow the swapped-view margins, with a blank
+  row under the top row. The summary checkbox and Rewind button are separate
+  controls below the history. The footer names every key: `↑↓` moves, Enter
+  opens a turn or chooses the point, Space follows Enter (and toggles the
+  summary on its checkbox), and Esc closes the view.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.

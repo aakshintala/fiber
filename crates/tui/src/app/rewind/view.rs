@@ -9,7 +9,8 @@ use contract::SessionId;
 
 use super::fold::{BoundKind, Boundary, Fold, TurnRow};
 use super::send::{Action, Send};
-use crate::swapped::{Frame, Ink, List, Spot};
+use crate::swapped::{Chrome, Frame, Ink, List, Spot};
+use crate::theme::Role;
 
 /// Where the list cursor sits.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -322,6 +323,10 @@ pub(super) fn render(
                 };
                 let label = if turn.summary {
                     "rewind summary".to_owned()
+                } else if turn.prompt.is_empty() {
+                    turn.source.clone()
+                } else if let Some(occurrence) = turn.occurrence {
+                    format!("{} ({occurrence})", turn.prompt)
                 } else {
                     turn.prompt.clone()
                 };
@@ -339,16 +344,31 @@ pub(super) fn render(
             Vis::Check => {
                 let mark = if send.summarise() { "[x]" } else { "[ ]" };
                 let at = rows.len();
-                rows.push(vec![(
-                    format!("{mark} Summarise the path after the point"),
-                    Some(Spot::Cell(at, 0)),
-                    Ink::Plain,
-                )]);
+                rows.push(vec![
+                    (
+                        mark.to_string(),
+                        Some(Spot::Cell(at, 0)),
+                        Ink::Bold(Role::Accent),
+                    ),
+                    (
+                        " Summarise the path after the point".to_owned(),
+                        None,
+                        Ink::Plain,
+                    ),
+                ]);
             }
             Vis::Action => {
                 let at = rows.len();
                 let (text, ink) = action_row(send, !turns.is_empty());
-                rows.push(vec![(text, Some(Spot::Cell(at, 0)), ink)]);
+                rows.push(vec![(
+                    text,
+                    Some(Spot::Cell(at, 0)),
+                    if ink == Ink::Plain {
+                        Ink::Bold(Role::Accent)
+                    } else {
+                        ink
+                    },
+                )]);
             }
             Vis::Retry => {
                 let at = rows.len();
@@ -386,15 +406,28 @@ pub(super) fn render(
     }
     Frame {
         joins: Vec::new(),
-        chrome: None,
         title: "Rewind".to_owned(),
         command: "/rewind".to_owned(),
         rows,
-        list,
-        gutter_mark: ratatui::style::Style::default(),
+        list: list.gutter_surface(),
+        gutter_mark: Ink::Bold(Role::Accent).style(),
         below,
         field: None,
-        footer: "↑↓ move · Enter open/send · Esc close".to_owned(),
+        footer: "↑↓ move · Enter open/send · Space follows Enter · Esc close".to_owned(),
+        chrome: Some(Chrome {
+            top: vec![Vec::new()],
+            draft: None,
+            footer: vec![
+                ("↑↓".to_owned(), Ink::Bold(Role::Text).style()),
+                (" move · ".to_owned(), Ink::Muted.style()),
+                ("Enter".to_owned(), Ink::Bold(Role::Text).style()),
+                (" open/send · ".to_owned(), Ink::Muted.style()),
+                ("Space".to_owned(), Ink::Bold(Role::Text).style()),
+                (" follows Enter · ".to_owned(), Ink::Muted.style()),
+                ("Esc".to_owned(), Ink::Bold(Role::Text).style()),
+                (" close".to_owned(), Ink::Muted.style()),
+            ],
+        }),
     }
 }
 
@@ -427,7 +460,7 @@ fn bound_label(bound: &Boundary) -> String {
 /// the last refusal's text standing in the button's place.
 fn action_row(send: &Send, has_turns: bool) -> (String, Ink) {
     match send.action(has_turns) {
-        Action::Refusal(error) => (error, Ink::Plain),
+        Action::Refusal(error) => (error, Ink::Role(Role::Error)),
         Action::Sending => ("Sending…".to_owned(), Ink::Muted),
         Action::Disabled => ("Rewind".to_owned(), Ink::Muted),
         Action::Ready => ("Rewind".to_owned(), Ink::Plain),

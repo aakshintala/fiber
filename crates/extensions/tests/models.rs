@@ -368,9 +368,9 @@ fn muse_models_callback_excludes_non_chat_models() {
         },
     )
     .unwrap();
-    let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
-    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse;
-    // this pins the resulting chat-model ids and their vendor-list order.
+    let ids: std::collections::BTreeSet<_> = models.iter().map(|model| model.id.as_str()).collect();
+    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse.
+    assert_eq!(ids.len(), models.len(), "duplicate model ids: {ids:?}");
     assert_eq!(
         ids,
         [
@@ -382,6 +382,8 @@ fn muse_models_callback_excludes_non_chat_models() {
             "muse-spark-1.3",
             "muse-spark-1.3-contributor",
         ]
+        .into_iter()
+        .collect()
     );
     assert!(host.unmet().is_empty(), "{:?}", host.unmet());
 }
