@@ -365,7 +365,6 @@ crates/worktree/src/project.rs:36-41	fiber-5390	plan	2026-12-03T13:56:02Z	roundh
 crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/main/tests/session_turns/stop.rs	fiber-4711	grant	2026-12-03T14:05:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4711-keeper-stop-flake	
-crates/main/tests/commands/change_workspace.rs	fiber-3797	grant	2026-12-03T14:07:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3797-change-workspace-flake	
 crates/loop/src/skills.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/loop/src/skills_tests.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/loop/src/skill_rows_tests.rs	fiber-5116	grant	2026-12-03T14:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
