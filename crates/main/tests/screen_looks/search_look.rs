@@ -1224,6 +1224,16 @@ fn the_item_views_esc_close_target_closes_them() {
         });
         assert!(grid.rows[0].contains(&crumb));
         assert!(!grid.rows[0].contains('✕'));
+        // The delegate transcript can reveal its running line after the
+        // item opens; that documented row reserves space and moves the
+        // footer up (`docs/tui.md`, "Swapped views").
+        if card == "Delegates" {
+            run.wait_screen("the delegate working line", |grid| {
+                grid.rows
+                    .iter()
+                    .any(|row| row.contains("Working") && row.contains("interrupt"))
+            });
+        }
         run.click_where("the item view Esc close footer", |grid| {
             grid.text_at("Esc close")
         });
