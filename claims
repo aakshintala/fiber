@@ -369,7 +369,6 @@ crates/main/tests/support/mod.rs:447-448	fiber-4481	plan	2026-12-03T21:38:58Z	ro
 crates/main/tests/support/mod.rs:471-471	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/ci.md:686-686	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/testing/running.md:56-57	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
-crates/main/tests/commands/delete.rs:58-72	fiber-5293	plan	2026-12-03T22:10:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
 crates/main/tests/support/mod.rs:542-543	fiber-5293	plan	2026-12-03T22:10:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
 crates/doors/src/session.rs:814-824	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
 crates/doors/src/session.rs:838-838	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
@@ -455,7 +454,6 @@ crates/worktree/src/project_tests.rs:18-18	fiber-5390	plan	2026-12-03T22:31:57Z	
 crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T22:31:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
 crates/worktree/src/project_tests.rs:20-21	fiber-5390	plan	2026-12-03T22:31:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T22:31:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-pipe-holder-r2	
-crates/main/tests/hub_daemon/support_helpers.rs	fiber-5293	plan	2026-12-03T22:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	5448
 crates/main/tests/hub_daemon/changed_files_remote.rs	fiber-5197	plan	2026-12-03T23:12:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/main/tests/screen_looks/search_look.rs	fiber-5197	plan	2026-12-03T23:12:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5197	plan	2026-12-03T23:12:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
@@ -562,3 +560,5 @@ crates/main/tests/extension_host/repository_servers.rs:25-25	fiber-5157	plan	202
 crates/main/tests/extension_host/repository_servers.rs:102-105	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
 crates/main/tests/support/mod.rs:2664-2665	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
 crates/main/tests/support/mod.rs:2874-2875	fiber-5157	plan	2026-12-03T23:20:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-p2-segment-constants	
+crates/main/tests/commands/delete.rs:58-72	fiber-5293	plan	2026-12-03T23:28:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
+crates/main/tests/hub_daemon/support_helpers.rs:195-196	fiber-5293	plan	2026-12-03T23:28:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
