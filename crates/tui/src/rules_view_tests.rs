@@ -701,7 +701,7 @@ fn x_column(rules: &Rules, width: u16) -> u16 {
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(
-        &frame(&rules, usize::from(width)),
+        &frame(rules, usize::from(width)),
         area,
         &mut buf,
         &mut targets,
