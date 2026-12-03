@@ -290,8 +290,6 @@ fn stdin_is_null() {
 fn output_returns_while_an_escaping_child_holds_stdout() {
     use std::io::Write;
 
-    const WITHIN: Duration = Duration::from_secs(10);
-
     let temp = fakes::TempDir::new("support-git-output-holder");
     let ready = fakes::children::Ready::new(temp.path());
     let ready_path = fakes::shell_quote(ready.path());
@@ -308,14 +306,14 @@ fn output_returns_while_an_escaping_child_holds_stdout() {
     let worker = thread::spawn(move || {
         drop(finished.send(output(&mut child)));
     });
-    let leader = ready.wait(fakes::Deadline::after(WITHIN))[0];
+    let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
     let leader_watchdog = fakes::Watchdog::group(leader);
-    let outside = ready.wait(fakes::Deadline::after(WITHIN))[0];
+    let outside = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
     let outside_watchdog = fakes::Watchdog::group(outside);
 
     let mut release = release;
     release.write_all(b"\n").unwrap();
-    let output = fakes::Deadline::after(WITHIN)
+    let output = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv_or_fail(&result, "git output while an outside process holds stdout")
         .unwrap();
     assert!(output.status.success());
@@ -324,18 +322,21 @@ fn output_returns_while_an_escaping_child_holds_stdout() {
     assert!(fakes::kill_group(outside, "KILL").unwrap());
     assert!(fakes::group_empties(
         outside,
-        fakes::Deadline::after(WITHIN)
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
     ));
-    assert!(fakes::group_empties(leader, fakes::Deadline::after(WITHIN)));
+    assert!(fakes::group_empties(
+        leader,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
     fakes::within(
         "the git output worker",
-        fakes::Deadline::after(WITHIN),
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         move || {
             worker.join().unwrap();
         },
     );
-    outside_watchdog.stand_down(fakes::Deadline::after(WITHIN));
-    leader_watchdog.stand_down(fakes::Deadline::after(WITHIN));
+    outside_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
 /// The child re-run markers for the redirect test.
