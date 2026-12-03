@@ -996,8 +996,10 @@ fn narrow_model_picker_wraps_footer_and_clicking_esc_closes_it() {
             .rect
             .contains(ratatui::layout::Position::new(col, row))
     );
-    assert!(close.rect.width >= u16::try_from(crate::format::width("Esc close"))
-        .expect("Esc close fits in u16"));
+    assert!(
+        close.rect.width
+            >= u16::try_from(crate::format::width("Esc close")).expect("Esc close fits in u16")
+    );
 
     let mut pointer = crate::mouse::Pointer::default();
     let now = fakes::clock::FakeClock::new().now();
