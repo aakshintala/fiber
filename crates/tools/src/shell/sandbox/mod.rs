@@ -825,9 +825,7 @@ fn canonicalize_root(label: &'static str, root: &Path) -> Result<PathBuf, SetupE
 
 /// The binding text for one path. Paths are carried as argv values, never
 /// parsed by a shell, so no quoting applies here.
-#[cfg(target_os = "macos")]
-// mutants run on Linux, where it is not compiled.
-#[cfg_attr(false, mutants::skip)]
+#[cfg(any(target_os = "macos", test))]
 fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -1371,7 +1369,7 @@ fn normalize_absolute(path: &Path) -> PathBuf {
 
 /// Adds exact Seatbelt write denials for registered worktree and submodule
 /// metadata not covered by the fixed main-worktree rules above.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn append_git_metadata_denies(
     workspace: &Path,
     profile: &mut String,
@@ -1388,7 +1386,7 @@ fn append_git_metadata_denies(
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn append_git_path_deny(
     path: &Path,
     subtree: bool,

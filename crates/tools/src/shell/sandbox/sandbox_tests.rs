@@ -2332,6 +2332,204 @@ fn baseline_covers_registered_submodule_and_worktree_git_metadata_only() {
 }
 
 #[test]
+fn gitlink_paths_must_be_nonempty_and_relative() {
+    let worktree = Path::new("/repo");
+    let valid = b"160000 0123456789012345678901234567890123456789 0\tsubmodule\0";
+    assert_eq!(
+        super::protected::baseline::parse_gitlinks(worktree, valid).expect("valid gitlink parses"),
+        vec![PathBuf::from("submodule")]
+    );
+
+    for path in [&b""[..], b"../outside", b"/absolute"] {
+        let mut record = b"160000 0123456789012345678901234567890123456789 0\t".to_vec();
+        record.extend_from_slice(path);
+        record.push(0);
+        assert!(
+            super::protected::baseline::parse_gitlinks(worktree, &record).is_err(),
+            "invalid gitlink path {:?} is rejected",
+            String::from_utf8_lossy(path)
+        );
+    }
+}
+
+#[test]
+fn baseline_discovers_registered_nested_metadata_by_worktree_backpointer() {
+    let repo = fakes::git::repo("fiber-protected-registered-backpointer");
+    let module = add_registered_submodule(repo.path());
+    let pointer = repo.path().join("submodule/.git");
+    std::fs::remove_file(&pointer).expect("remove the submodule worktree pointer");
+
+    let nested = module.join("modules/registered");
+    std::fs::create_dir_all(&nested).expect("create registered nested module metadata");
+    std::fs::write(nested.join("HEAD"), b"ref: refs/heads/main\n")
+        .expect("write nested module HEAD");
+    std::fs::write(nested.join("gitdir"), format!("{}\n", pointer.display()))
+        .expect("write nested module backpointer");
+
+    let entries = baseline::snapshot(repo.path()).expect("registered metadata is discovered");
+    let paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    for path in [
+        pointer,
+        nested.join("config"),
+        nested.join("hooks"),
+        nested.join("config.worktree"),
+    ] {
+        assert!(
+            paths.contains(&path.to_str().expect("path is UTF-8")),
+            "registered metadata remains named: {}, got {paths:?}",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn registered_git_metadata_denies_missing_named_paths() {
+    let repo = fakes::git::repo("fiber-protected-missing-module-metadata");
+    let module = add_registered_submodule(repo.path());
+    let other = linked(repo.path(), "wt-missing-module-metadata");
+    let pointer = std::fs::read_to_string(other.join(".git")).expect("worktree pointer reads");
+    let worktree_gitdir =
+        super::pointer_gitdir(&other, &pointer).expect("worktree gitdir resolves");
+    let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
+    std::fs::remove_dir_all(&module).expect("remove optional module metadata");
+
+    let entries = baseline::snapshot(repo.path()).expect("missing metadata is still named");
+    let snapshot_paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    let expected = [
+        module.join("config"),
+        module.join("hooks"),
+        module.join("config.worktree"),
+        common.join("config.worktree"),
+        worktree_gitdir.join("config.worktree"),
+        repo.path().join("submodule/.git"),
+        other.join("submodule/.git"),
+    ];
+    for path in &expected {
+        assert!(
+            snapshot_paths.contains(&path.to_str().expect("path is UTF-8")),
+            "missing metadata remains in the baseline: {}, got {snapshot_paths:?}",
+            path.display()
+        );
+    }
+
+    let mut profile = String::new();
+    let mut bindings = Vec::new();
+    super::append_git_metadata_denies(repo.path(), &mut profile, &mut bindings)
+        .expect("Seatbelt rules include missing registered paths");
+    for path in &expected {
+        let text = path.to_str().expect("path is UTF-8");
+        let (name, _) = bindings
+            .iter()
+            .find(|(_, bound)| bound == text)
+            .unwrap_or_else(|| panic!("missing Seatbelt binding for {text}: {bindings:?}"));
+        let kind = if text.ends_with("/hooks") {
+            "subpath"
+        } else {
+            "literal"
+        };
+        assert!(
+            profile.contains(&format!("(deny file-write* ({kind} (param \"{name}\")))")),
+            "Seatbelt profile denies {text} with {kind}: {profile}"
+        );
+    }
+}
+
+#[test]
+fn baseline_rejects_untrusted_registered_submodule_pointers() {
+    let repo = fakes::git::repo("fiber-protected-untrusted-submodule-pointer");
+    add_registered_submodule(repo.path());
+    let pointer = repo.path().join("submodule/.git");
+    let text = std::fs::read_to_string(&pointer).expect("submodule pointer reads");
+    let pointer_copy = repo.path().join("pointer-copy");
+    std::fs::write(&pointer_copy, text).expect("copy submodule pointer");
+    std::fs::remove_file(&pointer).expect("remove submodule pointer");
+    std::os::unix::fs::symlink("../pointer-copy", &pointer).expect("make pointer a symlink");
+    assert!(
+        baseline::snapshot(repo.path()).is_err(),
+        "a symlink is not a regular submodule pointer"
+    );
+
+    std::fs::remove_file(&pointer).expect("remove symlink pointer");
+    let outside = repo.path().join("outside-gitdir");
+    std::fs::write(&outside, b"not a Git directory").expect("create outside gitdir target");
+    std::fs::write(&pointer, format!("gitdir: {}\n", outside.display()))
+        .expect("write external pointer");
+    assert!(
+        baseline::snapshot(repo.path()).is_err(),
+        "a pointer outside .git/modules is rejected"
+    );
+}
+
+#[test]
+fn baseline_rejects_nonregular_registered_worktree_pointer() {
+    let repo = fakes::git::repo("fiber-protected-worktree-pointer-symlink");
+    let other = linked(repo.path(), "wt-pointer-symlink");
+    let pointer = other.join(".git");
+    let text = std::fs::read_to_string(&pointer).expect("worktree pointer reads");
+    let copy = other.join("stored-git-pointer");
+    std::fs::write(&copy, text).expect("copy worktree pointer");
+    std::fs::remove_file(&pointer).expect("remove worktree pointer");
+    std::os::unix::fs::symlink("stored-git-pointer", &pointer)
+        .expect("make worktree pointer a symlink");
+
+    assert!(
+        baseline::snapshot(repo.path()).is_err(),
+        "a symlink is not a regular worktree pointer"
+    );
+}
+
+#[test]
+fn baseline_rejects_nonregular_discovered_module_files() {
+    let repo = fakes::git::repo("fiber-protected-nonregular-module-files");
+    let module = add_registered_submodule(repo.path());
+    let pointer = repo.path().join("submodule/.git");
+    std::fs::remove_file(&pointer).expect("remove submodule pointer to require discovery");
+    let nested = module.join("modules/registered");
+    std::fs::create_dir_all(&nested).expect("create registered nested module metadata");
+    std::fs::write(nested.join("HEAD"), b"ref: refs/heads/main\n")
+        .expect("write nested module HEAD");
+    std::fs::write(nested.join("gitdir"), format!("{}\n", pointer.display()))
+        .expect("write nested module backpointer");
+
+    let head = nested.join("HEAD");
+    let head_text = std::fs::read(&head).expect("module HEAD reads");
+    std::fs::remove_file(&head).expect("remove module HEAD");
+    std::fs::create_dir(&head).expect("replace module HEAD with a directory");
+    assert!(
+        baseline::snapshot(repo.path()).is_err(),
+        "a module HEAD directory is rejected"
+    );
+
+    std::fs::remove_dir(&head).expect("remove module HEAD directory");
+    std::fs::write(&head, head_text).expect("restore module HEAD");
+    let backpointer = nested.join("gitdir");
+    let backpointer_text = std::fs::read(&backpointer).expect("module backpointer reads");
+    let copy = repo.path().join("backpointer-copy");
+    std::fs::write(&copy, backpointer_text).expect("copy module backpointer");
+    std::fs::remove_file(&backpointer).expect("remove module backpointer");
+    std::os::unix::fs::symlink(&copy, &backpointer).expect("make backpointer a symlink");
+    assert!(
+        baseline::snapshot(repo.path()).is_err(),
+        "a symlink is not a regular module backpointer"
+    );
+}
+
+#[test]
+fn baseline_fails_closed_when_git_modules_is_not_a_directory() {
+    let repo = fakes::git::repo("fiber-protected-nondirectory-modules");
+    add_registered_submodule(repo.path());
+    let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
+    let modules = common.join("modules");
+    std::fs::remove_dir_all(&modules).expect("remove module metadata directory");
+    std::fs::write(&modules, b"not a directory").expect("replace modules with a file");
+
+    assert!(
+        baseline::snapshot(repo.path()).is_err(),
+        "metadata discovery errors fail closed"
+    );
+}
+
+#[test]
 fn a_call_from_another_worktree_reuses_the_same_baseline() {
     let repo = fakes::git::repo("fiber-protected-shared");
     let other = linked(repo.path(), "wt1");

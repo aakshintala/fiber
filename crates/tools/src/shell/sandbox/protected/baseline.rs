@@ -143,6 +143,7 @@ pub(crate) struct Worktree {
     /// The worktree's root.
     pub(crate) root: PathBuf,
     /// Listed first by `git worktree list`: the main checkout.
+    #[cfg(any(target_os = "linux", test))]
     pub(crate) main: bool,
 }
 
@@ -184,8 +185,13 @@ pub(crate) fn parse_worktrees(workspace: &Path, stdout: &[u8]) -> Result<Vec<Wor
     for line in String::from_utf8_lossy(stdout).lines() {
         if let Some(path) = line.strip_prefix("worktree ") {
             let root = PathBuf::from(path);
+            #[cfg(any(target_os = "linux", test))]
             let main = worktrees.is_empty();
-            worktrees.push(Worktree { root, main });
+            worktrees.push(Worktree {
+                root,
+                #[cfg(any(target_os = "linux", test))]
+                main,
+            });
         }
     }
     if worktrees.is_empty() {
@@ -209,7 +215,7 @@ pub(crate) struct GitMetadataPath {
 /// The metadata paths discovered from registered worktrees and gitlinks.
 /// Missing optional module directories remain named; discovery never walks a
 /// worktree and only `.git/modules` is traversed to match registered links.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn registered_git_metadata(workspace: &Path) -> Result<Vec<GitMetadataPath>, String> {
     let found = identity(workspace)?;
     if !found.in_repository {
@@ -247,8 +253,10 @@ fn registered_git_metadata_for_worktrees(
             pointers.insert(super::super::rooted_path(&pointer));
             paths.insert(pointer.clone(), false);
             match std::fs::symlink_metadata(&pointer) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => {
+                    if let io::ErrorKind::NotFound = error.kind() {
+                        continue;
+                    }
                     return Err(format!("{} could not be read: {error}", pointer.display()));
                 }
                 Ok(metadata) if metadata.file_type().is_file() => {
@@ -337,9 +345,13 @@ fn gitlinks(worktree: &Path) -> Result<Vec<PathBuf>, String> {
             describe(&out.status, &out.stderr)
         ));
     }
+    parse_gitlinks(worktree, &out.stdout)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+pub(crate) fn parse_gitlinks(worktree: &Path, stdout: &[u8]) -> Result<Vec<PathBuf>, String> {
     let mut links = BTreeSet::new();
-    for record in out
-        .stdout
+    for record in stdout
         .split(|byte| *byte == 0)
         .filter(|part| !part.is_empty())
     {
@@ -397,8 +409,10 @@ fn discover_registered_modules(
         }
         let listing = match std::fs::read_dir(&directory) {
             Ok(listing) => listing,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
+                if let io::ErrorKind::NotFound = error.kind() {
+                    continue;
+                }
                 return Err(format!(
                     "{} could not be listed: {error}",
                     directory.display()
@@ -417,19 +431,25 @@ fn discover_registered_modules(
             let module = item.path();
             let head = module.join("HEAD");
             match std::fs::symlink_metadata(&head) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => pending.push(module),
                 Err(error) => {
-                    return Err(format!("{} could not be read: {error}", head.display()));
+                    if let io::ErrorKind::NotFound = error.kind() {
+                        pending.push(module);
+                    } else {
+                        return Err(format!("{} could not be read: {error}", head.display()));
+                    }
                 }
                 Ok(metadata) if metadata.file_type().is_file() => {
                     let backpointer = module.join("gitdir");
                     match std::fs::symlink_metadata(&backpointer) {
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                         Err(error) => {
-                            return Err(format!(
-                                "{} could not be read: {error}",
-                                backpointer.display()
-                            ));
+                            if let io::ErrorKind::NotFound = error.kind() {
+                                // A module without a worktree backpointer is not registered.
+                            } else {
+                                return Err(format!(
+                                    "{} could not be read: {error}",
+                                    backpointer.display()
+                                ));
+                            }
                         }
                         Ok(metadata) if metadata.file_type().is_file() => {
                             let back =
