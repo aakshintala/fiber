@@ -8232,30 +8232,6 @@ const FINISHED_ROW: &str = "✓ scan";
 /// The delegate child's final message: what the replayed transcript shows.
 const CHILD_TEXT: &str = "the scan is done";
 
-/// The column where `needle` starts on `y`, matching the cells one by
-/// one, so a wide cell before it changes nothing.
-fn col_at(grid: &Grid, y: u16, needle: &str) -> u16 {
-    let want: Vec<char> = needle.chars().collect();
-    let (width, _) = grid.size();
-    for x in 0..width {
-        let mut ok = true;
-        for (dx, want) in want.iter().enumerate() {
-            let Some(xi) = x.checked_add(u16::try_from(dx).unwrap_or(u16::MAX)) else {
-                ok = false;
-                break;
-            };
-            if xi >= width || grid.cell(xi, y).symbol != want.to_string() {
-                ok = false;
-                break;
-            }
-        }
-        if ok && !want.is_empty() {
-            return x;
-        }
-    }
-    panic!("{needle:?} on row {y}")
-}
-
 /// Whether `cell` is the surface-tinted focus mark from a swapped view.
 fn focus_mark(cell: &support::pty::Cell) -> bool {
     cell.symbol == "›"
@@ -8265,29 +8241,28 @@ fn focus_mark(cell: &support::pty::Cell) -> bool {
         && !cell.inverse
 }
 
-/// Rows holding a swapped-view focus mark.
+/// Rows with focus in the panel's reverse style or a swapped view's gutter.
 fn focused_rows(grid: &Grid) -> Vec<u16> {
     let (cols, rows) = grid.size();
+    let reversed = support::pty::reversed_cells(grid);
     (0..rows)
-        .filter(|&y| (0..cols).any(|x| focus_mark(&grid.cell(x, y))))
+        .filter(|&y| {
+            reversed.iter().any(|(_, row)| *row == y)
+                || (0..cols).any(|x| focus_mark(&grid.cell(x, y)))
+        })
         .collect()
 }
 
-/// Whether `needle`'s row has the documented focus gutter and surface tint.
+/// Whether `needle`'s row has the panel's reverse focus or a swapped-view gutter.
 fn row_focused(grid: &Grid, needle: &str) -> bool {
-    let Some(y) = grid
-        .rows
-        .iter()
-        .position(|row| row.contains(needle))
-        .and_then(|y| u16::try_from(y).ok())
-    else {
-        return false;
-    };
-    let x = col_at(grid, y, needle);
-    let Some(mark_x) = (0..x).rev().find(|&at| focus_mark(&grid.cell(at, y))) else {
+    let Some((x, y)) = grid.text_at(needle) else {
         return false;
     };
     let len = u16::try_from(needle.chars().count()).unwrap_or(u16::MAX);
+    let Some(mark_x) = (0..x).rev().find(|&at| focus_mark(&grid.cell(at, y))) else {
+        let reversed = support::pty::reversed_cells(grid);
+        return (0..len).all(|dx| reversed.contains(&(x + dx, y)));
+    };
     focus_mark(&grid.cell(mark_x, y))
         && (0..len).all(|dx| {
             let cell = grid.cell(x + dx, y);
@@ -8300,6 +8275,7 @@ fn row_focused(grid: &Grid, needle: &str) -> bool {
 /// steps into the panel's first stop, and Down walks the panel's stops top
 /// to bottom.
 fn focus_row(run: &mut Run, needle: &str) {
+    run.write(b"\x1b[Z");
     run.write(b"\t");
     let mut grid = run.wait_screen("the panel takes focus", |grid| {
         !focused_rows(grid).is_empty()
@@ -8402,7 +8378,6 @@ fn a_finished_delegate_opens_its_replayed_view_from_a_click_and_from_enter() {
     });
     // The keyboard path: Shift+Tab enters navigate mode, Tab steps to the
     // finished row, Enter opens it through the same serial seam.
-    run.write(b"\x1b[Z");
     focus_row(&mut run, FINISHED_ROW);
     run.write(b"\r");
     run.wait_screen("the replayed transcript again", |grid| {
