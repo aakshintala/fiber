@@ -330,3 +330,5 @@ crates/worktree/src/project.rs:40-41	fiber-5390	plan	2026-12-03T09:20:48Z	roundh
 crates/worktree/src/project.rs:56-57	fiber-5390	plan	2026-12-03T09:20:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T09:20:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T09:20:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
+crates/tools/src/shell/sandbox/mod.rs	fiber-5395	grant	2026-12-03T09:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+docs/invocation.md	fiber-5395	grant	2026-12-03T09:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
