@@ -508,3 +508,13 @@ docs/sandbox.md:59-61	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-
 docs/sandbox.md:63-64	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 docs/sandbox.md:76-81	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 docs/sandbox.md:158-162	fiber-5395	plan	2026-12-03T15:37:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1139-1140	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1142-1142	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1145-1145	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1148-1148	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1151-1151	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1216-1219	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1223-1223	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1316-1317	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1321-1332	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
+crates/main/tests/hub_daemon/hub_exit_window.rs:1333-1334	fiber-4192	plan	2026-12-03T15:45:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/check/4192-main-repro	
