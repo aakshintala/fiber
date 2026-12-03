@@ -281,7 +281,6 @@ crates/tui/src/screen_tests.rs	fiber-5366	grant	2026-12-03T03:38:02Z	roundhouse-
 crates/main/tests/extension_host/hooks.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
 crates/main/tests/support/mod.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
 crates/fakes/src/process_group.rs	fiber-2943	grant	2026-12-03T04:09:29Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/2943-hooks-flake	
-crates/main/tests/extension_host/extension_codemode.rs	fiber-4430	grant	2026-12-03T04:10:33Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4430-codemode-flake	
 crates/hub/src/port_tests.rs	fiber-5395	grant	2026-12-03T04:13:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5395-sandbox-hub-hardening	
 crates/tui/src/view/chrome.rs	fiber-5366	grant	2026-12-03T04:16:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background	
 crates/main/src/cli_tests.rs	fiber-5387	grant	2026-12-03T04:18:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5387-config-tui-keys-hub-synopsis	
@@ -360,3 +359,7 @@ crates/tui/src/working.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-
 crates/tui/src/working_tests.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 crates/main/tests/screens/journeys.rs	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md	fiber-5415	grant	2026-12-03T07:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/tests/extension_host/extension_codemode.rs:37-38	fiber-4430	plan	2026-12-03T07:21:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
+crates/main/tests/extension_host/extension_codemode.rs:49-50	fiber-4430	plan	2026-12-03T07:21:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
+crates/main/tests/extension_host/extension_codemode.rs:128-128	fiber-4430	plan	2026-12-03T07:21:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
+crates/main/tests/extension_host/extension_codemode.rs:176-176	fiber-4430	plan	2026-12-03T07:21:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
