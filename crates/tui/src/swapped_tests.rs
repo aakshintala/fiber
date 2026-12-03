@@ -1106,7 +1106,22 @@ fn a_drag_over_a_frame_copies_its_rows() {
     let mut app = app();
     let frame = made_frame(&["alpha", "beta", "gamma"], &[], None);
     let area = Rect::new(0, 0, 80, 24);
-    let effect = drag_over(&mut app, &frame, 80, 24, (2, 2), (6, 4));
+    let text_start = crate::text::to_u16(super::INSET + super::GUTTER);
+    let mut screen = Buffer::empty(area);
+    render(&frame, area, &mut screen, &mut Vec::new());
+    assert_eq!(
+        text(&screen, 2),
+        format!("{}alpha", " ".repeat(usize::from(text_start)))
+    );
+
+    let effect = drag_over(
+        &mut app,
+        &frame,
+        80,
+        24,
+        (text_start, 2),
+        (text_start.saturating_add(4), 4),
+    );
     assert_eq!(effect, Effect::Copy("alpha\nbeta\ngamma".to_owned()));
     // The drag's highlight sits over the rows it covered.
     assert!(!app.selection_cells(SurfaceId::Swapped, area).is_empty());
