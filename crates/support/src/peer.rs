@@ -127,16 +127,21 @@ impl ProcessRead for KernelProcessRead {
 
 /// A single kernel ancestry read, with the target's parent and every
 /// matching strict ancestor. A stop pid can fill the parent or grandparent
-/// field without being read or matched.
+/// field without being read or matched. If a requested stop pid is not
+/// reached, the walk returns no parent or grandparent metadata, keeper flag,
+/// or matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessWalk {
-    /// The first strict ancestor, or `None` when the target has no parent.
+    /// The first strict ancestor, or the stop pid when it is the parent.
+    /// `None` when the target has no parent or a requested stop is not reached.
     pub parent_pid: Option<Pid>,
-    /// The second strict ancestor, or `None` when the parent has no parent.
+    /// The second strict ancestor, or the stop pid when it is the grandparent.
+    /// `None` when fewer than two ancestors exist or a requested stop is not reached.
     pub grandparent_pid: Option<Pid>,
-    /// Whether the same-owner direct parent is a keeper process.
+    /// Whether the same-owner direct parent is a keeper; false when a
+    /// requested stop is not reached.
     pub parent_is_keeper: bool,
-    /// Matching strict ancestors, nearest first.
+    /// Matching strict ancestors, nearest first; empty if a requested stop is not reached.
     pub matched_pids: Vec<Pid>,
 }
 
