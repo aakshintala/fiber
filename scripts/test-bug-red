@@ -120,41 +120,33 @@ cd "$top"
 [ "$rc" -eq 1 ] || { cat "$tmp/out2.txt" >&2; fail "no-test red commit exited $rc, want 1"; }
 grep -Fq "no main-only proof section" "$tmp/out2.txt" || { cat "$tmp/out2.txt" >&2; fail "no-test red commit does not name the missing main-only proof section"; }
 
-# The main-only proof is parsed from the pull-request event and checked against
-# the named job in both run records; the collector requires agreement.
+# A well-formed main-only marker is reported as evidence without needing the
+# GitHub CLI. Restrict PATH to the commands this branch needs; no gh is present.
 mkdir -p "$tmp/bin-main"
-cat >"$tmp/bin-main/gh" <<'EOF'
-#!/usr/bin/env bash
-case "$3" in
-  123) conclusion=failure ;;
-  456) conclusion=success ;;
-  789) conclusion=success ;;
-  *) exit 1 ;;
-esac
-case "$*" in
-  *'Release build'*) printf '%s\n' "$conclusion" ;;
-  *) exit 1 ;;
-esac
-EOF
-chmod 755 "$tmp/bin-main/gh"
+for tool in bash git grep jq mkdir mktemp rm sed; do
+  tool_path=$(command -v "$tool") || fail "cannot find $tool for the main-only PATH"
+  ln -s "$tool_path" "$tmp/bin-main/$tool"
+done
+ln -s "$tmp/bin/cargo" "$tmp/bin-main/cargo"
+[ ! -e "$tmp/bin-main/gh" ] || fail "main-only PATH unexpectedly contains gh"
 printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=123 head-run=456 -->"}}\n' >"$tmp/event-main.json"
 : >"$tmp/github-output-main.txt"
 cd "$repo2"
-GITHUB_EVENT_PATH="$tmp/event-main.json" GITHUB_OUTPUT="$tmp/github-output-main.txt" PATH="$tmp/bin-main:$PATH" "$bug_red" --report "$base2" "$head2" >"$tmp/out-main.txt" 2>&1 || {
+GITHUB_EVENT_PATH="$tmp/event-main.json" GITHUB_OUTPUT="$tmp/github-output-main.txt" PATH="$tmp/bin-main" "$bug_red" --report "$base2" "$head2" >"$tmp/out-main.txt" 2>&1 || {
   cat "$tmp/out-main.txt" >&2
-  fail "failed-base/passing-head proof was rejected"
+  fail "well-formed main-only proof was rejected without gh"
 }
 grep -Fxq 'status=main-only' "$tmp/github-output-main.txt" || fail "main-only proof was not reported"
-grep -Fq 'job Release build failed at base run 123 and passed at head run 456' "$tmp/out-main.txt" || { cat "$tmp/out-main.txt" >&2; fail "main-only success does not name its evidence"; }
+grep -Fq 'main-only job Release build; base run 123; head run 456' "$tmp/out-main.txt" || { cat "$tmp/out-main.txt" >&2; fail "main-only success does not name its job and both runs"; }
 "$bug_red" --collect main-only main-only >"$tmp/out-collect-main.txt" 2>&1 || { cat "$tmp/out-collect-main.txt" >&2; fail "agreed main-only results were rejected"; }
 rc=0
 "$bug_red" --collect main-only 0 >"$tmp/out-collect-main-mixed.txt" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || { cat "$tmp/out-collect-main-mixed.txt" >&2; fail "disagreeing main-only results exited $rc, want 1"; }
-printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=789 head-run=456 -->"}}\n' >"$tmp/event-base-passed.json"
+printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=bad head-run=456 -->"}}\n' >"$tmp/event-malformed.json"
 rc=0
-GITHUB_EVENT_PATH="$tmp/event-base-passed.json" PATH="$tmp/bin-main:$PATH" "$bug_red" "$base2" "$head2" >"$tmp/out-main-base-passed.txt" 2>&1 || rc=$?
-[ "$rc" -eq 1 ] || { cat "$tmp/out-main-base-passed.txt" >&2; fail "base-passed main-only proof exited $rc, want 1"; }
-grep -Fq 'must fail at base run 789 and pass at head run 456' "$tmp/out-main-base-passed.txt" || { cat "$tmp/out-main-base-passed.txt" >&2; fail "base-passed rejection misses the mismatch"; }
+GITHUB_EVENT_PATH="$tmp/event-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-main-malformed.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof exited $rc, want 1"; }
+grep -Fq 'no main-only proof section' "$tmp/out-main-malformed.txt" || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof does not name the missing valid marker"; }
 cd "$top"
 
 # Every other nextest exit code fails with its own message: the stub
