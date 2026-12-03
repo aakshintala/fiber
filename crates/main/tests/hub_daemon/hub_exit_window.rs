@@ -1332,14 +1332,15 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(send_prompt_after_pa
     );
     let tail_from = run.output().len();
     run.write(b"\x1b[F");
-    run.wait_bytes(
-        tail_from,
-        b"\x1b[?2026l",
-        "stage=history terminal emitted the resumed-tail frame",
-    );
     run.wait_screen("stage=history returned to resumed tail", |grid| {
         grid.alternate_screen && grid.contents.contains("resumed-answer")
     });
+    // The fresh terminal output, not the grid match above, gates the next prompt.
+    run.wait_bytes(
+        tail_from,
+        b"\x1b[?2026l",
+        "stage=history terminal emitted the resumed-tail readiness frame",
+    );
 
     if send_prompt_after_paging {
         // The test remains permanent regression coverage: the next prompt is
