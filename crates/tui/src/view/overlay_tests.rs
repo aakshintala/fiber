@@ -550,6 +550,80 @@ fn an_overwide_footer_entry_gets_its_own_cut_row() {
 }
 
 #[test]
+fn a_long_footer_widens_past_the_preferred_overlay_width() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&"x".repeat(98))),
+        prefer: 96,
+    };
+    let (_, slab, _) = drawn(&framed, Rect::new(0, 0, 160, 24), Place::Centre);
+    assert_eq!(slab.width, 102);
+}
+
+#[test]
+fn wrapped_footer_rows_start_at_the_body_text_column() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&format!("first · {}", "x".repeat(40)))),
+        prefer: 71,
+    };
+    let (buf, slab, _) = drawn(&framed, Rect::new(0, 0, 40, 20), Place::Centre);
+    let text_x = slab.x + 2;
+    let (body_y, _) = super::body_rows(&framed, Rect::new(0, 0, 40, 20), Place::Centre).1[0];
+    let footer_rows: Vec<_> = (slab.y..slab.bottom())
+        .filter(|y| {
+            (text_x..slab.right() - 2)
+                .any(|x| buf[(x, *y)].symbol() == "f" || buf[(x, *y)].symbol() == "x")
+        })
+        .collect();
+    assert_eq!(footer_rows.len(), 2);
+    assert_eq!(buf[(text_x, body_y)].symbol(), "r");
+    assert_eq!(buf[(text_x, footer_rows[0])].symbol(), "f");
+    assert_eq!(buf[(text_x, footer_rows[1])].symbol(), "x");
+}
+
+#[test]
+fn a_short_area_drops_all_wrapped_footer_rows_with_their_gap() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&format!("a · {}", "x".repeat(40)))),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 40, 6);
+    let (buf, slab, _) = drawn(&framed, area, Place::Centre);
+    assert_eq!(slab.height, 5);
+    let shown = rows(&buf).join("\n");
+    assert!(shown.contains("row"), "{shown}");
+    assert!(!shown.contains('a'), "{shown}");
+    assert!(!shown.contains('x'), "{shown}");
+}
+
+#[test]
+fn layout_height_counts_every_wrapped_footer_row() {
+    let footer = |text: &str| super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(text)),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 40, 20);
+    let (_, one, _) = drawn(&footer("ok"), area, Place::Centre);
+    let (_, two, _) = drawn(
+        &footer(&format!("first · {}", "x".repeat(40))),
+        area,
+        Place::Centre,
+    );
+    assert_eq!(one.height + 1, two.height);
+}
+
+#[test]
 fn the_right_end_keeps_priority_when_cut() {
     let framed = super::Overlay {
         title: None,

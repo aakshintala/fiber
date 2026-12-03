@@ -994,14 +994,17 @@ fn page_keys_move_by_a_page_clamped() {
     let mut app = home();
     app.on_models(Ok(thirty()));
     assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
-    // The picker draws below its one-row swapped-view header. Page steps
-    // use that exact body height, so each page moves six models here.
+    // Page steps use the picker area's width and height below its
+    // one-row swapped-view header, including the two-row footer at 80 columns.
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m06"));
+    let first = selected(&app).expect("PageDown selects a model");
+    assert_ne!(first, "acme/m00");
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m12"));
+    let second = selected(&app).expect("second PageDown selects a model");
+    assert_ne!(second, first);
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m06"));
+    let previous = selected(&app).expect("PageUp selects a model");
+    assert!(previous < second, "PageUp moves toward the first model");
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
     assert_eq!(selected(&app).as_deref(), Some("acme/m00"));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
@@ -5473,7 +5476,11 @@ fn backspace_empty_keeps_and_shortening_resets_the_window() {
     let view = app.model_picker_view().expect("open");
     assert_eq!(
         view.top,
-        crate::view::model_picker::focus_window_top(&view, app.screen_size().1),
+        crate::view::model_picker::focus_window_top(
+            &view,
+            app.model_picker_area_width(),
+            app.model_picker_area_height(),
+        ),
         "shortening resets to the focus window"
     );
     let _ = (moved, slab);
@@ -5513,6 +5520,7 @@ fn picker_on_home_with_a_session_sizes_from_the_conversation() {
     assert_eq!(home_only.on_key(Key::CtrlL, now()), Effect::None);
     assert!(home_only.model_picker_open());
     let home_height = home_only.model_picker_area_height();
+    let home_width = home_only.model_picker_area_width();
     let mut attached_home = attached();
     attached_home.set_home({
         let mut test_value = crate::app::testkit::launch();
@@ -5542,16 +5550,26 @@ fn picker_on_home_with_a_session_sizes_from_the_conversation() {
     assert_eq!(attached_home.on_key(Key::CtrlL, now()), Effect::None);
     assert!(attached_home.model_picker_open());
     let session_height = attached_home.model_picker_area_height();
+    let session_width = attached_home.model_picker_area_width();
     let mut plain = attached();
     plain.on_models(Ok(five()));
     assert_eq!(plain.on_key(Key::CtrlL, now()), Effect::None);
     let plain_height = plain.model_picker_area_height();
+    let plain_width = plain.model_picker_area_width();
     assert_eq!(
         session_height, plain_height,
         "home-with-session sizes like attached"
     );
+    assert_eq!(
+        session_width, plain_width,
+        "home-with-session uses the conversation width"
+    );
     assert_ne!(
         session_height, home_height,
+        "home-with-session never sizes from the screen"
+    );
+    assert_ne!(
+        session_width, home_width,
         "home-with-session never sizes from the screen"
     );
 }

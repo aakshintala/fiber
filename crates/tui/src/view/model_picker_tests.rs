@@ -634,6 +634,108 @@ fn a_plain_list_footer_wraps_between_entries_at_80_columns() {
 }
 
 #[test]
+fn picker_footer_rows_follow_the_tab_label_at_100_columns() {
+    let footer_width = |view: &PickerView| {
+        crate::view::overlay::legend(&view.footer)
+            .spans
+            .iter()
+            .map(|span| crate::format::width(&span.content))
+            .sum::<usize>()
+    };
+    let footer_height = |view: &PickerView| {
+        crate::view::overlay::footer::height(&crate::view::overlay::legend(&view.footer), 100)
+    };
+
+    let mut all = choosing(100, 40).model_picker_view().expect("open");
+    all.footer = vec![
+        ("↑↓", "move"),
+        ("←→", "levels"),
+        ("Enter", "choose"),
+        ("Tab", "show all"),
+        ("Ctrl+S", "session"),
+        ("Ctrl+R", "refresh"),
+        ("Esc", "close"),
+    ];
+    assert_eq!(footer_width(&all), 95);
+    assert_eq!(footer_height(&all), 1);
+
+    let mut scoped = all;
+    scoped.footer[3] = ("Tab", "show scoped");
+    assert_eq!(footer_width(&scoped), 98);
+    assert_eq!(footer_height(&scoped), 2);
+
+    let plain = choosing(100, 40).model_picker_view().expect("open");
+    assert_eq!(footer_width(&plain), 80);
+    assert_eq!(footer_height(&plain), 1);
+}
+
+#[test]
+fn model_fit_reserves_one_more_footer_row_at_80_than_160_columns() {
+    let mut view = choosing(160, 48).model_picker_view().expect("open");
+    view.footer = vec![
+        ("↑↓", "move"),
+        ("←→", "levels"),
+        ("Enter", "choose"),
+        ("Tab", "show scoped"),
+        ("Ctrl+S", "session"),
+        ("Ctrl+R", "refresh"),
+        ("Esc", "close"),
+    ];
+    let narrow = model_fit(&view, 80, 24);
+    let wide = model_fit(&view, 160, 24);
+    assert_eq!(wide - narrow, 1);
+}
+
+#[test]
+fn a_scoped_all_footer_widens_the_refresh_row_to_the_inner_right_edge() {
+    let mut view = choosing(160, 48).model_picker_view().expect("open");
+    view.footer = vec![
+        ("↑↓", "move"),
+        ("←→", "levels"),
+        ("Enter", "choose"),
+        ("Tab", "show scoped"),
+        ("Ctrl+S", "session"),
+        ("Ctrl+R", "refresh"),
+        ("Esc", "close"),
+    ];
+    let area = Rect::new(0, 0, 160, 48);
+    let mut buf = Buffer::empty(area);
+    let slab = super::draw(&view, area, &mut buf, &mut Vec::new());
+    assert_eq!(slab.width, 102);
+    let text = crate::view::text(&buf);
+    let (_, row) = find_row(&text, "⟳ refresh all");
+    assert_eq!(
+        cell_x(&row, "⟳ refresh all")
+            + u16::try_from(crate::format::width("⟳ refresh all")).unwrap_or(u16::MAX),
+        slab.right() - 2,
+        "{row}"
+    );
+}
+
+#[test]
+fn page_down_at_80_by_24_keeps_focus_on_a_drawn_model_row() {
+    let mut app = choosing(80, 24);
+    assert_eq!(
+        app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    let view = app.model_picker_view().expect("open");
+    let focused = view.focused.expect("a focused model");
+    let model = view
+        .sections
+        .iter()
+        .flat_map(|section| section.models.iter())
+        .find(|model| model.at == focused)
+        .expect("the focused model is shown");
+    let text = screen(&app, 80, 24);
+    assert!(
+        text.lines()
+            .any(|line| line.contains(&format!("› {}", model.id))),
+        "{text}"
+    );
+}
+
+#[test]
 fn refreshing() {
     let mut app = choosing(160, 48);
     let now = fakes::clock::FakeClock::new().now();
@@ -829,10 +931,11 @@ fn the_window_keeps_the_focused_model_whole() {
 fn page_steps_cover_the_window_less_one() {
     let app = choosing(160, 48);
     let view = app.model_picker_view().expect("open");
-    // Four models fit: a page holds four.
-    assert_eq!(page_step(&view, 48), 4);
+    // Four models fit: a page holds four. At 160 columns the footer fits
+    // on one row.
+    assert_eq!(page_step(&view, 160, 48), 4);
     // A short screen fits one model: a page moves one.
-    assert_eq!(page_step(&view, 10), 1);
+    assert_eq!(page_step(&view, 160, 10), 1);
 }
 
 #[test]
@@ -1222,7 +1325,7 @@ fn wheel_moves_the_picker_top_by_three_body_rows() {
     let height = u16::try_from(app.conversation_area_height())
         .unwrap_or(u16::MAX)
         .saturating_sub(1);
-    let fit = model_fit(&view, height);
+    let fit = model_fit(&view, 160, height);
     assert!(fit > 0);
     let display = display_rows(&view, false);
     let first = view.sections[0].models.first().expect("first model").at;
@@ -1233,7 +1336,7 @@ fn wheel_moves_the_picker_top_by_three_body_rows() {
         .expect("first model row");
     view.focused = Some(first);
     view.top = first_row;
-    assert_eq!(keep_focus_visible_top(&view, height), first_row);
+    assert_eq!(keep_focus_visible_top(&view, 160, height), first_row);
 
     let last = view.sections[0].models.last().expect("last model").at;
     let last_row = display
@@ -1243,7 +1346,7 @@ fn wheel_moves_the_picker_top_by_three_body_rows() {
         .expect("last model row");
     view.focused = Some(last);
     view.top = last_row + 1 - fit;
-    assert_eq!(keep_focus_visible_top(&view, height), view.top);
+    assert_eq!(keep_focus_visible_top(&view, 160, height), view.top);
 
     // With more body rows, navigation and a catalogue refresh retain a
     // still-valid wheel top; changing the query resets to the focus window.
@@ -1265,7 +1368,7 @@ fn wheel_moves_the_picker_top_by_three_body_rows() {
         .saturating_sub(1);
     assert_eq!(
         view.top,
-        focus_window_top(&view, height),
+        focus_window_top(&view, 160, height),
         "filter changes restore the focus-derived window"
     );
 }
@@ -1283,7 +1386,10 @@ fn a_refreshing_empty_filter_reserves_its_status_and_message_rows() {
     assert!(view.no_match);
     assert_eq!(view.status.len(), 1);
     // The filter row, the buttons row, the status line and the no-match line.
-    assert_eq!(model_fit(&view, 24), usize::from(24 - super::CHROME) - 4);
+    assert_eq!(
+        model_fit(&view, 160, 24),
+        usize::from(24 - super::CHROME - 2) - 4
+    );
 }
 
 #[test]
@@ -1488,14 +1594,16 @@ fn a_short_overlay_keeps_the_focused_model_row() {
     // `docs/tui.md`, "The model picker" specifies the filter/count/provider/model order
     // and requires the model with its provider heading to outlast the footer.
     // A Choose open and the checklist open, each with the first model
-    // focused over `catalogue()`: ten rows hold the filter, the
-    // buttons, the heading and the focused row, eleven add its
-    // thinking row. At nine rows the footer gives way so the heading,
-    // focused row and thinking row remain visible. The checklist differs
-    // only in its count.
+    // focused over `catalogue()`. At narrow widths the two-row Choose
+    // footer leaves a different body budget from the one-row checklist
+    // footer; at nine rows both yield the footer to the focused model.
     for (choose, count) in [(true, "4 models"), (false, "0 of 4 marked")] {
-        for (height, heading, thinking) in [(10u16, true, false), (11, true, true), (9, true, true)]
-        {
+        let viewports = if choose {
+            [(10u16, true, true), (11, true, false), (9, true, true)]
+        } else {
+            [(10u16, true, false), (11, true, true), (9, true, true)]
+        };
+        for (height, heading, thinking) in viewports {
             let mut app = attached(80, height);
             app.on_models(Ok(catalogue()));
             if choose {
@@ -1526,7 +1634,7 @@ fn a_short_overlay_keeps_the_focused_model_row() {
             assert_eq!(
                 lines.iter().any(|line| line.contains("thinking")),
                 thinking,
-                "{text}"
+                "height={height}, choose={choose}: {text}"
             );
             if height == 9 {
                 assert!(!text.contains("Enter choose"), "footer remains: {text}");
@@ -1550,7 +1658,7 @@ fn a_zero_fit_open_keeps_the_session_model_with_its_heading_before_the_footer() 
     app.on_models(Ok(catalogue()));
     open(&mut app);
     let view = app.model_picker_view().expect("open");
-    assert_eq!(model_fit(&view, 8), 0);
+    assert_eq!(model_fit(&view, 160, 8), 0);
 
     let text = picker_screen(&view, 80, 8);
     let (model_y, model) = find_row(&text, "m1");
@@ -1768,7 +1876,7 @@ fn short_model_fit_boundaries_keep_footer_and_window_terms_distinct() {
 
     for (label, height, stored_top, expected_terms, expected_fit) in cases {
         view.top = stored_top;
-        let fit = model_fit(&view, height);
+        let fit = model_fit(&view, 160, height);
         let selected = compact_model_item(&view, &items(&view), &display_rows(&view, false))
             .expect("a compact model");
         let shown = items(&view);
@@ -1792,7 +1900,7 @@ fn short_model_fit_boundaries_keep_footer_and_window_terms_distinct() {
                         .is_some_and(|span| span.content == flat.provider)
             })
             .expect("provider heading");
-        let top = keep_focus_visible_top(&view, height);
+        let top = keep_focus_visible_top(&view, 160, height);
         let visible = fit.max(usize::from(view.focused.is_some()));
         let end = top.saturating_add(visible);
         let terms = [
@@ -1802,7 +1910,7 @@ fn short_model_fit_boundaries_keep_footer_and_window_terms_distinct() {
             model_row >= end,
         ];
         assert_eq!(terms, expected_terms, "{label}: predicate terms");
-        assert_eq!(short_model_fit(&view, height), expected_fit, "{label}");
+        assert_eq!(short_model_fit(&view, 160, height), expected_fit, "{label}");
     }
 }
 
@@ -1814,8 +1922,8 @@ fn a_non_heading_row_cannot_stand_in_for_the_provider_heading() {
 
     // `docs/tui.md`, "The model picker": the compact view keeps the selected model
     // with its actual provider heading, not a preceding detail row.
-    assert_eq!(model_fit(&view, 14), 6);
-    assert_eq!(short_model_fit(&view, 14), Some(8));
+    assert_eq!(model_fit(&view, 160, 14), 6);
+    assert_eq!(short_model_fit(&view, 160, 14), Some(8));
 }
 
 #[test]
@@ -1846,10 +1954,14 @@ fn the_wheel_uses_the_short_window_only_below_two_rows() {
         .expect("m2 display row");
     view.focused = Some(m2);
     view.top = 1;
-    assert_eq!(model_fit(&view, 10), 2, "height 10 is the exact boundary");
-    assert_eq!(keep_focus_visible_top(&view, 10), 2);
+    assert_eq!(
+        model_fit(&view, 160, 10),
+        2,
+        "height 10 is the exact boundary"
+    );
+    assert_eq!(keep_focus_visible_top(&view, 160, 10), 2);
 
-    let (top, nearest) = picker_wheel_window(&view, false, 10);
+    let (top, nearest) = picker_wheel_window(&view, false, 160, 10);
     assert_eq!(top, 5, "a two-row fit advances from the focus-visible top");
     assert_eq!(
         nearest, None,
@@ -2029,7 +2141,7 @@ fn wheel_offsets_count_headings_and_blank_rows_as_displayed_rows() {
     );
     // The wheel advances three displayed rows per step;
     // headings, counts and models all count as displayed rows here.
-    let (top, _) = picker_wheel_window(&view, false, height);
+    let (top, _) = picker_wheel_window(&view, false, 160, height);
     assert_eq!(
         top,
         3, // (`docs/tui.md`, "The model picker")
@@ -2112,9 +2224,9 @@ fn paging_moves_across_count_rows_and_sections() {
     // Six windowed items, two of them count rows: four focusable stops
     // make the page step four, not six.
     let view = app.model_picker_view().expect("open");
-    assert_eq!(page_step(&view, 48), 4);
+    assert_eq!(page_step(&view, 160, 48), 4);
     // A short screen fits one model: a page moves one.
-    assert_eq!(page_step(&view, 10), 1);
+    assert_eq!(page_step(&view, 160, 10), 1);
     // The opening read answered, so the loading line takes no row.
     let catalogue = left_out_catalogue();
     assert_eq!(app.take_reads(), Some(crate::catalogue::Refresh::Stale));
@@ -2149,7 +2261,7 @@ fn page_keys_jump_over_count_rows() {
     // Four focusable stops under two count rows: a full page holds
     // four, so PageDown moves by three stops and PageUp moves back.
     let view = app.model_picker_view().expect("open");
-    assert_eq!(page_step(&view, 48), 4);
+    assert_eq!(page_step(&view, 160, 48), 4);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::PageDown, now), Effect::None);
     let view = app.model_picker_view().expect("open");
@@ -2197,7 +2309,7 @@ fn a_first_count_row_needs_two_body_rows() {
     app.on_models(Ok(catalogue));
     let view = app.model_picker_view().expect("open");
     // Two body rows keep the heading and its count.
-    let kept: Vec<String> = body(&view, 80, 10)
+    let kept: Vec<String> = body(&view, 160, 10)
         .iter()
         .map(|row| row.spans.iter().map(|span| span.content.as_ref()).collect())
         .collect();
@@ -2212,7 +2324,7 @@ fn a_first_count_row_needs_two_body_rows() {
     );
     // Fewer than two body rows omit that first count and its heading
     // together: a count never shows without its provider.
-    let cut: Vec<String> = body(&view, 80, 9)
+    let cut: Vec<String> = body(&view, 160, 9)
         .iter()
         .map(|row| row.spans.iter().map(|span| span.content.as_ref()).collect())
         .collect();
@@ -2393,7 +2505,11 @@ fn a_list_under_two_rows_with_no_model_draws_a_count_and_its_heading_together_or
         "the keep screen leaves ten picker rows"
     );
     let view = app.model_picker_view().expect("open");
-    assert_eq!(model_fit(&view, 10), 2, "ten picker rows fit two body rows");
+    assert_eq!(
+        model_fit(&view, 160, 10),
+        2,
+        "ten picker rows fit two body rows"
+    );
     insta::assert_snapshot!("trim-keep", screen(&app, 80, 16));
     app.set_size(80, 15);
     assert_eq!(
@@ -2412,7 +2528,7 @@ fn focus_window_top_is_nonzero_for_a_far_focus() {
     app.on_key(Key::Up, now);
     let view = app.model_picker_view().expect("open");
     assert!(view.focused.is_some(), "a far focus is set");
-    let top = focus_window_top(&view, 10);
+    let top = focus_window_top(&view, 160, 10);
     assert_ne!(top, 0, "a far focus resets past the start");
 }
 
@@ -2441,7 +2557,7 @@ fn wheel_up_with_focus_on_the_new_exclusive_bottom_clamps_inside() {
     open(&mut app);
     let height = 11u16;
     let view = app.model_picker_view().expect("open");
-    let fit = model_fit(&view, height);
+    let fit = model_fit(&view, 160, height);
     assert_eq!(fit, 3, "height 11 fits exactly three body rows");
     let display = display_rows(&view, false);
     let focusables: Vec<usize> = display
@@ -2457,9 +2573,9 @@ fn wheel_up_with_focus_on_the_new_exclusive_bottom_clamps_inside() {
     let mut view = app.model_picker_view().expect("open");
     view.focused = display.rows[target].focus;
     view.top = display.rows.len();
-    let effective = keep_focus_visible_top(&view, height);
+    let effective = keep_focus_visible_top(&view, 160, height);
     assert_eq!(effective, target, "an above focus pulls the window to it");
-    let (top, focus) = picker_wheel_window(&view, true, height);
+    let (top, focus) = picker_wheel_window(&view, true, 160, height);
     assert_eq!(top, target.saturating_sub(3), "one step up moves three"); // (`docs/tui.md`, "The model picker")
     let end = top.saturating_add(fit);
     let current = display
@@ -2488,8 +2604,8 @@ fn wheel_up_with_focus_on_the_new_exclusive_bottom_clamps_inside() {
     let last = *focusables.last().expect("a last focusable row");
     below.focused = display.rows[last].focus;
     below.top = 0;
-    let _effective = keep_focus_visible_top(&below, height);
-    let (top, focus) = picker_wheel_window(&below, true, height);
+    let _effective = keep_focus_visible_top(&below, 160, height);
+    let (top, focus) = picker_wheel_window(&below, true, 160, height);
     let end = top.saturating_add(fit);
     let current = display
         .rows
@@ -2537,7 +2653,7 @@ fn wheel_up_resetting_to_zero_clamps_past_a_nonmatching_first_row() {
     open(&mut app);
     let height = 11u16;
     let view = app.model_picker_view().expect("open");
-    let fit = model_fit(&view, height);
+    let fit = model_fit(&view, 160, height);
     assert_eq!(fit, 3, "height 11 fits exactly three body rows");
     let display = display_rows(&view, false);
     let focusables: Vec<usize> = display
@@ -2554,9 +2670,9 @@ fn wheel_up_resetting_to_zero_clamps_past_a_nonmatching_first_row() {
     let mut view = app.model_picker_view().expect("open");
     view.focused = display.rows[target].focus;
     view.top = 3;
-    let effective = keep_focus_visible_top(&view, height);
+    let effective = keep_focus_visible_top(&view, 160, height);
     assert_eq!(effective, 3, "the stored window already shows the focus");
-    let (top, focus) = picker_wheel_window(&view, true, height);
+    let (top, focus) = picker_wheel_window(&view, true, 160, height);
     assert_eq!(top, 0, "one step up resets the window to zero"); // (`docs/tui.md`, "The model picker")
     let end = top.saturating_add(fit);
     // Row zero never matches the focus, so it must not count as found:
@@ -2590,7 +2706,11 @@ fn a_wheel_step_whose_window_holds_no_focusable_row_leaves_the_focus() {
         "the screen leaves ten picker rows"
     );
     let view = app.model_picker_view().expect("open");
-    assert_eq!(model_fit(&view, 10), 2, "ten picker rows fit two body rows");
+    assert_eq!(
+        model_fit(&view, 160, 10),
+        2,
+        "ten picker rows fit two body rows"
+    );
     // Three Downs walk past acme's models onto zeta's last model: m2 is
     // the second model of the first provider, z1 the first row of the
     // next provider past the blank.
@@ -2626,7 +2746,7 @@ fn a_wheel_step_whose_window_holds_no_focusable_row_leaves_the_focus() {
     // One step up from the z2 window lands on the blank and zeta's
     // heading: no focusable row, so the pure window keeps no focus ...
     assert_eq!(
-        picker_wheel_window(&view, true, 10),
+        picker_wheel_window(&view, true, 160, 10),
         (5, None),
         "the up step lands past every focusable row"
     );
@@ -2645,7 +2765,7 @@ fn a_wheel_step_whose_window_holds_no_focusable_row_leaves_the_focus() {
     assert_eq!(view.focused, Some(6), "one Up focuses zeta z1");
     assert_eq!(view.top, 6, "one Up parks the window above zeta z1");
     assert_eq!(
-        picker_wheel_window(&view, true, 10),
+        picker_wheel_window(&view, true, 160, 10),
         (3, Some(4)),
         "the next up step reaches acme's last model"
     );
