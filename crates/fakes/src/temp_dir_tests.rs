@@ -100,8 +100,8 @@ fn two_directories_differ_and_leave_nothing() {
     assert_eq!(b.path().parent(), Some(parent.as_path()));
     assert!(a.path().is_dir());
     assert!(b.path().is_dir());
-    assert_eq!(fs::read_dir(a.path()).unwrap().count(), 0);
-    assert_eq!(fs::read_dir(b.path()).unwrap().count(), 0);
+    assert_only_owner_marker(a.path());
+    assert_only_owner_marker(b.path());
     assert!(name_is(a.path(), "t"), "{}", a.path().display());
     assert!(name_is(b.path(), "t"), "{}", b.path().display());
     let path_a = a.path().to_path_buf();
@@ -110,6 +110,21 @@ fn two_directories_differ_and_leave_nothing() {
     drop(b);
     assert!(!path_a.exists());
     assert!(!path_b.exists());
+}
+
+#[test]
+fn new_leaves_a_live_owner_alone() {
+    let unique = TempDir::new("live-owner");
+    let prefix = format!(
+        "live-{}",
+        unique.path().file_name().unwrap().to_string_lossy()
+    );
+    let live = TempDir::new(&prefix);
+    let next = TempDir::new(&prefix);
+
+    assert!(live.path().is_dir(), "the live owner's directory was swept");
+    assert_only_owner_marker(live.path());
+    assert_only_owner_marker(next.path());
 }
 
 #[test]

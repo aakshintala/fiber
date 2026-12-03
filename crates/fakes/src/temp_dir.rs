@@ -56,14 +56,29 @@ fn creating_thread_name() -> Option<String> {
 }
 
 impl TempDir {
-    /// Creates `<temp>/<prefix>-<8 lowercase hex digits>` without an owner
-    /// marker or sibling sweep.
+    /// Creates `<temp>/<prefix>-<8 lowercase hex digits>` and records its
+    /// creating process in `.fiber-owner-pid`. Before creation, matching
+    /// siblings with a marker for an exited process are removed; siblings
+    /// without a readable marker or with a live process are left alone.
     ///
-    /// The directory did not exist: `create_dir` fails when the path is
-    /// taken, and another suffix is drawn. Panics if creating the directory
-    /// fails for any other reason, or after [`ATTEMPTS`] names were taken.
+    /// # Panics
+    ///
+    /// When the system temporary directory cannot be read for the sweep or
+    /// the marker cannot be written, as well as when creating the directory
+    /// fails.
+    #[allow(
+        clippy::panic,
+        reason = "a directory without its owner marker cannot be safely returned"
+    )]
     pub fn new(prefix: &str) -> Self {
-        let path = create(&std::env::temp_dir(), prefix, std::iter::from_fn(suffix));
+        let parent = std::env::temp_dir();
+        sweep(&parent, prefix);
+        let path = create(&parent, prefix, std::iter::from_fn(suffix));
+        let marker = path.join(OWNER_MARKER);
+        if let Err(error) = fs::write(&marker, std::process::id().to_string()) {
+            remove(&path);
+            panic!("writing {}: {error}", marker.display());
+        }
         Self {
             path,
             owner: creating_thread_name(),
