@@ -474,3 +474,9 @@ docs/tui.md:657-658	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Use
 docs/tui.md:873-873	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:932-955	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:2653-2653	fiber-5197	plan	2026-12-03T06:17:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5197-swapped-view-layout	
+crates/support/src/git.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/support/src/git_tests.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/worktree/src/create.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/worktree/src/lib.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tui/src/files.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5390	plan	2026-12-03T06:17:44Z	roundhouse-7010-plus-1:/home/aakshintala/work/fiber	
