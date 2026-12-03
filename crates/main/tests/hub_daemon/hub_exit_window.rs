@@ -1499,25 +1499,34 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(quit: PostPagingQuit
                 && grid.contents.contains("after-paging")
                 && grid.contents.contains("Esc to interrupt")
         });
-        let steer_from = run.output().len();
-        run.write(b"keep-going\r");
+        let draft_from = run.output().len();
+        run.write(b"keep-going");
         run.wait_bytes(
-            steer_from,
+            draft_from,
             b"keep-going",
-            "stage=post-paging typed input reached the terminal",
+            "stage=post-paging draft reached the terminal",
         );
+        run.wait_screen("stage=post-paging draft renders while running", |grid| {
+            grid.contents.contains("keep-going") && grid.contents.contains("Esc to interrupt")
+        });
+        run.wait_bytes(
+            draft_from,
+            b"\x1b[?2026l",
+            "stage=post-paging draft frame emitted",
+        );
+
+        let clear_draft_from = run.output().len();
+        run.write(b"\x03");
         run.wait_screen(
-            "stage=post-paging typed input renders while running",
+            "stage=post-paging Ctrl+C clears draft while running",
             |grid| {
-                grid.contents.contains("↳")
-                    && grid.contents.contains("keep-going")
-                    && grid.contents.contains("Esc to interrupt")
+                !grid.contents.contains("keep-going") && grid.contents.contains("Esc to interrupt")
             },
         );
         run.wait_bytes(
-            steer_from,
+            clear_draft_from,
             b"\x1b[?2026l",
-            "stage=post-paging queued input frame emitted",
+            "stage=post-paging cleared-draft frame emitted",
         );
 
         let first_ctrl_c_from = run.output().len();
@@ -1543,24 +1552,45 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(quit: PostPagingQuit
             b"\x1b[?2026l",
             "stage=quit overlay frame emitted",
         );
-        match quit {
-            PostPagingQuit::LeaveRunning => run.write(b"\r"),
-            PostPagingQuit::CloseAll => run.write(b"c"),
-            PostPagingQuit::NoTurn => unreachable!(),
-        }
+        let mut run = Some(run);
         match quit {
             PostPagingQuit::LeaveRunning => {
-                run.wait_screen(
-                    "stage=quit restored primary screen with the resume line",
-                    |grid| {
-                        !grid.alternate_screen
-                            && !grid.hide_cursor
-                            && grid.contents.contains("fiber resume")
-                    },
+                run.as_mut()
+                    .expect("the terminal remains available before Enter")
+                    .write(b"\r");
+                run.as_mut()
+                    .expect("the terminal remains available after Enter")
+                    .wait_screen(
+                        "stage=quit restored primary screen with the resume line",
+                        |grid| {
+                            !grid.alternate_screen
+                                && !grid.hide_cursor
+                                && grid.contents.contains("fiber resume")
+                        },
+                    );
+                let terminal = Arc::new(Mutex::new(
+                    run.take()
+                        .expect("the terminal remains available while its output ends"),
+                ));
+                let terminal_for_wait = Arc::clone(&terminal);
+                fakes::wait_until(
+                    "stage=quit terminal output ended",
+                    setup.deadline.start_wait(),
+                    move || terminal_for_wait.lock().unwrap().output_ended(),
+                );
+                run = Some(
+                    Arc::try_unwrap(terminal)
+                        .unwrap_or_else(|_| panic!("the output wait released the terminal"))
+                        .into_inner()
+                        .unwrap(),
                 );
                 server.release_one();
             }
-            PostPagingQuit::CloseAll => {}
+            PostPagingQuit::CloseAll => {
+                run.as_mut()
+                    .expect("the terminal remains available before c")
+                    .write(b"c");
+            }
             PostPagingQuit::NoTurn => unreachable!(),
         }
 
@@ -1586,7 +1616,6 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(quit: PostPagingQuit
                 })
             },
         );
-        assert_terminal_exit(run);
         let final_log = fs::read(&events).expect("stage=quit session log remains");
         assert!(
             final_log.starts_with(&after),
@@ -1639,6 +1668,9 @@ fn resumed_multi_window_session_pages_up_to_its_first_reply(quit: PostPagingQuit
                 );
             }
             PostPagingQuit::NoTurn => unreachable!(),
+        }
+        if let Some(run) = run {
+            assert_terminal_exit(run);
         }
     } else {
         let first_ctrl_c_from = run.output().len();
