@@ -368,11 +368,6 @@ crates/hub/src/relay.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-pl
 crates/hub/src/relay_tests.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
 crates/contract/src/session_process.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
 crates/contract/src/session_process_tests.rs	fiber-5398	grant	2026-12-03T04:49:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
-crates/main/tests/commands/delete.rs:411-412	fiber-3692	plan	2026-12-03T04:51:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
-crates/main/tests/commands/delete.rs:788-788	fiber-3692	plan	2026-12-03T04:51:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
-crates/main/tests/commands/delete.rs:967-967	fiber-3692	plan	2026-12-03T04:51:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
-crates/main/tests/commands/delete.rs:981-981	fiber-3692	plan	2026-12-03T04:51:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
-crates/main/tests/commands/delete.rs:993-995	fiber-3692	plan	2026-12-03T04:51:49Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
 crates/tui/src/app/config_views.rs:1165-1165	fiber-5388	plan	2026-12-03T04:53:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 crates/tui/src/rules_view.rs:4-5	fiber-5388	plan	2026-12-03T04:53:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
 crates/tui/src/rules_view.rs:90-90	fiber-5388	plan	2026-12-03T04:53:31Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5388-tui-state-docs-drift	
@@ -504,3 +499,9 @@ crates/main/tests/tool_calls/search.rs:33-34	fiber-5363	plan	2026-12-03T05:22:19
 crates/main/tests/tool_calls/tools.rs:51-51	fiber-5363	plan	2026-12-03T05:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5363-tmp-leak	
 docs/testing/running.md	fiber-2943	grant	2026-12-03T05:23:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/2943-hooks-flake	
 docs/ci.md	fiber-2943	grant	2026-12-03T05:23:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/2943-hooks-flake	
+crates/main/tests/commands/delete.rs:411-412	fiber-3692	plan	2026-12-03T05:26:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
+crates/main/tests/commands/delete.rs:788-788	fiber-3692	plan	2026-12-03T05:26:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
+crates/main/tests/commands/delete.rs:967-967	fiber-3692	plan	2026-12-03T05:26:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
+crates/main/tests/commands/delete.rs:981-981	fiber-3692	plan	2026-12-03T05:26:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
+crates/main/tests/commands/delete.rs:985-985	fiber-3692	plan	2026-12-03T05:26:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
+crates/main/tests/commands/delete.rs:993-995	fiber-3692	plan	2026-12-03T05:26:53Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/3692-delete-capture	
