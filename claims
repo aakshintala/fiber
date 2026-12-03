@@ -338,3 +338,4 @@ crates/worktree/src/project_tests.rs:19-20	fiber-5390	plan	2026-12-03T08:03:22Z	
 crates/worktree/src/project_tests.rs:310-311	fiber-5390	plan	2026-12-03T08:03:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5390-outside-pipe-holder	
 crates/fakes/src/temp_dir.rs	fiber-5380	grant	2026-12-03T08:08:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
 crates/fakes/src/temp_dir_tests.rs	fiber-5380	grant	2026-12-03T08:08:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5380-tempdir-owner-marker	
+xtask/tests/models-dev.json	fiber-5405	grant	2026-12-03T08:14:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
