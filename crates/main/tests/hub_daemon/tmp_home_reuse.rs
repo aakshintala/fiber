@@ -102,7 +102,11 @@ fn a_later_tempdir_under_sweeps_an_exited_owner() {
 
     let stale = parent.path().join("fh-stale");
     std::fs::create_dir(&stale).unwrap();
-    std::fs::write(stale.join(".fiber-owner-pid"), owner_pid.to_string()).unwrap();
+    std::fs::write(
+        parent.path().join("fh-stale.fiber-owner-pid"),
+        owner_pid.to_string(),
+    )
+    .unwrap();
     assert!(
         stale.exists(),
         "the exited owner's directory is present before sweep"
