@@ -270,7 +270,10 @@ fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     }
     app.on_key(Key::Enter, now());
     let writes = seam.writes();
-    let picked = serde_json::json!([home.join("alpha").to_string_lossy()]).to_string();
+    let picked = serde_json::json!([std::fs::canonicalize(home.join("alpha"))
+        .unwrap_or_else(|error| panic!("canonicalize selected folder: {error}"))
+        .to_string_lossy()])
+    .to_string();
     assert_eq!(
         writes
             .last()
