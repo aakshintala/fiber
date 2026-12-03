@@ -1164,7 +1164,7 @@ fn an_authenticated_message_over_max_line_closes_1009() {
             "oversized send failed before peer close: {error}"
         ),
     }
-    // `docs/invocation.md` line 416 promises this close code and no answer.
+    // `docs/invocation.md`, "The command line" promises this close code and no answer.
     assert_eq!(
         client.next("the over-limit message close"),
         Item::Close(1009, String::new())
