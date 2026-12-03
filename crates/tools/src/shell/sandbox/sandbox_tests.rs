@@ -1071,7 +1071,7 @@ fn a_fixture_walk_counts_every_grant_exactly() {
     let denied = [home.join("secret")];
     let clock = fakes::clock::FakeClock::new();
     let (count, _elapsed) = measure_read_walk(dir.path(), &denied, clock.as_ref());
-    // `docs/sandbox.md:128-131` promises a read grant for every entry except
+    // `docs/sandbox.md`, "How read denies are built" promises a read grant for every entry except
     // the one leading to the denied path; the denied path gets nothing. Here
     // that grants `home`'s four readable siblings. A mutant returning 0, 1, 2
     // or 3 fails here.
