@@ -69,30 +69,6 @@ pub(crate) struct Held {
 /// first line is `log_corrupt`. A `continues` start is a new session:
 /// its `supervised` comes only from the new request, never from the old
 /// session.
-/// With `content`, the
-/// prompt is held, not sent: the caller answers first, then sends it with
-/// [`prompt`].
-#[cfg(test)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the start call takes each launch option once"
-)]
-pub(crate) fn run(
-    hub: &Hub,
-    command: &CommandId,
-    workspace: &str,
-    model: Option<&str>,
-    overrides: &[&str],
-    worktree: bool,
-    content: Option<&Value>,
-    continues: Option<&SessionId>,
-    supervised: bool,
-) -> Outcome {
-    run_with_pre_session_exit(
-        hub, command, workspace, model, overrides, worktree, content, continues, supervised, None,
-    )
-}
-
 #[allow(
     clippy::too_many_arguments,
     reason = "the start call takes each launch option once"

@@ -211,7 +211,7 @@ fn started(
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = start::run(
+            let outcome = start::run_with_pre_session_exit(
                 &hub,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -221,6 +221,7 @@ fn started(
                 content.as_ref(),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
@@ -522,7 +523,7 @@ fn a_held_summary_handshake_ends_the_timer_at_bind() {
     thread::Builder::new()
         .name("hub-test-start".to_owned())
         .spawn(move || {
-            let outcome = start::run(
+            let outcome = start::run_with_pre_session_exit(
                 &running,
                 &CommandId("c_start".to_owned()),
                 &workspace,
@@ -532,6 +533,7 @@ fn a_held_summary_handshake_ends_the_timer_at_bind() {
                 Some(&content),
                 None,
                 false,
+                None,
             );
             done_tx.send(outcome).unwrap_or(());
         })
