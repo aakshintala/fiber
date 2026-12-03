@@ -380,6 +380,21 @@ fn a_big_catalogue_with_a_long_id_suggests_at_most_three_each_whole() {
 }
 
 #[test]
+fn scripted_references_require_a_nonempty_path_without_a_colon() {
+    let (providers, config) = rig(json!({}));
+    let resolve = resolver(&providers, &config, "fake/m");
+
+    assert_eq!(
+        (resolve.lookup)("fiber:scripted/run.json").unwrap(),
+        "scripted/run.json"
+    );
+    assert_eq!(
+        (resolve.lookup)("fiber:scripted/run:bad.json").unwrap_err(),
+        "Unknown delegate model \"fiber:scripted/run:bad.json\"."
+    );
+}
+
+#[test]
 fn an_unknown_model_lists_the_valid_references() {
     let (providers, config) = rig(json!({}));
     let resolve = resolver(&providers, &config, "fake/m");

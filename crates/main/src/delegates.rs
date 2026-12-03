@@ -540,8 +540,8 @@ fn lookup(
     Err(unknown_model(argument))
 }
 
-/// The refusal for an argument that names no usable model: the typed
-/// argument, never the reference the lookup resolved internally.
+/// Resolves a role target as a full reference, adding `fiber:` to a bare
+/// provider/model reference.
 fn role_reference(target: &str) -> String {
     if target.starts_with("fiber:") || !target.contains('/') {
         target.to_owned()
@@ -550,6 +550,8 @@ fn role_reference(target: &str) -> String {
     }
 }
 
+/// The refusal for an argument that names no usable model: the typed
+/// argument, never the reference the lookup resolved internally.
 fn unknown_model(argument: &str) -> String {
     format!("Unknown delegate model {argument:?}.")
 }
