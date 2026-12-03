@@ -404,3 +404,4 @@ xtask/tests/models-dev.json:14181-14182	fiber-5405	plan	2026-12-03T11:30:16Z	rou
 xtask/tests/models-dev.json:14252-14274	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
 xtask/tests/models-dev.json:14319-14342	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
 xtask/tests/models-dev.json:14946-14947	fiber-5405	plan	2026-12-03T11:30:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
+xtask/tests/models_dev.rs	fiber-5405	plan	2026-12-03T12:01:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5405-catalog-kimi	
