@@ -106,7 +106,7 @@ fn stdout_stop_control_drain_propagates_writer_errors_without_stopping_session()
             .expect("the session log remains usable after its copy fails");
         opened
             .session
-            .close(opened.log)
+            .close(opened.log, |_| {})
             .expect("the session closes normally after the copy fails");
     }
 }
@@ -848,7 +848,7 @@ fn close_joins_a_reader_that_is_still_connected() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     {
@@ -1278,7 +1278,7 @@ fn a_blocked_writer_holds_close_until_the_grace_passes() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -2063,7 +2063,7 @@ fn a_shell_registered_after_close_is_cancelled() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -2819,7 +2819,7 @@ fn close_cancels_a_running_driver_shell_and_waits_for_its_answer() {
     let (done_tx, done) = mpsc::channel();
     let gate = Arc::clone(&session.gate);
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -2945,7 +2945,7 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     Deadline::after(DEADLINE)
@@ -4074,6 +4074,96 @@ fn close_keeps_a_session_whose_log_holds_an_offer_and_no_turn() {
     assert!(!kept_after_close(Vec::new()));
 }
 
+#[test]
+fn close_step_runs_after_keep_decision_under_lock_before_socket_closure() {
+    let opened = Opened::open(Vec::new());
+    opened
+        .log
+        .append(
+            &Event::TurnStarted(contract::events::TurnStarted { input: Vec::new() }),
+            None,
+            None,
+        )
+        .unwrap();
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let callback_dir = dir.clone();
+    let callback_socket = socket.clone();
+    let session = opened.session;
+    let log = opened.log;
+    let (step_tx, step_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let closer = thread::spawn(move || {
+        let result = session.close(log, move |kept| {
+            let lock_busy = matches!(::log::try_hold(&callback_dir), Ok(::log::Hold::Busy));
+            let _ignored = step_tx.send((
+                kept,
+                callback_dir.exists(),
+                callback_socket.exists(),
+                lock_busy,
+            ));
+        });
+        let _ignored = done_tx.send(result);
+    });
+    let step = Deadline::after(DEADLINE)
+        .recv(&step_rx)
+        .expect("close runs its step");
+    let result = Deadline::after(DEADLINE)
+        .recv(&done_rx)
+        .expect("close returns");
+    closer.join().expect("the close thread exits");
+    result.expect("close succeeds");
+
+    assert!(step.0, "the prompted directory is kept");
+    assert!(step.1, "the directory remains when the step runs");
+    assert!(step.2, "the session socket remains when the step runs");
+    assert!(step.3, "the session lock is held while the step runs");
+    assert!(matches!(::log::try_hold(&dir), Ok(::log::Hold::Held(_))));
+    assert!(!socket.exists(), "the socket closes after the step");
+}
+
+#[test]
+fn close_step_reports_an_unprompted_directory_removed_before_socket_closure() {
+    let opened = Opened::open(Vec::new());
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let recent = opened.home.join("recent.jsonl");
+    let callback_dir = dir.clone();
+    let callback_socket = socket.clone();
+    let callback_recent = recent.clone();
+    let session = opened.session;
+    let log = opened.log;
+    let (step_tx, step_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let closer = thread::spawn(move || {
+        let result = session.close(log, move |kept| {
+            let _ignored = step_tx.send((
+                kept,
+                callback_dir.exists(),
+                callback_socket.exists(),
+                callback_recent.exists(),
+            ));
+        });
+        let _ignored = done_tx.send(result);
+    });
+    let step = Deadline::after(DEADLINE)
+        .recv(&step_rx)
+        .expect("close runs its step");
+    let result = Deadline::after(DEADLINE)
+        .recv(&done_rx)
+        .expect("close returns");
+    closer.join().expect("the close thread exits");
+    result.expect("close succeeds");
+
+    assert!(!step.0, "the unprompted directory is removed");
+    assert!(!step.1, "the directory is gone when the step runs");
+    assert!(step.2, "the socket remains until after the step");
+    assert!(!step.3, "the removed session has no recent row");
+    assert!(!dir.exists());
+    assert!(!recent.exists());
+    assert!(!socket.exists());
+}
+
 fn tool_info(name: &str, bytes: u64) -> contract::events::ToolInfo {
     contract::events::ToolInfo {
         name: name.into(),
@@ -4311,7 +4401,7 @@ fn the_state_setter_does_nothing_once_close_begins() {
     let log = opened.log;
     let (done_tx, done) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         let _ignored = done_tx.send(());
     });
     Deadline::after(DEADLINE)
@@ -5132,7 +5222,7 @@ fn close_prints_durable_lines_dropped_before_stop() {
     let (done_tx, done_rx) = mpsc::channel();
     let closing = Arc::clone(&log);
     thread::spawn(move || {
-        session.close(closing).unwrap_or(());
+        session.close(closing, |_| {}).unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     drop(log);
@@ -6279,7 +6369,7 @@ fn acks_for<'a>(lines: &'a [Value], id: &str) -> Vec<&'a Value> {
 fn close_on_thread(session: Session, log: Arc<Log>) -> (thread::ThreadId, mpsc::Receiver<()>) {
     let (done_tx, done) = mpsc::channel();
     let closer = thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     (closer.thread().id(), done)

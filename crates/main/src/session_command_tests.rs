@@ -273,6 +273,49 @@ fn close_releases_the_session_lock_before_session_left() {
     ));
 }
 
+#[test]
+fn close_leaves_no_row_for_an_unprompted_session() {
+    use super::close;
+    use contract::SessionId;
+    use doors::Session;
+
+    let home = fakes::TempDir::new("fiber-close-unprompted");
+    let sessions = home.path().join("projects/-p/sessions");
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn contract::clock::Clock> = Arc::clone(&clock) as _;
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let log = Arc::new(log::Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
+    let dir = sessions.join(&id.0);
+    let session = Session::open(
+        home.path(),
+        &dir,
+        &log,
+        Arc::clone(&timed),
+        Vec::new(),
+        Box::new(std::io::sink()),
+    )
+    .unwrap();
+    let keeper = crate::keeper::Host::idle(Arc::clone(&timed));
+    let workspace = std::path::PathBuf::from("/w");
+
+    close(
+        session,
+        log,
+        home.path(),
+        &dir,
+        &workspace,
+        &*clock,
+        &keeper,
+    )
+    .expect("closing the unprompted session succeeds");
+
+    assert!(!dir.exists(), "the unprompted session directory is removed");
+    assert!(
+        !home.path().join("recent.jsonl").exists(),
+        "the removed session leaves no recent row"
+    );
+}
+
 /// Installs the signals, records a real SIGTERM to this process when
 /// `signalled`, then reports an `io_failed` failure and exits with what
 /// `report` returns.

@@ -2705,7 +2705,7 @@ fn close_cancels_a_shell_blocked_in_its_tool() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     Deadline::after(DEADLINE)

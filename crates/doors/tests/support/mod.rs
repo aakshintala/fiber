@@ -274,7 +274,7 @@ impl Opened {
         } = self;
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
-            session.close(log).unwrap_or(());
+            session.close(log, |_| {}).unwrap_or(());
             if let Ok(()) = tx.send(()) {}
         });
         Deadline::after(DEADLINE).recv(&rx).expect("close returned");
@@ -288,7 +288,7 @@ impl Opened {
 pub(crate) fn close_within(session: Session, log: Arc<Log>) {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, |_| {}).unwrap_or(());
         if let Ok(()) = tx.send(()) {}
     });
     Deadline::after(DEADLINE).recv(&rx).expect("close returned");
