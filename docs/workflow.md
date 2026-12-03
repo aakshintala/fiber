@@ -225,7 +225,8 @@ passes the check with a message saying so: the doc was wrong and the code
 was right, so no test can show the bug. A pull request fixing a break or a
 budget breach that only a main-only job can show, such as a release build
 that fails to compile or the release size, states the cause and that job's
-result at base and head in place of a red commit.
+result at base and head in place of a red commit. Its PR body includes
+`<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-run=<run id> -->`.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
 configuration (`.github/` or a script only CI runs), carries the `test-only`

@@ -276,6 +276,7 @@ fn keeper_disconnected_started_reply_does_not_abort_control_drain() {
         send.send(runtime.send(FromKeeper::Started {
             id: "queued".into(),
             pgid: 4242,
+            start_time: 123,
         }))
         .expect("reply result");
     });
@@ -1190,6 +1191,7 @@ fn start_shell<'a>(keeper: &Keeper, call: &str, shell: impl Into<ShellStart<'a>>
             FromKeeper::Started {
                 id: started_id,
                 pgid: started_pgid,
+                ..
             } if started_id == call => {
                 if let Some(watchdogs) = shell.watchdogs.as_deref_mut() {
                     watchdogs.push(fakes::Watchdog::group(started_pgid));

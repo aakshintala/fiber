@@ -855,6 +855,18 @@ fn a_resume_exited_of_an_empty_log_is_session_not_found() {
 }
 
 #[test]
+fn a_resumed_process_that_exits_without_a_report_logs_ack_cause() {
+    let temp = Temp::new();
+    temp.recorded();
+    let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = temp.hub_log();
+    assert!(log.contains("cause=ack."), "{log}");
+    assert!(!log.contains(SECRET), "no private detail in the log: {log}");
+}
+
+#[test]
 fn a_resumed_process_that_exits_first_is_refused_with_its_failure() {
     let temp = Temp::new();
     temp.recorded();
@@ -866,7 +878,11 @@ fn a_resumed_process_that_exits_first_is_refused_with_its_failure() {
     assert_eq!(refused.message, "The workspace is gone.");
     assert_eq!(starter.resumed().len(), 1);
     let log = temp.hub_log();
-    assert!(log.contains("exited before it resumed."), "{log}");
+    assert!(
+        log.contains("exited before it resumed: cause=child_io_failed."),
+        "{log}"
+    );
+    assert!(log.contains("cause=child_io_failed."), "{log}");
     assert!(!log.contains("The workspace is gone."), "{log}");
 }
 
@@ -879,6 +895,20 @@ fn a_resumed_process_that_exits_after_another_bound_attaches() {
     let hub = temp.hub(starter.clone());
     assert!(resumed(&hub).is_ok());
     assert_eq!(starter.resumed().len(), 1);
+}
+
+#[test]
+fn an_unexpected_resume_connect_error_logs_bind_failed_without_detail() {
+    let temp = Temp::new();
+    temp.recorded();
+    fs::write(temp.dir.join("run"), b"x").unwrap();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    let log = temp.hub_log();
+    assert!(log.contains("cause=bind_failed."), "{log}");
+    let detail = refused.message.split_once(": ").unwrap().1;
+    assert!(!log.contains(detail), "no OS connect detail in the log");
 }
 
 #[test]
@@ -897,7 +927,10 @@ fn a_resumed_process_that_never_binds_fails_at_the_start_deadline() {
     // The wait lasts exactly the deadline, polled on the fake clock.
     assert_eq!(temp.clock.now(), temp.clock.origin() + START_DEADLINE);
     let log = temp.hub_log();
-    assert!(log.contains("could not resume."), "{log}");
+    assert!(
+        log.contains("cause=timed_out child_alive=true elapsed_ms=30000."),
+        "{log}"
+    );
     assert!(!log.contains(SECRET), "no workspace path in the log");
 }
 
@@ -3585,6 +3618,7 @@ fn a_starter_failure_on_an_already_missing_target_keeps_the_ruled_shape() {
         )
     );
     assert_eq!(starter.tried(), [(sid(), repository)]);
+    assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 
@@ -3607,6 +3641,7 @@ fn a_starter_failure_on_a_present_target_keeps_the_wrapper_period() {
         )
     );
     assert_eq!(starter.tried(), [(sid(), workspace)]);
+    assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
 

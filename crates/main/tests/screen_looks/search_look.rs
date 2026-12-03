@@ -1155,7 +1155,7 @@ fn panel_card_item_at(grid: &Grid, card: &str, description: &str) -> Option<(u16
 
 #[test]
 fn the_item_views_top_row_closes_them() {
-    let (setup, _hold, command) = running_setup();
+    let (setup, _hold, _command) = running_setup();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     run.write(b"go\r");
@@ -1187,7 +1187,7 @@ fn the_item_views_top_row_closes_them() {
             "review the diff",
             "Delegate  ◆ review the diff".to_owned(),
         ),
-        ("Jobs", "head -n 1", format!("Job  ◆ {command}")),
+        ("Jobs", "head -n 1", "Job  /jobs".to_owned()),
     ] {
         run.wait_screen("the running panel card's first item", |grid| {
             panel_card_item_at(grid, card, description).is_some()
