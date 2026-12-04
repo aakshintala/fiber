@@ -74,10 +74,6 @@ pub(crate) struct LuaBinding {
 }
 
 /// Which Lua function a reference names.
-#[allow(
-    dead_code,
-    reason = "constructed as each family wires its dispatch through references; asserted by tests"
-)]
 #[derive(Clone, Debug)]
 pub(crate) enum LuaKind {
     /// One hook at `point`, by its place among the extension's hooks there.
@@ -93,21 +89,37 @@ pub(crate) enum LuaKind {
         index: usize,
     },
     /// One tool's `run`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua tool dispatch kind"
+    )]
     Tool {
         /// The tool's name.
         name: String,
     },
     /// One tool's computed `effects`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua effects dispatch kind"
+    )]
     Effects {
         /// The tool's name.
         name: String,
     },
     /// One search backend's `run`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua search dispatch kind"
+    )]
     Search {
         /// The backend's name.
         name: String,
     },
     /// One command's `run`.
+    #[allow(
+        dead_code,
+        reason = "runtime tests construct the Lua command dispatch kind"
+    )]
     Command {
         /// The registered command name.
         name: String,
