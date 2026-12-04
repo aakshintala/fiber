@@ -3049,7 +3049,8 @@ inside its view.
   inside an entry. When it doesn't fit on one row even at the widest the
   overlay may be, it wraps onto further rows, each aligned left with the
   body. It breaks only at a " · ", which is dropped at the break, and fills
-  each row before starting the next. **Not built yet: see #4689.**
+  each row before starting the next. An entry wider than the row gets a row
+  of its own, cut to fit. **Not built yet: see #5433.**
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
