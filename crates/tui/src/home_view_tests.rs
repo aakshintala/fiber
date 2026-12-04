@@ -1,7 +1,7 @@
 //! Home's frame: snapshots and the cursor.
 
 use super::super::{cursor, render, text};
-use super::picker::{TypedRow, typed_body};
+use super::picker::{TypedRow, picker_footer, typed_body};
 use crate::app::{App, Effect, QUIT_HINT};
 use crate::ext::tests::{SlotRenderer, SlotScript, raw};
 use crate::ext::{FailureKind, Renderer};
@@ -4258,6 +4258,15 @@ fn buffer(app: &App, width: u16, height: u16) -> Buffer {
     buf
 }
 
+/// Draws home's screen at a narrow width without the outer minimum-size message.
+fn narrow_home_buffer(app: &App, width: u16, height: u16) -> Buffer {
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    let screen = app.home_screen().expect("home screen");
+    super::render(app, &screen, area, &mut buf, None);
+    buf
+}
+
 /// The row's text, trailing spaces kept.
 fn row_text(buf: &Buffer, y: u16, width: u16) -> String {
     (0..width)
@@ -4468,6 +4477,47 @@ fn short_picker_keeps_its_selection_barred() {
         .map(|x| buf[(x, bars[0].saturating_sub(2))].symbol().to_owned())
         .collect();
     assert!(!higher.contains("/repo"), "{shown}");
+}
+
+#[test]
+fn wrapped_untyped_picker_keeps_its_fitted_selection() {
+    let mut app = home(40, 12);
+    app.on_line(hello());
+    for n in 0..9u8 {
+        app.on_line(status_in(
+            &format!("s_{n:016x}"),
+            "fix the parser",
+            &format!("/repo{n}"),
+        ));
+    }
+    open_cleared(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    for _ in 0..9 {
+        app.on_key(Key::Down, now);
+    }
+
+    let picker = app
+        .home_screen()
+        .and_then(|screen| screen.picker)
+        .expect("picker");
+    assert_eq!(picker.recents.last().map(String::as_str), Some("/repo8"));
+    assert_eq!(picker.focus, Some(9));
+    let footer = picker_footer(true);
+    assert!(crate::view::overlay::footer::height(&footer, 25) > 1);
+    let buf = narrow_home_buffer(&app, 25, 12);
+    let shown = text(&buf);
+    assert!(shown.contains("↑↓ move"), "{shown}");
+    assert!(shown.contains("Enter open"), "{shown}");
+    assert!(shown.contains("Esc closes"), "{shown}");
+    let accent = crate::theme::Role::Accent.color();
+    let bars: Vec<u16> = (0..12)
+        .filter(|y| (0..25).any(|x| buf[(x, *y)].bg == accent))
+        .collect();
+    assert_eq!(bars.len(), 1, "{shown}");
+    let selected = row_text(&buf, bars[0], 25);
+    assert!(selected.contains("/repo8"), "{shown}");
+    let previous = row_text(&buf, bars[0].saturating_sub(1), 25);
+    assert!(previous.contains("/repo7"), "{shown}");
 }
 
 /// Home at 80x24 with `/` open and the sixth match focused: the fit
@@ -5184,6 +5234,60 @@ fn the_typed_body_draws_the_completions_beside_a_focused_recent() {
     assert_eq!(
         typed_body(2, 1, Some(2), false, 8),
         vec![T, C(0), C(1), Blank, Header, R(0)]
+    );
+}
+
+#[test]
+fn wrapped_typed_picker_keeps_a_fitted_focused_recent() {
+    let mut app = home(40, 12);
+    app.on_line(hello());
+    let mut sent = open_cleared(&mut app);
+    sent.extend(type_path(&mut app, "/a"));
+    let mut all = Vec::new();
+    for n in 0..30 {
+        all.push(format!("a{n:02}"));
+    }
+    let refs: Vec<&str> = all.iter().map(String::as_str).collect();
+    answer(&mut app, &sent[0].0, &refs, "/");
+    let now = fakes::clock::FakeClock::new().now();
+    for _ in 0..30 {
+        app.on_key(Key::Down, now);
+    }
+
+    let footer = picker_footer(true);
+    assert!(crate::view::overlay::footer::height(&footer, 25) > 1);
+    let buf = narrow_home_buffer(&app, 25, 12);
+    let shown = text(&buf);
+    assert!(shown.contains("↑↓ move"), "{shown}");
+    assert!(shown.contains("Enter open"), "{shown}");
+    assert!(shown.contains("Esc closes"), "{shown}");
+    let accent = crate::theme::Role::Accent.color();
+    let bars: Vec<u16> = (0..12)
+        .filter(|y| (0..25).any(|x| buf[(x, *y)].bg == accent))
+        .collect();
+    assert_eq!(bars.len(), 1, "{shown}");
+    let selected = row_text(&buf, bars[0], 25);
+    assert!(selected.contains("/w"), "{shown}");
+    let previous = row_text(&buf, bars[0].saturating_sub(1), 25);
+    assert!(previous.contains("a29"), "{shown}");
+
+    let mut fitting = home(40, 24);
+    fitting.on_line(hello());
+    open_listed(&mut fitting, &["a", "b"]);
+    let shown = text(&narrow_home_buffer(&fitting, 25, 24));
+    let lines: Vec<&str> = shown.lines().collect();
+    let footer = lines
+        .iter()
+        .position(|line| line.contains("Esc closes"))
+        .expect("the full footer");
+    let box_top = lines
+        .iter()
+        .position(|line| line.contains("▌ ›"))
+        .expect("the input box")
+        .saturating_sub(1);
+    assert!(
+        footer + 2 < box_top,
+        "the picker clears the input box: {shown}"
     );
 }
 
