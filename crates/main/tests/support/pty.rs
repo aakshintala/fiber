@@ -45,8 +45,16 @@ pub(crate) const KITTY_PUSH: &[u8] = b"\x1b[>1u";
 /// Mouse-motion enable: the terminal writes it with the other
 /// mode-enable sequences, which never reach the cells.
 pub(crate) const MOTION: &[u8] = b"\x1b[?1003h";
-/// The first output from terminal setup, after it has switched the tty to raw mode.
+/// Terminal setup's alternate-screen marker, written after it switches the tty
+/// to raw mode. A startup diagnostic can precede it on the terminal.
 const RAW_MODE_READY: &[u8] = b"\x1b[?1049h";
+
+/// Whether terminal setup's raw-mode marker has appeared in the output so far.
+pub(crate) fn has_raw_mode_ready(output: &[u8]) -> bool {
+    output
+        .windows(RAW_MODE_READY.len())
+        .any(|bytes| bytes == RAW_MODE_READY)
+}
 /// The start of an OSC 2 window-title write: the first frame's proof.
 pub(crate) const TITLE: &[u8] = b"\x1b]2;";
 /// The home title, written when no session is open.
@@ -1208,17 +1216,13 @@ impl Run {
 
     /// Types bytes into the terminal through the one shared writer, so a
     /// reply and typed input never interleave. Before terminal setup's
-    /// raw-mode marker, input is queued here and sent as soon as that
-    /// marker is observed. It panics naming the typing on failure,
+    /// raw-mode marker, input is queued and sent when that marker is
+    /// observed; commands without terminal setup release it when a screen
+    /// wait observes their prompt. It panics naming the typing on failure,
     /// holding no lock.
     #[track_caller]
     pub(crate) fn write(&mut self, bytes: &[u8]) {
-        let raw_mode_ready = self
-            .shared
-            .lock()
-            .unwrap()
-            .output
-            .starts_with(RAW_MODE_READY);
+        let raw_mode_ready = has_raw_mode_ready(&self.shared.lock().unwrap().output);
         if raw_mode_ready {
             self.release_pending_input();
         }
@@ -1230,8 +1234,9 @@ impl Run {
         }
     }
 
-    /// Sends any input queued before the terminal entered raw mode. The
-    /// terminal setup marker is written only after its raw-mode switch.
+    /// Sends queued input once a readiness signal is observed: the TUI's
+    /// raw-mode marker, or a successful screen wait for a command that does
+    /// not enter TUI raw mode.
     fn release_pending_input(&mut self) {
         if self.input_ready {
             return;
@@ -1453,13 +1458,14 @@ impl Run {
                     shared.grid.clone(),
                     shared.ended,
                     shared.snapshot_len,
-                    shared.output.starts_with(RAW_MODE_READY),
+                    has_raw_mode_ready(&shared.output),
                 )
             };
             if raw_mode_ready {
                 self.release_pending_input();
             }
             if done(&grid) {
+                self.release_pending_input();
                 let dump = {
                     let mut shared = self.shared.lock().unwrap();
                     shared.dump_len = Some(snapshot_len.min(shared.output.len()));
@@ -1544,7 +1550,7 @@ impl Run {
                 let shared = self.shared.lock().unwrap();
                 (shared.output.clone(), shared.ended)
             };
-            if output.starts_with(RAW_MODE_READY) {
+            if has_raw_mode_ready(&output) {
                 self.release_pending_input();
             }
             if let Some(end) = exact_end(&output, from, needle) {
@@ -1563,10 +1569,12 @@ impl Run {
     }
 
     /// The end of the first frame: the first OSC 2 title. `Run::write`
-    /// holds input until terminal setup's first output, which follows its
-    /// raw-mode switch (`crates/tui/src/term.rs`). The title still precedes
-    /// the input reader (`crates/tui/src/event_loop.rs`), so this waits for
-    /// safe terminal mode, not for that reader to start.
+    /// holds early input until terminal setup's alternate-screen marker,
+    /// written after the tty switches to raw mode (`crates/tui/src/term.rs`);
+    /// startup diagnostics may precede it. The title still precedes the input
+    /// reader (`crates/tui/src/event_loop.rs`), but the raw-mode PTY queue
+    /// retains input until that reader starts. The title itself is not the
+    /// readiness signal.
     #[track_caller]
     pub(crate) fn ready(&mut self) -> usize {
         self.wait_bytes(0, TITLE, "the end of the first frame")
