@@ -147,6 +147,10 @@ fn progress_a_malformed_subject_is_skipped() {
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The bound for every wait in these tests that uses it.
 const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// The maximum time the branch probe gets to exit.
+const BRANCH_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
+/// The outer guard for a re-run child, twice the subsystem wait.
+const RERUN_OUTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// A fold over a fake job registry and a fake branch.
 struct World {
@@ -2032,6 +2036,117 @@ fn git(dir: &std::path::Path, args: &[&str]) {
         .output()
         .unwrap();
     assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+#[test]
+fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    const CHILD: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_CHILD";
+    const READY: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_READY";
+    const STARTED: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED";
+    const WORKSPACE: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_WORKSPACE";
+
+    if std::env::var(CHILD).is_ok() {
+        let ready_path = std::path::PathBuf::from(std::env::var(READY).unwrap());
+        let ready = fakes::children::Ready::at(&ready_path, &|| fakes::MUST_SUCCEED_WITHIN);
+        let workspace = std::path::PathBuf::from(std::env::var(WORKSPACE).unwrap());
+        let git_child = Arc::new(super::GitChild::default());
+        let reader_git_child = Arc::clone(&git_child);
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let deadline = Deadline::after(BRANCH_BOUND);
+        let reader = std::thread::spawn(move || {
+            let result = super::branch(&workspace, &reader_git_child);
+            match done_tx.send(result) {
+                Ok(()) | Err(_) => {}
+            }
+        });
+        let git_group = ready.wait(deadline)[0];
+        let outside_group = ready.wait(deadline)[0];
+        let git_watchdog = fakes::Watchdog::group(git_group);
+        let outside_watchdog = fakes::Watchdog::group(outside_group);
+        let branch = deadline.recv_or_fail(&done_rx, "the branch read while stdout is held");
+        assert_eq!(
+            branch,
+            Some(Git {
+                branch: Some("branch-from-stub".to_owned())
+            })
+        );
+        assert!(
+            fakes::group_empties(git_group, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+            "the git process group is empty after the branch read"
+        );
+        match fakes::kill_group(outside_group, "KILL") {
+            Ok(_) | Err(_) => {}
+        }
+        assert!(
+            fakes::group_empties(outside_group, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+            "the outside stdout holder is gone"
+        );
+        fakes::within(
+            "the branch reader thread",
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+            move || {
+                reader.join().unwrap();
+            },
+        );
+        git_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        outside_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        return;
+    }
+
+    fakes::within(
+        "a_branch_read_returns_while_an_outside_process_holds_stdout",
+        Deadline::after(RERUN_OUTER),
+        || {
+            let root = fakes::TempDir::new("status-git-pipe-holder");
+            let workspace = root.path().join("workspace");
+            std::fs::create_dir_all(&workspace).unwrap();
+            let bin = root.path().join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let ready = root.path().join("ready.fifo");
+            let started = root.path().join("started.fifo");
+            fakes::fifo(&ready);
+            fakes::fifo(&started);
+            let stub = bin.join("git");
+            std::fs::write(
+                &stub,
+                r#"#!/bin/sh
+printf '%s\n' 'branch-from-stub'
+printf '%s\n' "$$" > "$FIBER_LOOP_BRANCH_PIPE_HOLDER_READY"
+perl -e 'setpgrp(0,0); open my $f, ">", $ARGV[0] or die $!; print {$f} "$$\n"; close $f; open my $s, ">", $ARGV[1] or die $!; print {$s} "ready\n"; close $s; sleep 600' "$FIBER_LOOP_BRANCH_PIPE_HOLDER_READY" "$FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED" &
+IFS= read -r _ < "$FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED"
+exit 0
+"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = format!(
+                "{}:{}",
+                bin.to_str().unwrap(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let name = module_path!().split_once("::").unwrap().1;
+            let out = fakes::rerun_prepared(
+                &format!("{name}::a_branch_read_returns_while_an_outside_process_holds_stdout"),
+                &[
+                    (CHILD, "1"),
+                    (READY, ready.to_str().unwrap()),
+                    (STARTED, started.to_str().unwrap()),
+                    (WORKSPACE, workspace.to_str().unwrap()),
+                    ("PATH", path.as_str()),
+                ],
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+                |_| {},
+            );
+            assert!(
+                out.status.success(),
+                "the branch read must return while stdout is held:\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        },
+    );
 }
 
 /// The branch read: none outside a repository, the branch's name on one,
