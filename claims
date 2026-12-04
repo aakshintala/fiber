@@ -1891,3 +1891,5 @@ crates/main/src/session_command_tests.rs:18-19	fiber-5147	plan	2026-12-04T05:16:
 crates/main/tests/hub_daemon/keeper.rs:910-911	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:913-913	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/src/keeper_child_tests.rs:2421-2429	fiber-4646	plan	2026-12-04T05:24:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4646-keeper-child-flake	
+providers/bedrock/providers/bedrock.json	fiber-5466	grant	2026-12-04T05:24:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
+providers/gemini/providers/gemini.json	fiber-5466	grant	2026-12-04T05:24:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
