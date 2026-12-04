@@ -1412,12 +1412,14 @@ fn macos_profile_handles_missing_submodule_metadata() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_profile_grants_roots_denies_and_names_no_paths() {
-    let mut fixture = MacosFixture::new();
-    std::fs::create_dir_all(fixture.workspace.join(".git")).expect("create git dir");
-    let secret = fixture.dir.path().join("secret");
+    let dir = fixture();
+    let settings = workspace_settings(dir.path());
+    let repo = fakes::git::repo("fiber-macos-profile-roots");
+    let secret = dir.path().join("secret");
     std::fs::write(&secret, "secret").expect("write secret");
-    fixture.settings.deny_read.push(secret.clone());
-    let prepared = prepare(&fixture.settings, &fixture.workspace, None).expect("a profile builds");
+    let mut settings = settings;
+    settings.deny_read.push(secret.clone());
+    let prepared = prepare(&settings, repo.path(), None).expect("a profile builds");
     let profile = &prepared.profile;
     for rule in [
         "(deny default)",
@@ -1440,7 +1442,7 @@ fn macos_profile_grants_roots_denies_and_names_no_paths() {
     ] {
         assert!(profile.contains(rule), "the profile carries {rule}");
     }
-    let workspace = std::fs::canonicalize(&fixture.workspace).expect("resolve workspace");
+    let workspace = std::fs::canonicalize(repo.path()).expect("resolve workspace");
     let temp = std::fs::canonicalize(std::env::temp_dir()).expect("resolve temp");
     let tmp = std::fs::canonicalize("/tmp").expect("resolve /tmp");
     assert_eq!(
