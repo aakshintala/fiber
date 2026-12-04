@@ -635,7 +635,7 @@ fn context_folds_the_preamble_rate_total_compaction_and_tool_results() {
 }
 
 #[test]
-fn clicking_a_context_row_selects_it() {
+fn context_rows_take_no_focus() {
     let mut app = attached(100, 40);
     app.on_line(context_preamble());
     app.on_line(context_status(50, 100));
@@ -644,10 +644,12 @@ fn clicking_a_context_row_selects_it() {
     assert!(
         targets
             .iter()
-            .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
+            .all(|target| { !matches!(target.id, TargetId::View(ViewSpot::Row(_))) })
     );
+    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 0);
+
     app.on_click(TargetId::View(ViewSpot::Row(1)));
-    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 1);
+    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 0);
 }
 
 #[test]
@@ -1088,7 +1090,7 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
         .collect();
     // No answer yet, so every row shows the card's figures with M.
     let expected: Vec<String> = (0..7)
-        .map(|at| format!("    M  file-{at}.rs  +{} −0", 7 - at))
+        .map(|at| format!("  M  file-{at}.rs  +{} −0", 7 - at))
         .collect();
     assert_eq!(rows[0], "src/");
     assert_eq!(&rows[1..8], expected.as_slice());
@@ -2761,7 +2763,7 @@ fn the_matching_numstat_answer_shows_git_figures_in_the_rows() {
         })
         .unwrap_or_else(|| panic!("one request is the numstat query: {lines:?}"));
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    M  file-0.rs  +2 −0"), "{shown}");
+    assert!(shown.contains("›   M  file-0.rs  +2 −0"), "{shown}");
     app.on_line(accepted_figures(
         request["id"].as_str().unwrap_or_default(),
         "5\t0\tsrc/file-0.rs\n0\t3\tsrc/file-1.rs\nExit code 0.\n",
@@ -2770,7 +2772,7 @@ fn the_matching_numstat_answer_shows_git_figures_in_the_rows() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
+    assert!(shown.contains("›   D  file-0.rs  +5 −0"), "{shown}");
     assert!(shown.contains("    D  file-1.rs  +0 −3"), "{shown}");
 }
 
@@ -2996,7 +2998,7 @@ fn an_empty_numstat_answer_with_exit_zero_counts_untracked_lines() {
         false,
     ));
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    A  file-0.rs  +4 −0"), "{shown}");
+    assert!(shown.contains("›   A  file-0.rs  +4 −0"), "{shown}");
     assert!(shown.contains("1 file  +4 −0"), "{shown}");
 }
 
@@ -3722,7 +3724,7 @@ fn the_resent_requests_fill_the_diff_and_move_the_row_when_they_answer() {
     assert!(shown.contains("new hunk"), "{shown}");
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
+    assert!(shown.contains("›   D  file-0.rs  +5 −0"), "{shown}");
 }
 
 #[test]
@@ -3820,7 +3822,7 @@ fn an_untracked_path_s_diff_answer_is_lines_so_its_row_never_dims() {
         None,
         false,
     ));
-    assert!(screen(&app, 120, 35).0.contains("    A  file-0.rs  +4 −0"));
+    assert!(screen(&app, 120, 35).0.contains("›   A  file-0.rs  +4 −0"));
     let request = command(app.on_key(Key::Enter, now()));
     app.on_line(accepted_diff(
         request["id"].as_str().unwrap_or_default(),
@@ -3828,7 +3830,7 @@ fn an_untracked_path_s_diff_answer_is_lines_so_its_row_never_dims() {
     ));
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    A  file-0.rs  +4 −0"), "{shown}");
+    assert!(shown.contains("›   A  file-0.rs  +4 −0"), "{shown}");
     assert!(!shown.contains("no changes"), "{shown}");
 }
 
@@ -3854,7 +3856,7 @@ fn returning_from_the_editor_with_an_empty_diff_marks_the_path_dim() {
     );
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    ·  file-0.rs  no changes"), "{shown}");
+    assert!(shown.contains("›   ·  file-0.rs  no changes"), "{shown}");
 }
 
 #[test]
@@ -3949,7 +3951,7 @@ fn figures_answer_reaches_its_handler_and_settles_its_tag() {
     ));
     assert_eq!(app.outbox.waiting(&id), None);
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    D  file-0.rs  +5 −0"), "{shown}");
+    assert!(shown.contains("›   D  file-0.rs  +5 −0"), "{shown}");
     assert!(shown.contains("    D  file-1.rs  +0 −3"), "{shown}");
 }
 
@@ -3964,7 +3966,7 @@ fn figures_refusal_settles_its_tag_and_keeps_the_card_figures() {
     assert_eq!(app.outbox.waiting(&id), None);
     // The figures answer never arrives, so the row stays card and M.
     let shown = screen(&app, 120, 35).0;
-    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
+    assert!(shown.contains("›   M  file-0.rs  +1 −0"), "{shown}");
 }
 
 #[test]
@@ -3995,19 +3997,19 @@ fn the_fold_answers_in_either_order() {
         if tracking_first {
             app.on_line(tracking);
             // The figures answer is still missing: the rows hold.
-            assert!(screen(&app, 120, 35).0.contains("    M  file-0.rs  +2 −0"));
+            assert!(screen(&app, 120, 35).0.contains("›   M  file-0.rs  +2 −0"));
             app.on_line(numstat);
         } else {
             app.on_line(numstat);
             // The tracking answer is still missing: git figures show
             // with M, and nothing joins no-diff yet.
             let shown = screen(&app, 120, 35).0;
-            assert!(shown.contains("    D  file-0.rs  +2 −0"), "{shown}");
+            assert!(shown.contains("›   D  file-0.rs  +2 −0"), "{shown}");
             assert!(shown.contains("    D  file-1.rs  +1 −0"), "{shown}");
             app.on_line(tracking);
         }
         let shown = screen(&app, 120, 35).0;
-        assert!(shown.contains("    D  file-0.rs  +2 −0"), "{shown}");
+        assert!(shown.contains("›   D  file-0.rs  +2 −0"), "{shown}");
         assert!(shown.contains("    ·  file-1.rs  no changes"), "{shown}");
     }
 }

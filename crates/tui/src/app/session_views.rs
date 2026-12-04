@@ -536,7 +536,6 @@ impl App {
             && let Some(
                 Open::Usage(list)
                 | Open::Quota(list)
-                | Open::Context(list)
                 | Open::Status(list)
                 | Open::ReleaseNotes(list)
                 | Open::Hooks(list),

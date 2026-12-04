@@ -505,16 +505,16 @@ fn narrow_folder_heading_keeps_the_last_path_component_and_heading_ink() {
     let area = Rect::new(0, 0, 25, 8);
     let mut buffer = Buffer::empty(area);
     crate::swapped::render(&frame, area, &mut buffer, &mut Vec::new());
-    let heading = (0..area.width)
+    let heading = (4..area.width)
         .map(|x| buffer[(x, 2)].symbol())
         .collect::<String>();
     assert!(
         heading.contains("src/…/subdirectory/"),
         "the narrow heading keeps its last component: {heading:?}"
     );
-    assert_eq!(buffer[(2, 2)].fg, crate::theme::Role::Accent.color());
+    assert_eq!(buffer[(4, 2)].fg, crate::theme::Role::Accent.color());
     assert!(
-        buffer[(2, 2)]
+        buffer[(4, 2)]
             .modifier
             .contains(ratatui::style::Modifier::BOLD)
     );

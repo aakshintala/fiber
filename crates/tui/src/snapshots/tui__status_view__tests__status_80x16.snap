@@ -4,16 +4,16 @@ expression: "screen(Rect::new(0, 0, 80, 16))"
 ---
  Status  /status                                                     Esc returns
 
-  Session
-  id          s_bd5d2a11f2af8161
-  name        Fix the parser
-  workspace   ~/work/fiber · main
-  activity    8 turns · 6 calls
+    Session
+    id          s_bd5d2a11f2af8161
+    name        Fix the parser
+    workspace   ~/work/fiber · main
+    activity    8 turns · 6 calls
 
-  Model
-  model       codex/gpt-6-luna · thinking medium
-  credential  work
-  context     ▆▆▆▆▆▆▆▆▆▆  10k of 272k tokens · 4%
-  spend       <$0.01 on subscription · nothing billed
+    Model
+    model       codex/gpt-6-luna · thinking medium
+    credential  work
+    context     ▆▆▆▆▆▆▆▆▆▆  10k of 272k tokens · 4%
+    spend       <$0.01 on subscription · nothing billed
 
-  Fiber
+    Fiber
