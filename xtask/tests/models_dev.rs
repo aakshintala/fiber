@@ -280,17 +280,21 @@ fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
         dir.path()
             .join("providers/opencode/providers/opencode-go.json"),
     )
-    .expect("OpenCode Go models are generated from the snapshot");
+    .unwrap();
     let file: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let model = file["models"]
-        .as_array()
+    let model = file
+        .get("models")
+        .and_then(serde_json::Value::as_array)
         .unwrap()
         .iter()
-        .find(|model| model["id"] == id)
+        .find(|model| model.get("id").and_then(serde_json::Value::as_str) == Some(id))
         .unwrap();
     // `docs/model-routing.md`, "Thinking": supported levels follow the
     // documented level order.
-    assert_eq!(model["thinking_levels"], serde_json::json!(levels));
+    assert_eq!(
+        model.get("thinking_levels").unwrap(),
+        &serde_json::json!(levels)
+    );
 }
 
 #[test]
