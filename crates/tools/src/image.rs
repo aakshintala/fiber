@@ -7,6 +7,7 @@ use std::io::Read;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output as Collected, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use contract::provider::ImageRef;
 use contract::shapes::ContentPart;
 use contract::tool::{Cancel, Output};
 use serde_json::Value;
+use support::clock::{Clock, System};
 
 use crate::error::ImageReadError;
 use crate::tool_util::{errored, text_output};
@@ -34,6 +36,8 @@ pub struct ImageChild {
     /// [`ImageChild::with_timing`]. Each invocation starts its own scope;
     /// nothing is kept on the driver.
     timing: Option<Timing>,
+    /// Times bounded waits while the child runs.
+    clock: Arc<dyn Clock>,
 }
 
 impl ImageChild {
@@ -45,7 +49,15 @@ impl ImageChild {
             artifacts,
             renderer: PathBuf::from("pdftoppm"),
             timing: None,
+            clock: Arc::new(System),
         }
+    }
+
+    /// Uses `clock` for bounded child waits in tests.
+    #[cfg(test)]
+    pub(crate) fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Times one image child's work as `picture.run`, from spawning it to
@@ -207,11 +219,7 @@ impl Images for ImageChild {
                     Ok(None) => {
                         // The wait is for a child's exit or a cancel, which an
                         // injected clock sees neither of.
-                        #[allow(
-                            clippy::disallowed_methods,
-                            reason = "nothing a clock can signal: the wait is for a child process's exit"
-                        )]
-                        thread::sleep(POLL);
+                        self.clock.sleep(POLL);
                     }
                     Err(error) => break Some(Err(error)),
                 }
@@ -331,6 +339,13 @@ fn valid_file(stem: &str, file: &str) -> bool {
 /// not measured: a cancel stops the child within one interval.
 const POLL: Duration = Duration::from_millis(50);
 
+/// The child and its pipe drains must finish within this clock bound.
+#[cfg(test)]
+const DRAIN_BOUND: Duration = Duration::from_secs(2);
+
+#[cfg(test)]
+const DRAIN_TIMEOUT_MESSAGE: &str = "the image child did not finish before its drain bound.";
+
 /// Reads a pipe to its end on its own thread, so neither pipe fills while
 /// the other is read.
 fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
@@ -349,6 +364,23 @@ fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
 pub(crate) fn run_to_end(
     command: &mut Command,
     cancel: &dyn Cancel,
+) -> Option<std::io::Result<Collected>> {
+    run_to_end_clock(command, cancel, &System)
+}
+
+#[cfg(test)]
+fn run_to_end_with_clock(
+    command: &mut Command,
+    cancel: &dyn Cancel,
+    clock: &dyn Clock,
+) -> Option<std::io::Result<Collected>> {
+    run_to_end_clock(command, cancel, clock)
+}
+
+fn run_to_end_clock(
+    command: &mut Command,
+    cancel: &dyn Cancel,
+    clock: &dyn Clock,
 ) -> Option<std::io::Result<Collected>> {
     #[cfg(test)]
     test_spawn::before_spawn(&mut *command);
@@ -382,11 +414,7 @@ pub(crate) fn run_to_end(
             Ok(None) => {
                 // The wait is for a child's exit or a cancel, which an
                 // injected clock sees neither of.
-                #[allow(
-                    clippy::disallowed_methods,
-                    reason = "nothing a clock can signal: the wait is for a child process's exit"
-                )]
-                thread::sleep(POLL);
+                clock.sleep(POLL);
             }
             Err(error) => break Err(error),
         }
