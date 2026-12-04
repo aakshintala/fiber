@@ -776,3 +776,5 @@ docs/tui.md:1105-1114	fiber-5415	plan	2026-12-04T20:24:09Z	roundhouse-7010-plus-
 crates/tools/src/shell/background.rs	fiber-4430	plan	2026-12-04T20:36:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
 crates/tools/src/shell/command_tests.rs	fiber-4430	plan	2026-12-04T20:36:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
 crates/main/tests/extension_host/extension_codemode.rs	fiber-4430	plan	2026-12-04T20:36:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4430-codemode-flake	
+crates/main/tests/delegation/supervised.rs	fiber-5157	grant	2026-12-04T20:47:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part5-delegation	
+crates/main/tests/delegation/delegates.rs	fiber-5157	grant	2026-12-04T20:47:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part5-delegation	
