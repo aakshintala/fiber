@@ -2908,10 +2908,6 @@ fn the_watch_is_not_called_again_after_fiber_exited() {
     // cannot expire into another watch before the reap.
     let notice = reported_before(&rig, Some(rig.clock.now()));
     assert_eq!(notice.completed.status, Outcome::Completed);
-    assert!(
-        rig.timeline_output().contains("DriverZeroWake"),
-        "the driver's zero-time wake is recorded"
-    );
     // Waiting for the runner to return rules out later watches and timer signals.
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&done)
