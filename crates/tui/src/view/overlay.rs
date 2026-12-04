@@ -462,7 +462,12 @@ fn footer_rows(overlay: &Overlay, slab_width: u16) -> Vec<Row> {
 /// The slab an overlay takes and its rows' screen rows: the stack the
 /// draw keeps, with each kept slot's row. Shared by the draw and the
 /// selection noting, so a drag maps the same rows the frame drew.
-fn layout(overlay: &Overlay, area: Rect, place: Place) -> (Rect, Vec<(Slot, u16)>) {
+fn layout(
+    overlay: &Overlay,
+    area: Rect,
+    place: Place,
+    width_footer: Option<&Row>,
+) -> (Rect, Vec<(Slot, u16)>) {
     if area.is_empty() {
         return (Rect::new(area.x, area.y, 0, 0), Vec::new());
     }
@@ -492,9 +497,12 @@ fn layout(overlay: &Overlay, area: Rect, place: Place) -> (Rect, Vec<(Slot, u16)
     }
     let slab_w = match place {
         Place::Dock => area.width,
-        Place::Centre | Place::Across { .. } | Place::Under { .. } => {
-            fit_width(content, overlay.prefer, overlay.footer.as_ref(), area.width)
-        }
+        Place::Centre | Place::Across { .. } | Place::Under { .. } => fit_width(
+            content,
+            overlay.prefer,
+            width_footer.or(overlay.footer.as_ref()),
+            area.width,
+        ),
     };
     let footer_rows = footer_rows(overlay, slab_w);
     // The full stack, then chrome gives way until it fits: body rows from
@@ -694,7 +702,17 @@ pub(crate) fn note_overlay(
 /// their body indices: what a drag maps through
 /// (`docs/tui.md`, "Selection and copy"). The draw keeps the same rows.
 pub(crate) fn body_rows(overlay: &Overlay, area: Rect, place: Place) -> (Rect, Vec<(u16, usize)>) {
-    let (slab, placed) = layout(overlay, area, place);
+    body_rows_with_width_footer(overlay, area, place, None)
+}
+
+/// The slab and body rows when a footer sizes the slab without being drawn.
+pub(crate) fn body_rows_with_width_footer(
+    overlay: &Overlay,
+    area: Rect,
+    place: Place,
+    width_footer: Option<&Row>,
+) -> (Rect, Vec<(u16, usize)>) {
+    let (slab, placed) = layout(overlay, area, place, width_footer);
     let mut rows = Vec::new();
     for (slot, y) in placed {
         if let Slot::Body(at) = slot
@@ -717,9 +735,21 @@ pub(crate) fn draw(
     place: Place,
     targets: &mut Vec<Target>,
 ) -> Rect {
+    draw_with_width_footer(buf, area, overlay, place, None, targets)
+}
+
+/// Draws an overlay whose footer sizes the slab but is not drawn.
+pub(crate) fn draw_with_width_footer(
+    buf: &mut Buffer,
+    area: Rect,
+    overlay: &Overlay,
+    place: Place,
+    width_footer: Option<&Row>,
+    targets: &mut Vec<Target>,
+) -> Rect {
     // The slab and its kept rows come from the shared layout, so the
     // selection notes the rows the frame draws.
-    let (slab, placed) = layout(overlay, area, place);
+    let (slab, placed) = layout(overlay, area, place, width_footer);
     if slab.is_empty() {
         return Rect::new(area.x, area.y, 0, 0);
     }

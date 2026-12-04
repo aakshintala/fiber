@@ -2503,7 +2503,7 @@ fn trim_count_only_for_headed_counts() {
 /// A list under two rows with no model draws a count and its heading
 /// together or not at all (`docs/tui.md`, "The model picker").
 #[test]
-fn a_short_count_only_list_keeps_controls_and_yields_its_wrapped_footer() {
+fn a_short_count_only_list_keeps_controls_and_drops_its_footer() {
     // One count row per group after its heading, before its models (`docs/tui.md`, "The model picker").
     let catalogue = Catalogue {
         left_out: vec![LeftOutGroup {
@@ -2534,18 +2534,16 @@ fn a_short_count_only_list_keeps_controls_and_yields_its_wrapped_footer() {
     let view = app.model_picker_view().expect("open");
     assert_eq!(model_fit(&view, 80, 10), 1);
     assert!(short_model_fit(&view, 80, 10).is_some());
-    let keep = screen(&app, 80, 16);
-    assert_count_and_controls_without_footer(&keep);
-    insta::assert_snapshot!("trim-keep", keep);
+    assert_count_and_controls_without_footer(&screen(&app, 80, 16));
+    insta::assert_snapshot!("trim-keep", screen(&app, 80, 16));
     app.set_size(80, 15);
     assert_eq!(
         app.conversation_area_height().saturating_sub(1),
         9,
         "the cut screen leaves nine picker rows"
     );
-    let cut = screen(&app, 80, 15);
-    assert_count_and_controls_without_footer(&cut);
-    insta::assert_snapshot!("trim-cut", cut);
+    assert_count_and_controls_without_footer(&screen(&app, 80, 15));
+    insta::assert_snapshot!("trim-cut", screen(&app, 80, 15));
 }
 
 fn assert_count_and_controls_without_footer(text: &str) {

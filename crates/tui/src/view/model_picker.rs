@@ -1078,8 +1078,13 @@ pub(crate) fn picker_wheel_window(
 
 fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
     let footer = picker_footer(view, width, height);
-    let priced = overlay::inner(overlay::fit_width(PREFER, PREFER, footer.as_ref(), width))
-        >= PRICE_MIN_INNER;
+    let width_footer = overlay::legend(&view.footer);
+    let priced = overlay::inner(overlay::fit_width(
+        PREFER,
+        PREFER,
+        Some(&width_footer),
+        width,
+    )) >= PRICE_MIN_INNER;
     let short_fit = short_model_fit(view, width, height);
     let controls = short_fit.is_none_or(|_| footerless_fit(view, height) >= 2);
     let list = if let Some(fit) = short_fit {
@@ -1152,7 +1157,7 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
     let inner = overlay::inner(overlay::fit_width(
         u16::try_from(content).unwrap_or(u16::MAX),
         PREFER,
-        footer.as_ref(),
+        Some(&width_footer),
         width,
     )) as usize;
     let refresh = cells("⟳ refresh all");
@@ -1197,6 +1202,7 @@ pub(crate) fn note_selection(
     area: Rect,
     slab: Rect,
 ) -> Vec<crate::app::SpanRow> {
+    let width_footer = overlay::legend(&view.footer);
     let framed = overlay::Overlay {
         title: None,
         close: None,
@@ -1204,7 +1210,12 @@ pub(crate) fn note_selection(
         footer: picker_footer(view, area.width, area.height),
         prefer: PREFER,
     };
-    let (_, placed) = overlay::body_rows(&framed, area, Place::Under { top: area.y });
+    let (_, placed) = overlay::body_rows_with_width_footer(
+        &framed,
+        area,
+        Place::Under { top: area.y },
+        Some(&width_footer),
+    );
     let (text_x, inner) = overlay::inner_width(slab);
     let room = usize::from(inner);
     placed
@@ -1248,6 +1259,7 @@ pub(crate) fn draw(
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
 ) -> Rect {
+    let width_footer = overlay::legend(&view.footer);
     let framed = overlay::Overlay {
         title: None,
         close: None,
@@ -1255,7 +1267,14 @@ pub(crate) fn draw(
         footer: picker_footer(view, area.width, area.height),
         prefer: PREFER,
     };
-    overlay::draw(buf, area, &framed, Place::Under { top: area.y }, targets)
+    overlay::draw_with_width_footer(
+        buf,
+        area,
+        &framed,
+        Place::Under { top: area.y },
+        Some(&width_footer),
+        targets,
+    )
 }
 
 #[cfg(test)]
