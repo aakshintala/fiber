@@ -63,6 +63,24 @@ pub(crate) fn system_run(program: &str, args: &[String]) -> io::Result<Ran> {
     })
 }
 
+fn manager_run(_clock: &dyn Clock) -> impl Fn(&str, &[String]) -> io::Result<Ran> + '_ {
+    move |program, args| {
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        let output = command.output()?;
+        Ok(Ran {
+            success: output.status.success(),
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+}
+
 /// The stop path's bounded [`system_run`]: the child spawns in its
 /// own process group, and past `MANAGER_WAIT` the whole group is killed
 /// and reaped and the run fails `TimedOut`. A quiet child still answers
@@ -228,36 +246,36 @@ fn kill_group(group: u32) {
 pub fn hub_install(port: Option<u16>, clock: &dyn Clock) -> i32 {
     let ran = system_service().and_then(|(home, service)| {
         let answers = hub_answers(&home, clock, doors::hub::CONNECT_DEADLINE);
-        install(
-            &service,
-            &system_run,
-            InstallRow {
-                home: &home,
-                port,
-                clock,
-                hub_answers: answers,
-                out: &mut io::stdout(),
-                write: &write_unit,
-            },
-        )
+        let row = InstallRow {
+            home: &home,
+            port,
+            clock,
+            hub_answers: answers,
+            out: &mut io::stdout(),
+            write: &write_unit,
+        };
+        let run = manager_run(row.clock);
+        install(&service, &run, row)
     });
     finish(ran)
 }
 
 /// `fiber hub uninstall` for this Fiber home.
-pub fn hub_uninstall() -> i32 {
-    let ran = system_service()
-        .and_then(|(_, service)| uninstall(&service, &system_run, &mut io::stdout()));
+pub fn hub_uninstall(clock: &dyn Clock) -> i32 {
+    let run = manager_run(clock);
+    let ran =
+        system_service().and_then(|(_, service)| uninstall(&service, &run, &mut io::stdout()));
     finish(ran)
 }
 
 /// Restarts `home`'s installed hub through its service manager: `Ok(true)`
 /// once the manager restarted it, `Ok(false)` with nothing run when no
 /// service is installed, so the caller signals the hub instead.
-pub fn hub_restart(home: &Path) -> Result<bool, CliError> {
+pub fn hub_restart(home: &Path, clock: &dyn Clock) -> Result<bool, CliError> {
     let exe = current_exe()?;
     let service = Service::locate(manager(), home, &exe, &|key| std::env::var_os(key))?;
-    restart(&service, &system_run)
+    let run = manager_run(clock);
+    restart(&service, &run)
 }
 
 /// Fiber home and its service, from this process's environment.

@@ -11,8 +11,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -22,6 +24,34 @@ use contract::notes::Evidence;
 use contract::provider::ToolDefinition;
 use contract::shapes::{DeclaredEffects, Effect};
 use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
+use fakes::Deadline;
+use fakes::clock::FakeClock;
+
+fn gather(
+    home: &Path,
+    dir: &Path,
+    workspace: &Path,
+    topic: Topic,
+    shell: Option<&dyn Tool>,
+) -> Vec<Evidence> {
+    let clock = fakes::clock::SystemClock;
+    super::gather(home, dir, workspace, topic, shell, &clock)
+}
+
+fn files_evidence(workspace: &Path) -> Vec<Evidence> {
+    let clock = fakes::clock::SystemClock;
+    super::files_evidence(workspace, &clock)
+}
+
+fn remote_urls(workspace: &Path) -> Vec<(String, String)> {
+    let clock = fakes::clock::SystemClock;
+    super::remote_urls(
+        workspace,
+        &super::git_remote_command,
+        super::NOTES_REMOTE_BOUND,
+        &clock,
+    )
+}
 
 fn write_log(dir: &Path, bytes: &[u8]) {
     fs::create_dir_all(dir).unwrap();
@@ -403,6 +433,100 @@ fn remote_repo(root: &Path, name: &str, remote: &str, url: &str) -> PathBuf {
     workspace
 }
 
+const REMOTE_TEST_BOUND: Duration = Duration::from_millis(1);
+const REMOTE_TEST_DEADLINE: Duration = Duration::from_secs(2);
+
+fn shell_remote(script: String) -> impl Fn(&Path) -> Command {
+    move |_| {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script.as_str(), "fiber-notes-remote"]);
+        command
+    }
+}
+
+#[test]
+fn a_hung_remote_listing_returns_no_items_at_its_bound() {
+    let root = fakes::TempDir::new("doors-notes-remote-bound");
+    let workspace = repo(root.path(), "work");
+    let ready = fakes::children::Ready::new(root.path());
+    let script = format!(
+        "echo $$ > {}; /bin/sleep 3600\n",
+        fakes::shell_quote(ready.path())
+    );
+    let command = shell_remote(script);
+    let clock = FakeClock::new();
+    let worker_clock = Arc::clone(&clock);
+    let worker_workspace = workspace.clone();
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = super::remote_urls(
+            &worker_workspace,
+            &command,
+            REMOTE_TEST_BOUND,
+            &*worker_clock,
+        );
+        drop(done_tx.send(result));
+    });
+    let pids = ready.wait(Deadline::after(REMOTE_TEST_DEADLINE));
+    let group = *pids.first().expect("the fake lists its process group");
+    let watchdog = fakes::Watchdog::group(group);
+    let due = clock.origin() + REMOTE_TEST_BOUND;
+    clock.advance_when_parked(
+        Some(due),
+        None,
+        REMOTE_TEST_BOUND,
+        &Deadline::after(REMOTE_TEST_DEADLINE),
+    );
+    let remotes = Deadline::after(REMOTE_TEST_DEADLINE)
+        .recv(&done_rx)
+        .expect("the bounded remote listing answers");
+    assert!(remotes.is_empty(), "a timeout gives no remote items");
+    assert!(
+        fakes::group_empties(group, Deadline::after(REMOTE_TEST_DEADLINE)),
+        "the timeout kills the fake's process group"
+    );
+    watchdog.stand_down(Deadline::after(REMOTE_TEST_DEADLINE));
+}
+
+#[test]
+fn a_prompt_remote_listing_keeps_its_fetch_url() {
+    let root = fakes::TempDir::new("doors-notes-remote-prompt");
+    let workspace = repo(root.path(), "work");
+    let clock = FakeClock::new();
+    let command =
+        shell_remote("printf 'origin https://example.com/fiber.git (fetch)\\n'\n".to_owned());
+    assert_eq!(
+        super::remote_urls(&workspace, &command, Duration::from_secs(1), &*clock),
+        [(
+            "origin".to_owned(),
+            "https://example.com/fiber.git".to_owned()
+        )]
+    );
+    assert_eq!(
+        clock.now(),
+        clock.origin(),
+        "a prompt read does not advance time"
+    );
+}
+
+#[test]
+fn a_failed_or_unreadable_remote_listing_gives_no_items() {
+    let root = fakes::TempDir::new("doors-notes-remote-invalid");
+    let workspace = repo(root.path(), "work");
+    for script in [
+        "exit 1",
+        "printf '\\377'",
+        "printf 'not a remote listing\\n'",
+    ] {
+        let command = shell_remote(script.to_owned());
+        let clock = FakeClock::new();
+        assert!(
+            super::remote_urls(&workspace, &command, Duration::from_secs(1), &*clock).is_empty(),
+            "{script:?} gives no remote items"
+        );
+    }
+}
+
 #[test]
 fn remote_urls_strip_userinfo_and_keep_scp_form() {
     let root = fakes::TempDir::new("doors-notes-remote");
@@ -476,7 +600,7 @@ fn remote_urls_keep_only_the_fetch_url_when_push_differs() {
         ],
     );
     assert_eq!(
-        super::remote_urls(&workspace),
+        remote_urls(&workspace),
         [(
             "origin".to_owned(),
             "git@example.com:acme/fiber.git".to_owned()
@@ -489,7 +613,7 @@ fn a_non_zero_remote_listing_gives_no_remote_item() {
     let root = fakes::TempDir::new("doors-notes-remote-fail");
     let plain = root.path().join("plain");
     fs::create_dir_all(&plain).unwrap();
-    assert_eq!(super::remote_urls(&plain), Vec::new());
+    assert_eq!(remote_urls(&plain), Vec::new());
 }
 
 #[test]

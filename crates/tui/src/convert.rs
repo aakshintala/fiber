@@ -5,8 +5,12 @@
 
 use std::ffi::OsString;
 use std::io::{Read as _, Write as _};
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::Sender;
+use std::sync::{Arc, mpsc::Sender};
+use std::time::Duration;
+
+use contract::clock::Clock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -17,6 +21,9 @@ use crate::image::Convert;
 /// The most standard-output bytes kept: past it the child is killed and
 /// the image fails (`docs/tui.md`, "Images").
 pub(crate) const OUTPUT_CAP: usize = 32 * 1024 * 1024;
+
+/// The maximum time an image converter may read or drain its output.
+pub(crate) const CONVERTER_READ_BOUND: Duration = Duration::from_secs(60);
 
 /// The most standard-error bytes kept for the notice: past it the rest
 /// is drained and dropped, so the child cannot block on a full pipe.
@@ -30,14 +37,22 @@ const PNG_SIGNATURE: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// the worker, or why the image failed. Standard output past `cap` kills
 /// the child and fails the image; only exit 0 with the PNG signature
 /// converts, and the loop never waits on the child itself.
-pub(crate) fn spawn(argv: &[OsString], convert: Convert, out: &Sender<Input>, cap: usize) {
+pub(crate) fn spawn(
+    argv: &[OsString],
+    convert: Convert,
+    out: &Sender<Input>,
+    cap: usize,
+    bound: Duration,
+    clock: &Arc<dyn Clock>,
+) {
     let argv = argv.to_owned();
+    let clock = Arc::clone(clock);
     let worker_out = out.clone();
     let fallback_out = out.clone();
     let generation = convert.generation;
     let id = convert.id;
     if let Err(error) = crate::sources::builder("tui-convert").spawn(move || {
-        let result = run(&argv, &convert, cap);
+        let result = run(&argv, &convert, cap, bound, &*clock);
         answer(&worker_out, convert.generation, convert.id, result);
     }) {
         answer(
@@ -60,7 +75,13 @@ fn answer(out: &Sender<Input>, generation: u64, id: u32, result: Result<String, 
 }
 
 /// Converts `convert`'s bytes through the child at `argv`.
-fn run(argv: &[OsString], convert: &Convert, cap: usize) -> Result<String, String> {
+fn run(
+    argv: &[OsString],
+    convert: &Convert,
+    cap: usize,
+    _bound: Duration,
+    _clock: &dyn Clock,
+) -> Result<String, String> {
     let bytes = STANDARD
         .decode(&convert.data)
         .map_err(|error| format!("the image is not base64: {error}"))?;
@@ -69,6 +90,7 @@ fn run(argv: &[OsString], convert: &Convert, cap: usize) -> Result<String, Strin
     };
     let mut child = Command::new(program)
         .args(rest)
+        .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

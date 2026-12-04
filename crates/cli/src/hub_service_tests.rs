@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 
 use super::{
     InstallRow, MANAGER_WAIT, Ran, current_exe, hub_answers, hub_install, hub_restart,
-    hub_uninstall, install, must, read_unit, restart, stop_login_service, system_run,
+    hub_uninstall, install, manager_run, must, read_unit, restart, stop_login_service, system_run,
     system_run_bounded, uninstall,
 };
 use crate::CliError;
@@ -38,6 +38,7 @@ use crate::hub_unit::{Manager, Service, name};
 
 /// One named deadline per blocking call.
 const DEADLINE: Duration = Duration::from_secs(10);
+const MANAGER_TEST_DEADLINE: Duration = Duration::from_secs(25);
 
 const UID: u32 = 501;
 
@@ -1170,6 +1171,64 @@ fn system_run_reports_a_missing_program_as_not_found() {
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
 }
 
+fn assert_manager_call_times_out(entry: &str) {
+    let dir = fakes::TempDir::new("cli-manager-entry-bound");
+    let ready = fakes::children::Ready::new(dir.path());
+    let script = format!(
+        "echo $$ > {}; /bin/sleep 3600\n",
+        fakes::shell_quote(ready.path())
+    );
+    let clock = FakeClock::new();
+    let due = clock.origin() + MANAGER_WAIT;
+    let run = manager_run(&*clock);
+    let args = vec!["-c".to_owned(), script, format!("fiber-manager-{entry}")];
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            drop(done_tx.send(super::call(&run, "/bin/sh", &args)));
+        });
+        let pids = ready.wait(Deadline::after(MANAGER_TEST_DEADLINE));
+        let group = *pids
+            .first()
+            .expect("the manager fake writes its process group");
+        let watchdog = fakes::Watchdog::group(group);
+        clock.advance_when_parked(
+            Some(due),
+            None,
+            MANAGER_WAIT,
+            &Deadline::after(MANAGER_TEST_DEADLINE),
+        );
+        let error = Deadline::after(MANAGER_TEST_DEADLINE)
+            .recv(&done_rx)
+            .unwrap_or_else(|error| panic!("{entry} manager call did not answer: {error}"))
+            .unwrap_err();
+        assert!(
+            matches!(&error, CliError::ManagerRun { source, .. } if source.kind() == io::ErrorKind::TimedOut),
+            "{entry} manager call keeps the timed-out run error: {error}"
+        );
+        assert!(
+            fakes::group_empties(group, Deadline::after(MANAGER_TEST_DEADLINE)),
+            "{entry} timeout kills the manager process group"
+        );
+        watchdog.stand_down(Deadline::after(MANAGER_TEST_DEADLINE));
+    });
+}
+
+#[test]
+fn install_manager_call_is_bounded() {
+    assert_manager_call_times_out("install");
+}
+
+#[test]
+fn uninstall_manager_call_is_bounded() {
+    assert_manager_call_times_out("uninstall");
+}
+
+#[test]
+fn restart_manager_call_is_bounded() {
+    assert_manager_call_times_out("restart");
+}
+
 #[test]
 fn read_unit_is_none_when_absent_some_when_present_and_an_error_otherwise() {
     let dir = fakes::TempDir::new("cli-hub-read-unit");
@@ -1192,13 +1251,15 @@ fn hub_restart_with_no_unit_file_restarts_nothing() {
     let dir = fakes::TempDir::new("cli-hub-restart");
     let home = dir.path().join("home");
     fs::create_dir_all(&home).unwrap();
-    assert!(!hub_restart(&home).unwrap());
+    let clock = FakeClock::new();
+    assert!(!hub_restart(&home, &*clock).unwrap());
 }
 
 #[test]
 fn hub_restart_with_too_long_a_home_is_a_usage_error() {
     let home = PathBuf::from(format!("/tmp/{}", "h".repeat(300)));
-    let error = hub_restart(&home).unwrap_err();
+    let clock = FakeClock::new();
+    let error = hub_restart(&home, &*clock).unwrap_err();
     assert_eq!(error.code(), ErrorCode::Usage);
 }
 
@@ -1238,8 +1299,8 @@ fn hub_wrappers_exit_without_the_manager() {
         let code = match std::env::var(CASE).unwrap().as_str() {
             "install-relative" => hub_install(None, &*clock),
             "install-unwritable" => hub_install(None, &*clock),
-            "uninstall-fresh" => hub_uninstall(),
-            "uninstall-relative" => hub_uninstall(),
+            "uninstall-fresh" => hub_uninstall(&*clock),
+            "uninstall-relative" => hub_uninstall(&*clock),
             case => panic!("unknown hub wrapper child case: {case}"),
         };
         std::process::exit(code);

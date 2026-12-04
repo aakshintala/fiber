@@ -2,13 +2,18 @@
 //! child and answers with the PNG in base64, or why the image failed.
 
 use std::ffi::OsString;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::{
+    Arc,
+    mpsc::{self, Receiver},
+};
+use std::time::Duration;
 
 use base64::Engine as _;
+use contract::clock::Clock;
 
-use super::{Convert, OUTPUT_CAP, spawn};
+use super::{CONVERTER_READ_BOUND, Convert, OUTPUT_CAP, spawn as spawn_with_clock};
 use crate::Input;
-use fakes::{Deadline, MUST_SUCCEED_WITHIN};
+use fakes::{Deadline, MUST_SUCCEED_WITHIN, clock::FakeClock};
 
 /// A 1 by 1 red PNG: the scripted child's fixed output.
 pub(crate) const PNG: &[u8] = &[
@@ -20,6 +25,11 @@ pub(crate) const PNG: &[u8] = &[
 ];
 
 /// A conversion holding `data` in base64.
+fn spawn(argv: &[OsString], convert: Convert, out: &mpsc::Sender<Input>, cap: usize) {
+    let clock: Arc<dyn Clock> = Arc::new(fakes::clock::SystemClock);
+    spawn_with_clock(argv, convert, out, cap, CONVERTER_READ_BOUND, &clock);
+}
+
 fn convert(data: &[u8]) -> Convert {
     Convert {
         generation: 7,
@@ -51,6 +61,55 @@ fn argv(script: &std::path::Path, args: &[&std::path::Path]) -> Vec<OsString> {
     let mut argv = vec![OsString::from("/bin/sh"), script.as_os_str().to_owned()];
     argv.extend(args.iter().map(|arg| arg.as_os_str().to_owned()));
     argv
+}
+
+const CONVERTER_TEST_BOUND: Duration = Duration::from_millis(1);
+const CONVERTER_TEST_DEADLINE: Duration = Duration::from_secs(2);
+
+#[test]
+fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
+    let dir = fakes::TempDir::new("fiber-convert-bound");
+    let ready = fakes::children::Ready::new(dir.path());
+    let script = format!(
+        "echo $$ > {}; /bin/sleep 3600\n",
+        fakes::shell_quote(ready.path())
+    );
+    let argv = vec![
+        OsString::from("/bin/sh"),
+        OsString::from("-c"),
+        OsString::from(script),
+        OsString::from("fiber-convert-fake"),
+    ];
+    let fake_clock = FakeClock::new();
+    let clock: Arc<dyn Clock> = fake_clock.clone();
+    let (out, rx) = mpsc::channel();
+    spawn_with_clock(
+        &argv,
+        convert(b"jpeg-bytes"),
+        &out,
+        OUTPUT_CAP,
+        CONVERTER_TEST_BOUND,
+        &clock,
+    );
+    let pids = ready.wait(Deadline::after(CONVERTER_TEST_DEADLINE));
+    let group = *pids.first().expect("the fake writes its process-group id");
+    let watchdog = fakes::Watchdog::group(group);
+    let due = fake_clock.origin() + CONVERTER_TEST_BOUND;
+    fake_clock.advance_when_parked(
+        Some(due),
+        None,
+        CONVERTER_TEST_BOUND,
+        &Deadline::after(CONVERTER_TEST_DEADLINE),
+    );
+    assert_eq!(
+        completion(&rx, &Deadline::after(CONVERTER_TEST_DEADLINE)),
+        Err("the converter could not be read".to_owned())
+    );
+    assert!(
+        fakes::group_empties(group, Deadline::after(CONVERTER_TEST_DEADLINE)),
+        "the timeout kills the converter's whole process group"
+    );
+    watchdog.stand_down(Deadline::after(CONVERTER_TEST_DEADLINE));
 }
 
 #[test]
