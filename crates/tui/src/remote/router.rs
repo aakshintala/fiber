@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::Value;
 use support::clock::{Clock, Parker, Wake};
 
-const LOOP_ASK_TIMEOUT: Duration = Duration::from_secs(2);
+const LOOP_ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
 use crate::Input;
 use crate::link::{self, Line};
