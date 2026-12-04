@@ -804,3 +804,4 @@ crates/main/tests/delegation/ask_worktree.rs:656-662	fiber-5503	plan	2026-12-04T
 crates/main/tests/delegation/ask_worktree.rs:702-708	fiber-5503	plan	2026-12-04T19:37:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
 crates/main/tests/delegation/ask_worktree.rs:1002-1008	fiber-5503	plan	2026-12-04T19:37:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
 crates/main/tests/support/mod.rs:2955-2956	fiber-5503	plan	2026-12-04T19:37:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
+attach.rs	fiber-5455	plan	2026-12-04T19:38:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
