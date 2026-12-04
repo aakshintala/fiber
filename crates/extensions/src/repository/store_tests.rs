@@ -8,6 +8,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, UNIX_EPOCH};
 
 use config::ProjectKey;
+use contract::ErrorCode;
 use contract::clock::Clock as _;
 use contract::events::OfferedKind;
 use fakes::Deadline;
@@ -95,6 +96,36 @@ fn approvals_dir(repo: &Repo, project: bool) -> PathBuf {
 /// The `.ready` marker beside a copy in `pinned/`.
 fn ready(repo: &Repo, hash: &str) -> PathBuf {
     repo.home().join("pinned").join(format!("{hash}.ready"))
+}
+
+fn approve_while_open_paused(
+    store: &Store,
+    item: &RepoItem,
+    hash: &str,
+    path: &std::path::Path,
+    swap: impl FnOnce(),
+) -> Result<(), Error> {
+    std::thread::scope(|scope| {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        super::content::set_repository_open_pause(path, Some((entered_tx, release_rx)));
+        let store = store.clone();
+        let item = item.clone();
+        let hash = hash.to_owned();
+        let (done_tx, done_rx) = mpsc::channel();
+        scope.spawn(move || {
+            let _sent = done_tx.send(store.approve(&item, &hash));
+        });
+        let wait = fakes::MUST_SUCCEED_WITHIN;
+        Deadline::after(wait)
+            .recv(&entered_rx)
+            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository file open"));
+        swap();
+        release_tx.send(()).unwrap();
+        Deadline::after(wait)
+            .recv(&done_rx)
+            .unwrap_or_else(|_| panic!("waited {wait:?} for repository approval"))
+    })
 }
 
 #[test]
@@ -340,6 +371,39 @@ fn an_approval_without_its_copy_is_given_a_copy_again() {
     fs::remove_dir_all(repo.home().join("pinned")).unwrap();
     store.approve(&item, &hash).unwrap();
     assert_eq!(pinned_names(&repo), [hash]);
+}
+
+#[test]
+fn pinned_copy_is_read_from_the_hashed_descriptor() {
+    let repo = Repo::new();
+    let item = server(&repo);
+    let hash = hashed(&item);
+    let source = item.files[0].path.clone();
+    let outside = repo.elsewhere("elsewhere/run.js", "run\n");
+    let store = store(&repo);
+    let error = approve_while_open_paused(&store, &item, &hash, &source, || {
+        fs::remove_file(&source).unwrap();
+        repo.link("srv/run.js", &outside);
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&source.display().to_string()),
+        "{error}"
+    );
+    assert!(
+        fs::symlink_metadata(&source)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(pinned_names(&repo).is_empty());
+    assert!(!ready(&repo, &hash).exists());
+    assert!(!approvals_dir(&repo, false).join(&hash).exists());
 }
 
 #[test]

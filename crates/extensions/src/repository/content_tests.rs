@@ -3,14 +3,18 @@
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::mpsc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use contract::ErrorCode;
 use contract::events::OfferedKind;
+use fakes::Deadline;
 use serde_json::{Value, json};
 
 use super::content::hash_paths;
 use super::declared_tests::Repo;
 use super::{Index, RepoItem, hash};
+use crate::Error;
 
 fn server(repo: &Repo, args: &[&str]) -> RepoItem {
     repo.config(&json!({"mcp": {"servers": {"db": {"command": "scripts/run.sh", "args": args}}}}));
@@ -32,6 +36,83 @@ fn set_mtime(path: &Path, seconds: u64) {
     let file = File::options().write(true).open(path).unwrap();
     file.set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
         .unwrap();
+}
+
+fn hash_while_open_paused(
+    item: &RepoItem,
+    path: &Path,
+    swap: impl FnOnce(),
+) -> Result<String, Error> {
+    std::thread::scope(|scope| {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        super::content::set_repository_open_pause(path, Some((entered_tx, release_rx)));
+        let item = item.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        scope.spawn(move || {
+            done_tx
+                .send(hash(&mut Index::scratch(), &item))
+                .map(|_| ())
+                .unwrap_or(());
+        });
+        let wait = fakes::MUST_SUCCEED_WITHIN;
+        Deadline::after(wait)
+            .recv(&entered_rx)
+            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository file open"));
+        swap();
+        release_tx.send(()).unwrap();
+        Deadline::after(wait)
+            .recv(&done_rx)
+            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository hash"))
+    })
+}
+
+#[test]
+fn swapped_file_for_outside_symlink_is_refused() {
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "inside\n");
+    let outside = repo.elsewhere("elsewhere/run.sh", "outside\n");
+    let item = server(&repo, &[]);
+    let path = item.files[0].path.clone();
+    let error = hash_while_open_paused(&item, &path, || {
+        fs::remove_file(&path).unwrap();
+        repo.link("scripts/run.sh", &outside);
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&path.display().to_string()),
+        "{error}"
+    );
+}
+
+#[test]
+fn swapped_parent_for_outside_symlink_is_refused() {
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "inside\n");
+    let outside = repo.elsewhere("elsewhere/scripts/run.sh", "outside\n");
+    let outside_parent = outside.parent().unwrap().to_owned();
+    let item = server(&repo, &[]);
+    let path = item.files[0].path.clone();
+    let error = hash_while_open_paused(&item, &path, || {
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(path.parent().unwrap()).unwrap();
+        repo.link("scripts", &outside_parent);
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&path.display().to_string()),
+        "{error}"
+    );
 }
 
 #[test]

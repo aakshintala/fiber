@@ -594,6 +594,7 @@ impl Store {
                 fs::create_dir_all(parent).map_err(io_error(parent))?;
             }
             // `fs::copy` keeps the file's mode, so a script stays executable.
+            super::content::pause_before_repository_open(&file.path);
             fs::copy(&file.path, &to).map_err(io_error(&file.path))?;
             copied.push(to);
         }

@@ -178,6 +178,7 @@ pub(crate) fn hash_paths<'a>(
 /// when its size and modification time are what was recorded, else read in
 /// chunks and recorded.
 fn file_digest(index: &mut Index, item: &str, path: &Path) -> Result<(bool, Digest), Error> {
+    pause_before_repository_open(path);
     let fail = |e: io::Error| Error::Pin {
         item: item.to_owned(),
         why: format!("{}: {e}", path.display()),
@@ -245,3 +246,45 @@ fn from_hex(text: &str) -> Option<Digest> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+type RepositoryOpenPause = (
+    PathBuf,
+    std::sync::mpsc::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+#[cfg(test)]
+static REPOSITORY_OPEN_PAUSES: std::sync::Mutex<Vec<RepositoryOpenPause>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Pauses before opening one repository file; the path keeps tests isolated.
+#[cfg(test)]
+pub(crate) fn set_repository_open_pause(
+    path: &Path,
+    pause: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+) {
+    let mut pauses = REPOSITORY_OPEN_PAUSES.lock().unwrap();
+    pauses.retain(|(armed_path, _, _)| armed_path != path);
+    if let Some((entered, release)) = pause {
+        pauses.push((path.to_owned(), entered, release));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn pause_before_repository_open(path: &Path) {
+    let pause = {
+        let mut pauses = REPOSITORY_OPEN_PAUSES.lock().unwrap();
+        pauses
+            .iter()
+            .position(|(armed_path, _, _)| armed_path == path)
+            .map(|at| pauses.remove(at))
+    };
+    if let Some((_, entered, release)) = pause {
+        entered.send(()).unwrap_or(());
+        release.recv().unwrap_or(());
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn pause_before_repository_open(_path: &Path) {}
