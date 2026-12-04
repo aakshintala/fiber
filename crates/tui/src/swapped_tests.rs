@@ -554,7 +554,7 @@ fn slash_text_uses_end_truncation_unless_the_cell_is_a_path() {
 }
 
 #[test]
-fn existing_body_layout_keeps_full_width_without_focusing_information_rows() {
+fn existing_body_layout_keeps_full_width_and_focuses_rows_without_spots() {
     let area = Rect::new(0, 0, 8, 4);
     let mut shown = frame(0);
     shown.body_layout = crate::swapped::BodyLayout::Existing;
@@ -567,12 +567,10 @@ fn existing_body_layout_keeps_full_width_without_focusing_information_rows() {
 
     assert_eq!(text(&buf, 1), "12345678");
     assert_eq!(text(&buf, 2), "");
-    assert!(!buf[(0, 1)].modifier.contains(Modifier::REVERSED));
-    assert!(
-        !targets
-            .iter()
-            .any(|target| { target.id == TargetId::View(Spot::Row(0)) })
-    );
+    assert!(buf[(0, 1)].modifier.contains(Modifier::REVERSED));
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Row(0)) && target.rect == Rect::new(0, 1, 8, 1)
+    }));
 }
 
 #[test]
@@ -604,7 +602,7 @@ fn existing_inset_layout_preserves_rewind_focus_and_copy_geometry() {
 }
 
 #[test]
-fn existing_inset_information_rows_are_not_actions() {
+fn existing_inset_layout_focuses_rows_without_spots() {
     let area = Rect::new(0, 0, 20, 4);
     let mut shown = frame(1);
     shown.body_layout = crate::swapped::BodyLayout::ExistingInset;
@@ -616,13 +614,108 @@ fn existing_inset_information_rows_are_not_actions() {
     let mut targets = Vec::new();
     render(&shown, area, &mut buf, &mut targets);
 
-    assert_eq!(text(&buf, 1), "    Group");
-    assert_eq!(buf[(2, 1)].bg, Color::Reset);
-    assert!(
-        !targets
-            .iter()
-            .any(|target| target.id == TargetId::View(Spot::Row(0)))
+    assert_eq!(text(&buf, 1), "  › Group");
+    assert_eq!(buf[(2, 1)].bg, Role::Surface.color());
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Row(0)) && target.rect == Rect::new(2, 1, 16, 1)
+    }));
+}
+
+#[test]
+fn shared_rows_keep_a_fixed_gutter_and_align_their_targets_and_copy_text() {
+    use crate::app::Effect;
+
+    let area = Rect::new(0, 0, 40, 7);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![
+        vec![("Group".to_owned(), None, Ink::Heading)],
+        vec![(
+            "toggle".to_owned(),
+            Some(Spot::Switch { row: 1, at: 0 }),
+            Ink::Plain,
+        )],
+        vec![("info".to_owned(), None, Ink::Plain)],
+    ];
+    shown
+        .list
+        .select(1, shown.rows.len(), rows_height(&shown, 7));
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 2), "    Group");
+    assert_eq!(text(&buf, 3), "  › toggle");
+    assert_eq!(text(&buf, 4), "    info");
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Row(1)) && target.rect == Rect::new(2, 3, 36, 1)
+    }));
+    assert!(targets.iter().any(|target| {
+        target.id == TargetId::View(Spot::Switch { row: 1, at: 0 })
+            && target.rect == Rect::new(4, 3, 6, 1)
+    }));
+
+    let mut app = app();
+    assert_eq!(
+        drag_over(&mut app, &shown, 40, 7, (4, 4), (39, 4)),
+        Effect::Copy("info".to_owned())
     );
+}
+
+#[test]
+fn shared_inline_fields_start_after_the_fixed_gutter_on_information_rows() {
+    let area = Rect::new(0, 0, 30, 5);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![vec![("info".to_owned(), None, Ink::Plain)]];
+    shown.chrome = Some(Chrome {
+        top: Vec::new(),
+        draft: Some(Inline {
+            row: 0,
+            column: 4,
+            text: "edit".to_owned(),
+            caret: 4,
+        }),
+        footer: Vec::new(),
+    });
+    let mut buf = Buffer::empty(area);
+    render(&shown, area, &mut buf, &mut Vec::new());
+
+    assert_eq!(text(&buf, 2), "    infoedit");
+    assert!(buf[(12, 2)].modifier.contains(Modifier::REVERSED));
+}
+
+#[test]
+fn legacy_layouts_follow_the_stored_viewport_and_shared_height_counts_its_gap() {
+    let area = Rect::new(0, 0, 30, 7);
+    for (layout, prefix) in [
+        (crate::swapped::BodyLayout::Existing, ""),
+        (crate::swapped::BodyLayout::ExistingInset, "  "),
+    ] {
+        let mut shown = frame(10);
+        shown.body_layout = layout;
+        shown.below.clear();
+        shown.footer.clear();
+        shown.list.set_line_window(8, 2);
+        assert_eq!(rows_height(&shown, 7), 5);
+
+        let mut buf = Buffer::empty(area);
+        render(&shown, area, &mut buf, &mut Vec::new());
+        assert_eq!(text(&buf, 1), format!("{prefix}row 2"), "{layout:?}");
+        assert_eq!(text(&buf, 5), format!("{prefix}row 6"), "{layout:?}");
+    }
+
+    let mut shared = frame(10);
+    shared.below.clear();
+    shared.footer.clear();
+    shared.list.set_line_window(8, 2);
+    assert_eq!(rows_height(&shared, 7), 4);
+    let mut buf = Buffer::empty(area);
+    render(&shared, area, &mut buf, &mut Vec::new());
+    assert_eq!(text(&buf, 2), "    row 5");
+    assert_eq!(text(&buf, 5), "  › row 8");
 }
 
 #[test]
@@ -799,8 +892,8 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
     render(&frame, area, &mut buf, &mut targets);
     // The heading has no action and stays unfocused. The actionable row
     // retains its two cell targets after the row target.
-    assert!(buf[(2, 2)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buf[(2, 2)].fg, Role::Accent.color());
+    assert!(buf[(4, 2)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(4, 2)].fg, Role::Accent.color());
     assert!(!buf[(4, 3)].modifier.contains(Modifier::BOLD));
     assert!(!buf[(8, 3)].modifier.contains(Modifier::BOLD));
     assert_eq!(text(&buf, 3), "    m1   · review…");
@@ -840,10 +933,10 @@ fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
     let mut targets = Vec::new();
     render(&frame, area, &mut buf, &mut targets);
     // Informational rows retain their roles but do not get focus targets.
-    assert_eq!(buf[(2, 2)].fg, Role::Error.color());
-    assert_eq!(buf[(2, 3)].fg, Role::Muted.color());
-    assert!(buf[(2, 3)].modifier.contains(Modifier::DIM));
-    assert!(!buf[(2, 2)].modifier.contains(Modifier::DIM));
+    assert_eq!(buf[(4, 2)].fg, Role::Error.color());
+    assert_eq!(buf[(4, 3)].fg, Role::Muted.color());
+    assert!(buf[(4, 3)].modifier.contains(Modifier::DIM));
+    assert!(!buf[(4, 2)].modifier.contains(Modifier::DIM));
     assert_eq!(targets.len(), 1);
 }
 

@@ -753,7 +753,7 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         let Some(cells) = frame.rows.get(at) else {
             continue;
         };
-        let gutter = frame.list.is_gutter() || (frame.body_layout.is_shared() && has_action(cells));
+        let gutter = frame.list.is_gutter() || frame.body_layout.is_shared();
         let x = area.x.saturating_add(inset_u16).saturating_add(if gutter {
             crate::text::to_u16(GUTTER)
         } else {
@@ -911,12 +911,12 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             area.width.saturating_sub(inset_width),
             1,
         );
-        let actionable = has_action(cells);
+        let actionable = has_action(cells) || !frame.body_layout.is_shared();
         let focused_action = frame
             .rows
             .get(frame.list.selected())
             .is_some_and(|selected| has_action(selected));
-        let gutter = frame.list.is_gutter() || (frame.body_layout.is_shared() && actionable);
+        let gutter = frame.list.is_gutter() || frame.body_layout.is_shared();
         let selected = actionable && at == frame.list.selected();
         let selected_span = if frame.body_layout.is_shared() {
             if frame.list.has_surface_selection() {
@@ -1055,6 +1055,11 @@ fn display_start(frame: &Frame, display: &[Option<usize>], shown: usize) -> usiz
         .iter()
         .position(|row| *row == Some(frame.list.top()))
         .unwrap_or(0);
+    // Existing layouts keep their own viewport even when selection is
+    // intentionally outside it; only Shared keeps focus visible.
+    if !frame.body_layout.is_shared() {
+        return start;
+    }
     let Some(selected) = display
         .iter()
         .position(|row| *row == Some(frame.list.selected()))
@@ -1266,15 +1271,7 @@ fn legacy_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String {
 /// The column an inline field starts at: the row's text start (after the
 /// gutter) plus the field's own column, never past the right edge.
 fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
-    let gutter = if frame.body_layout.is_shared() {
-        frame
-            .rows
-            .get(inline.row)
-            .is_some_and(|cells| has_action(cells))
-    } else {
-        frame.list.is_gutter()
-    } as usize
-        * GUTTER;
+    let gutter = usize::from(frame.list.is_gutter() || frame.body_layout.is_shared()) * GUTTER;
     let inset = if frame.body_layout.has_inset() {
         INSET
     } else {
