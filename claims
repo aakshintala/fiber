@@ -1228,3 +1228,5 @@ crates/worktree/src/project_tests.rs:34-37	fiber-5461	plan	2026-12-04T03:25:44Z	
 crates/worktree/src/project_tests.rs:96-96	fiber-5461	plan	2026-12-04T03:25:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
 crates/worktree/src/project_tests.rs:186-186	fiber-5461	plan	2026-12-04T03:25:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
 crates/worktree/src/project_tests.rs:418-419	fiber-5461	plan	2026-12-04T03:25:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5464	grant	2026-12-04T03:26:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5464-macos-sandbox-git-discovery	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5464	grant	2026-12-04T03:26:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5464-macos-sandbox-git-discovery	
