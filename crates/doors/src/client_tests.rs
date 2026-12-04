@@ -1123,10 +1123,10 @@ mod attribution_tests {
         .collect()
     }
 
-    /// `docs/permissions.md`, "Sessions on the sockets": a session above
-    /// another hub does not count when this socket's hub is absent from the walk.
+    /// `docs/permissions.md`, "Sessions on the sockets": when this walk
+    /// misses its hub boundary, its attribution is incomplete.
     #[test]
-    fn caller_walk_without_its_owning_hub_has_no_session_attribution() {
+    fn caller_walk_without_its_owning_hub_is_incomplete() {
         let peer = support::peer::Pid(10);
         let foreign = support::peer::Pid(20);
         let session = support::peer::Pid(40);
@@ -1158,14 +1158,10 @@ mod attribution_tests {
         });
         let stop = session_socket_stop_pid(SessionStartMode::HubSpawned, session, &read)
             .expect("the session has a hub parent");
-        let Attribution::Local {
-            session_process_pids,
-            ..
-        } = attribute_peer(Ok(peer), &read, Some(stop))
-        else {
-            panic!("a complete peer walk remains local");
-        };
-        assert!(session_process_pids.is_empty());
+        assert!(matches!(
+            attribute_peer(Ok(peer), &read, Some(stop)),
+            Attribution::Incomplete { .. }
+        ));
     }
 
     #[test]
