@@ -132,10 +132,11 @@ fn a_real_background_completion_returns_its_output_tail_from_jobs_wait() {
     .unwrap();
 
     let (output, receipt_arrived, ready_timed_out) = std::thread::scope(|scope| {
-        let deadline = setup.deadline;
         let provider = &provider;
+        let release = &mut release;
         let release_response = scope.spawn(move || {
-            let receipt_arrived = provider.await_requests(2, deadline);
+            let receipt_arrived =
+                provider.await_requests(2, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
             let has_job_receipt = receipt_output(&provider.requests())
                 .as_deref()
                 .and_then(receipt_id)
@@ -143,7 +144,7 @@ fn a_real_background_completion_returns_its_output_tail_from_jobs_wait() {
             let ready_timed_out = match (receipt_arrived, has_job_receipt) {
                 (true, true) => {
                     let ready_wait = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        ready.wait(deadline)
+                        ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))
                     }));
                     match ready_wait {
                         Ok(_) => false,
