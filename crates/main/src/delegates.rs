@@ -894,7 +894,10 @@ fn worktree_creator(home: &Path, clock: &Arc<dyn Clock>) -> jobs::CreateWorktree
                     doors::DelegateCreateError::Failed { .. } => ErrorCode::IoFailed,
                 };
                 let message = if timed_out.load(Ordering::Relaxed) {
-                    format!("{error} git worktree add exceeded its 120-second bound.")
+                    format!(
+                        "{error} git worktree add exceeded its {}-second bound.",
+                        DELEGATE_WORKTREE_BOUND.as_secs()
+                    )
                 } else {
                     error.to_string()
                 };
