@@ -561,7 +561,6 @@ crates/doors/tests/support/mod.rs	fiber-5455	plan	2026-12-04T18:45:51Z	roundhous
 crates/tools/src/image.rs	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
 crates/tools/src/image_tests.rs	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
 docs/tools.md	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
-crates/tui/src/import_report.rs:222-223	fiber-5515	plan	2026-12-04T18:59:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5515-import-report-debt	
 crates/jobs/src/delegate.rs:56-57	fiber-5504	plan	2026-12-04T19:06:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/jobs/src/delegate.rs:533-534	fiber-5504	plan	2026-12-04T19:06:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/jobs/src/delegate.rs:541-565	fiber-5504	plan	2026-12-04T19:06:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
