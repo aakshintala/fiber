@@ -9,7 +9,7 @@ use contract::{ErrorCode, commands::Command};
 use std::collections::BTreeSet;
 
 use super::{App, Effect, session_line};
-use crate::completion_rows::Completions;
+use crate::completion_rows::{Completions, Rows};
 use crate::ext::{SessionCtx, TuiCommand};
 use crate::keys::Key;
 use crate::slash;
@@ -475,17 +475,30 @@ impl App {
 
     /// The completion frame's displayed body rows for one page.
     fn completion_page_rows(&self) -> usize {
-        if let Some(slab) = self.frames().slab_of(super::Surface::Completion) {
-            return usize::from(slab.height.saturating_sub(4).max(1));
-        }
-        let (_, screen_height) = self.screen_size();
-        let height = if self.on_home() {
-            screen_height
+        let body_rows = if let Some(slab) = self.frames().slab_of(super::Surface::Completion) {
+            usize::from(slab.height.saturating_sub(4).max(1))
         } else {
-            u16::try_from(self.conversation_height().min(usize::from(screen_height)))
-                .unwrap_or(screen_height)
+            let (_, screen_height) = self.screen_size();
+            let height = if self.on_home() {
+                screen_height
+            } else {
+                u16::try_from(self.conversation_height().min(usize::from(screen_height)))
+                    .unwrap_or(screen_height)
+            };
+            usize::from(height.saturating_sub(4).max(1))
         };
-        usize::from(height.saturating_sub(4).max(1))
+        let Some(completions) = self.completions() else {
+            return body_rows;
+        };
+        let selectable = match &completions.rows {
+            Rows::Slash(rows) => rows.len(),
+            Rows::Files(paths) => paths.len(),
+            Rows::Search(lines) => lines.len(),
+            Rows::Message(_) => 0,
+        };
+        // The range row is part of the drawn body, but not a choice to
+        // focus. Page movement counts the visible matches, not that row.
+        body_rows.saturating_sub(usize::from(completions.total > selectable.min(body_rows)))
     }
 
     /// A key for the open completion panel; `None` when no panel is open
