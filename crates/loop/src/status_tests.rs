@@ -3315,7 +3315,7 @@ fn status_stop_returns_a_branch_reader_spawn_error() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn branch_reader_thread_exits_after_its_result_is_folded() {
+fn branch_reader_thread_has_exited_when_its_result_is_emitted() {
     let root = fakes::TempDir::new("status-git-thread-lifetime");
     let log = Arc::new(
         log::Log::create(
@@ -3363,8 +3363,7 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             })
         },
     );
-    // `docs/events.md`, "`session_status`" and `docs/architecture.md`, "The threads":
-    // the result is folded only after the reader returns and its handle is joined.
+    // The reader has exited by the time its result is emitted.
     let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
     assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
     let stat_path = format!("/proc/self/task/{tid}/stat");
