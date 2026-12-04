@@ -864,3 +864,6 @@ crates/tui/src/event_loop.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-70
 crates/main/src/hub_command.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
 crates/cli/src/update.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
 .config/nextest.toml	fiber-5508	grant	2026-12-04T15:13:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/mcp/src/start_tests.rs	fiber-5415	plan	2026-12-04T15:16:42Z	box:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/src/session_command_tests.rs	fiber-5415	plan	2026-12-04T15:16:42Z	box:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/tests/tool_calls/mcp_view.rs	fiber-5415	plan	2026-12-04T15:16:42Z	box:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
