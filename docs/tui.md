@@ -667,10 +667,13 @@ rail above still cuts paths from the left. `/skills`, `/quota` and `/usage`
 keep their existing body layouts and value truncation; `/rewind` keeps its
 existing inset and value truncation. `/doctor`, `/hooks`, `/mcp`, `/settings`,
 `/keys`, `/release-notes`, `/delegates` and `/jobs` keep their existing body
-layouts pending the P2 follow-up (RULING-5197-4). Only rows with an action can
-take focus. The focused action uses a bold accent `› ` in a
-two-column gutter on the `surface` tint, without a selection bar. Views with
-no row actions have no focused row.
+layouts pending the P2 follow-up (RULING-5197-4). RULING-5197-2 requires `/keys`
+to use the shared inset for its column widths when that path is converted.
+In views using the shared layout, only rows with an action can take focus.
+The focused action uses a bold accent `› ` in a two-column gutter on the
+`surface` tint, without a selection bar. Views with no row actions have no
+focused row. Views that keep an existing layout retain their current focus
+behavior until the P2 follow-up.
 
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
@@ -1077,8 +1080,9 @@ install still running.
   notes for this version." with the releases page instead. The top row
   reads "Release notes" bold, "  /release-notes" dim and "Esc returns"
   dim, right-aligned. A bullet is "• " in `accent`, its wrapped lines
-  hanging two columns in; other long lines wrap at the width. It has no
-  focused row: ↑ and ↓ scroll one line, and PageUp and PageDown move one page.
+  hanging two columns in; other long lines wrap at the width. Its report rows
+  have no action; until the P2 follow-up, the selected row keeps its existing
+  focus style. ↑ and ↓ scroll one line, and PageUp and PageDown move one page.
 - **A call's view,** from an opened call: the whole call, drawn as it is
   inline ("Tool groups and the ledger") with no 20-line cap or added body
   inset or gap. The top row is
