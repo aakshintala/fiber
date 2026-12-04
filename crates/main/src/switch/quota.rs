@@ -20,6 +20,11 @@ use extensions::QuotaEntry;
 mod fetch;
 mod loader;
 
+#[cfg(test)]
+mod test_support;
+#[cfg(test)]
+mod tests;
+
 /// The driver quota reader: without `fetch` it answers from the caches at
 /// once; with `fetch` it starts one fetch per key-read label, whatever
 /// the cache's age, and answers once every fetch it started has ended.

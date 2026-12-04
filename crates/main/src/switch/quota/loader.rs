@@ -656,8 +656,7 @@ impl Drop for Loaded<'_> {
 }
 
 #[cfg(test)]
-#[path = "../quota_tests.rs"]
-mod tests; // debt: keep these under loader::tests only while they need Store's private loader state; move them to quota::tests when that state has a testable interface (widening visibility would fail cargo xtask visibility).
+mod tests;
 
 #[cfg(test)]
 mod spawn_tests;
