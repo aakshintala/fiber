@@ -23,8 +23,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
-    output, output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    OutputFiles, command, common_dir_above, create_output_file_at, hooked_command, is_bare, output,
+    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 
@@ -430,13 +430,17 @@ fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
     leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
-/// An immediately exiting command is polled after one millisecond, not the old ten.
+/// After finding the leader still running, a bounded command waits one millisecond
+/// before checking again.
 #[test]
 fn bounded_output_uses_a_short_first_poll() {
     use std::io::Write;
 
+    const EXPECTED_FIRST_POLL: Duration = Duration::from_millis(1);
+    const PARK_ARRIVAL_BOUND: Duration = Duration::from_secs(1);
+
     let clock = Manual::with_sleep(Sleep::Waits);
-    let expected = clock.now() + Duration::from_millis(1);
+    let expected = clock.now() + EXPECTED_FIRST_POLL;
     let (release, child_input) = UnixStream::pair().unwrap();
     let mut command = Command::new("sh");
     command
@@ -455,10 +459,13 @@ fn bounded_output_uses_a_short_first_poll() {
         )));
     });
 
-    // Margin: 250 ms for observing the 1 ms poll, leaving 249 ms after its deadline.
+    // Wait margin (bound - event time, ms):
+    // | Park arrival | First poll | Margin |
+    // | ---: | ---: | ---: |
+    // | 1,000 | 1 | 999 |
     let first_poll = clock.await_parked(
         expected,
-        crate::deadline::Deadline::after(Duration::from_millis(250)),
+        crate::deadline::Deadline::after(PARK_ARRIVAL_BOUND),
     );
     let parked = clock.parked().into_iter().flatten().next();
     let mut release = release;
@@ -613,26 +620,28 @@ fn output_reader_stops_at_its_byte_limit() {
 
 /// A collision retries, while other create errors return without another candidate.
 #[test]
-fn output_directory_retries_only_name_collisions() {
-    let temp = fakes::TempDir::new("support-git-output-directory");
+fn output_file_retries_only_name_collisions() {
+    let temp = fakes::TempDir::new("support-git-output-file");
     let collision = temp.path().join("collision");
     let available = temp.path().join("available");
-    fs::create_dir(&collision).unwrap();
+    fs::write(&collision, b"collision").unwrap();
 
     let mut candidates = [collision.clone(), available.clone()].into_iter();
     let mut attempts = 0;
-    let created = create_output_directory(|| {
+    let (created, file) = create_output_file_at(|| {
         attempts += 1;
         candidates.next().unwrap_or_else(|| available.clone())
     })
     .unwrap();
     assert_eq!(created, available);
     assert_eq!(attempts, 2);
+    drop(file);
+    fs::remove_file(created).unwrap();
 
     let blocker = temp.path().join("not-a-directory");
     fs::write(&blocker, b"file").unwrap();
     let mut attempts = 0;
-    let error = create_output_directory(|| {
+    let error = create_output_file_at(|| {
         attempts += 1;
         blocker.join("child")
     })
@@ -641,15 +650,15 @@ fn output_directory_retries_only_name_collisions() {
     assert_eq!(attempts, 1);
 }
 
-/// A run of colliding directory names stops at the fixed attempt limit.
+/// A run of colliding output-file names stops at the fixed attempt limit.
 #[test]
-fn output_directory_stops_after_32_collisions() {
-    let temp = fakes::TempDir::new("support-git-output-collisions");
+fn output_file_stops_after_32_collisions() {
+    let temp = fakes::TempDir::new("support-git-output-file-collisions");
     let collision = temp.path().join("collision");
-    fs::create_dir(&collision).unwrap();
+    fs::write(&collision, b"collision").unwrap();
     let mut attempts = 0;
 
-    let error = create_output_directory(|| {
+    let error = create_output_file_at(|| {
         attempts += 1;
         collision.clone()
     })
