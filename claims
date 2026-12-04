@@ -745,7 +745,6 @@ docs/tui.md:1056-1056	fiber-5197	plan	2026-12-04T02:15:55Z	roundhouse-7010-plus-
 docs/tui.md:1058-1058	fiber-5197	plan	2026-12-04T02:15:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:2654-2654	fiber-5197	plan	2026-12-04T02:15:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/main/src/keeper_child.rs	fiber-4646	grant	2026-12-04T03:19:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4646-keeper-child-flake	
-crates/main/src/keeper_child_tests.rs	fiber-4646	grant	2026-12-04T03:19:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4646-keeper-child-flake	
 Cargo.lock:535-535	fiber-5455	plan	2026-12-04T04:21:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 Cargo.lock:3196-3196	fiber-5455	plan	2026-12-04T04:21:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/contract/Cargo.toml:14-17	fiber-5455	plan	2026-12-04T04:21:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
@@ -1891,3 +1890,4 @@ crates/main/src/session_command.rs:1912-1913	fiber-5147	plan	2026-12-04T05:16:20
 crates/main/src/session_command_tests.rs:18-19	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:910-911	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:913-913	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
+crates/main/src/keeper_child_tests.rs:2421-2429	fiber-4646	plan	2026-12-04T05:24:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4646-keeper-child-flake	
