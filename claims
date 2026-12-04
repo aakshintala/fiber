@@ -744,7 +744,6 @@ docs/tui.md:996-998	fiber-5197	plan	2026-12-04T02:15:55Z	roundhouse-7010-plus-1:
 docs/tui.md:1056-1056	fiber-5197	plan	2026-12-04T02:15:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:1058-1058	fiber-5197	plan	2026-12-04T02:15:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md:2654-2654	fiber-5197	plan	2026-12-04T02:15:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
-crates/main/src/keeper_child.rs	fiber-4646	grant	2026-12-04T03:19:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4646-keeper-child-flake	
 crates/tui/src/app/model_picker.rs:924-925	fiber-4689	plan	2026-12-04T04:32:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4689-picker-footer-fit	
 crates/tui/src/app/model_picker.rs:928-933	fiber-4689	plan	2026-12-04T04:32:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4689-picker-footer-fit	
 crates/tui/src/app/model_picker.rs:942-943	fiber-4689	plan	2026-12-04T04:32:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4689-picker-footer-fit	
@@ -1268,7 +1267,6 @@ crates/main/src/session_command.rs:1912-1913	fiber-5147	plan	2026-12-04T05:16:20
 crates/main/src/session_command_tests.rs:18-19	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:910-911	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:913-913	fiber-5147	plan	2026-12-04T05:16:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
-crates/main/src/keeper_child_tests.rs:2421-2429	fiber-4646	plan	2026-12-04T05:24:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4646-keeper-child-flake	
 providers/bedrock/providers/bedrock.json	fiber-5466	grant	2026-12-04T05:24:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
 providers/gemini/providers/gemini.json	fiber-5466	grant	2026-12-04T05:24:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
 crates/tools/src/shell/sandbox/protected/baseline.rs:29-33	fiber-5464	plan	2026-12-04T05:33:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5464-macos-sandbox-git-discovery	
