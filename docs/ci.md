@@ -46,9 +46,9 @@ reviewers judge the measurements. Draft and ready pull requests select
 the same jobs. The Linux arm64 test leg, `stress` and `release` run only
 on the backstop, which is a push to `main`; the macOS arm64 test leg also
 runs there and runs on a pull request when changed-file head contents contain
-`target_os`. A bug pull request uses a macOS job (`bug_red_macos`); a pull
-request whose diff touches a file containing `target_os` also uses
-`clippy_macos`. The 40-job cap is the one CI reaches: from 2026-10-07 to
+`target_os`. The selection then gives `test` a macOS-only runner list. A bug
+pull request uses a macOS job (`bug_red_macos`); a pull request whose diff
+touches a file containing `target_os` also uses `clippy_macos`. The 40-job cap is the one CI reaches: from 2026-10-07 to
 2026-10-09 every job that queued for more than 15 minutes waited while 38 or
 more jobs ran, and the macOS cap held jobs back for 85 of 3,250 queued
 minutes. A change that saves jobs, such as fewer mutants shards, shortens the
@@ -218,10 +218,10 @@ runs `scripts/check`, the gate CI applies (`docs/workflow.md`, "The gate").
 A pull request fails only on the tests it newly broke against its base. The
 Linux arm64 test leg of `test`, the release build and size check, and the
 stress run move to the post-merge run on `main` ("The backstop on `main`").
-When the changed-file head contents contain `target_os`, the pull request also
-runs the macOS arm64 leg of `test`, using the same selector as `clippy_macos`;
-that pull request runs only the macOS combination, while the backstop runs
-both test legs. `test_linux` runs on the backstop too.
+When the changed-file head contents contain `target_os`, selection gives
+`test` a macOS-only runner list using the same predicate as `clippy_macos`;
+the pull request runs only that macOS arm64 combination, while the backstop
+runs both test legs. `test_linux` runs on the backstop too.
 Each job:
 
 - first checks free space in the scratch directory and on the `target`
