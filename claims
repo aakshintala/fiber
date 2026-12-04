@@ -879,7 +879,6 @@ xtask/src/select/plan_tests.rs:1024-1024	fiber-5465	plan	2026-12-04T12:11:53Z	ro
 xtask/src/select/plan_tests.rs:1073-1073	fiber-5465	plan	2026-12-04T12:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
 xtask/src/select/plan_tests.rs:1096-1096	fiber-5465	plan	2026-12-04T12:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
 xtask/tests/cli.rs:382-382	fiber-5465	plan	2026-12-04T12:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
-crates/main/src/session_command_tests.rs:27-27	fiber-5489	plan	2026-12-04T12:22:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5489-macos-short-fiber-home	
 crates/contract/src/events/host.rs:743-744	fiber-5415	plan	2026-12-04T12:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 crates/contract/src/events_tests.rs:2171-2172	fiber-5415	plan	2026-12-04T12:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 crates/contract/src/events_tests.rs:2205-2206	fiber-5415	plan	2026-12-04T12:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
