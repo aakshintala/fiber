@@ -177,7 +177,7 @@ fn reconnect_validation_precedes_the_flight_and_each_start_clears_it() {
                 Arc::new(|_, _| {}),
                 setup.rig.root.path().join("artifacts"),
                 Arc::new(DummyImages),
-                clock,
+                Arc::clone(&clock),
                 Arc::clone(&flights),
             );
             let mut collections = 0;
@@ -241,6 +241,19 @@ fn reconnect_validation_precedes_the_flight_and_each_start_clears_it() {
             assert_eq!(ready.tools.len(), 1);
             assert_eq!(ready.tools[0].1.definition().name, "mcp__db__list");
             assert!(flights.lock().unwrap().is_empty());
+            let refresh = super::servers_refresh(
+                std::collections::HashMap::new(),
+                0,
+                sources_of(&setup.rig),
+                Arc::clone(&servers),
+                std::sync::Weak::<log::Log>::new(),
+                Arc::clone(&clock),
+                Arc::new(Mutex::new(std::collections::HashMap::new())),
+            );
+            let rows = refresh(Vec::new()).expect("the refreshed running server");
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].name, "db");
+            assert_eq!(rows[0].state, contract::events::McpServerState::Ready);
             let again = reconnect("db", &mut collect).expect("ready server is a no-op");
             assert!(again.records.is_empty());
             assert!(flights.lock().unwrap().is_empty());
@@ -346,6 +359,136 @@ fn a_login_waiting_for_startup_gets_the_required_failure() {
         .expect_err("the original startup failure wins over login validation");
     assert_eq!(result.code, failure.code);
     assert_eq!(result.message, failure.message);
+}
+
+#[test]
+fn pending_session_tools_progress_shares_the_starting_server_snapshot() {
+    use std::sync::{Arc, Mutex};
+
+    let setup = Setup::new();
+    setup.global(&json!({"mcp":{"servers":{"db":{"command":"/bin/true"}}}}));
+    let mut specs = setup.specs().specs;
+    let (release_tx, held) = std::sync::mpsc::channel();
+    let held = Mutex::new(held);
+    let (reached, arrived) = std::sync::mpsc::channel();
+    let mcp::Transport::Stdio(stdio) = &mut specs[0].transport else {
+        panic!("the test server is stdio");
+    };
+    stdio.run = Some(mcp::Program {
+        command: "/bin/true".to_owned(),
+        args: Vec::new(),
+        guard: Arc::new(move || {
+            reached
+                .send(())
+                .map_err(|_| "the test dropped the reached signal".to_owned())?;
+            held.lock()
+                .expect("the test owns the release")
+                .recv()
+                .map_err(|_| "the test dropped the release".to_owned())?;
+            Err("the held spawn was refused".to_owned())
+        }),
+    });
+
+    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let artifacts = setup.rig.root.path().join("artifacts");
+    let project = config::ProjectKey::new("test").unwrap();
+    let pending = super::start_session_tools(
+        &setup.rig.home,
+        &setup.rig.workspace,
+        &artifacts,
+        &clock,
+        &project,
+        Ok((specs, Vec::new())),
+        Vec::new(),
+        Arc::new(DummyImages),
+        None,
+        None,
+    )
+    .expect("the pending server starts");
+    let pending_tools = super::PendingSessionTools {
+        pending,
+        base_tools: Vec::new(),
+        base_infos: Vec::new(),
+        extension_tools: Vec::new(),
+        early_infos: Vec::new(),
+        driver: Arc::new(Named("driver")),
+        keeper: crate::keeper::Host::idle(Arc::clone(&clock)),
+        forget: Arc::new(|| {}),
+        images: Arc::new(DummyImages),
+        home: setup.rig.home.clone(),
+        workspace: setup.rig.workspace.clone(),
+        artifacts,
+        project,
+        clock,
+    };
+    let release = release_tx;
+    let progress = pending_tools.progress();
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&arrived, "the pending server reaches its held spawn");
+    let snapshot = progress.snapshot();
+
+    release.send(()).expect("the held spawn is released");
+    let (joined, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        joined.send(pending_tools.join()).unwrap_or(());
+    });
+    let (_, _, _, session_servers) = Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| {
+            panic!(
+                "pending session tools join within {:?}",
+                fakes::WHOLE_SUBSYSTEM_WITHIN
+            )
+        })
+        .expect("the optional server failure leaves a session tool set");
+    session_servers.servers.stop();
+    assert_eq!(
+        snapshot,
+        std::collections::BTreeMap::from([("db".to_owned(), mcp::StartState::Starting)]),
+    );
+}
+
+#[test]
+fn settling_startup_releases_a_login_waiting_at_the_gate() {
+    use std::sync::Arc;
+
+    let setup = Setup::new();
+    let clock: std::sync::Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let log = std::sync::Arc::new(
+        log::Log::create(
+            &setup.rig.root.path().join("sessions"),
+            contract::SessionId("s_settle_gate".into()),
+            Arc::clone(&clock),
+        )
+        .expect("the startup log opens"),
+    );
+    let providers = super::StartupProviders::new(
+        sources_of(&setup.rig),
+        mcp::StartProgress::default(),
+        &log,
+        None,
+    );
+    let login = std::sync::Arc::clone(&providers.login);
+    let (started, arrived) = std::sync::mpsc::channel();
+    let (answered, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        started.send(()).unwrap_or(());
+        answered
+            .send(login("unknown", std::sync::Arc::new(|_| {})))
+            .unwrap_or(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&arrived, "the login reaches the startup gate");
+    let servers = empty_servers(&setup.rig, &clock);
+    providers.settle(Arc::clone(&servers), &[]);
+    let result = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&answer)
+        .unwrap_or_else(|_| panic!("settled startup releases the queued login"));
+    assert!(
+        result.is_err(),
+        "the unknown server is rejected after startup"
+    );
+    servers.stop();
 }
 
 #[test]

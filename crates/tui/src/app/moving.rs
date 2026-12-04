@@ -165,7 +165,9 @@ impl App {
         let Some(progress) = self.outbox.startup_mcp.as_ref() else {
             return Vec::new();
         };
-        if progress.request.is_some() || !progress.next_poll.is_some_and(|at| now >= at) {
+        // An in-flight request clears next_poll, so its absence alone
+        // prevents overlapping status queries.
+        if !progress.next_poll.is_some_and(|at| now >= at) {
             return Vec::new();
         }
         let session = progress.session.clone();

@@ -283,6 +283,25 @@ fn held_spec_with_reached_result(
     (spec, release, arrived)
 }
 
+fn session_start_snapshot(progress: &StartProgress) -> Option<BTreeMap<String, StartState>> {
+    let progress = progress.clone();
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        done.send(progress.session_start_snapshot_timeout(Duration::from_millis(20)))
+            .unwrap_or(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("the session-start snapshot returns within {WITHIN:?}"))
+}
+
+#[test]
+fn finish_classification_publishes_an_empty_snapshot() {
+    let progress = StartProgress::default();
+    progress.finish_classification();
+    assert_eq!(session_start_snapshot(&progress), Some(BTreeMap::new()));
+}
+
 #[test]
 fn tracked_start_publishes_each_server_settlement() {
     let ready_setup = Setup::new();
@@ -316,13 +335,12 @@ fn tracked_start_publishes_each_server_settlement() {
     let wait = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     wait.recv_or_fail(&reached_ready, "ready server reaches its held spawn");
     wait.recv_or_fail(&reached_failed, "failed server reaches its held spawn");
-    assert_eq!(
-        progress.snapshot(),
-        BTreeMap::from([
-            ("failed".to_owned(), StartState::Starting),
-            ("ready".to_owned(), StartState::Starting),
-        ]),
-    );
+    let starting = BTreeMap::from([
+        ("failed".to_owned(), StartState::Starting),
+        ("ready".to_owned(), StartState::Starting),
+    ]);
+    assert_eq!(progress.snapshot(), starting);
+    assert_eq!(session_start_snapshot(&progress), Some(starting));
 
     release_failed
         .send(())

@@ -123,6 +123,25 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
 }
 
 #[test]
+fn startup_flights_clear_only_the_names_seeded_for_this_start() {
+    let flights = Arc::new(std::sync::Mutex::new(std::collections::BTreeSet::from([
+        "db".to_owned(),
+        "other".to_owned(),
+    ])));
+    let startup = super::StartupFlights::seed(
+        Arc::clone(&flights),
+        std::collections::BTreeSet::from(["db".to_owned()]),
+    );
+
+    startup.clear();
+
+    assert_eq!(
+        *flights.lock().unwrap(),
+        std::collections::BTreeSet::from(["other".to_owned()]),
+    );
+}
+
+#[test]
 fn nonzero_session_stdout_error_keeps_existing_exit_and_stderr() {
     for error in [
         std::io::Error::from(std::io::ErrorKind::BrokenPipe),

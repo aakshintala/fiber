@@ -217,6 +217,68 @@ fn startup_mcp_progress_polls_once_per_acknowledged_tick() {
 }
 
 #[test]
+fn settled_startup_progress_does_not_show_a_zero_connecting_count() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default();
+    app.on_line_inner(session_line(
+        SESSION,
+        "command_accepted",
+        json!({"command_id": id, "result": {"servers": []}}),
+        Some("a_1"),
+    ));
+
+    let line = app.working_line().expect("the settled startup line");
+    assert_eq!(line.connecting, None);
+}
+
+#[test]
+fn ending_the_matching_startup_clears_its_status_request() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default().to_owned();
+    assert!(app.outbox.waiting(&id).is_some());
+
+    app.end_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+
+    assert!(app.outbox.startup_mcp.is_none());
+    assert_eq!(app.outbox.waiting(&id), None);
+}
+
+#[test]
+fn ending_another_session_keeps_startup_polling_and_its_request() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default().to_owned();
+
+    app.end_mcp_progress(&contract::SessionId("s_another".to_owned()));
+
+    assert!(app.outbox.startup_mcp.is_some());
+    assert!(app.outbox.waiting(&id).is_some());
+}
+
+#[test]
 fn under_reduced_motion_the_line_asks_its_next_wall_second() {
     let clock = FakeClock::new();
     let origin = clock.origin();

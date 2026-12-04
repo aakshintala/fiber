@@ -348,7 +348,7 @@ struct StartProgressEntry {
 #[derive(Debug, Clone, Default)]
 pub struct StartProgress {
     states: Arc<Mutex<BTreeMap<String, StartProgressEntry>>>,
-    names_ready: Arc<(Mutex<bool>, std::sync::Condvar)>,
+    names_ready: Arc<(Mutex<Option<()>>, std::sync::Condvar)>,
 }
 
 impl StartProgress {
@@ -388,9 +388,9 @@ impl StartProgress {
         let (ready, changed) = &*self.names_ready;
         let ready = support::lock(ready);
         let (ready, _) = changed
-            .wait_timeout_while(ready, timeout, |ready| !*ready)
+            .wait_timeout_while(ready, timeout, |ready| ready.is_none())
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (*ready).then(|| self.snapshot())
+        ready.is_some().then(|| self.snapshot())
     }
 
     fn starting(&self, name: &str) {
@@ -419,7 +419,7 @@ impl StartProgress {
     /// that fails before reaching it can publish an empty start set.
     pub fn finish_classification(&self) {
         let (ready, changed) = &*self.names_ready;
-        *support::lock(ready) = true;
+        *support::lock(ready) = Some(());
         changed.notify_all();
     }
 }
