@@ -5771,7 +5771,7 @@ mod session_refusal_tests {
 
     #[test]
     fn foreign_hub_session_above_the_receiving_hub_is_not_attributed() {
-        let hub = support::peer::Pid(std::process::id());
+        let hub = crate::connection::current_hub_pid();
         let foreign = support::peer::Pid(30);
         let peer = support::peer::Pid(10);
         let own = support::peer::Pid(20);
@@ -5815,7 +5815,7 @@ mod session_refusal_tests {
 
     #[test]
     fn prompt_from_a_foreign_hub_session_is_forwarded() {
-        let hub = support::peer::Pid(std::process::id());
+        let hub = crate::connection::current_hub_pid();
         let script = Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
@@ -5864,7 +5864,7 @@ mod session_refusal_tests {
 
     #[test]
     fn fake_fiber_hub_wrapper_does_not_hide_own_session() {
-        let hub = support::peer::Pid(std::process::id());
+        let hub = crate::connection::current_hub_pid();
         let wrapper = support::peer::Pid(888);
         let read = Script {
             current: support::peer::EffectiveUid(1000),
