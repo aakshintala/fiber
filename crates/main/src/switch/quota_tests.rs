@@ -1,6 +1,6 @@
-use super::super::{Ack, Point};
 use super::*;
 use crate::switch::tests::{assembled, install_extension};
+use crate::switch::{Ack, Point};
 use contract::ErrorCode;
 use contract::shapes::Failure;
 use extensions::{CredentialPair, Quota, QuotaEntry, Window, WindowUse};
