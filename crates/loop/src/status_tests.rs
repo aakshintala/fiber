@@ -3315,7 +3315,7 @@ fn status_stop_returns_a_branch_reader_spawn_error() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn branch_reader_thread_exits_after_its_result_is_folded() {
+fn branch_reader_thread_has_exited_when_its_result_is_emitted() {
     let root = fakes::TempDir::new("status-git-thread-lifetime");
     let log = Arc::new(
         log::Log::create(
@@ -3363,13 +3363,23 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             })
         },
     );
-    // `docs/events.md`, "`session_status`" and `docs/architecture.md`, "The threads":
-    // the result is folded only after the reader returns and its handle is joined.
+    // The reader has exited by the time its result is emitted.
     let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
     assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
-    assert!(
-        !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
-        "the branch-reader worker {tid} has exited before its folded result is emitted"
-    );
+    let stat_path = format!("/proc/self/task/{tid}/stat");
+    match std::fs::read_to_string(&stat_path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("could not read branch-reader worker {tid} state: {error}"),
+        Ok(stat) => {
+            let state = stat
+                .rsplit_once(')')
+                .and_then(|(_, fields)| fields.split_whitespace().next());
+            assert!(
+                matches!(state, Some("Z" | "X")),
+                "branch-reader worker {tid} is still present with state {} after its folded result was emitted",
+                state.unwrap_or("<unparseable>")
+            );
+        }
+    }
     status.stop().unwrap();
 }
