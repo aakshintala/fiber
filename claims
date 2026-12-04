@@ -734,7 +734,6 @@ crates/tui/src/changed_files_view.rs	fiber-5197	grant	2026-12-04T18:41:56Z	round
 crates/tui/src/changed_files_view_tests.rs	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/snapshots	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
-crates/tui/src/import_report.rs	fiber-5515	grant	2026-12-04T18:44:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5515-import-report-debt	
 crates/main/tests/delegation/ask.rs	fiber-5503	grant	2026-12-04T18:44:23Z	test/5503-ask-kinds-wrapper:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
 crates/main/tests/delegation/ask_worktree.rs	fiber-5503	grant	2026-12-04T18:44:23Z	test/5503-ask-kinds-wrapper:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
 crates/main/tests/support/mod.rs	fiber-5503	grant	2026-12-04T18:44:23Z	test/5503-ask-kinds-wrapper:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
@@ -744,3 +743,4 @@ crates/tools/src/image.rs	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-
 crates/tools/src/image_tests.rs	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
 docs/tools.md	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
 crates/main	fiber-5455	grant	2026-12-04T18:47:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/tui/src/import_report.rs:222-223	fiber-5515	plan	2026-12-04T18:59:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5515-import-report-debt	
