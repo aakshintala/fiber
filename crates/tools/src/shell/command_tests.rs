@@ -1959,6 +1959,65 @@ fn an_unavailable_listing_moves_and_is_saved_for_the_receipt() {
     assert_eq!(progress.members, Some(GroupMembers::Unavailable));
 }
 
+/// A monitor-started command that already exited with an empty group still
+/// moves at once with a job receipt. `docs/tools.md`, "Moving to the
+/// background", moves a command started with `monitor` at once, and the
+/// receipt names the `job_id`. The probe answers dead and the shell is
+/// already reaped: the "command ended before the start reply" order behind
+/// #4430's 2026-12-04 sighting (run 47345980103), where the start answered
+/// with a jobless foreground result and the script's receipt match failed.
+#[test]
+fn a_monitor_start_on_an_already_finished_command_still_moves_at_once() {
+    fn always_dead(_pgid: u32) -> bool {
+        false
+    }
+    let shared = Arc::new(Shared::default());
+    note_eof(&shared);
+    {
+        let mut inner = lock(&shared.inner);
+        inner.reaped = true;
+        inner.status = Some(
+            Command::new("sh")
+                .args(["-c", "exit 0"])
+                .status()
+                .expect("the exit status"),
+        );
+    }
+    let clock = FakeClock::new();
+    let mut progress = Run {
+        phase: Phase::Running,
+        stop: None,
+        sent_signal: false,
+        seen_empty: false,
+        stream_carry: Vec::new(),
+        timeout_at: None,
+        move_at: None,
+        members: None,
+        identity: None,
+        pgid: 99,
+        hosted: None,
+        listing: None,
+        shared,
+        ask: None,
+        job: None,
+        paced: None,
+        feed: None,
+    };
+    let cancel = CancelToken::new();
+    let end = pump_inner(
+        &mut progress,
+        MovePolicy::Monitor,
+        clock.as_ref(),
+        &cancel,
+        &Recorder::default(),
+        always_dead,
+        Path::new("ps"),
+    );
+    let LoopEnd::Move(MoveReason::StartedInBackground) = end else {
+        panic!("a monitor start on a finished command still moves at once");
+    };
+}
+
 /// Only a shell exit lists the group: any other move returns at once
 /// without running the member query.
 #[test]
