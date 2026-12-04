@@ -52,11 +52,10 @@ fn background_output(input: &[Value]) -> Option<&str> {
         .and_then(|item| item["output"].as_str())
 }
 
-/// Parses a job id from any receipt that names one.
+/// Parses a job id from a background-start receipt.
 fn receipt_id(output: &str) -> Option<&str> {
     output
-        .lines()
-        .find_map(|line| line.strip_prefix("Job "))
+        .strip_prefix("Started in the background.\nJob ")
         .and_then(|line| line.split_once('.').map(|(id, _)| id))
 }
 
@@ -190,6 +189,7 @@ fn a_real_background_completion_returns_its_output_tail_from_jobs_wait() {
         }),
         "shell tool call was not requested"
     );
+    // Request has no Display implementation, so pretty Debug is required here.
     assert!(
         run.lines.iter().any(|line| {
             line["kind"] == "tool_call_requested" && line["payload"]["name"] == "jobs"
@@ -202,6 +202,10 @@ fn a_real_background_completion_returns_its_output_tail_from_jobs_wait() {
     );
     let receipt =
         receipt_output(&provider.requests()).expect("provider observed the shell receipt");
+    assert!(
+        receipt_id("Different receipt.\nJob fake. Output: ignored.").is_none(),
+        "only the exact background-start receipt prefix identifies a job"
+    );
     assert!(
         receipt_id(&receipt).is_some(),
         "the shell receipt names a background job: {receipt}"
