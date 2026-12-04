@@ -445,7 +445,7 @@ pub(crate) fn set_repository_open_pause(
 }
 
 #[cfg(test)]
-pub(crate) fn pause_before_repository_open(path: &Path) {
+fn pause_before_repository_open(path: &Path) {
     let pause = {
         let mut pauses = REPOSITORY_OPEN_PAUSES.lock().unwrap();
         pauses
@@ -460,7 +460,7 @@ pub(crate) fn pause_before_repository_open(path: &Path) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn pause_before_repository_open(_path: &Path) {}
+fn pause_before_repository_open(_path: &Path) {}
 
 #[cfg(test)]
 type RepositoryHashPause = (
