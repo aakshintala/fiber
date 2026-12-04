@@ -1232,7 +1232,7 @@ fn a_rewind_to_a_pre_move_point_reads_across_projects() {
     hubbed.prompt("c_three", &next, "three");
     hubbed.close("c_close_next", &next, None);
     let log = session_log_path(&setup, &next);
-    wait_for_leaf_lock_released(setup.deadline, &log, &next);
+    wait_for_leaf_lock_released(Deadline::after(fakes::MUST_SUCCEED_WITHIN), &log, &next);
     wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &next);
     assert!(
@@ -1310,7 +1310,7 @@ fn a_rewind_names_the_ancestor_project_after_its_workspace_moves_away() {
     // `fiber_exited` only proves the exit: the delete needs the lock
     // released after it, so the test waits for the release, not the event.
     wait_for_lock_released(
-        setup.deadline,
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         &dir,
         &format!("the leaf {next}'s session lock to become available"),
     );
@@ -1598,7 +1598,7 @@ fn the_old_worktree_survives_the_move_and_a_later_prune_removes_it() {
     // plain target workspace and the young old log stay.
     hubbed.close("c_close", &child, None);
     let log = session_log_path(&setup, &child);
-    wait_for_leaf_lock_released(setup.deadline, &log, &child);
+    wait_for_leaf_lock_released(Deadline::after(fakes::MUST_SUCCEED_WITHIN), &log, &child);
     wait_for_leaf_unheld(&mut hubbed, &child, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &child);
     assert!(output.status.success(), "delete the leaf: {output:?}");
