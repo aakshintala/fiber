@@ -1722,3 +1722,17 @@ crates/jobs/src/delegate/run_tests.rs:4177-4178	fiber-5364	plan	2026-12-04T08:53
 crates/jobs/src/delegate/run_tests.rs:4184-4184	fiber-5364	plan	2026-12-04T08:53:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
 crates/jobs/src/delegate/run_tests.rs:4192-4193	fiber-5364	plan	2026-12-04T08:53:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
 crates/jobs/src/delegate/run_tests.rs:4455-4456	fiber-5364	plan	2026-12-04T08:53:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
+.review-context/ruling-5390-2.md	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/main/src/switch/read.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/main/src/switch/read_tests.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/support/src/git.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/support/src/git_tests.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/tui/src/files.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/worktree/src/create.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/worktree/src/lib.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/worktree/src/project.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/worktree/src/project_tests.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+xtask/src/budget_bounds_tests.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+xtask/src/bench/judge.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+xtask/src/bench_tests.rs	fiber-5483	grant	2026-12-04T08:55:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
