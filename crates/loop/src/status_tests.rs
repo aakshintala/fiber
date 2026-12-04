@@ -2176,8 +2176,7 @@ fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
             let started = root.path().join("started.fifo");
             fakes::fifo(&ready);
             fakes::fifo(&started);
-            let fixture_dir =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status_git");
+            let fixture_dir = super::status_git_fixture_dir();
             let path = format!(
                 "{}:{}",
                 fixture_dir.to_str().unwrap(),
@@ -2255,8 +2254,7 @@ fn a_branch_read_returns_none_at_its_bound_when_git_never_exits() {
             std::fs::create_dir_all(&workspace).unwrap();
             let ready = root.path().join("ready.fifo");
             fakes::fifo(&ready);
-            let fixture_dir =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status_git");
+            let fixture_dir = super::status_git_fixture_dir();
             let path = format!(
                 "{}:{}",
                 fixture_dir.to_str().unwrap(),

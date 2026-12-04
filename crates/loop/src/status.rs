@@ -40,6 +40,11 @@ const GIT: &str = "status_git";
 /// The maximum time the workspace branch probe gets to exit.
 const GIT_BRANCH_BOUND: Duration = Duration::from_secs(2);
 
+#[cfg(test)]
+fn status_git_fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status_git")
+}
+
 /// A classified subject, kept only on this watcher's queue.
 const SUBJECT: &str = "status_subject";
 
