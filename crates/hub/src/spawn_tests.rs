@@ -99,12 +99,18 @@ fn failure_of(state: &Arc<(Mutex<State>, Condvar)>) -> Option<Failure> {
 
 /// Starts a test drain with the same reading acknowledgement as `spawn`.
 fn drained_started(id: &SessionId, child: Child) -> Spawned {
+    let process_group = child.id();
     let reading = support::lock(&DRAIN_READING)
         .take_if(|(wanted, _)| *wanted == *id)
         .map(|(_, sender)| sender);
-    let mut initial = State::default();
-    initial.reading = reading;
-    let state = Arc::new((Mutex::new(initial), Condvar::new()));
+    let state = Arc::new((
+        Mutex::new(State {
+            process_group: Some(process_group),
+            reading,
+            ..State::default()
+        }),
+        Condvar::new(),
+    ));
     let child = Arc::new(Mutex::new(child));
     let drain_child = Arc::clone(&child);
     let drain_state = Arc::clone(&state);
