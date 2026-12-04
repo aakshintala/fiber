@@ -322,10 +322,17 @@ fn provisional_close_removes_the_log_and_writes_no_exited_row() {
     use contract::SessionId;
     use doors::Session;
 
-    let home = fakes::TempDir::new("fiber-provisional-close");
+    let home = fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-provisional-close");
     let sessions = home.path().join("projects/-p/sessions");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let id = SessionId("s_0123456789abcdef".to_owned());
+    let socket = home.path().join("run").join(&id.0);
+    assert!(
+        socket.as_os_str().as_encoded_bytes().len() <= 103,
+        "session socket path exceeds macOS's 103-byte limit: {} ({} bytes)",
+        socket.display(),
+        socket.as_os_str().as_encoded_bytes().len()
+    );
     let log = Arc::new(log::Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap());
     let dir = sessions.join(&id.0);
     let session = Session::open(

@@ -217,6 +217,38 @@ fn startup_mcp_progress_polls_once_per_acknowledged_tick() {
 }
 
 #[test]
+fn startup_mcp_progress_shows_the_line_before_the_turn_is_busy() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL);
+    app.on_line(hello());
+    assert!(matches!(
+        &app.phase,
+        super::super::Phase::Attached { busy: false, .. }
+    ));
+
+    let sent = app.start_mcp_progress(&contract::SessionId(SESSION.to_owned()));
+    let query: Value = serde_json::from_str(&sent[0]).unwrap();
+    let id = query["id"].as_str().unwrap_or_default();
+    app.on_line_inner(session_line(
+        SESSION,
+        "command_accepted",
+        json!({"command_id": id, "result": {"servers": [
+            {"name": "alpha", "layer": "global", "state": "starting",
+             "reason": "", "tools": 0, "approved": true, "auth_url": null}
+        ]}}),
+        Some("a_1"),
+    ));
+
+    let line = app
+        .working_line()
+        .expect("startup MCP progress shows the working line before a turn starts");
+    assert_eq!(line.connecting, Some(1));
+}
+
+#[test]
 fn settled_startup_progress_does_not_show_a_zero_connecting_count() {
     let clock = FakeClock::new();
     let origin = clock.origin();
