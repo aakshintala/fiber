@@ -3,7 +3,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -13,6 +13,12 @@ use crate::clock::Clock;
 
 /// The most bytes read from a `.git` or `commondir` pointer.
 const MAX_GITFILE_BYTES: usize = 512;
+
+/// The first sleep between checks of a bounded Git command's leader.
+const FIRST_OUTPUT_POLL_INTERVAL: Duration = Duration::from_millis(1);
+
+/// Later sleeps between checks while a bounded Git command's leader runs.
+const OUTPUT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Read a single git pointer target: the common directory for `dir`'s `.git`.
 /// Returns `None` when any pointer cannot be verified without following a
@@ -107,35 +113,31 @@ fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The private directory holding one command's regular-file outputs.
+/// The regular files holding one command's outputs.
 struct OutputFiles {
-    directory: PathBuf,
     stdout: PathBuf,
     stderr: PathBuf,
 }
 
 impl OutputFiles {
-    /// Creates output files under a private temporary directory.
+    /// Creates two private files directly under the system temp directory.
     fn create() -> io::Result<(Self, File, File)> {
-        let directory = create_output_directory(|| {
-            std::env::temp_dir().join(crate::mint("fiber-git-output-"))
-        })?;
-        let files = Self {
-            stdout: directory.join("stdout"),
-            stderr: directory.join("stderr"),
-            directory,
+        let (stdout_path, stdout) = create_output_file()?;
+        let (stderr_path, stderr) = match create_output_file() {
+            Ok(files) => files,
+            Err(error) => {
+                fs::remove_file(stdout_path).unwrap_or(());
+                return Err(error);
+            }
         };
-        let stdout = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&files.stdout)?;
-        let stderr = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&files.stderr)?;
-        Ok((files, stdout, stderr))
+        Ok((
+            Self {
+                stdout: stdout_path,
+                stderr: stderr_path,
+            },
+            stdout,
+            stderr,
+        ))
     }
 
     /// Reads only the bytes present when collection starts. Later writes by
@@ -155,27 +157,39 @@ impl OutputFiles {
     }
 }
 
-/// Creates a private output directory, retrying only when a candidate exists.
-fn create_output_directory(mut candidate: impl FnMut() -> PathBuf) -> io::Result<PathBuf> {
-    const DIRECTORY_TRIES: usize = 32;
+/// Creates an exclusive private output file, retrying only on name collisions.
+fn create_output_file() -> io::Result<(PathBuf, File)> {
+    let temp_dir = std::env::temp_dir();
+    create_output_file_at(|| temp_dir.join(crate::mint("fiber-git-output-")))
+}
 
-    for _ in 0..DIRECTORY_TRIES {
+/// Creates an exclusive output file, retrying only on name collisions.
+fn create_output_file_at(mut candidate: impl FnMut() -> PathBuf) -> io::Result<(PathBuf, File)> {
+    const FILE_TRIES: usize = 32;
+
+    for _ in 0..FILE_TRIES {
         let path = candidate();
-        match fs::DirBuilder::new().mode(0o700).create(&path) {
-            Ok(()) => return Ok(path),
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
     }
     Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
-        "no free temporary directory for git output",
+        "no free temporary file for git output",
     ))
 }
 
 impl Drop for OutputFiles {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).unwrap_or(());
+        fs::remove_file(&self.stdout).unwrap_or(());
+        fs::remove_file(&self.stderr).unwrap_or(());
     }
 }
 
@@ -230,6 +244,7 @@ pub fn output_bounded(
         .stderr(Stdio::from(stderr))
         .spawn()?;
     let started = clock.now();
+    let mut first_poll = true;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -247,7 +262,13 @@ pub fn output_bounded(
                 "git command did not finish before its bound",
             ));
         }
-        clock.sleep(Duration::from_millis(10).min(bound.saturating_sub(elapsed)));
+        let interval = if first_poll {
+            first_poll = false;
+            FIRST_OUTPUT_POLL_INTERVAL
+        } else {
+            OUTPUT_POLL_INTERVAL
+        };
+        clock.sleep(interval.min(bound.saturating_sub(elapsed)));
     };
     files.collect(status)
 }
