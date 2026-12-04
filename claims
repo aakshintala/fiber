@@ -1815,3 +1815,4 @@ crates/loop/tests/turn_jig.rs:89-102	fiber-5157	plan	2026-12-04T08:16:27Z	roundh
 crates/loop/tests/turn_jig.rs:103-104	fiber-5157	plan	2026-12-04T08:16:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part3-segments	
 crates/loop/tests/usage.rs:304-332	fiber-5157	plan	2026-12-04T08:16:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part3-segments	
 crates/loop/tests/usage.rs:440-456	fiber-5157	plan	2026-12-04T08:16:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part3-segments	
+crates/main/tests/commands/change_workspace.rs	fiber-3797	plan	2026-12-04T08:18:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
