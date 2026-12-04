@@ -40,6 +40,14 @@ fn wait(pending: Pending) -> mpsc::Receiver<Result<contract::HubLine, AskError>>
     rx
 }
 
+struct DetachOnDrop(Arc<Router>);
+
+impl Drop for DetachOnDrop {
+    fn drop(&mut self) {
+        self.0.detach();
+    }
+}
+
 /// A `configure` line for the settings read: the command the detached,
 /// epoch and retry paths exercise when the line's bytes are not the
 /// point of the test.
@@ -166,30 +174,82 @@ fn detached_send_and_loop_ask_return_without_registering() {
 }
 
 #[test]
-fn loop_ask_returns_lost_when_the_hub_never_replies() {
-    let router = Router::new();
+fn loop_ask_accepts_a_reply_just_before_its_deadline() {
+    let clock = fakes::clock::FakeClock::new();
+    let clock_for_router: Arc<dyn Clock> = clock.clone();
+    let router = Router::with_clock(clock_for_router);
     let (client, hub) = UnixStream::pair().unwrap();
     router.attach(client);
     let lines = read(hub);
     let (tx, rx) = mpsc::channel();
-    let (line, result) = thread::scope(|scope| {
+    let (line, result, routed, registered) = thread::scope(|scope| {
+        let _detach = DetachOnDrop(Arc::clone(&router));
+        let worker = Arc::clone(&router);
+        scope.spawn(move || {
+            tx.send(worker.ask(configure(), Caller::Loop)).unwrap_or(());
+        });
+        let line = Deadline::start().recv(&lines);
+        let (result, routed) = if let Ok(line) = &line {
+            let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
+            clock.advance_when_parked(
+                Some(until),
+                None,
+                LOOP_ASK_TIMEOUT
+                    .checked_sub(Duration::from_nanos(1))
+                    .unwrap(),
+                &Deadline::start(),
+            );
+            let routed = router.route(&answer(line["id"].as_str().unwrap(), "command_accepted"));
+            (Deadline::start().recv(&rx), routed)
+        } else {
+            (Err(mpsc::RecvTimeoutError::Timeout), false)
+        };
+        (line, result, routed, router.registered())
+    });
+    assert!(line.is_ok(), "the loop ask reached the hub: {line:?}");
+    assert!(routed, "the answer routes before the deadline");
+    assert_eq!(registered, 0);
+    assert!(
+        matches!(result, Ok(Ok(_))),
+        "Caller::Loop ask did not accept its pre-deadline answer: {result:?}"
+    );
+}
+
+#[test]
+fn loop_ask_times_out_at_the_deadline_and_drops_a_late_reply() {
+    let clock = fakes::clock::FakeClock::new();
+    let clock_for_router: Arc<dyn Clock> = clock.clone();
+    let router = Router::with_clock(clock_for_router);
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let lines = read(hub);
+    let (tx, rx) = mpsc::channel();
+    let (line, result, registered) = thread::scope(|scope| {
+        let _detach = DetachOnDrop(Arc::clone(&router));
         let worker = Arc::clone(&router);
         scope.spawn(move || {
             tx.send(worker.ask(configure(), Caller::Loop)).unwrap_or(());
         });
         let line = Deadline::start().recv(&lines);
         let result = if line.is_ok() {
-            Deadline::after(Duration::from_millis(100)).recv(&rx)
+            let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
+            clock.advance_when_parked(Some(until), None, LOOP_ASK_TIMEOUT, &Deadline::start());
+            Deadline::start().recv(&rx)
         } else {
             Err(mpsc::RecvTimeoutError::Timeout)
         };
-        router.detach();
-        (line, result)
+        (line, result, router.registered())
     });
-    assert!(line.is_ok(), "the loop ask reached the hub: {line:?}");
+    let line = line.expect("the loop ask reached the hub");
+    assert_eq!(registered, 0, "the timed-out request is removed");
+    assert_eq!(
+        result,
+        Ok(Err(AskError::Lost)),
+        "Caller::Loop timeout retains the AskError contract"
+    );
     assert!(
-        matches!(result, Ok(Err(AskError::Lost))),
-        "Caller::Loop ask did not return Err(Lost) before its wall-clock deadline: {result:?}"
+        !router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")),
+        "a reply after the deadline has no registered request"
     );
 }
 
