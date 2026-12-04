@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 use contract::ErrorCode;
 use contract::clock::Clock;
 
-use super::{COMMAND_BOUND, CancelOnDrop, Reads, deadline_due, stdout_has_writer};
+use super::{
+    COMMAND_BOUND, CancelOnDrop, CommandOutputFiles, Reads, deadline_due, stdout_has_writer,
+};
 use fakes::Deadline;
 use fakes::children::Ready;
 use fakes::clock::{FakeClock, Mark, Miss, SystemClock};
@@ -43,6 +45,22 @@ fn sh(script: &str) -> Command {
 /// Keeps existing command tests independent of the worktree-add bound.
 fn test_command(reads: &Reads, command: &mut Command) -> std::io::Result<std::process::Output> {
     reads.command(command, Duration::from_secs(600), &SystemClock)
+}
+
+#[test]
+fn command_output_files_are_removed_when_dropped() {
+    let (files, stdout, stderr) = CommandOutputFiles::create().unwrap();
+    let stdout_path = files.stdout.clone();
+    let stderr_path = files.stderr.clone();
+    assert!(stdout_path.exists());
+    assert!(stderr_path.exists());
+    drop(stdout);
+    drop(stderr);
+
+    drop(files);
+
+    assert!(!stdout_path.exists(), "stdout output file was removed");
+    assert!(!stderr_path.exists(), "stderr output file was removed");
 }
 
 /// A fake `git worktree add` that starts a session-escaped stdout holder,

@@ -607,6 +607,56 @@ fn wait_exited_after_kill_returns_error_within_bound() {
 }
 
 #[test]
+fn kill_signals_the_spawned_process_group_and_waits_for_exit() {
+    let root = fakes::TempDir::new("hub-spawn-kill-group");
+    let id = SessionId("s_0123456789abcd02".to_owned());
+    let ready = fakes::children::Ready::new(root.path());
+    let marker = "hub-spawn-kill-group-holder";
+    let foreign = fakes::Watchdog::matching(marker);
+    let (reading_tx, reading_rx) = mpsc::channel();
+    *DRAIN_READING.lock().unwrap() = Some((id.clone(), reading_tx));
+    let script = format!(
+        "echo $$ > '{}'; exec sleep 600 # {marker}",
+        ready.path().display()
+    );
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let spawned = spawn(&id, command).expect("the session command starts");
+    let pid = ready.wait(Deadline::after(WAIT))[0];
+    let group = fakes::Watchdog::group(pid);
+    Deadline::after(WAIT).recv_or_fail(&reading_rx, "the drain to begin reading stdout");
+
+    spawned.kill();
+    assert!(
+        fakes::group_empties(pid, fakes::Deadline::after(WAIT)),
+        "the killed session process group is empty"
+    );
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::Builder::new()
+        .name("hub-test-exit".to_owned())
+        .spawn(move || {
+            done_tx.send(spawned.wait_exited()).unwrap_or(());
+        })
+        .unwrap();
+    let failure = Deadline::after(WAIT)
+        .recv_or_fail(&done_rx, "the killed session to finish draining")
+        .expect("the killed session has an error verdict");
+    assert_eq!(failure.code, ErrorCode::IoFailed);
+
+    group.stand_down(fakes::Deadline::after(WAIT));
+    drop(foreign);
+    assert!(
+        fakes::matching_exits(&marker, fakes::Deadline::after(WAIT)),
+        "the session command is gone"
+    );
+}
+
+#[test]
 fn start_runs_the_recorded_path() {
     let root = fakes::TempDir::new("hstart");
     let workspace = workspace(&root);

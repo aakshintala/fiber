@@ -259,27 +259,15 @@ impl Drop for CommandOutputFiles {
     }
 }
 
-/// Creates an exclusive private output file, retrying only on collisions.
+/// Creates an exclusive private output file; any failure is returned.
 fn create_command_output_file() -> io::Result<(PathBuf, File)> {
-    const FILE_TRIES: usize = 32;
-
-    for _ in 0..FILE_TRIES {
-        let path = std::env::temp_dir().join(support::mint("fiber-command-output-"));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
-            Ok(file) => return Ok((path, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "no free temporary file for command output",
-    ))
+    let path = std::env::temp_dir().join(support::mint("fiber-command-output-"));
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    Ok((path, file))
 }
 
 impl State {
