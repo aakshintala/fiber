@@ -1583,7 +1583,11 @@ git library is linked in. `git worktree add` runs the repository's hooks, so
 a `post-checkout` hook can set up the new tree. Every other git command the
 `worktree` module runs, including those of `fiber sessions prune`, runs with
 the repository's hooks off (`-c core.hooksPath=/dev/null`), so removing a
-worktree can't hang on a hook. Every git `fiber sessions prune` runs, discovery
+worktree can't hang on a hook. Every git command the `worktree` module runs, `git worktree add`
+included, gets 120 seconds. Past that, Fiber kills the command's process group
+and the step fails with the command named, so a stuck hook or `git` fails one
+delegate start, session end or prune instead of holding it. A removal cut
+short leaves its worktree and lock file for `fiber sessions prune` to finish. Every git `fiber sessions prune` runs, discovery
 and worktree reads alike, carries the scrubbed environment as well:
 `core.fsmonitor` off (`-c core.fsmonitor=false`), `GIT_OPTIONAL_LOCKS` and
 `GIT_TERMINAL_PROMPT` pinned to `0`, and `GIT_DIR`, `GIT_WORK_TREE`,

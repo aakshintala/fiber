@@ -179,16 +179,20 @@ pub(super) fn draw(
     // The content wraps at the preferred width first: rows are built
     // once at what fits, and the frame shrinks to what they need. The
     // body holds what fits below the chrome: two edges, two pad rows,
-    // the title and its gap, and the footer's gap and row.
+    // the title and its gap, and the footer's gap and rows.
     let wrap = usize::from(PREFER.saturating_sub(4))
         .min(usize::from(area.width.saturating_sub(4)))
         .max(1);
-    let fit = usize::from(area.height.saturating_sub(8)).saturating_sub(2);
+    let footer = overlay::legend(&[("Enter", "recalls"), ("Esc", "closes")]);
+    let footer_rows = overlay::footer::height(&footer, area.width);
+    let fit = usize::from(area.height.saturating_sub(8))
+        .saturating_sub(usize::from(footer_rows.saturating_sub(1)))
+        .saturating_sub(2);
     let framed = overlay::Overlay {
         title: Some(("Prompt history".to_owned(), Some(Span::raw("✕")))),
         close: Some(TargetId::CloseOverlay),
         body: body(completions, wrap, fit),
-        footer: Some(overlay::legend(&[("Enter", "recalls"), ("Esc", "closes")])),
+        footer: Some(footer),
         prefer: PREFER,
     };
     overlay::draw(buf, area, &framed, Place::Centre, targets)

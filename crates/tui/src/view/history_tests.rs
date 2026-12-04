@@ -143,6 +143,24 @@ fn three_matches_with_the_second_selected() {
 }
 
 #[test]
+fn wrapped_footer_keeps_a_late_selection_in_view() {
+    let mut app = searching(25, 13, &["fix one", "fix two", "fix three"], "fix");
+    press(&mut app, Key::Down);
+    press(&mut app, Key::Down);
+    let completions = panel(&app);
+    let footer = crate::view::overlay::legend(&[("Enter", "recalls"), ("Esc", "closes")]);
+    assert!(crate::view::overlay::footer::height(&footer, 25) > 1);
+
+    let (buf, _, _) = drawn(&completions, 25, 13);
+    let shown = crate::view::text(&buf);
+    assert!(shown.contains("Enter recalls"), "{shown}");
+    assert!(shown.contains("Esc closes"), "{shown}");
+    assert!(shown.contains("fix two"), "{shown}");
+    assert!(shown.contains("fix one"), "{shown}");
+    assert!(!shown.contains("fix three"), "{shown}");
+}
+
+#[test]
 fn no_match() {
     let app = searching(80, 24, &["fix the build", "run the tests"], "zzz");
     insta::assert_snapshot!("no_match", screen(&app, 80, 24));
