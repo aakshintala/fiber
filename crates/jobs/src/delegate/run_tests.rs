@@ -37,8 +37,8 @@ use fakes::{
 
 use super::{
     Fold, Fresh, JobEventKind, Launch, Launched, POLL, Runner, Shared, Start, Stat,
-    TimelineEventKind, Watch, Watched, Watcher, cap_due, classify_job_kind, kill_due,
-    mint_session_id, note_seq, over_len, park_due,
+    TIMELINE_EVENT_LIMIT, Timeline, TimelineEventKind, Watch, Watched, Watcher, cap_due,
+    classify_job_kind, kill_due, mint_session_id, note_seq, over_len, park_due,
 };
 use crate::delegate::outcome::Termination;
 use crate::registry::Registry;
@@ -784,6 +784,34 @@ fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
     assert!(
         timeline.contains("[fake "),
         "fake stamps are rendered: {timeline}"
+    );
+}
+
+#[test]
+fn failure_timeline_keeps_only_its_most_recent_events() {
+    let clock = FakeClock::new();
+    let mut timeline = Timeline::new();
+    for call in 1..=TIMELINE_EVENT_LIMIT + 1 {
+        timeline.record(clock.now(), TimelineEventKind::WatchLaunched { call });
+    }
+
+    assert!(
+        timeline.events.len() <= TIMELINE_EVENT_LIMIT,
+        "the delegate timeline stays bounded (`docs/performance.md`, \"What a budget covers\")"
+    );
+    assert!(
+        matches!(
+            timeline.events.front().map(|event| &event.kind),
+            Some(TimelineEventKind::WatchLaunched { call: 2 })
+        ),
+        "the timeline drops its oldest event (`docs/performance.md`, \"What a budget covers\")"
+    );
+    assert!(
+        matches!(
+            timeline.events.back().map(|event| &event.kind),
+            Some(TimelineEventKind::WatchLaunched { call }) if *call == TIMELINE_EVENT_LIMIT + 1
+        ),
+        "the timeline keeps its newest event (`docs/performance.md`, \"What a budget covers\")"
     );
 }
 
@@ -3577,7 +3605,7 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
     assert_eq!(
         kills(pgid),
         0,
-        "retire must not send SIGKILL before the stop bound"
+        "retire must not send SIGKILL before the stop bound (`docs/delegates.md`, \"Lifetime\")"
     );
     for k in 2..=BOUND.as_secs() {
         let until = clock.origin() + Duration::from_secs(k);

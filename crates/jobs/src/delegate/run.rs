@@ -5,6 +5,7 @@
 //! spawn and the record are done. The runner's only answer is the end it
 //! reports to the registry once the child is reaped.
 
+use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt as _;
 use std::os::unix::process::ExitStatusExt as _;
@@ -272,10 +273,12 @@ pub(crate) const MAX_BACKOFF: Duration = Duration::from_secs(1);
 /// run on a wake at least this often.
 const POLL: Duration = Duration::from_secs(1);
 
+const TIMELINE_EVENT_LIMIT: usize = 256;
+
 #[derive(Debug)]
 pub(crate) struct Timeline {
     started_at: Instant,
-    events: Vec<TimelineEvent>,
+    events: VecDeque<TimelineEvent>,
 }
 
 #[derive(Debug)]
@@ -285,6 +288,10 @@ struct TimelineEvent {
     kind: TimelineEventKind,
 }
 
+#[allow(
+    dead_code,
+    reason = "the derived Debug output consumes the failure-timeline fields"
+)]
 #[derive(Debug)]
 enum TimelineEventKind {
     RunnerStarted,
@@ -292,7 +299,7 @@ enum TimelineEventKind {
         call: usize,
     },
     WatchResult {
-        kind: TimelineWatchResult,
+        kind: WatchResult,
     },
     SocketExitFolded,
     Halt {
@@ -324,12 +331,6 @@ enum TimelineEventKind {
     },
 }
 
-#[derive(Debug)]
-enum TimelineWatchResult {
-    Exited,
-    Retry,
-}
-
 impl Timeline {
     #[allow(
         clippy::disallowed_methods,
@@ -338,7 +339,7 @@ impl Timeline {
     fn new() -> Self {
         Self {
             started_at: Instant::now(),
-            events: Vec::new(),
+            events: VecDeque::new(),
         }
     }
 
@@ -347,7 +348,10 @@ impl Timeline {
         reason = "the failure timeline needs wall-clock stamps beside fake time"
     )]
     fn record(&mut self, fake: Instant, kind: TimelineEventKind) {
-        self.events.push(TimelineEvent {
+        if self.events.len() == TIMELINE_EVENT_LIMIT {
+            let _discarded = self.events.pop_front();
+        }
+        self.events.push_back(TimelineEvent {
             wall: Instant::now(),
             fake,
             kind,
@@ -361,50 +365,13 @@ impl std::fmt::Display for Timeline {
             let elapsed = event.wall.saturating_duration_since(self.started_at);
             writeln!(
                 f,
-                "[wall +{}ms] [fake {:?}] {}",
+                "[wall +{}ms] [fake {:?}] {:?}",
                 elapsed.as_millis(),
                 event.fake,
                 event.kind
             )?;
         }
         Ok(())
-    }
-}
-
-impl std::fmt::Display for TimelineEventKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::RunnerStarted => f.write_str("RunnerStarted"),
-            Self::WatchLaunched { call } => write!(f, "WatchLaunched {{ call: {call} }}"),
-            Self::WatchResult { kind } => write!(f, "WatchResult {{ kind: {kind:?} }}"),
-            Self::SocketExitFolded => f.write_str("SocketExitFolded"),
-            Self::Halt { reason, kill_at } => {
-                write!(f, "Halt {{ reason: {reason:?}, kill_at: {kill_at:?} }}")
-            }
-            Self::SigkillSent { pgid } => write!(f, "SigkillSent {{ pgid: {pgid} }}"),
-            Self::LeaderReaped { status } => write!(f, "LeaderReaped {{ status: {status} }}"),
-            Self::DrainOutcome {
-                line,
-                deadline_reached,
-            } => write!(
-                f,
-                "DrainOutcome {{ line: {line}, deadline_reached: {deadline_reached} }}"
-            ),
-            Self::RetireChecked { empty } => write!(f, "RetireChecked {{ empty: {empty} }}"),
-            Self::ReportSent => f.write_str("ReportSent"),
-            #[cfg(test)]
-            Self::DriverAdvanced {
-                fake_delta,
-                park_until,
-            } => write!(
-                f,
-                "DriverAdvanced {{ fake_delta: {fake_delta:?}, park_until: {park_until:?} }}"
-            ),
-            #[cfg(test)]
-            Self::DriverZeroWake { horizon } => {
-                write!(f, "DriverZeroWake {{ horizon: {horizon:?} }}")
-            }
-        }
     }
 }
 
@@ -797,29 +764,21 @@ impl Runner {
             if deadline_due(self.deadline, now) {
                 self.shared.halt(Termination::Timeout);
             }
-            match lock(&fold).result.take() {
-                Some(WatchResult::Exited) => {
-                    record_timeline(
-                        &self.shared.timeline,
-                        self.clock.as_ref(),
-                        TimelineEventKind::WatchResult {
-                            kind: TimelineWatchResult::Exited,
-                        },
-                    );
-                    exited_seen = true;
+            if let Some(result) = lock(&fold).result.take() {
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::WatchResult { kind: result },
+                );
+                match result {
+                    WatchResult::Exited => {
+                        exited_seen = true;
+                    }
+                    WatchResult::Retry => {
+                        next_retry = later(self.clock.as_ref(), backoff);
+                        backoff = (backoff * 2).min(MAX_BACKOFF);
+                    }
                 }
-                Some(WatchResult::Retry) => {
-                    record_timeline(
-                        &self.shared.timeline,
-                        self.clock.as_ref(),
-                        TimelineEventKind::WatchResult {
-                            kind: TimelineWatchResult::Retry,
-                        },
-                    );
-                    next_retry = later(self.clock.as_ref(), backoff);
-                    backoff = (backoff * 2).min(MAX_BACKOFF);
-                }
-                None => {}
             }
             let launch = {
                 let mut folded = lock(&fold);
@@ -1020,29 +979,21 @@ impl Runner {
             // of being slept through.
             let seen = self.park.generation();
             // One watch result, when the watcher finished one.
-            match lock(&fold).result.take() {
-                Some(WatchResult::Exited) => {
-                    record_timeline(
-                        &self.shared.timeline,
-                        self.clock.as_ref(),
-                        TimelineEventKind::WatchResult {
-                            kind: TimelineWatchResult::Exited,
-                        },
-                    );
-                    exited_seen = true;
+            if let Some(result) = lock(&fold).result.take() {
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::WatchResult { kind: result },
+                );
+                match result {
+                    WatchResult::Exited => {
+                        exited_seen = true;
+                    }
+                    WatchResult::Retry => {
+                        next_retry = later(self.clock.as_ref(), backoff);
+                        backoff = (backoff * 2).min(MAX_BACKOFF);
+                    }
                 }
-                Some(WatchResult::Retry) => {
-                    record_timeline(
-                        &self.shared.timeline,
-                        self.clock.as_ref(),
-                        TimelineEventKind::WatchResult {
-                            kind: TimelineWatchResult::Retry,
-                        },
-                    );
-                    next_retry = later(self.clock.as_ref(), backoff);
-                    backoff = (backoff * 2).min(MAX_BACKOFF);
-                }
-                None => {}
             }
             // Taken under the lock but run past it: the hook blocks
             // while the test stages the next pause, which needs the lock.
@@ -1151,29 +1102,21 @@ impl Runner {
                 // this lock: a result older than this read must not decide
                 // the launch, so the take and the decision share this lock
                 // hold for every result kind, the same as the take above.
-                match fold.result.take() {
-                    Some(WatchResult::Exited) => {
-                        record_timeline(
-                            &self.shared.timeline,
-                            self.clock.as_ref(),
-                            TimelineEventKind::WatchResult {
-                                kind: TimelineWatchResult::Exited,
-                            },
-                        );
-                        exited_seen = true;
+                if let Some(result) = fold.result.take() {
+                    record_timeline(
+                        &self.shared.timeline,
+                        self.clock.as_ref(),
+                        TimelineEventKind::WatchResult { kind: result },
+                    );
+                    match result {
+                        WatchResult::Exited => {
+                            exited_seen = true;
+                        }
+                        WatchResult::Retry => {
+                            next_retry = later(self.clock.as_ref(), backoff);
+                            backoff = (backoff * 2).min(MAX_BACKOFF);
+                        }
                     }
-                    Some(WatchResult::Retry) => {
-                        record_timeline(
-                            &self.shared.timeline,
-                            self.clock.as_ref(),
-                            TimelineEventKind::WatchResult {
-                                kind: TimelineWatchResult::Retry,
-                            },
-                        );
-                        next_retry = later(self.clock.as_ref(), backoff);
-                        backoff = (backoff * 2).min(MAX_BACKOFF);
-                    }
-                    None => {}
                 }
                 if exited_seen || fold.outstanding || self.clock.now() < next_retry {
                     false
