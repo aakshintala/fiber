@@ -4088,7 +4088,7 @@ fn close_keeps_a_session_whose_log_holds_an_offer_and_no_turn() {
 }
 
 const SESSION_SOCKET_ORDER_DOC: &str = concat!(
-    "`docs/state.md`, \"What each part holds\": At exit, `Session::close` runs the ",
+    "`docs/state.md`, \"Sockets\": At exit, `Session::close` in the same file runs the ",
     "caller's step under `session.lock`, then releases the lock, stops readers, unlinks ",
     "the socket path and drops its listener.",
 );

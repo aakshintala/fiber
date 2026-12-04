@@ -189,16 +189,6 @@ fn an_isolated_fork_adopts_before_reading_its_point() {
     assert!(!stdout.contains("session_not_found"), "{stdout}");
 }
 
-const SESSION_SOCKET_ORDER_DOC: &str = concat!(
-    "`docs/state.md`, \"What each part holds\": At exit, `Session::close` runs the ",
-    "caller's step under `session.lock`, then releases the lock, stops readers, unlinks ",
-    "the socket path and drops its listener.",
-);
-
-fn assert_close_order(doc_line: &str, holds: bool, fact: &str) {
-    assert!(holds, "{doc_line}: {fact}");
-}
-
 /// The lock is free by the time the closed session reaches the Hub's
 /// `session_left` boundary, and its exited row is already visible.
 #[test]
@@ -265,15 +255,9 @@ fn close_releases_the_session_lock_before_session_left() {
         .is_ok_and(|rows| rows.lines().count() == 1);
     release_tx.send(()).unwrap();
     let home = closer.join().expect("the close returns");
-    assert_close_order(
-        SESSION_SOCKET_ORDER_DOC,
-        lock_free,
-        "the session lock is free before the Hub's session_left boundary",
-    );
-    assert_close_order(
-        SESSION_SOCKET_ORDER_DOC,
-        row_published,
-        "the exited row is visible before the Hub's session_left boundary",
+    assert!(
+        lock_free && row_published,
+        "`docs/state.md`, \"Sockets\": At exit, `Session::close` in the same file runs the caller's step under `session.lock`, then releases the lock, stops readers, unlinks the socket path and drops its listener. The lock is free and the exited row is visible before the Hub's `session_left` boundary",
     );
     // The row is published exactly once, and the lock is free after it.
     let rows: Vec<serde_json::Value> = std::fs::read_to_string(home.join("recent.jsonl"))
