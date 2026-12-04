@@ -738,3 +738,5 @@ crates/tui/src/import_report.rs	fiber-5515	grant	2026-12-04T18:44:10Z	roundhouse
 crates/main/tests/delegation/ask.rs	fiber-5503	grant	2026-12-04T18:44:23Z	test/5503-ask-kinds-wrapper:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
 crates/main/tests/delegation/ask_worktree.rs	fiber-5503	grant	2026-12-04T18:44:23Z	test/5503-ask-kinds-wrapper:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
 crates/main/tests/support/mod.rs	fiber-5503	grant	2026-12-04T18:44:23Z	test/5503-ask-kinds-wrapper:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
+crates/doors/src/lib.rs	fiber-5455	plan	2026-12-04T18:45:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/doors/tests/support/mod.rs	fiber-5455	plan	2026-12-04T18:45:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
