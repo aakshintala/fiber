@@ -921,7 +921,6 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
-    let mut seed = seed;
     let log = match &seed {
         Seed::Resume { log, .. } => Some(Arc::clone(log)),
         Seed::Fresh(_) => None,
@@ -1129,31 +1128,51 @@ pub(crate) fn assemble_session(
     // The jobs a keeper still runs are this session's again: recorded
     // in the registry, whose inbox is wired, and no longer candidates
     // for `orphaned`. Their runners start just before the first turn.
-    let handed = match &mut seed {
+    let (seed, handed) = match seed {
         Seed::Resume {
-            folded, handover, ..
-        } if handover
-            .as_ref()
-            .is_some_and(|handover| !handover.running().is_empty()) =>
-        {
-            if let Some(handover) = handover.take() {
-                match crate::keeper_restore::take(&keeper, &jobs, &dir, handover, &clock, folded) {
-                    Ok(handed) => Some(handed),
-                    Err(error) => {
-                        session_servers.servers.stop();
-                        return Err(failed(
-                            ErrorCode::IoFailed,
-                            format!("The jobs the keeper held could not be taken back: {error}."),
-                        ));
-                    }
+            log,
+            mut folded,
+            handover: Some(handover),
+        } if !handover.running().is_empty() => {
+            let handed = match crate::keeper_restore::take(
+                &keeper,
+                &jobs,
+                &dir,
+                handover,
+                &clock,
+                folded.as_mut(),
+            ) {
+                Ok(handed) => Some(handed),
+                Err(error) => {
+                    session_servers.servers.stop();
+                    return Err(failed(
+                        ErrorCode::IoFailed,
+                        format!("The jobs the keeper held could not be taken back: {error}."),
+                    ));
                 }
-            } else {
-                None
-            }
+            };
+            (
+                Seed::Resume {
+                    log,
+                    folded,
+                    handover: None,
+                },
+                handed,
+            )
         }
-        // A keeper with nothing left to hand over has released the
-        // log and exits.
-        Seed::Resume { .. } | Seed::Fresh(_) => None,
+        Seed::Resume {
+            log,
+            folded,
+            handover,
+        } => (
+            Seed::Resume {
+                log,
+                folded,
+                handover,
+            },
+            None,
+        ),
+        Seed::Fresh(fresh) => (Seed::Fresh(fresh), None),
     };
     session.repository_code(Arc::clone(&offer) as Arc<dyn contract::repository::RepositoryCode>);
     session.images(Arc::clone(&session_servers.images));
