@@ -2080,11 +2080,11 @@ fn a_job_opened_on_an_empty_group_ends_promptly_and_keeps_its_output() {
             let _sent = tx.send(finished);
         }
     });
-    let finished = Deadline::after(JOB_DEADLINE)
+    let finished = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&done)
         .expect("a job opened on an empty group ends promptly");
     assert!(!alive(pgid), "the group was left running");
-    watchdog.stand_down(fakes::Deadline::after(JOB_DEADLINE));
+    watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
     assert_eq!(exit_code_of(finished.status), 0);
     // The move copies the foreground bytes to the job's file (`Inner::attach`),
     // so the finished in-memory output is empty and the file keeps them.
