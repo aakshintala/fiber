@@ -3,6 +3,7 @@ use contract::commands::hub::{Configure, DeviceLogin, HubCommand, NoArgs, Search
 use std::io::{BufRead, BufReader};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use contract::HubEventKind;
 use fakes::Deadline;
@@ -162,6 +163,34 @@ fn detached_send_and_loop_ask_return_without_registering() {
         (Some(AskError::Detached), Some(AskError::Detached))
     );
     assert_eq!(router.registered(), 0);
+}
+
+#[test]
+fn loop_ask_returns_lost_when_the_hub_never_replies() {
+    let router = Router::new();
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let lines = read(hub);
+    let (tx, rx) = mpsc::channel();
+    let (line, result) = thread::scope(|scope| {
+        let worker = Arc::clone(&router);
+        scope.spawn(move || {
+            tx.send(worker.ask(configure(), Caller::Loop)).unwrap_or(());
+        });
+        let line = Deadline::start().recv(&lines);
+        let result = if line.is_ok() {
+            Deadline::after(Duration::from_millis(100)).recv(&rx)
+        } else {
+            Err(mpsc::RecvTimeoutError::Timeout)
+        };
+        router.detach();
+        (line, result)
+    });
+    assert!(line.is_ok(), "the loop ask reached the hub: {line:?}");
+    assert!(
+        matches!(result, Ok(Err(AskError::Lost))),
+        "Caller::Loop ask did not return Err(Lost) before its wall-clock deadline: {result:?}"
+    );
 }
 
 #[test]
