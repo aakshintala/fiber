@@ -103,7 +103,10 @@ fn run_output(command: &mut Command, what: &str, deadline: Deadline) -> Output {
         }
     };
 
-    if !group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN / 2)) {
+    if !group_empties(
+        group,
+        Deadline::after(MUST_SUCCEED_WITHIN / 2), // ruling: #5455
+    ) {
         let _killed = crate::group::signal(group, Signal::KILL);
         let empty = group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN));
         drop(watchdog);
@@ -510,7 +513,7 @@ fn stdin_is_null() {
     let out = rerun_prepared(
         &this("stdin_is_null"),
         &[(STDIN_CHILD, "1")],
-        Deadline::after(Duration::from_secs(60)),
+        Deadline::after(Duration::from_secs(60)), // ruling: #5455
         |child| {
             let input = fs::File::open(&byte).unwrap();
             child.stdin(Stdio::from(input));
@@ -753,7 +756,7 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
             (REDIRECT_REPO, repo.to_str().unwrap()),
             ("GIT_DIR", decoy.join(".git").to_str().unwrap()),
         ],
-        Deadline::after(Duration::from_secs(60)),
+        Deadline::after(Duration::from_secs(60)), // ruling: #5455
         |_| {},
     );
     assert!(

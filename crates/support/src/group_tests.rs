@@ -419,7 +419,7 @@ fn kill_every_group_kills_a_listed_live_group() {
             !deadline.left().is_zero(),
             "waited {DEADLINE:?} for group {pgid} to read not alive"
         );
-        let _waited = Deadline::after(GROUP_POLL).recv(&ticked);
+        let _waited = Deadline::after(GROUP_POLL).recv(&ticked); // ruling: #5455
     }
     drop(tick);
     kill_every_group();

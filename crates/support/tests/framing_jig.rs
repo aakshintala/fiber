@@ -160,7 +160,9 @@ fn warm_up(path: &Path) {
     thread::spawn(move || {
         let _sent = done.send(child.wait_with_output());
     });
-    let output = match Deadline::after(JIG_START_WITHIN).recv(&finished) {
+    let output = match Deadline::after(JIG_START_WITHIN) // ruling: #5455
+        .recv(&finished)
+    {
         Ok(Ok(output)) => output,
         Ok(Err(error)) => panic!("collecting framing jig warm-up output: {error}"),
         Err(_) => {
