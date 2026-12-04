@@ -1717,6 +1717,6 @@ crates/tui/src/keymap_tests.rs	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-
 crates/tui/src/snapshots	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5433-footer-rows	
 crates/tui/src/view/snapshots	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5433-footer-rows	
 docs/tui.md	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5433-footer-rows	
-crates/main/tests/commands/change_workspace.rs:1214-1214	fiber-3797	plan	2026-12-04T10:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
-crates/main/tests/commands/change_workspace.rs:1215-1216	fiber-3797	plan	2026-12-04T10:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
-crates/main/tests/commands/change_workspace.rs:1578-1579	fiber-3797	plan	2026-12-04T10:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
+crates/main/tests/commands/change_workspace.rs:1214-1214	fiber-3797	plan	2026-12-04T10:22:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
+crates/main/tests/commands/change_workspace.rs:1215-1216	fiber-3797	plan	2026-12-04T10:22:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
+crates/main/tests/commands/change_workspace.rs:1578-1579	fiber-3797	plan	2026-12-04T10:22:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
