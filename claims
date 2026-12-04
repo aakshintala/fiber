@@ -975,7 +975,6 @@ crates/extensions/src/repository/content.rs	fiber-5477	grant	2026-12-04T11:48:05
 crates/extensions/src/repository/store.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/extensions/src/repository/content_tests.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/extensions/src/repository/store_tests.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
-crates/main/src/session_command_tests.rs	fiber-5489	grant	2026-12-04T11:48:12Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5489-macos-short-fiber-home	
 store.rs::pin_locked	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 docs/dependencies.md	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/extensions/src/repository/declared_tests.rs	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
@@ -1040,3 +1039,4 @@ xtask/src/select/plan_tests.rs:1024-1024	fiber-5465	plan	2026-12-04T12:11:53Z	ro
 xtask/src/select/plan_tests.rs:1073-1073	fiber-5465	plan	2026-12-04T12:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
 xtask/src/select/plan_tests.rs:1096-1096	fiber-5465	plan	2026-12-04T12:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
 xtask/tests/cli.rs:382-382	fiber-5465	plan	2026-12-04T12:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
+crates/main/src/session_command_tests.rs:27-27	fiber-5489	plan	2026-12-04T12:22:55Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5489-macos-short-fiber-home	
