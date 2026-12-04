@@ -235,7 +235,11 @@ impl Drop for Jig {
             let _reaped = Deadline::after(MUST_SUCCEED_WITHIN).recv(&self.exited);
         }
         if let Some(watchdog) = self.watchdog.take() {
-            watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+            if support::group::alive(self.group) {
+                drop(watchdog);
+            } else {
+                watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+            }
         }
     }
 }
