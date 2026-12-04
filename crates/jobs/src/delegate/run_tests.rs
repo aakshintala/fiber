@@ -2152,6 +2152,11 @@ fn hosted_watch_folds_only_events_after_the_last_sequence() {
             .expect("the watch receives the prior sequence"),
         Some(8)
     );
+    let timeline = format!("{}", super::lock(&rig.timeline_handle()));
+    assert!(
+        timeline.contains("WatchLaunched { call: 1 }"),
+        "the hosted runner records its first watch call: {timeline}"
+    );
 }
 
 #[test]
@@ -3569,6 +3574,11 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
     record_driver_advance(&timeline, &clock, super::POLL, Some(first_until));
+    assert_eq!(
+        kills(pgid),
+        0,
+        "retire must not send SIGKILL before the stop bound"
+    );
     for k in 2..=BOUND.as_secs() {
         let until = clock.origin() + Duration::from_secs(k);
         mark = clock.advance_when_parked(
