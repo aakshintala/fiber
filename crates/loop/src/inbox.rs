@@ -560,8 +560,9 @@ impl Loop {
     /// Keeps the unhandled snapshot registered while any command starts
     /// synchronous work. Nested busy drains must not take its remainder,
     /// but the reconnect collector must still see it.
-    // debt: raw receivers remain for waits that cannot start reconnects;
-    // require leased admission before adding another starting consumer.
+    // debt: replace raw receives in `recv_until` and `recv_bounded` once every
+    // wait uses leased `Queue::pending` admission; until then, no new starting
+    // consumer without a `Queue::pending` batch.
     fn admit_idle_batch(
         &mut self,
         deliveries: impl IntoIterator<Item = Delivery>,

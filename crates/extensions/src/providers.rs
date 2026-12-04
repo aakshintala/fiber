@@ -262,7 +262,8 @@ fn leave_out_invalid_detailed(
     let mut kept = Vec::new();
     for model in models.drain(..) {
         let model_id = model.id.clone();
-        // debt: single-string-per-rule unification, any wording change to a reason.
+        // debt: build "The model ..." from `reason` in this `rejection` closure
+        // on the next reason wording change or when a fifth rejection rule lands.
         let rejection = |message: String, reason: String| ProviderDiscoveryNotice {
             notice: Notice {
                 code: ErrorCode::ModelInvalid,
