@@ -233,7 +233,7 @@ impl Delegates {
         let home = self.home.clone();
         jobs::DelegateWiring {
             host: Arc::clone(&self.command_host),
-            create: worktree_creator(&self.home),
+            create: worktree_creator(&self.home, &self.clock),
             finish: worktree_finisher(&self.home, &self.clock),
             depth: self.depth,
             registry: Arc::clone(&self.jobs),
@@ -861,7 +861,7 @@ pub(crate) fn launcher(fiber: &Path) -> jobs::Launch {
     Arc::new(move |launched: &jobs::Launched| command(&fiber, launched))
 }
 
-fn worktree_creator(home: &Path) -> jobs::CreateWorktree {
+fn worktree_creator(home: &Path, _clock: &Arc<dyn Clock>) -> jobs::CreateWorktree {
     let home = home.to_owned();
     Arc::new(
         #[allow(
