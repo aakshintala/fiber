@@ -117,7 +117,7 @@ pub(super) fn typed_body(
 }
 
 /// The workspace picker's footer: what the mouse does.
-fn picker_footer(escapes: bool) -> overlay::Row {
+pub(super) fn picker_footer(escapes: bool) -> overlay::Row {
     let mut legend = vec![("↑↓", "move"), ("Enter", "open")];
     if escapes {
         legend.push(("Esc", "closes"));
@@ -161,16 +161,19 @@ pub(super) fn draw_typed_picker(
     let dim = Style::new().add_modifier(Modifier::DIM);
     let info = Style::new().fg(Role::Info.color());
     // The chrome is two edges, two pad rows, the title and its gap, and
-    // the footer's gap and row.
+    // the footer's gap and rows.
     const CHROME: u16 = 8;
+    let footer = picker_footer(escapes);
+    let footer_rows = overlay::footer::height(&footer, area.width);
+    let chrome = CHROME.saturating_sub(1).saturating_add(footer_rows);
     let body_rows = typed_body(
         typed.completions.len(),
         recents.len(),
         focus,
         typed.missing,
-        usize::from(area.height.saturating_sub(CHROME)),
+        usize::from(area.height.saturating_sub(chrome)),
     );
-    let tall = to_u16(body_rows.len()).saturating_add(CHROME);
+    let tall = to_u16(body_rows.len()).saturating_add(chrome);
     let centred_bottom = area
         .y
         .saturating_add(area.height.saturating_sub(tall) / 2)
@@ -270,7 +273,7 @@ pub(super) fn draw_typed_picker(
         title: Some(("Workspaces".to_owned(), None)),
         close: None,
         body,
-        footer: Some(picker_footer(escapes)),
+        footer: Some(footer),
         prefer: 55,
     };
     let slab = overlay::draw(buf, area, &framed, place, targets);
@@ -293,7 +296,7 @@ pub(super) fn draw_picker(
     window: &[String],
     start: usize,
     selected: usize,
-    escapes: bool,
+    footer: overlay::Row,
     area: Rect,
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
@@ -328,7 +331,7 @@ pub(super) fn draw_picker(
         title: Some(("Workspaces".to_owned(), None)),
         close: None,
         body,
-        footer: Some(picker_footer(escapes)),
+        footer: Some(footer),
         prefer: 55,
     };
     let slab = overlay::draw(buf, area, &framed, overlay::Place::Centre, targets);

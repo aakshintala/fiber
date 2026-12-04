@@ -24,8 +24,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
-    output, output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    OutputFiles, command, common_dir_above, create_output_file_at, hooked_command, is_bare, output,
+    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 use crate::deadline::Deadline;
@@ -531,8 +531,11 @@ fn stdin_is_null() {
 fn bounded_output_result(
     clock: &Manual,
     result: &mpsc::Receiver<std::io::Result<std::process::Output>>,
+    bound: Duration,
+    mut first_poll: bool,
 ) -> std::io::Result<std::process::Output> {
-    const POLL: Duration = Duration::from_millis(10);
+    const FIRST_POLL: Duration = Duration::from_millis(1);
+    const LATER_POLL: Duration = Duration::from_millis(10);
 
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     loop {
@@ -541,11 +544,19 @@ fn bounded_output_result(
             Err(mpsc::TryRecvError::Disconnected) => panic!("bounded-output worker disconnected"),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        let pause = POLL.min(deadline.left());
+        let elapsed = clock.now().saturating_duration_since(clock.origin());
+        let interval = if first_poll { FIRST_POLL } else { LATER_POLL };
+        let poll = interval.min(bound.saturating_sub(elapsed));
+        if poll.is_zero() {
+            thread::yield_now();
+            continue;
+        }
+        let pause = poll.min(deadline.left());
         assert!(!pause.is_zero(), "bounded-output worker did not finish");
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
-            Ok(_) | Err(Miss::NoPark) => {}
+        let expected = clock.now() + poll;
+        match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
+            Ok(_) => first_poll = false,
+            Err(Miss::NoPark) => {}
             Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
         }
     }
@@ -644,7 +655,7 @@ printf 'git stderr\n' >&2
     let outside_watchdog = Watchdog::group(outside);
 
     release.write_all(b"\n").unwrap();
-    let output = bounded_output_result(&clock, &result).unwrap();
+    let output = bounded_output_result(&clock, &result, MUST_SUCCEED_WITHIN, true).unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"git stdout\n");
     assert_eq!(output.stderr, b"git stderr\n");
@@ -661,6 +672,66 @@ printf 'git stderr\n' >&2
     outside_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
     leader_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
     pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+/// After finding the leader still running, a bounded command waits one millisecond
+/// before checking again.
+#[test]
+fn bounded_output_uses_a_short_first_poll() {
+    use std::io::Write;
+
+    const EXPECTED_FIRST_POLL: Duration = Duration::from_millis(1);
+
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let expected = clock.now() + EXPECTED_FIRST_POLL;
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut command = Command::new("sh");
+    command
+        .args([
+            "-c",
+            "read -r _; printf 'git stdout\\n'; printf 'git stderr\\n' >&2",
+        ])
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let worker_clock = Arc::clone(&clock);
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        drop(finished.send(output_bounded(
+            &mut command,
+            MUST_SUCCEED_WITHIN,
+            worker_clock.as_ref(),
+        )));
+    });
+
+    // Wait margin (bound - event time, ms):
+    // | Park arrival | First poll | Margin |
+    // | ---: | ---: | ---: |
+    // | 10,000 | 1 | 9,999 |
+    let first_poll = clock.await_parked(expected, Deadline::after(MUST_SUCCEED_WITHIN));
+    let parked = clock.parked().into_iter().flatten().next();
+    let mut release = release;
+    release.write_all(b"\n").unwrap();
+    if let Some(until) = parked {
+        let advance = until.saturating_duration_since(clock.now());
+        clock.advance_when_parked(
+            Some(until),
+            None,
+            advance,
+            &Deadline::after(MUST_SUCCEED_WITHIN),
+        );
+    }
+    let output = bounded_output_result(&clock, &result, MUST_SUCCEED_WITHIN, false).unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"git stdout\n");
+    assert_eq!(output.stderr, b"git stderr\n");
+    within(
+        "the bounded-output worker",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+    assert!(
+        first_poll,
+        "the bounded command slept for a full 10 ms quantum"
+    );
 }
 
 /// A bounded command timeout kills descendants as well as its leader.
@@ -703,7 +774,8 @@ wait
         "the descendant is running before timeout"
     );
 
-    let error = bounded_output_result(&clock, &result).expect_err("the command outlives its bound");
+    let error = bounded_output_result(&clock, &result, Duration::from_secs(2), true)
+        .expect_err("the command outlives its bound");
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     within(
         "the bounded-output worker",
@@ -794,26 +866,28 @@ fn output_reader_stops_at_its_byte_limit() {
 
 /// A collision retries, while other create errors return without another candidate.
 #[test]
-fn output_directory_retries_only_name_collisions() {
-    let temp = TempDir::new("support-git-output-directory");
+fn output_file_retries_only_name_collisions() {
+    let temp = TempDir::new("support-git-output-file");
     let collision = temp.path().join("collision");
     let available = temp.path().join("available");
-    fs::create_dir(&collision).unwrap();
+    fs::write(&collision, b"collision").unwrap();
 
     let mut candidates = [collision.clone(), available.clone()].into_iter();
     let mut attempts = 0;
-    let created = create_output_directory(|| {
+    let (created, file) = create_output_file_at(|| {
         attempts += 1;
         candidates.next().unwrap_or_else(|| available.clone())
     })
     .unwrap();
     assert_eq!(created, available);
     assert_eq!(attempts, 2);
+    drop(file);
+    fs::remove_file(created).unwrap();
 
     let blocker = temp.path().join("not-a-directory");
     fs::write(&blocker, b"file").unwrap();
     let mut attempts = 0;
-    let error = create_output_directory(|| {
+    let error = create_output_file_at(|| {
         attempts += 1;
         blocker.join("child")
     })
@@ -822,15 +896,15 @@ fn output_directory_retries_only_name_collisions() {
     assert_eq!(attempts, 1);
 }
 
-/// A run of colliding directory names stops at the fixed attempt limit.
+/// A run of colliding output-file names stops at the fixed attempt limit.
 #[test]
-fn output_directory_stops_after_32_collisions() {
-    let temp = TempDir::new("support-git-output-collisions");
+fn output_file_stops_after_32_collisions() {
+    let temp = TempDir::new("support-git-output-file-collisions");
     let collision = temp.path().join("collision");
-    fs::create_dir(&collision).unwrap();
+    fs::write(&collision, b"collision").unwrap();
     let mut attempts = 0;
 
-    let error = create_output_directory(|| {
+    let error = create_output_file_at(|| {
         attempts += 1;
         collision.clone()
     })
@@ -839,19 +913,23 @@ fn output_directory_stops_after_32_collisions() {
     assert_eq!(attempts, 32);
 }
 
-/// Dropping output files removes the private directory that holds them.
+/// Output files use the temp directory directly and are removed on drop.
 #[test]
-fn output_files_remove_their_private_directory_on_drop() {
+fn output_files_do_not_create_a_private_directory() {
     let (files, stdout, stderr) = OutputFiles::create().unwrap();
-    let directory = files.directory.clone();
-    assert!(directory.is_dir());
-    assert!(files.stdout.is_file());
-    assert!(files.stderr.is_file());
+    let temp_dir = std::env::temp_dir();
+    let stdout_path = files.stdout.clone();
+    let stderr_path = files.stderr.clone();
+    assert_eq!(stdout_path.parent(), Some(temp_dir.as_path()));
+    assert_eq!(stderr_path.parent(), Some(temp_dir.as_path()));
+    assert!(stdout_path.is_file());
+    assert!(stderr_path.is_file());
 
     drop(stdout);
     drop(stderr);
     drop(files);
-    assert!(!directory.exists());
+    assert!(!stdout_path.exists());
+    assert!(!stderr_path.exists());
 }
 
 /// Bare-repository detection requires every marker and accepts dangling symlinks.
