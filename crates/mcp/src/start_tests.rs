@@ -303,6 +303,41 @@ fn finish_classification_publishes_an_empty_snapshot() {
 }
 
 #[test]
+fn session_start_snapshot_waits_for_classification() {
+    let progress = StartProgress::default();
+    assert_eq!(
+        progress.session_start_snapshot_timeout(Duration::ZERO),
+        None,
+        "unclassified startup has no session-start snapshot",
+    );
+
+    let (done, result) = std::sync::mpsc::channel();
+    let (calling, called) = std::sync::mpsc::channel();
+    let waiting = progress.clone();
+    std::thread::spawn(move || {
+        calling.send(()).unwrap_or(());
+        done.send(waiting.session_start_snapshot_timeout(Duration::from_secs(5)))
+            .unwrap_or(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&called, "the unclassified snapshot wait to start");
+    assert!(
+        matches!(
+            Deadline::after(Duration::from_millis(20)).recv(&result),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "the snapshot wait returns before classification",
+    );
+
+    progress.finish_classification();
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&result, "the classified session-start snapshot",),
+        Some(BTreeMap::new()),
+    );
+}
+
+#[test]
 fn tracked_start_publishes_each_server_settlement() {
     let ready_setup = Setup::new();
     let failed_setup = Setup::new();
@@ -332,7 +367,7 @@ fn tracked_start_publishes_each_server_settlement() {
         .unwrap_or(());
     });
 
-    let wait = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let wait = Deadline::after(WITHIN);
     wait.recv_or_fail(&reached_ready, "ready server reaches its held spawn");
     wait.recv_or_fail(&reached_failed, "failed server reaches its held spawn");
     let starting = BTreeMap::from([
@@ -368,7 +403,7 @@ fn tracked_start_publishes_each_server_settlement() {
         let progress = progress.clone();
         move || progress.state("ready") == Some(StartState::Ready)
     });
-    let started = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    let started = Deadline::after(WITHIN)
         .recv(&result)
         .unwrap_or_else(|_| panic!("both starts settle within {WITHIN:?}"));
     assert_eq!(

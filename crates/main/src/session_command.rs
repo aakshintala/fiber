@@ -1203,6 +1203,7 @@ pub(crate) fn assemble_session(
         session.mcp_servers(Arc::clone(&startup_providers.refresh));
         session.mcp_login(Arc::clone(&startup_providers.login));
 
+        let early_infos = pending_tools.early_infos.clone();
         let fresh = match seed {
             Seed::Fresh(fresh) => *fresh,
             Seed::Resume { .. } => {
@@ -1320,9 +1321,14 @@ pub(crate) fn assemble_session(
                     }
                 };
                 startup_flights.clear();
+                let final_names: std::collections::BTreeSet<&str> =
+                    infos.iter().map(|info| info.name.as_str()).collect();
                 let declare = session.declarer();
-                // A successful join carries every early built-in and the same
-                // extension tools forward, so no early declaration disappears.
+                for info in &early_infos {
+                    if !final_names.contains(info.name.as_str()) {
+                        declare(&info.name, None);
+                    }
+                }
                 for info in &infos {
                     declare(&info.name, Some(info.clone()));
                 }
