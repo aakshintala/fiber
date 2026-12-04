@@ -2282,6 +2282,113 @@ fn a_branch_read_returns_none_at_its_bound_when_git_never_exits() {
 /// The branch read: none outside a repository, the branch's name on one,
 /// and a detached head as a `null` branch.
 #[test]
+fn a_branch_reader_polls_before_the_idle_settle_interval() {
+    const CHILD: &str = "FIBER_LOOP_BRANCH_POLL_CHILD";
+    const STUB_MODE: &str = "FIBER_LOOP_BRANCH_STUB_MODE";
+    const READY: &str = "FIBER_LOOP_BRANCH_NEVER_EXITS_READY";
+    const WORKSPACE: &str = "FIBER_LOOP_BRANCH_POLL_WORKSPACE";
+
+    if std::env::var(CHILD).is_ok() {
+        let ready_path = std::path::PathBuf::from(std::env::var(READY).unwrap());
+        let ready = fakes::children::Ready::at(&ready_path, &|| fakes::MUST_SUCCEED_WITHIN);
+        let workspace = std::path::PathBuf::from(std::env::var(WORKSPACE).unwrap());
+        let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
+        let clock_started = clock.now();
+        let reader_clock = Arc::clone(&clock);
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let result = super::branch(
+                &workspace,
+                &super::GitChild::default(),
+                reader_clock.as_ref(),
+            );
+            match done_tx.send(result) {
+                Ok(()) | Err(_) => {}
+            }
+        });
+        let git_group = ready.wait(Deadline::after(WAIT))[0];
+        let watchdog = fakes::Watchdog::group(git_group);
+        let parked_clock = Arc::clone(&clock);
+        fakes::wait_until(
+            "the bounded branch reader to reach its first poll",
+            Deadline::after(WAIT),
+            move || parked_clock.parked().iter().any(Option::is_some),
+        );
+        let (_, parks) = clock.parked_offsets();
+        let first_poll = parks
+            .into_iter()
+            .flatten()
+            .min()
+            .expect("the bounded branch reader is parked");
+        let poll_fits_probe = first_poll < Duration::from_millis(5);
+
+        let branch = advance_git_clock_until(
+            &clock,
+            Deadline::after(WAIT),
+            &done_rx,
+            "the held branch probe to reach its bound",
+        );
+        fakes::within(
+            "the branch reader thread",
+            Deadline::after(WAIT),
+            move || {
+                reader.join().unwrap();
+            },
+        );
+        assert_eq!(branch, None);
+        assert_eq!(
+            clock.now().saturating_duration_since(clock_started),
+            super::GIT_BRANCH_BOUND,
+            "the held branch probe still returns at its two-second bound"
+        );
+        assert!(fakes::group_empties(git_group, Deadline::after(WAIT)));
+        watchdog.stand_down(Deadline::after(WAIT));
+        assert!(
+            poll_fits_probe,
+            "the bounded runner's first poll was {first_poll:?}, not shorter than the 5 ms idle-settle probe"
+        );
+        return;
+    }
+
+    fakes::within(
+        "a_branch_reader_polls_before_the_idle_settle_interval",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        || {
+            let root = fakes::TempDir::new("status-git-poll-interval");
+            let workspace = root.path().join("workspace");
+            std::fs::create_dir_all(&workspace).unwrap();
+            let ready = root.path().join("ready");
+            fakes::fifo(&ready);
+            let fixture_dir = super::status_git_fixture_dir();
+            let path = format!(
+                "{}:{}",
+                fixture_dir.to_str().unwrap(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let name = module_path!().split_once("::").unwrap().1;
+            let out = fakes::rerun_prepared(
+                &format!("{name}::a_branch_reader_polls_before_the_idle_settle_interval"),
+                &[
+                    (CHILD, "1"),
+                    (STUB_MODE, "never_exits"),
+                    (READY, ready.to_str().unwrap()),
+                    (WORKSPACE, workspace.to_str().unwrap()),
+                    ("PATH", path.as_str()),
+                ],
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+                |_| {},
+            );
+            assert!(
+                out.status.success(),
+                "the bounded branch poll test must complete its held child:\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        },
+    );
+}
+
+#[test]
 fn the_branch_is_read_from_git_and_a_detached_head_is_null() {
     let root = fakes::TempDir::new("status-git");
     let plain = root.path().join("plain");
