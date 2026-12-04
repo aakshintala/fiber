@@ -531,8 +531,11 @@ fn stdin_is_null() {
 fn bounded_output_result(
     clock: &Manual,
     result: &mpsc::Receiver<std::io::Result<std::process::Output>>,
+    bound: Duration,
+    mut first_poll: bool,
 ) -> std::io::Result<std::process::Output> {
-    const POLL: Duration = Duration::from_millis(10);
+    const FIRST_POLL: Duration = Duration::from_millis(1);
+    const LATER_POLL: Duration = Duration::from_millis(10);
 
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     loop {
@@ -541,11 +544,19 @@ fn bounded_output_result(
             Err(mpsc::TryRecvError::Disconnected) => panic!("bounded-output worker disconnected"),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        let pause = POLL.min(deadline.left());
+        let elapsed = clock.now().saturating_duration_since(clock.origin());
+        let interval = if first_poll { FIRST_POLL } else { LATER_POLL };
+        let poll = interval.min(bound.saturating_sub(elapsed));
+        if poll.is_zero() {
+            thread::yield_now();
+            continue;
+        }
+        let pause = poll.min(deadline.left());
         assert!(!pause.is_zero(), "bounded-output worker did not finish");
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
-            Ok(_) | Err(Miss::NoPark) => {}
+        let expected = clock.now() + poll;
+        match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
+            Ok(_) => first_poll = false,
+            Err(Miss::NoPark) => {}
             Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
         }
     }
@@ -644,7 +655,7 @@ printf 'git stderr\n' >&2
     let outside_watchdog = Watchdog::group(outside);
 
     release.write_all(b"\n").unwrap();
-    let output = bounded_output_result(&clock, &result).unwrap();
+    let output = bounded_output_result(&clock, &result, MUST_SUCCEED_WITHIN, true).unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"git stdout\n");
     assert_eq!(output.stderr, b"git stderr\n");
@@ -709,7 +720,7 @@ fn bounded_output_uses_a_short_first_poll() {
             &Deadline::after(MUST_SUCCEED_WITHIN),
         );
     }
-    let output = bounded_output_result(&clock, &result).unwrap();
+    let output = bounded_output_result(&clock, &result, MUST_SUCCEED_WITHIN, false).unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"git stdout\n");
     assert_eq!(output.stderr, b"git stderr\n");
@@ -764,7 +775,8 @@ wait
         "the descendant is running before timeout"
     );
 
-    let error = bounded_output_result(&clock, &result).expect_err("the command outlives its bound");
+    let error = bounded_output_result(&clock, &result, Duration::from_secs(2), true)
+        .expect_err("the command outlives its bound");
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     within(
         "the bounded-output worker",
