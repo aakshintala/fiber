@@ -591,18 +591,11 @@ fn a_leader_that_exits_while_its_descendant_holds_stdout_times_out_and_the_group
 #[test]
 fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    use rustix::fs::{Mode, OFlags};
-    use std::fs::File;
     use std::io::Write;
 
-    let temp = fakes::TempDir::new("fiber-read-stdout-writer");
-    let pipe = temp.path().join("stdout");
-    fakes::fifo(&pipe);
-    let stdout =
-        rustix::fs::open(&pipe, OFlags::RDONLY.union(OFlags::NONBLOCK), Mode::empty()).unwrap();
-    let mut writer = File::from(
-        rustix::fs::open(&pipe, OFlags::WRONLY.union(OFlags::NONBLOCK), Mode::empty()).unwrap(),
-    );
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    let stdout = rustix::io::dup(&reader).unwrap();
+    drop(reader);
 
     assert!(
         stdout_has_writer(&stdout).unwrap(),
@@ -623,8 +616,8 @@ fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
     );
     #[cfg(target_os = "macos")]
     assert!(
-        !revents.contains(PollFlags::HUP),
-        "macOS poll reports no hangup while pipe data remains: {revents:?}"
+        revents.contains(PollFlags::HUP),
+        "macOS poll reports hangup while anonymous pipe data remains: {revents:?}"
     );
     #[cfg(target_os = "linux")]
     assert!(
