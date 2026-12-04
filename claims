@@ -762,10 +762,6 @@ crates/tui/src/app/completion.rs	fiber-5108	plan	2026-12-04T10:22:18Z	roundhouse
 crates/tui/src/view.rs	fiber-5108	plan	2026-12-04T10:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/main/tests/screens/main.rs	fiber-5108	plan	2026-12-04T11:59:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 docs/testing/screens.md	fiber-5108	plan	2026-12-04T11:59:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
-crates/loop/src/status.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
-crates/loop/src/status_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
-crates/support/src/git.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
-crates/support/src/git_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
 crates/jobs/src/registry/runs.rs	fiber-5504	grant	2026-12-04T14:26:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/jobs/src/registry/runs_tests.rs	fiber-5504	grant	2026-12-04T14:26:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/main/src/delegates.rs	fiber-5504	grant	2026-12-04T14:26:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
