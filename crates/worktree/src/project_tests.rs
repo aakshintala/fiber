@@ -432,6 +432,7 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
         let probe = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
         let watchdog = fakes::Watchdog::group(probe);
         let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+        let mut first_poll = true;
         let resolved = loop {
             match finished.try_recv() {
                 Ok(resolved) => break resolved,
@@ -440,7 +441,22 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
-            let poll = Duration::from_millis(10);
+            let interval = if first_poll {
+                first_poll = false;
+                Duration::from_millis(1)
+            } else {
+                Duration::from_millis(10)
+            };
+            let elapsed = clock.now().saturating_duration_since(clock_started);
+            let poll = interval.min(GIT_PROBE_BOUND.saturating_sub(elapsed));
+            if poll.is_zero() {
+                assert!(
+                    !deadline.left().is_zero(),
+                    "the resolver missed the fake probe deadline"
+                );
+                thread::yield_now();
+                continue;
+            }
             let pause = poll.min(deadline.left());
             assert!(
                 !pause.is_zero(),

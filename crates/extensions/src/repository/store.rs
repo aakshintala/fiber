@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use std::fmt;
 use std::fs::{self, File, TryLockError};
-use std::io;
+use std::io::{self, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -576,7 +576,6 @@ impl Store {
         }
         fs::create_dir(copy).map_err(io_error(copy))?;
         let unfinished = Unfinished(Some(copy.to_path_buf()));
-        let mut copied = Vec::new();
         for file in &item.files {
             // The first path component `.fiber-depends` holds what the
             // install commits, with its completion marker: a package
@@ -589,13 +588,37 @@ impl Store {
                     "is reserved for installed dependencies",
                 ));
             }
-            let to = copy.join(&file.rel);
-            if let Some(parent) = to.parent() {
-                fs::create_dir_all(parent).map_err(io_error(parent))?;
-            }
-            // `fs::copy` keeps the file's mode, so a script stays executable.
-            fs::copy(&file.path, &to).map_err(io_error(&file.path))?;
-            copied.push(to);
+        }
+        let mut copied = Vec::new();
+        let actual = super::content::hash_and_visit(
+            &mut Index::scratch(),
+            item,
+            false,
+            |file, source, metadata| {
+                let to = copy.join(&file.rel);
+                if let Some(parent) = to.parent() {
+                    fs::create_dir_all(parent).map_err(io_error(parent))?;
+                }
+                source
+                    .seek(SeekFrom::Start(0))
+                    .map_err(io_error(&file.path))?;
+                let mut target = File::options()
+                    .write(true)
+                    .create_new(true)
+                    .open(&to)
+                    .map_err(io_error(&to))?;
+                io::copy(source, &mut target).map_err(io_error(&file.path))?;
+                target
+                    .set_permissions(metadata.permissions())
+                    .map_err(io_error(&to))?;
+                copied.push(to);
+                Ok(())
+            },
+        )?;
+        if actual != hash {
+            return Err(Error::ChangedWhileCopying {
+                item: item.name.clone(),
+            });
         }
         let again = hash_paths(
             &mut Index::scratch(),

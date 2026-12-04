@@ -1163,22 +1163,16 @@ pub(super) fn render(
                 let end = start.saturating_add(visible).min(items.len());
                 // Fit the window to the body rows, keeping the selection
                 // visible: the chrome is two edges, two pad rows, the title
-                // and its gap, and the footer's gap and row.
-                let room = usize::from(area.height.saturating_sub(8));
+                // and its gap, and the footer's gap and rows.
+                let footer = picker::picker_footer(picker.escapes);
+                let footer_rows = super::overlay::footer::height(&footer, area.width);
+                let room = usize::from(area.height.saturating_sub(8))
+                    .saturating_sub(usize::from(footer_rows.saturating_sub(1)));
                 let len = end.saturating_sub(start);
                 let (off, take) = completions::window(selected.saturating_sub(start), len, room);
                 let at = start.saturating_add(off);
                 if let Some(window) = items.get(at..at.saturating_add(take)) {
-                    picker::draw_picker(
-                        app,
-                        window,
-                        at,
-                        selected,
-                        picker.escapes,
-                        area,
-                        buf,
-                        &mut targets,
-                    )
+                    picker::draw_picker(app, window, at, selected, footer, area, buf, &mut targets)
                 } else {
                     Rect::default()
                 }
