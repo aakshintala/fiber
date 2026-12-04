@@ -801,11 +801,8 @@ crates/tui/src/view/snapshots	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7
 docs/tui.md	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5433-footer-rows	
 crates/tui/src/app/completion.rs	fiber-5108	plan	2026-12-04T10:22:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/view.rs	fiber-5108	plan	2026-12-04T10:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
-crates/loop/Cargo.toml	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-crates/loop/tests/turn.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/main/Cargo.toml	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/main/src/case/run.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-crates/main/tests/loop_job_cancel.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 Cargo.lock	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/main/src/switch/read.rs	fiber-5490	grant	2026-12-04T11:46:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
 crates/extensions/src/repository/declared.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
@@ -1043,3 +1040,7 @@ crates/main/src/switch/read_tests.rs:593-594	fiber-5490	plan	2026-12-04T12:49:10
 crates/main/src/switch/read_tests.rs:597-604	fiber-5490	plan	2026-12-04T12:49:10Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
 crates/main/src/switch/read_tests.rs:615-616	fiber-5490	plan	2026-12-04T12:49:10Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
 crates/main/src/switch/read_tests.rs:618-618	fiber-5490	plan	2026-12-04T12:49:10Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
+crates/loop/Cargo.toml:25-26	fiber-5455	plan	2026-12-04T13:01:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/loop/tests/turn.rs:26-26	fiber-5455	plan	2026-12-04T13:01:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/loop/tests/turn.rs:1790-2030	fiber-5455	plan	2026-12-04T13:01:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/main/tests/loop_job_cancel.rs	fiber-5455	plan	2026-12-04T13:01:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
