@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fakes::MUST_SUCCEED_WITHIN;
+use crate::test_support::MUST_SUCCEED_WITHIN;
 
 use crate::clock::{Clock, Manual as FakeClock};
 

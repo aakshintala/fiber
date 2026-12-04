@@ -45,6 +45,16 @@ pub(crate) const KITTY_PUSH: &[u8] = b"\x1b[>1u";
 /// Mouse-motion enable: the terminal writes it with the other
 /// mode-enable sequences, which never reach the cells.
 pub(crate) const MOTION: &[u8] = b"\x1b[?1003h";
+/// Terminal setup's alternate-screen marker, written after it switches the tty
+/// to raw mode. A startup diagnostic can precede it on the terminal.
+const RAW_MODE_READY: &[u8] = b"\x1b[?1049h";
+
+/// Whether terminal setup's raw-mode marker has appeared in the output so far.
+pub(crate) fn has_raw_mode_ready(output: &[u8]) -> bool {
+    output
+        .windows(RAW_MODE_READY.len())
+        .any(|bytes| bytes == RAW_MODE_READY)
+}
 /// The start of an OSC 2 window-title write: the first frame's proof.
 pub(crate) const TITLE: &[u8] = b"\x1b]2;";
 /// The home title, written when no session is open.
@@ -968,6 +978,11 @@ pub(crate) struct Run {
     cols: u16,
     rows: u16,
     deadline: Deadline,
+    /// Input sent before terminal setup switches to raw mode.
+    pending_input: Vec<u8>,
+    /// Whether raw-mode output has been observed, or this is an attached
+    /// harness terminal with no child setup to wait for.
+    input_ready: bool,
     /// Workers `write_registered` timed out on: a leaf lock, taken only
     /// to push or drain, never while holding `Shared` or `Writer` and
     /// never across a receive or a join.
@@ -1084,6 +1099,8 @@ impl Run {
             cols,
             rows,
             deadline,
+            pending_input: Vec::new(),
+            input_ready: false,
             pending_writes: Mutex::new(Vec::new()),
         }
     }
@@ -1164,6 +1181,8 @@ impl Run {
             cols,
             rows,
             deadline,
+            pending_input: Vec::new(),
+            input_ready: false,
             pending_writes: Mutex::new(Vec::new()),
         }
     }
@@ -1189,17 +1208,45 @@ impl Run {
             cols,
             rows,
             deadline,
+            pending_input: Vec::new(),
+            input_ready: true,
             pending_writes: Mutex::new(Vec::new()),
         }
     }
 
     /// Types bytes into the terminal through the one shared writer, so a
-    /// reply and typed input never interleave. It panics naming the
-    /// typing on failure, holding no lock.
+    /// reply and typed input never interleave. Before terminal setup's
+    /// raw-mode marker, input is queued and sent when that marker is
+    /// observed; commands without terminal setup release it when a screen
+    /// wait observes their prompt. It panics naming the typing on failure,
+    /// holding no lock.
     #[track_caller]
     pub(crate) fn write(&mut self, bytes: &[u8]) {
-        self.write_registered(bytes, self.deadline)
-            .expect("typing on the terminal");
+        let raw_mode_ready = has_raw_mode_ready(&self.shared.lock().unwrap().output);
+        if raw_mode_ready {
+            self.release_pending_input();
+        }
+        if self.input_ready {
+            self.write_registered(bytes, self.deadline)
+                .expect("typing on the terminal");
+        } else {
+            self.pending_input.extend_from_slice(bytes);
+        }
+    }
+
+    /// Sends queued input once a readiness signal is observed: the TUI's
+    /// raw-mode marker, or a successful screen wait for a command that does
+    /// not enter TUI raw mode.
+    fn release_pending_input(&mut self) {
+        if self.input_ready {
+            return;
+        }
+        self.input_ready = true;
+        let pending = std::mem::take(&mut self.pending_input);
+        if !pending.is_empty() {
+            self.write_registered(&pending, self.deadline)
+                .expect("typing on the terminal");
+        }
     }
 
     /// Writes through today's worker and waits for its send: the one
@@ -1405,11 +1452,20 @@ impl Run {
         let wait = self.deadline.start_wait();
         let start_left = wait.left();
         loop {
-            let (grid, ended, snapshot_len) = {
+            let (grid, ended, snapshot_len, raw_mode_ready) = {
                 let shared = self.shared.lock().unwrap();
-                (shared.grid.clone(), shared.ended, shared.snapshot_len)
+                (
+                    shared.grid.clone(),
+                    shared.ended,
+                    shared.snapshot_len,
+                    has_raw_mode_ready(&shared.output),
+                )
             };
+            if raw_mode_ready {
+                self.release_pending_input();
+            }
             if done(&grid) {
+                self.release_pending_input();
                 let dump = {
                     let mut shared = self.shared.lock().unwrap();
                     shared.dump_len = Some(snapshot_len.min(shared.output.len()));
@@ -1494,6 +1550,9 @@ impl Run {
                 let shared = self.shared.lock().unwrap();
                 (shared.output.clone(), shared.ended)
             };
+            if has_raw_mode_ready(&output) {
+                self.release_pending_input();
+            }
             if let Some(end) = exact_end(&output, from, needle) {
                 return end;
             }
@@ -1509,11 +1568,13 @@ impl Run {
         }
     }
 
-    /// The end of the first frame: the first OSC 2 title.
-    /// `event_loop::run` draws the first frame, writes the title, then
-    /// starts the input reader and the resize thread
-    /// (`crates/tui/src/event_loop.rs`), so input after it is never too
-    /// early for its receiver.
+    /// The end of the first frame: the first OSC 2 title. `Run::write`
+    /// holds early input until terminal setup's alternate-screen marker,
+    /// written after the tty switches to raw mode (`crates/tui/src/term.rs`);
+    /// startup diagnostics may precede it. The title still precedes the input
+    /// reader (`crates/tui/src/event_loop.rs`), but the raw-mode PTY queue
+    /// retains input until that reader starts. The title itself is not the
+    /// readiness signal.
     #[track_caller]
     pub(crate) fn ready(&mut self) -> usize {
         self.wait_bytes(0, TITLE, "the end of the first frame")
