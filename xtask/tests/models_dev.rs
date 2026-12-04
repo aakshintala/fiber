@@ -272,6 +272,37 @@ fn codex_is_generated_from_the_snapshot() {
 }
 
 #[test]
+fn opencode_go_models_have_their_sourced_thinking_levels() {
+    let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
+    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(
+        dir.path()
+            .join("providers/opencode/providers/opencode-go.json"),
+    )
+    .expect("OpenCode Go models are generated from the snapshot");
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let models = file["models"].as_array().unwrap();
+    let glm = models
+        .iter()
+        .find(|model| model["id"] == "glm-5.4")
+        .unwrap();
+    assert_eq!(
+        glm["thinking_levels"],
+        serde_json::json!(["low", "high", "max"])
+    );
+    let minimax = models
+        .iter()
+        .find(|model| model["id"] == "minimax-m4")
+        .unwrap();
+    assert_eq!(
+        minimax["thinking_levels"],
+        serde_json::json!(["low", "medium", "high", "xhigh", "max"])
+    );
+}
+
+#[test]
 fn a_missing_from_file_is_an_error_writing_nothing() {
     let dir = TempDir::new("xtask-models-dev-missing");
     let missing = dir.path().join("nope.json");
