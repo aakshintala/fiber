@@ -3052,7 +3052,7 @@ inside its view.
   overlay may be, it wraps onto further rows, each aligned left with the
   body. It breaks only at a " · ", which is dropped at the break, and fills
   each row before starting the next. An entry wider than the row gets a row
-  of its own, cut to fit. **Not built yet: see #5433.**
+  of its own, cut to fit.
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
