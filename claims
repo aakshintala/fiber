@@ -1038,3 +1038,5 @@ servers.rs::repository_servers	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7
 hooks.rs::repository_hooks	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 .github/workflows/ci.yml:848-852	fiber-5427	plan	2026-12-04T11:58:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5427-macos-cross-version-bounds	
 .github/workflows/ci.yml:1534-1538	fiber-5427	plan	2026-12-04T11:58:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5427-macos-cross-version-bounds	
+crates/main/tests/screens/main.rs	fiber-5108	plan	2026-12-04T11:59:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+docs/testing/screens.md	fiber-5108	plan	2026-12-04T11:59:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
