@@ -295,9 +295,7 @@ struct TimelineEvent {
 #[derive(Debug)]
 enum TimelineEventKind {
     RunnerStarted,
-    WatchLaunched {
-        call: usize,
-    },
+    WatchLaunched,
     WatchResult {
         kind: WatchResult,
     },
@@ -736,7 +734,6 @@ impl Runner {
         let mut exited_seen = false;
         let mut backoff = START_BACKOFF;
         let mut next_retry = self.clock.now();
-        let mut watch_calls = 0;
         #[cfg(test)]
         {
             let hook = {
@@ -803,11 +800,10 @@ impl Runner {
                 }
             };
             if launch {
-                watch_calls += 1;
                 record_timeline(
                     &self.shared.timeline,
                     self.clock.as_ref(),
-                    TimelineEventKind::WatchLaunched { call: watch_calls },
+                    TimelineEventKind::WatchLaunched,
                 );
                 let watcher = self.watcher(&fold, &wake);
                 thread::spawn(|| watcher.run());
@@ -965,7 +961,6 @@ impl Runner {
         let mut backoff = START_BACKOFF;
         let mut next_retry = self.clock.now();
         let mut exited_seen = false;
-        let mut watch_calls = 0;
         // The drain's last line, taken once its sender answers: the
         // drain thread sends exactly one message at EOF and then its
         // sender drops, so any answer but `Empty` means stdout reached
@@ -1126,11 +1121,10 @@ impl Runner {
                 }
             };
             if launch {
-                watch_calls += 1;
                 record_timeline(
                     &self.shared.timeline,
                     self.clock.as_ref(),
-                    TimelineEventKind::WatchLaunched { call: watch_calls },
+                    TimelineEventKind::WatchLaunched,
                 );
                 let watcher = self.watcher(&fold, &wake);
                 thread::spawn(|| watcher.run());

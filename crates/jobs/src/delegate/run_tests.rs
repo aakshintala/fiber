@@ -791,8 +791,8 @@ fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
 fn failure_timeline_stays_bounded() {
     let clock = FakeClock::new();
     let mut timeline = Timeline::new();
-    for call in 1..=TIMELINE_EVENT_LIMIT + 1 {
-        timeline.record(clock.now(), TimelineEventKind::WatchLaunched { call });
+    for _ in 0..=TIMELINE_EVENT_LIMIT {
+        timeline.record(clock.now(), TimelineEventKind::WatchLaunched);
     }
 
     assert!(
