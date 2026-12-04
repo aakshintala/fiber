@@ -51,7 +51,12 @@ case "$command:$subcommand" in
             *hang-remove*|*hang-rollback*)
                 stall "fiber-5506-worktree-remove-$last" "$@"
                 ;;
-            *) exec git "$@" ;;
+            *)
+                if [ -n "${FIBER_FAKE_GIT_DELAY:-}" ]; then
+                    sleep "$FIBER_FAKE_GIT_DELAY"
+                fi
+                exec git "$@"
+                ;;
         esac
         ;;
     branch:-D)

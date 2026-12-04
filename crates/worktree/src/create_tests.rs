@@ -870,6 +870,18 @@ fn fake_git_hang() -> String {
         .into_owned()
 }
 
+fn fake_git_hang_with_delay(dir: &Path) -> String {
+    let wrapper = dir.join("fake-git-hang-delayed");
+    let fixture = PathBuf::from(fake_git_hang());
+    let script = format!(
+        "#!/bin/sh\nFIBER_FAKE_GIT_DELAY=1 exec {} \"$@\"\n",
+        fakes::shell_quote(&fixture)
+    );
+    fs::write(&wrapper, script).unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    wrapper.to_string_lossy().into_owned()
+}
+
 fn bounded_result<T>(clock: &Manual, result: &mpsc::Receiver<T>, what: &str) -> T {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     loop {
@@ -1016,29 +1028,57 @@ fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
         "a_hung_branch_delete_keeps_the_branch_after_removing_the_tree",
         Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         || {
-            let home = repo("worktree-hang-branch-delete");
-            let path = home.path().join("wt");
-            create(home.path(), &path, "fiber/hang-branch-delete", &direct).unwrap();
-            let inspected = worktree_of(inspect(&path).unwrap());
-            let marker = format!("fiber-5506-branch-delete-{}", inspected.branch);
-            let result = remove_with_fake_git_and_clock(
-                fake_git_hang(),
-                Manual::with_sleep(Sleep::Waits),
-                path.clone(),
-                inspected,
-                marker,
-            );
-            match result.expect("the worktree removal succeeded") {
-                Removed::BranchKept(error) => {
-                    assert_git_timeout(error, &path, "branch -D");
+            let mut timed_out = Vec::new();
+            for attempt in 0..10 {
+                let home = repo(&format!("worktree-hang-branch-delete-{attempt}"));
+                let path = home.path().join("wt");
+                create(home.path(), &path, "fiber/hang-branch-delete", &direct).unwrap();
+                let inspected = worktree_of(inspect(&path).unwrap());
+                let marker = format!("fiber-5506-branch-delete-{}", inspected.branch);
+                let result = remove_with_fake_git_and_clock(
+                    fake_git_hang_with_delay(home.path()),
+                    Manual::with_sleep(Sleep::Waits),
+                    path.clone(),
+                    inspected,
+                    marker,
+                );
+                match result {
+                    Ok(Removed::BranchKept(error)) => {
+                        assert_git_timeout(error, &path, "branch -D");
+                        assert!(
+                            !path.exists(),
+                            "the worktree was removed before branch deletion"
+                        );
+                        assert!(branch_exists(home.path(), "fiber/hang-branch-delete"));
+                        assert!(
+                            timed_out.is_empty(),
+                            "the delayed real worktree remove timed out on {}/10 attempts: {}",
+                            timed_out.len(),
+                            timed_out.join("; ")
+                        );
+                        return;
+                    }
+                    Ok(Removed::Whole) => panic!("the hanging branch was reported removed"),
+                    Err(Error::Git {
+                        path: actual_path,
+                        command,
+                        stderr,
+                    }) => {
+                        assert_eq!(actual_path, path);
+                        assert_eq!(command, "worktree remove");
+                        assert_eq!(stderr, "git command did not finish before its bound");
+                        timed_out.push(format!("attempt {attempt}: {command}: {stderr}"));
+                        assert!(path.is_dir(), "a timed-out removal keeps the worktree");
+                        assert!(branch_exists(home.path(), "fiber/hang-branch-delete"));
+                    }
+                    Err(other) => panic!("expected a bounded worktree remove error, got {other:?}"),
                 }
-                Removed::Whole => panic!("the hanging branch was reported removed"),
             }
-            assert!(
-                !path.exists(),
-                "the worktree was removed before branch deletion"
+            panic!(
+                "the delayed real worktree remove timed out on {}/10 attempts: {}",
+                timed_out.len(),
+                timed_out.join("; ")
             );
-            assert!(branch_exists(home.path(), "fiber/hang-branch-delete"));
         },
     );
 }
