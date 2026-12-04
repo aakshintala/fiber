@@ -214,19 +214,18 @@ fn branch_with_clock<T>(
     (branch, setup)
 }
 
-fn branch_with_fake_clock(
+fn branch_with_system_clock(
     workspace: &std::path::Path,
     git_child: &Arc<super::GitChild>,
 ) -> Option<Git> {
-    branch_with_clock(
-        workspace.to_path_buf(),
-        Arc::clone(git_child),
-        fakes::clock::FakeClock::with_sleep(Sleep::Waits),
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-        || (),
+    let workspace = workspace.to_path_buf();
+    let git_child = Arc::clone(git_child);
+    let clock = support::clock::System;
+    fakes::within(
         "the branch probe",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || super::branch(&workspace, &git_child, &clock),
     )
-    .0
 }
 
 /// A fold over a fake job registry and a fake branch.
@@ -2299,21 +2298,21 @@ fn the_branch_is_read_from_git_and_a_detached_head_is_null() {
     let plain = root.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
     let git_child = Arc::new(super::GitChild::default());
-    assert_eq!(branch_with_fake_clock(&plain, &git_child), None);
+    assert_eq!(branch_with_system_clock(&plain, &git_child), None);
 
     let repo = root.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "trunk"]);
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
     assert_eq!(
-        branch_with_fake_clock(&repo, &git_child),
+        branch_with_system_clock(&repo, &git_child),
         Some(Git {
             branch: Some("trunk".into())
         })
     );
     git(&repo, &["checkout", "-q", "--detach"]);
     assert_eq!(
-        branch_with_fake_clock(&repo, &git_child),
+        branch_with_system_clock(&repo, &git_child),
         Some(Git { branch: None })
     );
 }

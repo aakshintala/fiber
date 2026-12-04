@@ -845,11 +845,10 @@ jobs:
     # Backstop medians 21m on arm64 and 36m on macOS over the recent runs;
     # twice each, rounded up (docs/ci.md, "Job time limits").
     # The Linux arm64 bound adds 3 minutes for twice the Part 1 cache miss
-    # (81 s, run 47045235513), rounded up. Provisional, macOS not yet measured;
-    # Linux 81 s from run 47045235513, see #5427.
-    # debt: 77-minute macOS ceiling; trigger: first macOS cache-miss
-    # provisioning measurement, then raise by twice that duration, rounded up.
-    timeout-minutes: ${{ matrix.runner == 'macos-26' && 77 || 48 }}
+    # (81 s, run 47045235513), rounded up.
+    # The macOS Part 1 cache-miss build took 2m33s (run 47256975562);
+    # twice that is 5.1m, rounded up to 6 minutes.
+    timeout-minutes: ${{ matrix.runner == 'macos-26' && 78 || 48 }}
     env:
       BASE: ${{ needs.select.outputs.base }}
     steps: *test-steps
@@ -1531,11 +1530,9 @@ jobs:
     # Slowest macOS leg in the 7 days after #4376 (214 runs, to
     # 2026-11-14): 20m43s in run 42907824464 (median 6.7 min); about twice
     # that is 45 minutes.
-    # Provisional, macOS not yet measured; Linux 81 s from run 47045235513,
-    # see #5427.
-    # debt: 50-minute macOS ceiling; trigger: first macOS cache-miss
-    # provisioning measurement, then raise by twice that duration, rounded up.
-    timeout-minutes: 50
+    # The Part 1 cache-miss build took 2m33s (run 47256975562); twice that
+    # is 5.1m, rounded up to 6 minutes. Shared cache key with test (macos-26).
+    timeout-minutes: 51
     outputs:
       status: ${{ steps.red.outputs.status }}
     env:
