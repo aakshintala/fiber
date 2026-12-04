@@ -183,12 +183,12 @@ fn advance_git_clock_until<T>(
 }
 
 fn branch_with_fake_clock(
-    workspace: &std::path::PathBuf,
+    workspace: &std::path::Path,
     git_child: &Arc<super::GitChild>,
 ) -> Option<Git> {
     let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
     let reader_clock = Arc::clone(&clock);
-    let workspace = workspace.clone();
+    let workspace = workspace.to_path_buf();
     let reader_git_child = Arc::clone(git_child);
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let reader = std::thread::spawn(move || {
