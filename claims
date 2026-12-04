@@ -844,3 +844,6 @@ docs/errors.md:458-459	fiber-5116	plan	2026-12-04T01:49:54Z	roundhouse-7010-plus
 docs/system-prompt.md:316-317	fiber-5116	plan	2026-12-04T01:49:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/system-prompt.md:325-326	fiber-5116	plan	2026-12-04T01:49:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/tui.md:1892-1893	fiber-5116	plan	2026-12-04T01:49:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
+crates/contract/src/steering.rs	fiber-5453	grant	2026-12-04T01:59:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
+crates/contract/src/steering_tests.rs	fiber-5453	grant	2026-12-04T01:59:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
+crates/loop/src/inbox/session_message_tests.rs	fiber-5453	grant	2026-12-04T01:59:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
