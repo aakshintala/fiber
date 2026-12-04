@@ -70,19 +70,12 @@ fn drop_of(command: &str) -> (Delivery, mpsc::Receiver<Answer>) {
 
 fn plain() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -179,30 +172,17 @@ fn a_session_message_mid_turn_is_applied_as_steering_at_the_next_step() {
     // The running take answered the message once it queued.
     assert_eq!(take(&answers), Ok(None));
     let lines = session.lines();
-    let expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "steering_queue",
-        "step_started",
-        "steering_queue",
-        "steering_applied",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        &["steering_queue"],
+        support::STEP,
+        &["steering_queue", "steering_applied"],
+        support::REPLY,
+        support::ENDED,
+    ]
+    .concat();
     assert_eq!(
         kinds(&lines),
         expected

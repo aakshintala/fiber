@@ -202,20 +202,25 @@ fn a_suspended_resume_writes_a_passing_hook_context_after_the_batch_results() {
     // `step_started`.
     assert_eq!(
         new_kinds(&session, lines_before),
-        vec![
-            "preamble_built",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "context_added",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+        [
+            &[
+                "preamble_built",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "context_added",
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED
         ]
+        .concat()
     );
     let context = log::read(&session.dir).unwrap()[lines_before..]
         .iter()

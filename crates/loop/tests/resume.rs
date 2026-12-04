@@ -5193,22 +5193,27 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
     // the third model.
     assert_eq!(
         kinds_of(&history.lines()),
-        vec![
-            "session_started",
-            "preamble_built",
-            "model_changed",
-            "model_changed",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+        [
+            &[
+                "session_started",
+                "preamble_built",
+                "model_changed",
+                "model_changed",
+                "model_changed",
+                "preamble_built",
+                "opening_message",
+                "turn_started",
+            ],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED
         ]
+        .concat()
         .into_iter()
         .map(EventKind::from_name)
         .collect::<Vec<EventKind>>()
