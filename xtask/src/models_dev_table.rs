@@ -445,6 +445,9 @@ const OPENCODE_GO: Package = Package {
         // research/opencode-thinking/raw/go-glm-5.3.json (reasoning tokens
         // move with the level).
         ("glm-5.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-04): reasoning
+        // options for this unprobed id are low, high and max.
+        ("glm-5.4", LOW_HIGH_MAX, None),
         // research/opencode-thinking/raw/go-glm-5.3-flash.json
         ("glm-5.3-flash", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://docs.x.ai/developers/model-capabilities/text/reasoning:
@@ -493,6 +496,9 @@ const OPENCODE_GO: Package = Package {
         ("mimo-v2.6-pro", OFF_LOW_MEDIUM_HIGH_MAX, None),
         // research/opencode-thinking/raw/go-minimax-m3.json
         ("minimax-m3", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-04): reasoning
+        // options for this unprobed id are low, medium, high, xhigh and max.
+        ("minimax-m4", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://platform.minimax.io/docs/guides/text-generation: effort
         // accepts low, medium, high, xhigh and max (thinking cannot be
         // disabled); models.dev names the same five for this id.
