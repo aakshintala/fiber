@@ -347,7 +347,21 @@ impl Timeline {
     )]
     fn record(&mut self, fake: Instant, kind: TimelineEventKind) {
         if self.events.len() == TIMELINE_EVENT_LIMIT {
-            let _discarded = self.events.pop_front();
+            let runner_started_retained = self
+                .events
+                .iter()
+                .any(|event| matches!(&event.kind, &TimelineEventKind::RunnerStarted));
+            let oldest_discardable = if runner_started_retained {
+                self.events
+                    .iter()
+                    .position(|event| !matches!(&event.kind, &TimelineEventKind::RunnerStarted))
+            } else {
+                Some(0)
+            };
+            let Some(oldest_discardable) = oldest_discardable else {
+                return;
+            };
+            let _discarded = self.events.remove(oldest_discardable);
         }
         self.events.push_back(TimelineEvent {
             wall: Instant::now(),

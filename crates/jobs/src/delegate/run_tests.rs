@@ -801,6 +801,32 @@ fn failure_timeline_stays_bounded() {
     );
 }
 
+#[test]
+fn runner_started_survives_timeline_eviction() {
+    let clock = FakeClock::new();
+    let mut timeline = Timeline::new();
+    timeline.record(clock.now(), TimelineEventKind::RunnerStarted);
+    for _ in 0..=TIMELINE_EVENT_LIMIT {
+        timeline.record(
+            clock.now(),
+            TimelineEventKind::DriverAdvanced {
+                fake_delta: Duration::ZERO,
+                park_until: None,
+            },
+        );
+    }
+
+    let output = format!("{timeline}");
+    assert!(
+        output.contains("RunnerStarted"),
+        "the retained timeline keeps the runner start marker: {output}"
+    );
+    assert!(
+        timeline.events.len() <= TIMELINE_EVENT_LIMIT,
+        "the delegate timeline stays bounded (`docs/performance.md`, \"What a budget covers\")"
+    );
+}
+
 /// Takes the runner's report with one wall-clock deadline for the whole
 /// wait, failing at the caller's line: `#[track_caller]` reports the
 /// test's line, which the `thread::scope` closure below cannot. `expiry`
