@@ -1167,6 +1167,26 @@ fn offset_paths_preserve_the_width_footer_and_body_mapping() {
         [4, 5, 6]
     );
     assert_eq!(overlay_body_text(&buf, slab, mapped[0].0), "row 4");
+
+    let mut legacy_buf = Buffer::empty(area);
+    let mut legacy_targets = Vec::new();
+    let legacy_slab = super::draw_with_width_footer(
+        &mut legacy_buf,
+        area,
+        &framed,
+        Place::Centre,
+        Some(&width_footer),
+        &mut legacy_targets,
+    );
+    let (legacy_mapped_slab, legacy_mapped) =
+        super::body_rows_with_width_footer(&framed, area, Place::Centre, Some(&width_footer));
+    assert_eq!(legacy_mapped_slab, legacy_slab);
+    assert!(legacy_slab.width > super::footer::width(&width_footer, area.width));
+    assert_eq!(legacy_mapped.first().map(|(_, at)| *at), Some(0));
+    assert_eq!(
+        overlay_body_text(&legacy_buf, legacy_slab, legacy_mapped[0].0),
+        "row 0"
+    );
 }
 
 fn drawn_from(overlay: &super::Overlay, area: Rect, top: usize) -> (Buffer, Rect, Vec<Target>) {

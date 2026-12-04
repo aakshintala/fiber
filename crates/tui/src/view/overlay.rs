@@ -865,7 +865,7 @@ pub(crate) fn note_overlay_from(
 /// their body indices: what a drag maps through
 /// (`docs/tui.md`, "Selection and copy"). The draw keeps the same rows.
 pub(crate) fn body_rows(overlay: &Overlay, area: Rect, place: Place) -> (Rect, Vec<(u16, usize)>) {
-    body_rows_from(overlay, area, place, 0)
+    body_rows_with_width_footer(overlay, area, place, None)
 }
 
 /// The slab and body rows at `top`, with the same offset as the draw.
@@ -875,7 +875,11 @@ pub(crate) fn body_rows_from(
     place: Place,
     top: usize,
 ) -> (Rect, Vec<(u16, usize)>) {
-    body_rows_with_width_footer_from(overlay, area, place, None, top)
+    if top == 0 {
+        body_rows(overlay, area, place)
+    } else {
+        body_rows_with_width_footer_from(overlay, area, place, None, top)
+    }
 }
 
 /// Moves a frame offset by `rows`, clamped to the actual body window.
@@ -950,7 +954,7 @@ pub(crate) fn draw(
     place: Place,
     targets: &mut Vec<Target>,
 ) -> Rect {
-    draw_from(buf, area, overlay, place, 0, targets)
+    draw_with_width_footer(buf, area, overlay, place, None, targets)
 }
 
 /// Draws `overlay` at `top`, with its title, fitted footer and visible body rows.
