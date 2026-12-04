@@ -1724,6 +1724,66 @@ mod refusal_tests {
         assert!(refused.message.contains("steer"), "{}", refused.message);
     }
 
+    /// `docs/permissions.md`, "Sessions on the sockets": a shell below a
+    /// keeper retained by this session remains refused when the caller walk
+    /// does not reach the session's hub boundary.
+    #[test]
+    fn a_handed_over_keeper_is_refused_when_caller_walk_misses_boundary() {
+        const BOUNDARY: support::peer::Pid = support::peer::Pid(300);
+        const OUTER: support::peer::Pid = support::peer::Pid(500);
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, HOST),
+                (HOST, OUTER),
+                (OUTER, support::peer::Pid(1)),
+                (TARGET_PID, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (HOST, support::peer::EffectiveUid(1000)),
+                (OUTER, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (HOST, vec![b"/path/fiber-keeper".to_vec()]),
+                (OUTER, vec![b"/bin/sh".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        let attribution = attribute_peer(Ok(PEER), &read, Some(BOUNDARY));
+        assert_eq!(
+            attribution,
+            local(PEER, &[]),
+            "a missed hub boundary keeps ordinary caller attribution empty"
+        );
+        let refused = refuse_with_walk(
+            &attribution,
+            &steer(),
+            &owned_id(),
+            TARGET_PID,
+            RefusalWalk {
+                read: &read,
+                lifeline: None,
+                handover_peers: &[HOST],
+                stop_pid: Some(BOUNDARY),
+            },
+        );
+        assert!(
+            refused.is_some(),
+            "a retained handover peer on the caller walk must be refused"
+        );
+        let refused = refused.expect("the retained keeper remains a refusal source");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert!(refused.message.contains("steer"), "{}", refused.message);
+    }
+
     #[test]
     fn only_a_live_matching_keeper_query_grants_the_keeper_parent_exception() {
         let parent = support::peer::Pid(

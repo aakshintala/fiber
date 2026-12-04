@@ -143,9 +143,7 @@ pub(crate) fn serve(
     let Some(writer) = stream.get_ref().try_clone().ok() else {
         return;
     };
-    let read = read_for(&gate);
-    let hub_pid = recorded_hub_pid(read.as_ref());
-    serve_connection(stream, Box::new(writer), gate, id, peer, read, hub_pid);
+    serve_connection(stream, Box::new(writer), gate, id, peer);
 }
 
 /// Reads `stream` and writes through `writer`. The connection's ender was
@@ -159,8 +157,6 @@ fn serve_connection(
     gate: Arc<Gate>,
     id: u64,
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
-    read: std::sync::Arc<dyn support::peer::ProcessRead + Send + Sync>,
-    hub_pid: Option<support::peer::Pid>,
 ) {
     let _finish = Finish {
         gate: Arc::clone(&gate),
