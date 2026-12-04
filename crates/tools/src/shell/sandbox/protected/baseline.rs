@@ -28,10 +28,10 @@ pub(crate) struct Identity {
 /// the scrubbed git command, so the caller's environment cannot redirect
 /// the discovery. A workspace that cannot name a project key is rejected
 /// before Git is invoked. Outside a repository the workspace itself is the
-/// identity. A `.git` entry that does not point to a git directory with a
-/// `HEAD` entry also uses the workspace identity. Other Git failures with a
-/// repository marker remain errors, so broken metadata cannot silently omit
-/// protected paths.
+/// identity. A `.git` file with no parsable target, or whose target is
+/// missing or has no `HEAD`, also uses the workspace identity. A `.git`
+/// directory remains a repository marker even without `HEAD`, so other Git
+/// failures there remain errors rather than silently omitting protected paths.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     config::ProjectKey::new(support::project_key::project_key(workspace))
         .map_err(|source| source.to_string())?;
@@ -75,9 +75,11 @@ fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
     })
 }
 
-/// Whether the nearest `.git` entry points to a directory with a `HEAD`
-/// entry. Metadata errors count as a marker, so unreadable Git state still
-/// fails closed rather than becoming a workspace identity.
+/// Whether the nearest `.git` entry marks existing repository metadata for
+/// a failed Git lookup. A `.git` directory always marks it, even without
+/// `HEAD`; a `.git` file does so only when its parsed target has `HEAD`.
+/// Metadata errors count as a marker, so unreadable Git state still fails
+/// closed rather than becoming a workspace identity.
 fn has_git_identity_marker(workspace: &Path) -> bool {
     let base = workspace
         .canonicalize()
@@ -90,7 +92,7 @@ fn has_git_identity_marker(workspace: &Path) -> bool {
             Err(_) => return true,
         };
         if metadata.file_type().is_dir() {
-            return has_git_head(&dot_git);
+            return true;
         }
         if !metadata.file_type().is_file() {
             return true;

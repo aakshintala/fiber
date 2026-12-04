@@ -4176,15 +4176,6 @@ mod protected_mutant_regressions {
             "gitfile target is not a directory",
         );
 
-        let empty_gitdir = fakes::TempDir::new("fiber-protected-empty-gitdir");
-        let empty_gitdir_workspace = empty_gitdir.path().join("workspace");
-        std::fs::create_dir(&empty_gitdir_workspace).expect("create workspace");
-        std::fs::create_dir(empty_gitdir_workspace.join(".git")).expect("create empty gitdir");
-        assert_workspace_identity_and_empty_metadata(
-            &empty_gitdir_workspace,
-            "empty gitdir is not a repository",
-        );
-
         let non_repository = fakes::TempDir::new("fiber-protected-non-repository-gitdir");
         let plain_gitdir = non_repository.path().join("plain");
         std::fs::create_dir(&plain_gitdir).expect("create plain target");
@@ -4270,6 +4261,33 @@ mod protected_mutant_regressions {
             baseline::registered_git_metadata(repo.path()).is_err(),
             "metadata discovery must fail closed instead of returning no protected paths"
         );
+    }
+
+    #[test]
+    fn repository_directory_without_head_fails_identity_discovery() {
+        let repo = fakes::git::repo("fiber-protected-missing-head");
+        std::fs::remove_file(repo.path().join(".git/HEAD")).expect("remove repository HEAD");
+
+        assert!(
+            baseline::identity(repo.path()).is_err(),
+            "a Git directory without HEAD must not become a workspace identity"
+        );
+        assert!(
+            baseline::registered_git_metadata(repo.path()).is_err(),
+            "metadata discovery must fail closed instead of returning no protected paths"
+        );
+
+        #[cfg(target_os = "macos")]
+        {
+            let fiber_home = fixture();
+            let settings = workspace_settings(fiber_home.path());
+            let error = super::prepare(&settings, repo.path(), None)
+                .expect_err("profile construction must fail closed without repository HEAD");
+            assert!(
+                error.to_string().contains("Git metadata discovery failed"),
+                "profile construction reports the failed Git discovery: {error}"
+            );
+        }
     }
 
     #[test]
