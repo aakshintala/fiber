@@ -272,6 +272,125 @@ pub(crate) const MAX_BACKOFF: Duration = Duration::from_secs(1);
 /// run on a wake at least this often.
 const POLL: Duration = Duration::from_secs(1);
 
+#[derive(Debug)]
+pub(crate) struct Timeline {
+    started_at: Instant,
+    events: Vec<TimelineEvent>,
+}
+
+#[derive(Debug)]
+struct TimelineEvent {
+    wall: Instant,
+    fake: Instant,
+    kind: TimelineEventKind,
+}
+
+#[derive(Debug)]
+enum TimelineEventKind {
+    RunnerStarted,
+    WatchLaunched {
+        call: usize,
+    },
+    WatchResult {
+        kind: TimelineWatchResult,
+    },
+    SocketExitFolded,
+    Halt {
+        reason: Termination,
+        kill_at: Instant,
+    },
+    SigkillSent {
+        pgid: u32,
+    },
+    LeaderReaped {
+        status: String,
+    },
+    DrainOutcome {
+        line: bool,
+        deadline_reached: bool,
+    },
+    RetireChecked {
+        empty: bool,
+    },
+    ReportSent,
+}
+
+#[derive(Debug)]
+enum TimelineWatchResult {
+    Exited,
+    Retry,
+}
+
+impl Timeline {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the failure timeline needs a wall-clock origin beside fake time"
+    )]
+    fn new() -> Self {
+        Self {
+            started_at: Instant::now(),
+            events: Vec::new(),
+        }
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the failure timeline needs wall-clock stamps beside fake time"
+    )]
+    fn record(&mut self, fake: Instant, kind: TimelineEventKind) {
+        self.events.push(TimelineEvent {
+            wall: Instant::now(),
+            fake,
+            kind,
+        });
+    }
+}
+
+impl std::fmt::Display for Timeline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for event in &self.events {
+            let elapsed = event.wall.saturating_duration_since(self.started_at);
+            writeln!(
+                f,
+                "[wall +{}ms] [fake {:?}] {}",
+                elapsed.as_millis(),
+                event.fake,
+                event.kind
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Display for TimelineEventKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::RunnerStarted => f.write_str("RunnerStarted"),
+            Self::WatchLaunched { call } => write!(f, "WatchLaunched {{ call: {call} }}"),
+            Self::WatchResult { kind } => write!(f, "WatchResult {{ kind: {kind:?} }}"),
+            Self::SocketExitFolded => f.write_str("SocketExitFolded"),
+            Self::Halt { reason, kill_at } => {
+                write!(f, "Halt {{ reason: {reason:?}, kill_at: {kill_at:?} }}")
+            }
+            Self::SigkillSent { pgid } => write!(f, "SigkillSent {{ pgid: {pgid} }}"),
+            Self::LeaderReaped { status } => write!(f, "LeaderReaped {{ status: {status} }}"),
+            Self::DrainOutcome {
+                line,
+                deadline_reached,
+            } => write!(
+                f,
+                "DrainOutcome {{ line: {line}, deadline_reached: {deadline_reached} }}"
+            ),
+            Self::RetireChecked { empty } => write!(f, "RetireChecked {{ empty: {empty} }}"),
+            Self::ReportSent => f.write_str("ReportSent"),
+        }
+    }
+}
+
+fn record_timeline(timeline: &Arc<Mutex<Timeline>>, clock: &dyn Clock, kind: TimelineEventKind) {
+    lock(timeline).record(clock.now(), kind);
+}
+
 #[cfg(test)]
 type TestHook = Box<dyn FnOnce() + Send>;
 
@@ -329,6 +448,7 @@ pub(crate) struct Shared {
     hosted: Mutex<Option<(Arc<dyn CommandHost>, String)>>,
     clock: Arc<dyn Clock>,
     bound: Duration,
+    timeline: Arc<Mutex<Timeline>>,
 }
 
 struct State {
@@ -348,6 +468,7 @@ impl Shared {
             hosted: Mutex::new(None),
             clock,
             bound,
+            timeline: Arc::new(Mutex::new(Timeline::new())),
         })
     }
 
@@ -370,15 +491,21 @@ impl Shared {
     /// Sets the reason the runner itself ended the delegate, once, and
     /// sends SIGTERM to its group. Past the first, the reason stands.
     fn halt(&self, reason: Termination) {
-        let pgid = {
+        let (pgid, kill_at) = {
             let mut state = lock(&self.state);
             if state.reason.is_some() {
                 return;
             }
             state.reason = Some(reason);
-            state.kill_at = Some(later(self.clock.as_ref(), self.bound));
-            state.pgid
+            let kill_at = later(self.clock.as_ref(), self.bound);
+            state.kill_at = Some(kill_at);
+            (state.pgid, kill_at)
         };
+        record_timeline(
+            &self.timeline,
+            self.clock.as_ref(),
+            TimelineEventKind::Halt { reason, kill_at },
+        );
         if let Some((host, id)) = lock(&self.hosted).as_ref() {
             let _stopped = host.stop(id);
         } else if let Some(pgid) = pgid {
@@ -548,6 +675,14 @@ impl Runner {
         self.shared.stop();
     }
 
+    #[allow(
+        dead_code,
+        reason = "test waits read the failure timeline through this handle"
+    )]
+    pub(crate) fn timeline(&self) -> Arc<Mutex<Timeline>> {
+        Arc::clone(&self.shared.timeline)
+    }
+
     pub(crate) fn with_worktree(mut self, worktree_run: Option<WorktreeRun>) -> Self {
         self.worktree_run = worktree_run;
         self
@@ -592,6 +727,7 @@ impl Runner {
             wake: Arc::clone(wake),
             on_usage: self.on_usage.clone(),
             worktree_guard: self.worktree_run.as_ref().and_then(|run| run.guard.clone()),
+            timeline: Arc::clone(&self.shared.timeline),
             timing: self.timing.clone(),
             job_id: self.job_id.clone(),
         }
@@ -601,12 +737,18 @@ impl Runner {
     /// stream. The keeper owns the child and its lifeline; this runner owns
     /// only the id, output fold and durable job ending.
     pub(crate) fn drive_host(self, events: mpsc::Receiver<HostEvent>, finish: Unreported) {
+        record_timeline(
+            &self.shared.timeline,
+            self.clock.as_ref(),
+            TimelineEventKind::RunnerStarted,
+        );
         let (mut line, mut stdout_exit) = (Vec::new(), None);
         let mut ended = None;
         let mut disconnected = false;
         let mut exited_seen = false;
         let mut backoff = START_BACKOFF;
         let mut next_retry = self.clock.now();
+        let mut watch_calls = 0;
         #[cfg(test)]
         {
             let hook = {
@@ -635,8 +777,24 @@ impl Runner {
                 self.shared.halt(Termination::Timeout);
             }
             match lock(&fold).result.take() {
-                Some(WatchResult::Exited) => exited_seen = true,
+                Some(WatchResult::Exited) => {
+                    record_timeline(
+                        &self.shared.timeline,
+                        self.clock.as_ref(),
+                        TimelineEventKind::WatchResult {
+                            kind: TimelineWatchResult::Exited,
+                        },
+                    );
+                    exited_seen = true;
+                }
                 Some(WatchResult::Retry) => {
+                    record_timeline(
+                        &self.shared.timeline,
+                        self.clock.as_ref(),
+                        TimelineEventKind::WatchResult {
+                            kind: TimelineWatchResult::Retry,
+                        },
+                    );
                     next_retry = later(self.clock.as_ref(), backoff);
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                 }
@@ -665,6 +823,12 @@ impl Runner {
                 }
             };
             if launch {
+                watch_calls += 1;
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::WatchLaunched { call: watch_calls },
+                );
                 let watcher = self.watcher(&fold, &wake);
                 thread::spawn(|| watcher.run());
             }
@@ -740,6 +904,11 @@ impl Runner {
         };
         finished.worktree = self.end_worktree();
         completed.job_id = self.job_id.clone();
+        record_timeline(
+            &self.shared.timeline,
+            self.clock.as_ref(),
+            TimelineEventKind::ReportSent,
+        );
         finish.report(completed, Some(finished));
         if let Some(timing) = &self.timing {
             drop(timing(
@@ -784,6 +953,11 @@ impl Runner {
     /// killed: no `waitid` peek is needed, and none is used, because
     /// macOS blocks in `waitid` even with `WNOWAIT`.
     pub(crate) fn drive(self, mut child: Child, mut listing: Option<Listing>, finish: Unreported) {
+        record_timeline(
+            &self.shared.timeline,
+            self.clock.as_ref(),
+            TimelineEventKind::RunnerStarted,
+        );
         // The lifeline: held open and never written to. End of file on it
         // means this parent is gone, so it stays open until the job ends.
         let _lifeline = child.stdin.take();
@@ -811,6 +985,7 @@ impl Runner {
         let mut backoff = START_BACKOFF;
         let mut next_retry = self.clock.now();
         let mut exited_seen = false;
+        let mut watch_calls = 0;
         // The drain's last line, taken once its sender answers: the
         // drain thread sends exactly one message at EOF and then its
         // sender drops, so any answer but `Empty` means stdout reached
@@ -825,8 +1000,24 @@ impl Runner {
             let seen = self.park.generation();
             // One watch result, when the watcher finished one.
             match lock(&fold).result.take() {
-                Some(WatchResult::Exited) => exited_seen = true,
+                Some(WatchResult::Exited) => {
+                    record_timeline(
+                        &self.shared.timeline,
+                        self.clock.as_ref(),
+                        TimelineEventKind::WatchResult {
+                            kind: TimelineWatchResult::Exited,
+                        },
+                    );
+                    exited_seen = true;
+                }
                 Some(WatchResult::Retry) => {
+                    record_timeline(
+                        &self.shared.timeline,
+                        self.clock.as_ref(),
+                        TimelineEventKind::WatchResult {
+                            kind: TimelineWatchResult::Retry,
+                        },
+                    );
                     next_retry = later(self.clock.as_ref(), backoff);
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                 }
@@ -856,6 +1047,13 @@ impl Runner {
                 }
             }
             if let Some(status) = group::reap_locked(&mut child, &mut listing) {
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::LeaderReaped {
+                        status: format!("{status:?}"),
+                    },
+                );
                 // The socket misses a delegate that exits before the
                 // first subscribe connects, when no watch ever ends: the
                 // file replay after the reap still forwards its usage,
@@ -868,7 +1066,17 @@ impl Runner {
                     &self.on_usage,
                 );
                 let stdout = match drained {
-                    Some(line) => line,
+                    Some(line) => {
+                        record_timeline(
+                            &self.shared.timeline,
+                            self.clock.as_ref(),
+                            TimelineEventKind::DrainOutcome {
+                                line: line.is_some(),
+                                deadline_reached: false,
+                            },
+                        );
+                        line
+                    }
                     None => self.await_drain(&drain_rx),
                 };
                 drop(_lifeline);
@@ -881,6 +1089,11 @@ impl Runner {
                     &self.job_id,
                 );
                 finished.worktree = self.end_worktree();
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::ReportSent,
+                );
                 finish.report(completed, Some(finished));
                 // The deliver trace: the report returned, so the notice is
                 // handed to the loop. It runs on this thread after the
@@ -900,8 +1113,13 @@ impl Runner {
             }
             if let Some(kill_at) = self.shared.kill_at()
                 && self.clock.now() >= kill_at
+                && group::signal(pgid, Signal::KILL)
             {
-                group::signal(pgid, Signal::KILL);
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::SigkillSent { pgid },
+                );
             }
             // A watch starts when one is due and none is running. The
             // watcher thread owns the blocking read; a second never
@@ -913,8 +1131,24 @@ impl Runner {
                 // the launch, so the take and the decision share this lock
                 // hold for every result kind, the same as the take above.
                 match fold.result.take() {
-                    Some(WatchResult::Exited) => exited_seen = true,
+                    Some(WatchResult::Exited) => {
+                        record_timeline(
+                            &self.shared.timeline,
+                            self.clock.as_ref(),
+                            TimelineEventKind::WatchResult {
+                                kind: TimelineWatchResult::Exited,
+                            },
+                        );
+                        exited_seen = true;
+                    }
                     Some(WatchResult::Retry) => {
+                        record_timeline(
+                            &self.shared.timeline,
+                            self.clock.as_ref(),
+                            TimelineEventKind::WatchResult {
+                                kind: TimelineWatchResult::Retry,
+                            },
+                        );
                         next_retry = later(self.clock.as_ref(), backoff);
                         backoff = (backoff * 2).min(MAX_BACKOFF);
                     }
@@ -928,6 +1162,12 @@ impl Runner {
                 }
             };
             if launch {
+                watch_calls += 1;
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::WatchLaunched { call: watch_calls },
+                );
                 let watcher = self.watcher(&fold, &wake);
                 thread::spawn(|| watcher.run());
             }
@@ -974,11 +1214,39 @@ impl Runner {
         loop {
             let seen = self.park.generation();
             match drain.try_recv() {
-                Ok(line) => return line,
-                Err(mpsc::TryRecvError::Disconnected) => return None,
+                Ok(line) => {
+                    record_timeline(
+                        &self.shared.timeline,
+                        self.clock.as_ref(),
+                        TimelineEventKind::DrainOutcome {
+                            line: line.is_some(),
+                            deadline_reached: false,
+                        },
+                    );
+                    return line;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    record_timeline(
+                        &self.shared.timeline,
+                        self.clock.as_ref(),
+                        TimelineEventKind::DrainOutcome {
+                            line: false,
+                            deadline_reached: false,
+                        },
+                    );
+                    return None;
+                }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
             if self.clock.now() >= deadline {
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::DrainOutcome {
+                        line: false,
+                        deadline_reached: true,
+                    },
+                );
                 return None;
             }
             self.park.park(self.clock.as_ref(), Some(deadline), seen);
@@ -995,11 +1263,23 @@ impl Runner {
     fn retire(&self, listing: &mut Option<Listing>) {
         while let Some(pgid) = listing.as_ref().map(Listing::pgid) {
             let seen = self.park.generation();
-            if group::retire_if_empty(listing) {
+            let empty = group::retire_if_empty(listing);
+            record_timeline(
+                &self.shared.timeline,
+                self.clock.as_ref(),
+                TimelineEventKind::RetireChecked { empty },
+            );
+            if empty {
                 return;
             }
-            if kill_due(self.shared.kill_at(), self.clock.now()) {
-                group::signal(pgid, Signal::KILL);
+            if kill_due(self.shared.kill_at(), self.clock.now())
+                && group::signal(pgid, Signal::KILL)
+            {
+                record_timeline(
+                    &self.shared.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::SigkillSent { pgid },
+                );
             }
             self.park.park(
                 self.clock.as_ref(),
@@ -1043,6 +1323,7 @@ struct Watcher {
     /// `None` keeps the existing unwired behavior.
     on_usage: Option<UsageForward>,
     worktree_guard: Option<WorktreeGuard>,
+    timeline: Arc<Mutex<Timeline>>,
     /// Times the receive trace. `None` emits nothing, mirroring the
     /// untimed behaviour.
     timing: Option<Timing>,
@@ -1079,6 +1360,13 @@ impl Watcher {
             // the adoption lock hold and ahead of the clock read and the
             // file stat below, so the emission covers the receive, never
             // the cap check.
+            if exited.is_some() {
+                record_timeline(
+                    &self.timeline,
+                    self.clock.as_ref(),
+                    TimelineEventKind::SocketExitFolded,
+                );
+            }
             if exited.is_some()
                 && let Some(timing) = &self.timing
             {

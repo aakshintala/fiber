@@ -291,6 +291,7 @@ struct Rig {
     /// a thread that never started from one that never reached its first
     /// watch or park.
     runner_started: Arc<AtomicBool>,
+    timeline: Mutex<Option<Arc<Mutex<super::Timeline>>>>,
 }
 
 fn rig(replies: Vec<WatchReply>) -> Rig {
@@ -320,6 +321,7 @@ fn rig(replies: Vec<WatchReply>) -> Rig {
         worktree_run: Mutex::new(None),
         timing: None,
         runner_started: Arc::new(AtomicBool::new(false)),
+        timeline: Mutex::new(None),
     }
 }
 
@@ -447,6 +449,8 @@ impl Rig {
             on_usage,
             self.timing.clone(),
         );
+        let timeline = runner.timeline();
+        *self.timeline.lock().unwrap() = Some(Arc::clone(&timeline));
         let runner = runner.with_worktree(self.worktree_run.lock().unwrap().take());
         let launched = Launched {
             worktree: None,
@@ -668,9 +672,9 @@ fn expiry_diagnostic_parts(
 
 #[test]
 fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
-    let rig = rig(Vec::new());
+    let diagnostic_rig = rig(Vec::new());
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
-    let fresh = expiry_diagnostic(&deadline, &rig);
+    let fresh = expiry_diagnostic(&deadline, &diagnostic_rig);
     assert!(
         fresh.contains("runner_started=false"),
         "an unstarted runner reads as starved before its thread ran: {fresh}"
@@ -683,11 +687,45 @@ fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
         fresh.contains("elapsed="),
         "the wait names its wall time: {fresh}"
     );
-    rig.runner_started.store(true, Ordering::Relaxed);
-    let started = expiry_diagnostic(&deadline, &rig);
+    diagnostic_rig.runner_started.store(true, Ordering::Relaxed);
+    let started = expiry_diagnostic(&deadline, &diagnostic_rig);
     assert!(
         started.contains("runner_started=true"),
         "a started runner reads as past thread start: {started}"
+    );
+
+    let runner_rig = rig(vec![WatchReply::Exited(vec![fiber_exited_line(
+        1, "Done.",
+    )])]);
+    let line = json_line(1, "Done.");
+    let done = runner_rig.start(&format!("printf '%s\\n' '{line}'; exit 0"), BOUND, 1024);
+    let notice = reported(&runner_rig);
+    assert_eq!(notice.completed.status, Outcome::Completed);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&done)
+        .expect("the runner returns after reporting");
+    let timeline = runner_rig
+        .timeline
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the rig retains the runner's timeline");
+    let timeline = format!("{}", timeline.lock().unwrap());
+    assert!(
+        timeline.contains("RunnerStarted"),
+        "runner start is recorded: {timeline}"
+    );
+    assert!(
+        timeline.contains("ReportSent"),
+        "report send is recorded: {timeline}"
+    );
+    assert!(
+        timeline.contains("[wall +"),
+        "wall stamps are rendered: {timeline}"
+    );
+    assert!(
+        timeline.contains("[fake "),
+        "fake stamps are rendered: {timeline}"
     );
 }
 
@@ -1459,13 +1497,14 @@ fn an_unknown_kind_with_a_valid_usage_payload_is_not_adopted_forwarded_or_folded
             .push(line.generation_id.0.clone());
     });
     let clock = FakeClock::new();
+    let shared = Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND);
     let fold = Arc::new(Mutex::new(Fold::default()));
     Watcher {
         watch,
         session_id: SessionId("s_child".into()),
         after: None,
         fold: Arc::clone(&fold),
-        shared: Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND),
+        shared: Arc::clone(&shared),
         cap: 1 << 20,
         clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         last_check: Arc::new(Mutex::new(None)),
@@ -1474,6 +1513,7 @@ fn an_unknown_kind_with_a_valid_usage_payload_is_not_adopted_forwarded_or_folded
         wake: Arc::new(Parker::new()),
         on_usage: Some(on_usage),
         worktree_guard: Some(guard),
+        timeline: Arc::clone(&shared.timeline),
         timing: None,
         job_id: crate::registry::mint_job_id(),
     }
@@ -3682,6 +3722,7 @@ fn run_watch(
         wake: waker,
         on_usage: None,
         worktree_guard: None,
+        timeline: Arc::clone(&shared.timeline),
         timing: None,
         job_id: crate::registry::mint_job_id(),
     }
@@ -4175,13 +4216,14 @@ fn run_backfill(
         },
     );
     let clock = FakeClock::new();
+    let shared = Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND);
     let waker: Arc<dyn contract::clock::Wake> = Arc::new(Parker::new());
     Watcher {
         watch,
         session_id: SessionId("s_child".into()),
         after,
         fold: Arc::new(Mutex::new(Fold::default())),
-        shared: Shared::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>, BOUND),
+        shared: Arc::clone(&shared),
         cap: 1 << 20,
         clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         last_check: Arc::new(Mutex::new(None)),
@@ -4190,6 +4232,7 @@ fn run_backfill(
         wake: waker,
         on_usage: Some(on_usage),
         worktree_guard: None,
+        timeline: Arc::clone(&shared.timeline),
         timing: None,
         job_id: crate::registry::mint_job_id(),
     }
