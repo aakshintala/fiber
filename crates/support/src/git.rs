@@ -13,6 +13,7 @@ use crate::clock::Clock;
 
 /// The most bytes read from a `.git` or `commondir` pointer.
 const MAX_GITFILE_BYTES: usize = 512;
+const OUTPUT_POLL_INTERVAL: Duration = Duration::from_millis(1);
 
 /// Read a single git pointer target: the common directory for `dir`'s `.git`.
 /// Returns `None` when any pointer cannot be verified without following a
@@ -247,7 +248,7 @@ pub fn output_bounded(
                 "git command did not finish before its bound",
             ));
         }
-        clock.sleep(Duration::from_millis(10).min(bound.saturating_sub(elapsed)));
+        clock.sleep(OUTPUT_POLL_INTERVAL.min(bound.saturating_sub(elapsed)));
     };
     files.collect(status)
 }

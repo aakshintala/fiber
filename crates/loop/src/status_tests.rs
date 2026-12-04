@@ -163,7 +163,7 @@ fn advance_git_clock_until<T>(
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
-        let poll = Duration::from_millis(10);
+        let poll = Duration::from_millis(1);
         let pause = poll.min(deadline.left());
         assert!(
             !pause.is_zero(),
@@ -2294,46 +2294,29 @@ fn a_branch_reader_polls_before_the_idle_settle_interval() {
         let workspace = std::path::PathBuf::from(std::env::var(WORKSPACE).unwrap());
         let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
         let clock_started = clock.now();
-        let reader_clock = Arc::clone(&clock);
-        let (done_tx, done_rx) = std::sync::mpsc::channel();
-        let reader = std::thread::spawn(move || {
-            let result = super::branch(
-                &workspace,
-                &super::GitChild::default(),
-                reader_clock.as_ref(),
-            );
-            match done_tx.send(result) {
-                Ok(()) | Err(_) => {}
-            }
-        });
-        let git_group = ready.wait(Deadline::after(WAIT))[0];
-        let watchdog = fakes::Watchdog::group(git_group);
-        let parked_clock = Arc::clone(&clock);
-        fakes::wait_until(
-            "the bounded branch reader to reach its first poll",
+        let (branch, (git_group, watchdog, first_poll)) = branch_with_clock(
+            workspace,
+            Arc::new(super::GitChild::default()),
+            Arc::clone(&clock),
             Deadline::after(WAIT),
-            move || parked_clock.parked().iter().any(Option::is_some),
-        );
-        let (_, parks) = clock.parked_offsets();
-        let first_poll = parks
-            .into_iter()
-            .flatten()
-            .min()
-            .expect("the bounded branch reader is parked");
-        let poll_fits_probe = first_poll < Duration::from_millis(5);
-
-        let branch = advance_git_clock_until(
-            &clock,
-            Deadline::after(WAIT),
-            &done_rx,
-            "the held branch probe to reach its bound",
-        );
-        fakes::within(
-            "the branch reader thread",
-            Deadline::after(WAIT),
-            move || {
-                reader.join().unwrap();
+            || {
+                let git_group = ready.wait(Deadline::after(WAIT))[0];
+                let watchdog = fakes::Watchdog::group(git_group);
+                let parked_clock = Arc::clone(&clock);
+                fakes::wait_until(
+                    "the bounded branch reader to reach its first poll",
+                    Deadline::after(WAIT),
+                    move || parked_clock.parked().iter().any(Option::is_some),
+                );
+                let (_, parks) = clock.parked_offsets();
+                let first_poll = parks
+                    .into_iter()
+                    .flatten()
+                    .min()
+                    .expect("the bounded branch reader is parked");
+                (git_group, watchdog, first_poll)
             },
+            "the held branch probe to reach its bound",
         );
         assert_eq!(branch, None);
         assert_eq!(
@@ -2344,47 +2327,41 @@ fn a_branch_reader_polls_before_the_idle_settle_interval() {
         assert!(fakes::group_empties(git_group, Deadline::after(WAIT)));
         watchdog.stand_down(Deadline::after(WAIT));
         assert!(
-            poll_fits_probe,
+            first_poll < Duration::from_millis(5),
             "the bounded runner's first poll was {first_poll:?}, not shorter than the 5 ms idle-settle probe"
         );
         return;
     }
 
-    fakes::within(
-        "a_branch_reader_polls_before_the_idle_settle_interval",
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-        || {
-            let root = fakes::TempDir::new("status-git-poll-interval");
-            let workspace = root.path().join("workspace");
-            std::fs::create_dir_all(&workspace).unwrap();
-            let ready = root.path().join("ready");
-            fakes::fifo(&ready);
-            let fixture_dir = super::status_git_fixture_dir();
-            let path = format!(
-                "{}:{}",
-                fixture_dir.to_str().unwrap(),
-                std::env::var("PATH").unwrap_or_default()
-            );
-            let name = module_path!().split_once("::").unwrap().1;
-            let out = fakes::rerun_prepared(
-                &format!("{name}::a_branch_reader_polls_before_the_idle_settle_interval"),
-                &[
-                    (CHILD, "1"),
-                    (STUB_MODE, "never_exits"),
-                    (READY, ready.to_str().unwrap()),
-                    (WORKSPACE, workspace.to_str().unwrap()),
-                    ("PATH", path.as_str()),
-                ],
-                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
-                |_| {},
-            );
-            assert!(
-                out.status.success(),
-                "the bounded branch poll test must complete its held child:\nstdout: {}\nstderr: {}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-        },
+    let root = fakes::TempDir::new("status-git-poll-interval");
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let ready = root.path().join("ready");
+    fakes::fifo(&ready);
+    let fixture_dir = super::status_git_fixture_dir();
+    let path = format!(
+        "{}:{}",
+        fixture_dir.to_str().unwrap(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let name = module_path!().split_once("::").unwrap().1;
+    let out = fakes::rerun_prepared(
+        &format!("{name}::a_branch_reader_polls_before_the_idle_settle_interval"),
+        &[
+            (CHILD, "1"),
+            (STUB_MODE, "never_exits"),
+            (READY, ready.to_str().unwrap()),
+            (WORKSPACE, workspace.to_str().unwrap()),
+            ("PATH", path.as_str()),
+        ],
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        |_| {},
+    );
+    assert!(
+        out.status.success(),
+        "the bounded branch poll test must complete its held child:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
     );
 }
 

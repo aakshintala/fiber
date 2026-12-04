@@ -24,8 +24,9 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
-    output, output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    OUTPUT_POLL_INTERVAL, OutputFiles, command, common_dir_above, create_output_directory,
+    hooked_command, is_bare, output, output_bounded, read_bounded, read_gitdir_pointer,
+    read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 use crate::deadline::Deadline;
@@ -532,8 +533,7 @@ fn bounded_output_result(
     clock: &Manual,
     result: &mpsc::Receiver<std::io::Result<std::process::Output>>,
 ) -> std::io::Result<std::process::Output> {
-    const POLL: Duration = Duration::from_millis(10);
-
+    let poll = OUTPUT_POLL_INTERVAL;
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     loop {
         match result.try_recv() {
@@ -541,10 +541,10 @@ fn bounded_output_result(
             Err(mpsc::TryRecvError::Disconnected) => panic!("bounded-output worker disconnected"),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        let pause = POLL.min(deadline.left());
+        let pause = poll.min(deadline.left());
         assert!(!pause.is_zero(), "bounded-output worker did not finish");
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
+        let expected = clock.now() + poll;
+        match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
             Ok(_) | Err(Miss::NoPark) => {}
             Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
         }
