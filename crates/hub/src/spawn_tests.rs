@@ -651,7 +651,7 @@ fn kill_signals_the_spawned_process_group_and_waits_for_exit() {
     group.stand_down(fakes::Deadline::after(WAIT));
     drop(foreign);
     assert!(
-        fakes::matching_exits(&marker, fakes::Deadline::after(WAIT)),
+        fakes::matching_exits(marker, fakes::Deadline::after(WAIT)),
         "the session command is gone"
     );
 }
