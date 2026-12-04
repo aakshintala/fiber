@@ -757,13 +757,7 @@ fn a_failed_turn_exits_1_with_the_turns_error() {
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
     assert_eq!(run.code, Some(1));
-    support::assert_kinds_multiset(
-        &run.lines,
-        &ONE_STEP_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, ONE_STEP_TURN_KINDS);
     assert_session_order(&run.lines);
     let turn = &run.lines[9]["payload"];
     assert_eq!(turn["outcome"], "failed");
@@ -1879,13 +1873,7 @@ fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
 /// Asserts a completed turn that answered the weather question.
 fn assert_weather(run: &TextRun) {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(
-        &run.lines,
-        &WEATHER_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, WEATHER_TURN_KINDS);
     assert_session_order(&run.lines);
     let call = run
         .lines
@@ -2045,13 +2033,7 @@ fn muse_installed_by_path_completes_a_turn_on_metas_recorded_stream() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(
-        &run.lines,
-        &ONE_STEP_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, ONE_STEP_TURN_KINDS);
     assert_session_order(&run.lines);
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 0);
@@ -2133,13 +2115,7 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(
-        &run.lines,
-        &REVIEWED_TOOL_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, REVIEWED_TOOL_TURN_KINDS);
     assert_session_order(&run.lines);
     let resolved = run
         .lines
@@ -2204,13 +2180,7 @@ fn anthropic_installed_by_path_completes_a_turn_on_its_recorded_streams() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(
-        &run.lines,
-        &ANTHROPIC_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, ANTHROPIC_TURN_KINDS);
     assert_session_order(&run.lines);
     assert_eq!(run.last()["payload"]["text"], "Hello, lovely human!");
     let requests = server.requests();
@@ -2254,13 +2224,7 @@ fn openai_installed_by_path_completes_a_turn_and_sends_store_false() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(
-        &run.lines,
-        &OPENAI_TOOL_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, OPENAI_TOOL_TURN_KINDS);
     assert_session_order(&run.lines);
     assert_eq!(run.last()["payload"]["text"], "7");
     let requests = server.requests();
@@ -2367,13 +2331,7 @@ fn gemini_installed_by_path_completes_a_turn_on_its_recorded_streams() {
     // The `functionCall` part carries a `thoughtSignature`, which decodes
     // as reasoning. The second recording joins its text fragments and
     // trailing signature into one text part.
-    support::assert_kinds_multiset(
-        &run.lines,
-        &GEMINI_TOOL_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, GEMINI_TOOL_TURN_KINDS);
     assert_session_order(&run.lines);
     assert_eq!(
         run.last()["payload"]["text"],
@@ -2483,13 +2441,7 @@ fn an_openrouter_stream_closed_early_records_its_generation_at_once() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(
-        &run.lines,
-        &EARLY_CLOSE_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, EARLY_CLOSE_KINDS);
     assert_session_order(&run.lines);
     // The package's provider file ran and `fiber.provider` took `cost`:
     // the package loaded, and no notice says it failed.
@@ -3781,13 +3733,7 @@ fn a_sign_error_keeps_the_token_out_of_every_line() {
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(
-        &run.lines,
-        &ONE_STEP_TURN_KINDS.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&run.lines, ONE_STEP_TURN_KINDS);
     assert_session_order(&run.lines);
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 1);
