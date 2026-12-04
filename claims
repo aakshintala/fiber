@@ -794,9 +794,6 @@ crates/tui/src/view/snapshots	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7
 docs/tui.md	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5433-footer-rows	
 crates/tui/src/app/completion.rs	fiber-5108	plan	2026-12-04T10:22:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/view.rs	fiber-5108	plan	2026-12-04T10:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
-crates/main/Cargo.toml	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-crates/main/src/case/run.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-Cargo.lock	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 store.rs::pin_locked	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/extensions/src/repository/declared_tests.rs	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 offer.rs::pending	fiber-5477	plan	2026-12-04T11:53:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
@@ -1024,10 +1021,6 @@ crates/loop/src/status.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-
 crates/loop/src/status_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
 crates/support/src/git.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
 crates/support/src/git_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
-crates/loop/Cargo.toml:25-26	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-crates/loop/tests/turn.rs:26-26	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-crates/loop/tests/turn.rs:1790-2030	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-crates/main/tests/loop_job_cancel.rs	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/main/tests/commands/change_workspace.rs:1235-1235	fiber-5492	plan	2026-12-04T14:06:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
 crates/main/tests/commands/change_workspace.rs:1313-1313	fiber-5492	plan	2026-12-04T14:06:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
 crates/main/tests/commands/change_workspace.rs:1601-1601	fiber-5492	plan	2026-12-04T14:06:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
