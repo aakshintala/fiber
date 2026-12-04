@@ -804,6 +804,26 @@ fn two_successive_target_requests_keep_a_stable_prefix() {
     hubbed.finish();
 }
 
+/// Waits for the leaf's session-lock flock to be released after exit evidence:
+/// `fiber_exited` only proves the exit, and the Hub dry run reads only the
+/// lock label, never the flock (`docs/invocation.md`, "Deleting and pruning").
+/// A second writer may retain the lock after exit evidence, so the delete
+/// needs the lock released after it: the test waits for the release, not the
+/// event. Takes the leaf's log path and derives its session directory, as the
+/// sibling delete site does since #3787.
+#[track_caller]
+fn wait_for_leaf_lock_released(deadline: Deadline, log: &Path, leaf: &str) {
+    let dir = log
+        .parent()
+        .expect("the leaf log lives in its session directory")
+        .to_path_buf();
+    wait_for_lock_released(
+        deadline,
+        &dir,
+        &format!("the leaf {leaf}'s session lock to become available"),
+    );
+}
+
 /// Exit evidence precedes lock release: only an empty Hub `held` answer
 /// permits the real delete (`docs/invocation.md`, "Deleting and pruning").
 fn wait_for_leaf_unheld(
@@ -1211,20 +1231,8 @@ fn a_rewind_to_a_pre_move_point_reads_across_projects() {
     // Resume works on the rewind child, and the leaf deletes clean.
     hubbed.prompt("c_three", &next, "three");
     hubbed.close("c_close_next", &next, None);
-    // A second writer may retain the lock after exit evidence. The Hub
-    // refuses deletion while that writer holds it (`docs/invocation.md`, "Deleting and pruning").
     let log = session_log_path(&setup, &next);
-    let dir = log
-        .parent()
-        .expect("the leaf log lives in its session directory")
-        .to_path_buf();
-    // `fiber_exited` only proves the exit: the delete needs the lock
-    // released after it, so the test waits for the release, not the event.
-    wait_for_lock_released(
-        setup.deadline,
-        &dir,
-        &format!("the leaf {next}'s session lock to become available"),
-    );
+    wait_for_leaf_lock_released(setup.deadline, &log, &next);
     wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &next);
     assert!(
@@ -1589,20 +1597,8 @@ fn the_old_worktree_survives_the_move_and_a_later_prune_removes_it() {
     // worktree under the unchanged shared-lock and dirty rules, while the
     // plain target workspace and the young old log stay.
     hubbed.close("c_close", &child, None);
-    // A second writer may retain the lock after exit evidence. The Hub
-    // refuses deletion while that writer holds it (`docs/invocation.md`, "Deleting and pruning").
     let log = session_log_path(&setup, &child);
-    let dir = log
-        .parent()
-        .expect("the leaf log lives in its session directory")
-        .to_path_buf();
-    // `fiber_exited` only proves the exit: the delete needs the lock
-    // released after it, so the test waits for the release, not the event.
-    wait_for_lock_released(
-        setup.deadline,
-        &dir,
-        &format!("the leaf {child}'s session lock to become available"),
-    );
+    wait_for_leaf_lock_released(setup.deadline, &log, &child);
     wait_for_leaf_unheld(&mut hubbed, &child, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &child);
     assert!(output.status.success(), "delete the leaf: {output:?}");
