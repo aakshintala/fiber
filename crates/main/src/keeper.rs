@@ -716,6 +716,17 @@ pub(crate) struct Handover {
 }
 
 impl Handover {
+    /// Builds an empty handover for a test from one end of a Unix socket pair.
+    #[cfg(test)]
+    pub(crate) fn empty_for_test(stream: UnixStream) -> Self {
+        Self {
+            reader: BufReader::new(stream.try_clone().expect("socket pair can be cloned")),
+            stream,
+            pid: Pid(std::process::id()),
+            running: Vec::new(),
+        }
+    }
+
     /// The jobs the keeper still runs, each with its files.
     pub(crate) fn running(&self) -> &[KeptJob] {
         &self.running
