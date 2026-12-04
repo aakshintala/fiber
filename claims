@@ -1233,3 +1233,6 @@ crates/support/src/peer_tests.rs	fiber-5455	grant	2026-12-04T02:17:23Z	roundhous
 crates/support/src/stoppable_tests.rs	fiber-5455	grant	2026-12-04T02:17:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/support/src/deadline.rs	fiber-5455	grant	2026-12-04T02:17:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 docs/architecture.md	fiber-5455	grant	2026-12-04T02:17:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/support/src/peer.rs	fiber-5457	grant	2026-12-04T02:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
+crates/fakes/src/temp_dir.rs	fiber-5457	grant	2026-12-04T02:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
+docs/code-quality.md	fiber-5457	grant	2026-12-04T02:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
