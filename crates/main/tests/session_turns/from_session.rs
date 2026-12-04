@@ -1660,6 +1660,62 @@ fn fake_session_argv_ancestor_without_the_hub_is_not_refused() {
     );
 }
 
+/// `docs/permissions.md`, "Sessions on the sockets": a caller below a
+/// session of another hub is not session-owned by the receiving hub.
+#[test]
+fn caller_under_another_hub_session_is_not_refused() {
+    let caller = Setup::new();
+    let receiver = Setup::new();
+    fs::write(
+        caller.home().join("rules"),
+        json!({"decision": "allow", "tool": "shell", "prefix": "python3"}).to_string(),
+    )
+    .unwrap();
+    let caller_server = fakes::ProviderServer::start([hello(), hello(), hello()]).unwrap();
+    let receiver_server = fakes::ProviderServer::start([hello(), hello(), hello()]).unwrap();
+    let probe = write_probe(&caller);
+    let (caller_hub, caller_client, caller_guard, caller_session, caller_sub) =
+        start_hub_and_session(&caller, &caller_server, "caller session");
+    let (receiver_hub, receiver_client, receiver_guard, receiver_session, receiver_sub) =
+        start_hub_and_session(&receiver, &receiver_server, "receiver session");
+    until(
+        &receiver_client,
+        "the receiver session's first turn to end",
+        |line| line["kind"] == "turn_completed" && line["session_id"] == receiver_session,
+    );
+
+    let receiver_socket = receiver.hub_socket().to_string_lossy().into_owned();
+    let answer = probe_answer_to(
+        &caller_client,
+        &caller_session,
+        &receiver_session,
+        &probe,
+        &receiver_socket,
+        &json!({
+            "id": "c_foreign_hub_prompt",
+            "session_id": receiver_session,
+            "command": "prompt",
+            "args": {"content": [{"type": "text", "text": "from another hub"}]},
+        }),
+    );
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
+
+    finish(
+        receiver_hub,
+        receiver_client,
+        receiver_guard,
+        &[&receiver_session],
+        &[&receiver_sub],
+    );
+    finish(
+        caller_hub,
+        caller_client,
+        caller_guard,
+        &[&caller_session],
+        &[&caller_sub],
+    );
+}
+
 /// Files under `run/` change nothing: a stray file comes and goes, and the
 /// owned steer is still refused.
 #[test]

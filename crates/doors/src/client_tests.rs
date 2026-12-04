@@ -1705,6 +1705,85 @@ mod refusal_tests {
         );
     }
 
+    /// `docs/permissions.md`, "Sessions on the sockets": when a session
+    /// socket walk cannot reach its receiving-hub boundary, it is incomplete
+    /// even if the walk reaches PID 1 without a read error.
+    #[test]
+    fn a_session_socket_walk_that_misses_its_stop_pid_is_incomplete() {
+        const BOUNDARY: support::peer::Pid = support::peer::Pid(200);
+        const FOREIGN: support::peer::Pid = support::peer::Pid(300);
+        let cases = [
+            (
+                "the boundary is absent from a complete walk",
+                Script {
+                    current: support::peer::EffectiveUid(1000),
+                    parents: [(PEER, support::peer::Pid(0)), (TARGET_PID, BOUNDARY)]
+                        .into_iter()
+                        .collect(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a parent read is unreadable",
+                Script {
+                    current: support::peer::EffectiveUid(1000),
+                    parents: [(TARGET_PID, BOUNDARY)].into_iter().collect(),
+                    unreadable_parent: [PEER].into_iter().collect(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "the boundary is not an ancestor",
+                Script {
+                    current: support::peer::EffectiveUid(1000),
+                    parents: [
+                        (PEER, FOREIGN),
+                        (FOREIGN, support::peer::Pid(1)),
+                        (support::peer::Pid(1), support::peer::Pid(0)),
+                        (TARGET_PID, BOUNDARY),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    euids: [
+                        (FOREIGN, support::peer::EffectiveUid(1000)),
+                        (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    argvs: [
+                        (FOREIGN, session_argv(OWNED)),
+                        (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    ..Default::default()
+                },
+            ),
+        ];
+        for (case, script) in cases {
+            let read = fakes::process_read::ProcessReadScript::scripted(script);
+            let attribution = attribute_peer(Ok(PEER), &read, Some(BOUNDARY));
+            assert!(
+                matches!(attribution, Attribution::Incomplete { .. }),
+                "{case}: {attribution:?}"
+            );
+            let refused = refuse_with_walk(
+                &attribution,
+                &steer(),
+                &other_id(),
+                TARGET_PID,
+                RefusalWalk {
+                    read: &read,
+                    lifeline: None,
+                    handover_peers: &[],
+                    stop_pid: Some(BOUNDARY),
+                },
+            )
+            .unwrap_or_else(|| panic!("{case}: the missing boundary must fail closed"));
+            assert_eq!(refused.code, contract::ErrorCode::FromSession, "{case}");
+        }
+    }
+
     #[test]
     fn a_caller_below_a_handed_over_keeper_is_refused_on_the_resumed_socket() {
         let refused = refuse_with_walk(
