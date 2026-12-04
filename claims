@@ -1713,3 +1713,4 @@ docs/testing/running.md:15-17	fiber-5455	plan	2026-12-04T09:46:44Z	roundhouse-70
 docs/testing/running.md:103-107	fiber-5455	plan	2026-12-04T09:46:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 xtask/src/select_tests.rs:1442-1442	fiber-5455	plan	2026-12-04T09:46:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 xtask/src/select_tests.rs:1452-1452	fiber-5455	plan	2026-12-04T09:46:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/tui/src/view/home.rs	fiber-5108	plan	2026-12-04T09:51:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
