@@ -17,6 +17,112 @@ use contract::ErrorCode;
 use super::{combine_close_result, report};
 
 #[test]
+fn an_empty_handover_uses_the_merged_resume_arm() {
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+
+    use contract::SessionId;
+    use contract::events::{Event, SessionStarted, Variables, VariablesSource};
+
+    let root = fakes::TempDir::new("main-empty-handover-assembly");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    let sessions = root.path().join("sessions");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        serde_json::json!({"model":"scripted/s.json"}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(workspace.join("s.json"), r#"{"steps":[{"text":"Ready."}]}"#).unwrap();
+
+    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let reads = Arc::new(crate::switch::Reads::default());
+    let mut parts = crate::parts_in(
+        home,
+        workspace.clone(),
+        Vec::new(),
+        Some("scripted/s.json"),
+        crate::credential::Labels::default(),
+        None,
+        Arc::clone(&clock),
+        None,
+        None,
+        Arc::clone(&reads),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        crate::session_extensions::RepositoryScope::default(),
+    )
+    .unwrap();
+    let fiber_path = std::env::current_exe().unwrap();
+    let artifacts = root.path().join("artifacts");
+    let images = crate::builtin::session_images(fiber_path.clone(), &artifacts, None);
+    parts.pending_mcp = Some(
+        crate::mcp_servers::start_session_tools(
+            &parts.home,
+            &parts.workspace,
+            &artifacts,
+            &clock,
+            &parts.project,
+            Ok((Vec::new(), Vec::new())),
+            Vec::new(),
+            images,
+            None,
+            None,
+        )
+        .unwrap(),
+    );
+
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let log = Arc::new(log::Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap());
+    log.append(
+        &Event::SessionStarted(SessionStarted {
+            workspace: workspace.to_string_lossy().into_owned(),
+            variables: Variables {
+                path: "/usr/bin:/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+            parent: None,
+            forked_from: None,
+            rewind: None,
+            worktree: None,
+            supervised: false,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    let folded = r#loop::resumed(log.dir()).unwrap();
+    let (stream, peer) = UnixStream::pair().unwrap();
+    let resume = super::ResumeStart::new(log::SessionDir::new(&sessions, &id), log, folded, None)
+        .unwrap()
+        .with_handover(Some(crate::keeper::Handover::empty_for_test(stream)));
+    drop(peer);
+
+    let process = crate::startup::Process {
+        clock: Arc::clone(&clock),
+        exe: Ok(fiber_path.clone()),
+    };
+    let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
+    let result = super::assemble_session(
+        parts,
+        super::SessionInputs {
+            prompt: Some("resume without a running job".to_owned()),
+            admission: super::StartupAdmission::Ask,
+            start: super::Start::Resume(resume),
+            fiber_path,
+            reads,
+        },
+        &signals,
+        &process,
+    )
+    .expect("an empty handover follows the resume arm without restoring jobs");
+    assert_eq!(result, 0);
+}
+
+#[test]
 fn nonzero_session_stdout_error_keeps_existing_exit_and_stderr() {
     for error in [
         std::io::Error::from(std::io::ErrorKind::BrokenPipe),
