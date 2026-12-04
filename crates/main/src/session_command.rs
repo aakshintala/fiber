@@ -1236,9 +1236,12 @@ pub(crate) fn assemble_session(
     // Keep MCP startup diagnostics process-scoped until its join; the socket
     // timer above has its own session-scoped diagnostic writer.
     diag.attach(&id);
-    let (tools, _infos, _joined_driver, session_servers) = joined
-        .take()
-        .expect("resume tools are joined before opening; fresh tools join above");
+    let (tools, _infos, _joined_driver, session_servers) = joined.take().ok_or_else(|| {
+        failed(
+            ErrorCode::IoFailed,
+            "MCP session tools were not joined during startup",
+        )
+    })?;
     let forget = Arc::clone(&session_servers.forget);
     let hosted_stands = crate::switch::hosted_stands(&tools);
     // The jobs a keeper still runs are this session's again: recorded
