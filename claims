@@ -196,7 +196,6 @@ crates/tui/src/view/snapshots/tui__view__offer__tests__source_text.snap	fiber-51
 crates/tui/src/view/snapshots/tui__view__offer__tests__source_wrapped_40.snap	fiber-5185	plan	2026-12-02T19:43:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
 crates/tui/src/view/snapshots/tui__view__results__tests__results_80x24.snap	fiber-5185	plan	2026-12-02T19:43:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
 crates/tui/src/view/snapshots/tui__view__results__tests__results_with_the_selected_entry_scrolled.snap	fiber-5185	plan	2026-12-02T19:43:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-esc-footer	
-crates/main/tests/screen_looks/rail_look.rs	fiber-4929	grant	2026-12-03T00:21:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake	
 crates/tui/src/app/model_picker.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/import_report.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/app/keyboard.rs	fiber-5108	grant	2026-12-03T02:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
@@ -791,8 +790,6 @@ docs/testing/screens.md:24-24	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-70
 docs/tui.md:2318-2318	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 docs/tui.md:2832-2833	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 docs/tui.md:3060-3061	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
-crates/main/tests/support/pty.rs	fiber-4929	grant	2026-12-04T20:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/main/tests/support/mod.rs	fiber-4929	grant	2026-12-04T20:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 crates/tui/src/skills_view.rs	fiber-5197	grant	2026-12-04T20:06:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/skills_view_tests.rs	fiber-5197	grant	2026-12-04T20:06:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/context_view.rs	fiber-5197	grant	2026-12-04T20:06:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
