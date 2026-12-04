@@ -809,7 +809,6 @@ crates/main/tests/loop_job_cancel.rs	fiber-5455	grant	2026-12-04T11:19:03Z	round
 Cargo.lock	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/loop/src/status.rs	fiber-5491	grant	2026-12-04T11:43:00Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5491-macos-git-branch-probe	
 crates/main/src/switch/read.rs	fiber-5490	grant	2026-12-04T11:46:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
-crates/main/src/switch/read_tests.rs	fiber-5490	grant	2026-12-04T11:46:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
 crates/extensions/src/repository/declared.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/extensions/src/repository/content.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/extensions/src/repository/store.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
@@ -1048,3 +1047,7 @@ crates/loop/src/status_tests.rs:218-218	fiber-5491	plan	2026-12-04T12:29:26Z	Amo
 crates/loop/src/status_tests.rs:2291-2291	fiber-5491	plan	2026-12-04T12:29:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5491-macos-git-branch-probe	
 crates/loop/src/status_tests.rs:2298-2298	fiber-5491	plan	2026-12-04T12:29:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5491-macos-git-branch-probe	
 crates/loop/src/status_tests.rs:2305-2305	fiber-5491	plan	2026-12-04T12:29:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5491-macos-git-branch-probe	
+crates/main/src/switch/read_tests.rs:593-594	fiber-5490	plan	2026-12-04T12:49:10Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
+crates/main/src/switch/read_tests.rs:597-604	fiber-5490	plan	2026-12-04T12:49:10Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
+crates/main/src/switch/read_tests.rs:615-616	fiber-5490	plan	2026-12-04T12:49:10Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
+crates/main/src/switch/read_tests.rs:618-618	fiber-5490	plan	2026-12-04T12:49:10Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
