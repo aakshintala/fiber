@@ -1134,3 +1134,9 @@ crates/jobs/src/delegate/run_tests.rs:4177-4178	fiber-5364	plan	2026-12-04T11:19
 crates/jobs/src/delegate/run_tests.rs:4184-4184	fiber-5364	plan	2026-12-04T11:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
 crates/jobs/src/delegate/run_tests.rs:4192-4193	fiber-5364	plan	2026-12-04T11:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
 crates/jobs/src/delegate/run_tests.rs:4455-4456	fiber-5364	plan	2026-12-04T11:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
+crates/loop/Cargo.toml	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/loop/tests/turn.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/main/Cargo.toml	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/main/src/case/run.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/main/tests/loop_job_cancel.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+Cargo.lock	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
