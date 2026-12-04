@@ -1087,9 +1087,6 @@ crates/support/src/peer_tests.rs	fiber-5455	grant	2026-12-04T02:17:23Z	roundhous
 crates/support/src/stoppable_tests.rs	fiber-5455	grant	2026-12-04T02:17:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/support/src/deadline.rs	fiber-5455	grant	2026-12-04T02:17:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 docs/architecture.md	fiber-5455	grant	2026-12-04T02:17:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
-crates/support/src/peer.rs	fiber-5457	grant	2026-12-04T02:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
-crates/fakes/src/temp_dir.rs	fiber-5457	grant	2026-12-04T02:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
-docs/code-quality.md	fiber-5457	grant	2026-12-04T02:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
 crates/contract/src/codes.rs:239-240	fiber-5116	plan	2026-12-04T02:32:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/contract/src/events/context.rs:194-195	fiber-5116	plan	2026-12-04T02:32:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 crates/contract/src/events/context.rs:384-384	fiber-5116	plan	2026-12-04T02:32:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
@@ -1242,3 +1239,9 @@ crates/contract/src/steering_tests.rs:386-389	fiber-5453	plan	2026-12-04T02:39:2
 crates/contract/src/steering_tests.rs:443-465	fiber-5453	plan	2026-12-04T02:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
 crates/loop/src/inbox/session_message_tests.rs:1887-1893	fiber-5453	plan	2026-12-04T02:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
 crates/worktree/src/project_tests.rs	fiber-5461	grant	2026-12-04T02:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
+crates/fakes/src/temp_dir.rs:7-8	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
+crates/fakes/src/temp_dir.rs:428-429	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
+crates/fakes/src/temp_dir.rs:434-434	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
+crates/fakes/src/temp_dir.rs:450-450	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
+crates/support/src/peer.rs:596-724	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
+docs/code-quality.md:122-123	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
