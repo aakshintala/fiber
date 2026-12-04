@@ -5,9 +5,9 @@
 
 use std::io::{BufRead, Read};
 
-/// The largest first message, in payload bytes summed over fragments: past
-/// it the hub closes 1009. Authenticated messages have no cap, so their
-/// reader carries no limit here.
+/// The largest pre-authentication message, in payload bytes summed over
+/// fragments: past it the hub closes 1009. Authenticated messages use the
+/// same 64 MiB cap as `support::framing::MAX_LINE`.
 pub(crate) const FIRST_MESSAGE_MAX: usize = 65_536;
 
 /// Payload bytes read per round: a header's length never sizes an

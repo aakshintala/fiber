@@ -225,6 +225,15 @@ fn generated_files_match_the_committed_ones() {
 }
 
 #[test]
+fn every_table_entry_matches_a_snapshot_model() {
+    let dir = TempDir::new("xtask-models-dev-table-entries");
+    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("matches no generated model"), "{out}");
+}
+
+#[test]
 fn codex_is_generated_from_the_snapshot() {
     let dir = TempDir::new("xtask-models-dev-codex");
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");

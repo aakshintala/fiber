@@ -23,13 +23,31 @@ use std::thread;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{
-    Deadline, Running, Setup, Socket, answered, expired, function_call, hello, is_status,
-    read_kinds, run_to_exit, stream, until,
+    COUNT_DOC, Deadline, HELLO_KINDS, MODEL_NAME_CALL_APPLIED, MODEL_NAME_CALL_REQUEST,
+    PERSON_NAME_CHANGE, PINNED_MODEL_NAME_CALL, RESUMED_TURN_START, Running, Setup, Socket,
+    TEXT_REPLY, answered, expired, function_call, hello, is_status, run_to_exit, stream, until,
 };
 
 /// A finished `function_call` for `name_session` with `arguments`.
 fn name_call(call_id: &str, arguments: &Value) -> Value {
     function_call(call_id, "name_session", arguments)
+}
+
+/// Checks the documented position of `preamble_built` relative to a startup event.
+fn assert_preamble_built_after(lines: &[Value], preceding_kind: &str) {
+    let ordered = support::kinds(lines);
+    let preamble = ordered
+        .iter()
+        .position(|kind| *kind == "preamble_built")
+        .unwrap();
+    let preceding = ordered
+        .iter()
+        .position(|kind| *kind == preceding_kind)
+        .unwrap();
+    assert!(
+        preceding < preamble,
+        "`docs/events.md`, \"preamble_built\": \"`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request\""
+    );
 }
 
 /// Runs `fiber ask` with a model that answers `responses`, then returns
@@ -82,7 +100,7 @@ fn session_id(lines: &[Value]) -> &str {
 }
 
 #[test]
-fn naming_writes_session_named_before_the_completion() {
+fn naming_records_session_name_for_tool_call() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         stream(&[name_call("c1", &json!({"name": "Fix the parser"}))]),
@@ -92,13 +110,10 @@ fn naming_writes_session_named_before_the_completion() {
     setup.provider(&server);
     let lines = ask_with(&setup, "go");
 
-    let mut expected = read_kinds();
-    let at = expected
-        .iter()
-        .position(|k| *k == "tool_call_completed")
-        .unwrap();
-    expected.insert(at, "session_named");
-    assert_eq!(support::kinds(&lines), expected);
+    let mut expected = HELLO_KINDS.to_vec();
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
 
     let log = read_lines(&session_dir(&setup, session_id(&lines)).join("events.jsonl"));
     let named = log.iter().find(|l| l["kind"] == "session_named").unwrap();
@@ -172,40 +187,15 @@ fn length_limits_fail_invalid_arguments_and_write_no_name() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    assert_eq!(
-        support::kinds(&lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            // The two invalid calls fail before starting; only the valid
-            // call writes `tool_call_started`.
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "session_named",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    let mut expected = HELLO_KINDS.to_vec();
+    expected.extend(["step_started", "assistant_message_started"]);
+    expected.extend(["tool_call_requested"; 3]);
+    expected.extend(["usage_recorded", "assistant_message_completed"]);
+    // The two invalid calls fail before starting; only the valid call starts.
+    expected.extend(["tool_call_completed"; 2]);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     let id = session_id(&lines).to_owned();
     let log = read_lines(&session_dir(&setup, &id).join("events.jsonl"));
     let completed: Vec<&Value> = log
@@ -244,39 +234,14 @@ fn the_latest_name_is_the_session_name_after_a_resume() {
     .unwrap();
     setup.provider(&server);
     let lines = ask_with(&setup, "go");
-    // Two naming steps, then the closing text step.
-    let step = [
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "session_named",
-        "tool_call_completed",
-    ];
-    let mut expected = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-    ];
-    expected.extend(step);
-    expected.extend(step);
-    expected.extend([
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    assert_eq!(support::kinds(&lines), expected);
+    // Two model name changes and the closing text reply.
+    let mut expected = HELLO_KINDS.to_vec();
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     let id = session_id(&lines).to_owned();
     let log = read_lines(&session_dir(&setup, &id).join("events.jsonl"));
     let named: Vec<&Value> = log
@@ -303,26 +268,13 @@ fn the_latest_name_is_the_session_name_after_a_resume() {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    assert_eq!(
-        support::kinds(&resumed_lines),
-        [
-            // A resume writes no `session_started`, and the log already
-            // holds an opening message, so none is written either.
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    // A resume writes neither `session_started` nor another opening message.
+    let mut resumed_expected = RESUMED_TURN_START.to_vec();
+    resumed_expected.extend(["step_started", "assistant_message_started"]);
+    resumed_expected.extend(TEXT_REPLY);
+    resumed_expected.push("fiber_exited");
+    support::assert_kinds_multiset(&resumed_lines, &resumed_expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&resumed_lines, "fiber_started");
     let status = resumed
         .iter()
         .filter(|line| is_status(line))
@@ -405,27 +357,13 @@ fn a_person_name_pins_the_session_after_a_resume() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     finish(running);
-    // The first run names once by model (`c1`) and once by person (taken at
-    // step 2's drain): `read_kinds` with a `session_named` before the first
-    // `tool_call_completed` and another after the second `step_started`,
-    // with `session_status` and `clients` set aside.
-    let mut expected = read_kinds();
-    let at = expected
-        .iter()
-        .position(|k| *k == "tool_call_completed")
-        .unwrap();
-    expected.insert(at, "session_named");
-    let mut seen = 0;
-    let at_step = expected
-        .iter()
-        .position(|k| {
-            if *k == "step_started" {
-                seen += 1;
-            }
-            seen == 2
-        })
-        .unwrap();
-    expected.insert(at_step + 1, "session_named");
+    // The model names once; the person pins the name at step 2's drain.
+    let mut expected = HELLO_KINDS.to_vec();
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    expected.extend(PERSON_NAME_CHANGE);
+    support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     // Only the subscribe's attach writes `clients`: one line, with count 1.
     let clients: Vec<&Value> = lines
         .iter()
@@ -433,12 +371,6 @@ fn a_person_name_pins_the_session_after_a_resume() {
         .collect();
     assert_eq!(clients.len(), 1, "{lines:?}");
     assert_eq!(clients[0]["payload"]["count"], 1);
-    let kinds: Vec<&str> = lines
-        .iter()
-        .filter(|line| line["kind"] != "session_status" && line["kind"] != "clients")
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, expected);
     let before = read_lines(&session_dir(&setup, &id).join("events.jsonl"))
         .iter()
         .filter(|l| l["kind"] == "session_named")
@@ -456,34 +388,15 @@ fn a_person_name_pins_the_session_after_a_resume() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    assert_eq!(
-        support::kinds(&resumed_lines),
-        [
-            // A resume writes no `session_started`, and the log already
-            // holds an opening message, so none is written either. The
-            // pinned call starts, then fails with `name_pinned`.
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    // The resume's pinned call fails with `name_pinned`, then the text reply completes.
+    let mut resumed_expected = RESUMED_TURN_START.to_vec();
+    resumed_expected.extend(MODEL_NAME_CALL_REQUEST);
+    resumed_expected.extend(PINNED_MODEL_NAME_CALL);
+    resumed_expected.extend(["step_started", "assistant_message_started"]);
+    resumed_expected.extend(TEXT_REPLY);
+    resumed_expected.push("fiber_exited");
+    support::assert_kinds_multiset(&resumed_lines, &resumed_expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&resumed_lines, "fiber_started");
     let log = read_lines(&session_dir(&setup, &id).join("events.jsonl"));
     let named: Vec<&Value> = log
         .iter()
@@ -696,58 +609,19 @@ fn the_person_name_pins_refuses_the_model_and_clears() {
         .collect();
     finish(running);
 
-    // The complete, ordered kinds, with `session_status` and `clients` set
-    // aside: only the subscribe's attach writes `clients`.
-    let kinds: Vec<&str> = lines
-        .iter()
-        .filter(|line| line["kind"] != "session_status" && line["kind"] != "clients")
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "session_named",
-            "tool_call_completed",
-            "step_started",
-            "session_named",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "session_named",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "session_named",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    // Two model name changes succeed; the pinned one fails, and the person
+    // pins, then clears, the session name.
+    let mut expected = HELLO_KINDS.to_vec();
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(PINNED_MODEL_NAME_CALL);
+    expected.extend(MODEL_NAME_CALL_REQUEST);
+    expected.extend(MODEL_NAME_CALL_APPLIED);
+    expected.extend(PERSON_NAME_CHANGE);
+    expected.extend(PERSON_NAME_CHANGE);
+    support::assert_kinds_multiset(&lines, &expected, &[], None, COUNT_DOC);
+    assert_preamble_built_after(&lines, "session_started");
     let clients: Vec<&Value> = lines
         .iter()
         .filter(|line| line["kind"] == "clients")

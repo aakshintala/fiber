@@ -173,7 +173,11 @@ impl Ws {
     }
 
     fn send_bytes(&self, bytes: &[u8]) {
-        lock(&self.write).write_all(bytes).unwrap();
+        self.try_send_bytes(bytes).unwrap();
+    }
+
+    fn try_send_bytes(&self, bytes: &[u8]) -> std::io::Result<()> {
+        lock(&self.write).write_all(bytes)
     }
 
     fn text(&self, message: &str) {
@@ -1113,7 +1117,7 @@ fn an_oversized_first_message_closes_1009() {
 }
 
 #[test]
-fn a_large_message_after_authentication_has_no_cap() {
+fn an_authenticated_message_at_max_line_is_accepted() {
     let temp = Temp::new();
     let clock = FakeClock::new();
     let (port, _hub, _got, _done) = serve_with_port(&temp, Vec::new(), clock);
@@ -1121,13 +1125,51 @@ fn a_large_message_after_authentication_has_no_cap() {
     let client = helloed(port, None);
     let accepted = authenticate(&client, "c1", "t0k3n");
     assert_eq!(accepted["kind"], "command_accepted");
-    // A megabyte past the first-message cap still arrives: the cap ends
-    // at authentication.
-    let big = format!("\"{}\"", "a".repeat(1_048_576));
-    client.send_bytes(&masked(0x1, big.as_bytes()));
-    let answered = text_of(&client, "the malformed answer");
-    assert_eq!(answered["kind"], "command_rejected");
-    assert_eq!(answered["payload"]["code"], "malformed");
+    let at_limit = format!("\"{}\"", "a".repeat(support::framing::MAX_LINE - 2));
+    let bytes = masked(0x1, at_limit.as_bytes());
+    client
+        .try_send_bytes(&bytes)
+        .expect("the in-limit frame sends");
+    let rejected = text_of(&client, "the in-limit malformed-message answer");
+    assert_eq!(rejected["kind"], "command_rejected");
+    assert_eq!(rejected["payload"]["code"], "malformed");
+
+    client.text(r#"{"id":"c2","command":"status"}"#);
+    let status = text_of(&client, "the status after the large in-limit message");
+    assert_eq!(status["payload"]["command_id"], "c2");
+}
+
+#[test]
+fn an_authenticated_message_over_max_line_closes_1009() {
+    let temp = Temp::new();
+    let clock = FakeClock::new();
+    let (port, _hub, _got, _done) = serve_with_port(&temp, Vec::new(), clock);
+    pair_device(&temp.dir, "phone", "t0k3n");
+    let client = helloed(port, None);
+    let accepted = authenticate(&client, "c1", "t0k3n");
+    assert_eq!(accepted["kind"], "command_accepted");
+    let over_limit = format!("\"{}\"", "a".repeat(support::framing::MAX_LINE - 1));
+    let bytes = masked(0x1, over_limit.as_bytes());
+    // The server may close while the client is finishing the oversized frame.
+    match client.try_send_bytes(&bytes) {
+        Ok(()) => {}
+        Err(error) => assert!(
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::NotConnected
+            ),
+            "oversized send failed before peer close: {error}"
+        ),
+    }
+    // `docs/invocation.md`, "The command line" promises this close code and no answer.
+    assert_eq!(
+        client.next("the over-limit message close"),
+        Item::Close(1009, String::new())
+    );
+    assert_eq!(client.next("the end"), Item::Eof);
 }
 
 #[test]

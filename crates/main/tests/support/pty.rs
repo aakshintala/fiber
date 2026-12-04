@@ -1363,6 +1363,11 @@ impl Run {
         self.shared.lock().unwrap().output()
     }
 
+    /// Whether the terminal output reader has ended.
+    pub(crate) fn output_ended(&self) -> bool {
+        self.shared.lock().unwrap().ended
+    }
+
     /// The grid rebuilt from the output so far.
     pub(crate) fn screen(&self) -> Grid {
         self.shared.lock().unwrap().grid.clone()

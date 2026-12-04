@@ -6,6 +6,9 @@
     clippy::indexing_slicing,
     reason = "test helpers; a failure is the test's"
 )]
+#[path = "support/mod.rs"]
+mod support;
+
 use contract::{
     SessionId,
     clock::Clock,
@@ -224,7 +227,9 @@ fn typed_lines_are_acknowledged_and_it_exits_when_the_socket_closes() {
         .unwrap();
     let (done, done_rx) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         done.send(()).unwrap();
     });
     jig.deadline.recv_or_fail(&done_rx, "the session closes");
