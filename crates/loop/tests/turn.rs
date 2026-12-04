@@ -23,7 +23,7 @@ use contract::provider::{Cost, Delta, Input, InputSize, ReplyAction};
 use contract::shapes::{Failure, Tokens};
 use contract::{ActionId, ErrorCode, GenerationId, Seq, SessionId};
 use fakes::Deadline;
-use fakes::{MUST_SUCCEED_WITHIN, Scripted, reply};
+use fakes::{Scripted, reply};
 use serde_json::{Value, json};
 
 use support::{

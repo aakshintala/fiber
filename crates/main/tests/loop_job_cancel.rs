@@ -333,20 +333,20 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
             entered_ok && wait_clock.await_parked(wait_until, Deadline::after(MUST_SUCCEED_WITHIN));
         let cancelled = parked_ok && cancel.cancel();
         let done = Deadline::after(MUST_SUCCEED_WITHIN).recv(&done_rx);
-        if !(entered_ok && parked_ok && cancelled && done.is_ok()) {
-            if let Some(waiter) = never_ends.take() {
-                let job_id = waiter.started.job_id.clone();
-                (waiter.end.0)(contract::events::JobCompleted {
-                    job_id,
-                    status: Outcome::Completed,
-                    error: None,
-                    process: None,
-                    output_tail: None,
-                    notice: None,
-                    changed_by: None,
-                    protected_paths: None,
-                });
-            }
+        if !(entered_ok && parked_ok && cancelled && done.is_ok())
+            && let Some(waiter) = never_ends.take()
+        {
+            let job_id = waiter.started.job_id.clone();
+            (waiter.end.0)(contract::events::JobCompleted {
+                job_id,
+                status: Outcome::Completed,
+                error: None,
+                process: None,
+                output_tail: None,
+                notice: None,
+                changed_by: None,
+                protected_paths: None,
+            });
         }
         turn.join().unwrap();
         assert!(entered_ok, "the jobs wait to start");
