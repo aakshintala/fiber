@@ -416,6 +416,52 @@ mod refusal_tests {
         }
     }
 
+    fn opened_hub_spawned() -> super::support::Opened {
+        let temp = super::support::Temp::new();
+        let home = temp.0.join("h");
+        let sessions = home.join("projects/p/sessions");
+        let id = contract::SessionId(crate::mint("s_"));
+        let dir = sessions.join(&id.0);
+        let clock = fakes::clock::FakeClock::new();
+        let timed = Arc::clone(&clock);
+        let timed: Arc<dyn contract::clock::Clock> = timed;
+        let log = Arc::new(log::Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
+        let out = super::support::Shared::new();
+        let session = crate::Session::open_with_timing_and_mode(
+            &home,
+            &dir,
+            &log,
+            timed,
+            Vec::new(),
+            Box::new(out.clone()),
+            None,
+            crate::SessionStartMode::HubSpawned,
+        )
+        .unwrap();
+        super::support::Opened {
+            _temp: temp,
+            clock,
+            log,
+            home: home.clone(),
+            sessions,
+            id: id.clone(),
+            dir,
+            socket: home.join("run").join(&id.0),
+            out,
+            session,
+        }
+    }
+
+    /// The target is below the receiving hub's boundary, with an outer
+    /// session process beyond it. The socket walk stops before that process.
+    fn target_with_session_above_boundary(boundary: support::peer::Pid) -> Script {
+        let own = ::support::peer::Pid(std::process::id());
+        let mut target = shared_target();
+        target.parents.insert(own, boundary);
+        target.parents.insert(boundary, HOST);
+        target
+    }
+
     fn steered(id: &str) -> CommandLine {
         CommandLine {
             id: CommandId(id.into()),
@@ -539,9 +585,11 @@ mod refusal_tests {
     #[test]
     fn a_question_answer_from_a_session_above_the_socket_boundary_is_allowed() {
         reset();
-        let opened = super::support::Opened::open(Vec::new());
+        let opened = opened_hub_spawned();
         let gate = Arc::clone(&opened.session.gate);
-        scripted(&gate, shared_target());
+        let boundary = gate.stop_pid.expect("hub-spawned session has a boundary");
+        scripted(&gate, target_with_session_above_boundary(boundary));
+        opened.session.handover_peers(Arc::new(Vec::new));
         let target = gate.session_id.clone();
         let (mut conn, rx) = attributed(&gate, local(PEER, &[HOST]));
         crate::client::dispatch(&mut conn, question_answered("c_1"), "reply");
