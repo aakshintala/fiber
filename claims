@@ -734,3 +734,4 @@ crates/tui/src/changed_files_view.rs	fiber-5197	grant	2026-12-04T18:41:56Z	round
 crates/tui/src/changed_files_view_tests.rs	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/snapshots	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/tui/src/import_report.rs	fiber-5515	grant	2026-12-04T18:44:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5515-import-report-debt	
