@@ -207,15 +207,25 @@ fn branch_with_fake_clock(
     workspace: &std::path::Path,
     git_child: &Arc<super::GitChild>,
 ) -> Option<Git> {
-    branch_with_clock(
+    branch_with_fake_clock_and_elapsed(workspace, git_child).0
+}
+
+fn branch_with_fake_clock_and_elapsed(
+    workspace: &std::path::Path,
+    git_child: &Arc<super::GitChild>,
+) -> (Option<Git>, Duration) {
+    let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
+    let started = clock.now();
+    let branch = branch_with_clock(
         workspace.to_path_buf(),
         Arc::clone(git_child),
-        fakes::clock::FakeClock::with_sleep(Sleep::Waits),
+        Arc::clone(&clock),
         Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         || (),
         "the branch probe",
     )
-    .0
+    .0;
+    (branch, clock.now().saturating_duration_since(started))
 }
 
 /// A fold over a fake job registry and a fake branch.
@@ -2294,11 +2304,13 @@ fn the_branch_is_read_from_git_and_a_detached_head_is_null() {
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "trunk"]);
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let (branch, elapsed) = branch_with_fake_clock_and_elapsed(&repo, &git_child);
     assert_eq!(
-        branch_with_fake_clock(&repo, &git_child),
+        branch,
         Some(Git {
             branch: Some("trunk".into())
-        })
+        }),
+        "the branch probe's fake-clock elapsed time was {elapsed:?}"
     );
     git(&repo, &["checkout", "-q", "--detach"]);
     assert_eq!(
