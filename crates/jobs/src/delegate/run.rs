@@ -313,6 +313,15 @@ enum TimelineEventKind {
         empty: bool,
     },
     ReportSent,
+    #[cfg(test)]
+    DriverAdvanced {
+        fake_delta: Duration,
+        park_until: Option<Instant>,
+    },
+    #[cfg(test)]
+    DriverZeroWake {
+        horizon: Option<Instant>,
+    },
 }
 
 #[derive(Debug)]
@@ -383,6 +392,18 @@ impl std::fmt::Display for TimelineEventKind {
             ),
             Self::RetireChecked { empty } => write!(f, "RetireChecked {{ empty: {empty} }}"),
             Self::ReportSent => f.write_str("ReportSent"),
+            #[cfg(test)]
+            Self::DriverAdvanced {
+                fake_delta,
+                park_until,
+            } => write!(
+                f,
+                "DriverAdvanced {{ fake_delta: {fake_delta:?}, park_until: {park_until:?} }}"
+            ),
+            #[cfg(test)]
+            Self::DriverZeroWake { horizon } => {
+                write!(f, "DriverZeroWake {{ horizon: {horizon:?} }}")
+            }
         }
     }
 }

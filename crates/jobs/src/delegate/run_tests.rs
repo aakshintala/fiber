@@ -36,8 +36,9 @@ use fakes::{
 };
 
 use super::{
-    Fold, Fresh, JobEventKind, Launch, Launched, POLL, Runner, Shared, Start, Stat, Watch, Watched,
-    Watcher, cap_due, classify_job_kind, kill_due, mint_session_id, note_seq, over_len, park_due,
+    Fold, Fresh, JobEventKind, Launch, Launched, POLL, Runner, Shared, Start, Stat,
+    TimelineEventKind, Watch, Watched, Watcher, cap_due, classify_job_kind, kill_due,
+    mint_session_id, note_seq, over_len, park_due,
 };
 use crate::delegate::outcome::Termination;
 use crate::registry::Registry;
@@ -326,6 +327,23 @@ fn rig(replies: Vec<WatchReply>) -> Rig {
 }
 
 impl Rig {
+    fn timeline_handle(&self) -> Arc<Mutex<super::Timeline>> {
+        self.timeline
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("the rig has started its runner")
+    }
+
+    fn timeline_output(&self) -> String {
+        self.timeline
+            .lock()
+            .unwrap()
+            .clone()
+            .map(|timeline| format!("\ntimeline:\n{}", super::lock(&timeline)))
+            .unwrap_or_default()
+    }
+
     /// Mirrors the tool's order: build the runner, spawn, record, drive.
     /// Returns the runner's stop, so tests stop through the registry as
     /// `jobs stop` does.
@@ -367,6 +385,8 @@ impl Rig {
             None,
             None,
         );
+        let timeline = runner.timeline();
+        *self.timeline.lock().unwrap() = Some(Arc::clone(&timeline));
         let stop = Arc::new(Mutex::new(Some(stop)));
         let stop_for_registry = Arc::clone(&stop);
         let (_started, finish) = self.registry.open_started(
@@ -489,6 +509,29 @@ impl Rig {
     }
 }
 
+fn record_driver_advance(
+    timeline: &Arc<Mutex<super::Timeline>>,
+    clock: &FakeClock,
+    fake_delta: Duration,
+    park_until: Option<Instant>,
+) {
+    super::lock(timeline).record(
+        clock.now(),
+        TimelineEventKind::DriverAdvanced {
+            fake_delta,
+            park_until,
+        },
+    );
+}
+
+fn record_driver_zero_wake(
+    timeline: &Arc<Mutex<super::Timeline>>,
+    clock: &FakeClock,
+    horizon: Option<Instant>,
+) {
+    super::lock(timeline).record(clock.now(), TimelineEventKind::DriverZeroWake { horizon });
+}
+
 fn pause_after_host_retry_baseline(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (reached_tx, reached_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
@@ -541,12 +584,14 @@ fn host_poll(rig: &Rig, until: Instant) {
 }
 
 fn advance_host_poll(rig: &Rig, until: Instant) {
+    let fake_delta = until.duration_since(rig.clock.now());
     rig.clock.advance_when_parked(
         Some(until),
         None,
-        until.duration_since(rig.clock.now()),
+        fake_delta,
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(until));
 }
 
 fn advance_next_host_park(rig: &Rig, done: &mpsc::Receiver<()>) -> bool {
@@ -562,11 +607,13 @@ fn advance_next_host_park(rig: &Rig, done: &mpsc::Receiver<()>) -> bool {
         if let Some(until) = park_ahead(&rig.clock) {
             let now = rig.clock.now();
             let pause = deadline.left().min(Duration::from_millis(50));
+            let fake_delta = until.duration_since(now);
             if rig
                 .clock
-                .try_advance_when_parked(Some(until), None, until.duration_since(now), pause)
+                .try_advance_when_parked(Some(until), None, fake_delta, pause)
                 .is_ok()
             {
+                record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(until));
                 return false;
             }
         }
@@ -645,12 +692,14 @@ fn reported(rig: &Rig) -> contract::inbox::JobNotice {
 /// park never reached its first watch or park. The elapsed time comes
 /// from the wait's own deadline, never from a fresh clock read.
 fn expiry_diagnostic(deadline: &Deadline, rig: &Rig) -> String {
+    let timeline = rig.timeline_output();
     expiry_diagnostic_parts(
         deadline,
         rig.runner_started.load(Ordering::Relaxed),
         rig.script.calls().len(),
         rig.clock.now(),
         &rig.clock.parked(),
+        &timeline,
     )
 }
 
@@ -663,10 +712,11 @@ fn expiry_diagnostic_parts(
     watch_calls: usize,
     now: Instant,
     parked: &[Option<Instant>],
+    timeline: &str,
 ) -> String {
     let elapsed = MUST_SUCCEED_WITHIN.saturating_sub(deadline.left());
     format!(
-        "elapsed={elapsed:?} runner_started={started} watch_calls={watch_calls} now={now:?} parked={parked:?}"
+        "elapsed={elapsed:?} runner_started={started} watch_calls={watch_calls} now={now:?} parked={parked:?}{timeline}"
     )
 }
 
@@ -718,6 +768,14 @@ fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
     assert!(
         timeline.contains("ReportSent"),
         "report send is recorded: {timeline}"
+    );
+    assert!(
+        timeline.contains("SocketExitFolded"),
+        "the socket exit receive is recorded: {timeline}"
+    );
+    assert!(
+        expiry_diagnostic(&deadline, &runner_rig).contains("timeline:"),
+        "an expired wait appends its timeline"
     );
     assert!(
         timeline.contains("[wall +"),
@@ -782,6 +840,7 @@ fn drive_runner_clock(
     clock: &Arc<FakeClock>,
     script: &Arc<Script>,
     started: &Arc<AtomicBool>,
+    timeline: &Arc<Mutex<super::Timeline>>,
     deadline: &Deadline,
     horizon: Option<std::time::Instant>,
 ) {
@@ -791,6 +850,7 @@ fn drive_runner_clock(
             return;
         }
         if deadline.left().is_zero() {
+            let timeline = format!("\ntimeline:\n{}", super::lock(timeline));
             panic!(
                 "the runner did not report; {}",
                 expiry_diagnostic_parts(
@@ -799,6 +859,7 @@ fn drive_runner_clock(
                     script.calls().len(),
                     clock.now(),
                     &clock.parked(),
+                    &timeline,
                 )
             );
         }
@@ -813,7 +874,8 @@ fn drive_runner_clock(
                     // advance wakes the parked pass without moving
                     // time, staying short of the park.
                     match try_step(clock, until, Duration::ZERO) {
-                        Step::Moved | Step::NoPark => {}
+                        Step::Moved => record_driver_zero_wake(timeline, clock, horizon),
+                        Step::NoPark => {}
                         Step::Next(watched) => {
                             carried = Some(watched);
                         }
@@ -822,7 +884,10 @@ fn drive_runner_clock(
                     let now = clock.now();
                     match until.checked_duration_since(now) {
                         Some(gap) if gap <= super::POLL => match try_step(clock, until, gap) {
-                            Step::Moved | Step::NoPark => {}
+                            Step::Moved => {
+                                record_driver_advance(timeline, clock, gap, Some(until));
+                            }
+                            Step::NoPark => {}
                             Step::Next(watched) => {
                                 carried = Some(watched);
                             }
@@ -859,9 +924,14 @@ fn reported_with_usage_before(
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
+    let timeline = rig.timeline_handle();
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     thread::scope(|scope| {
-        scope.spawn(|| drive_runner_clock(&stop, &clock, &script, &started, &deadline, horizon));
+        scope.spawn(|| {
+            drive_runner_clock(
+                &stop, &clock, &script, &started, &timeline, &deadline, horizon,
+            )
+        });
         let mut usages = Vec::new();
         let notice = take_report(rig, &stop, "the runner did not report", &mut usages);
         (notice, usages)
@@ -882,6 +952,7 @@ fn reported_with_usage_before(
 #[track_caller]
 fn wake_until_draining(
     clock: &Arc<FakeClock>,
+    timeline: &Arc<Mutex<super::Timeline>>,
     _bound: Duration,
     reached: mpsc::Receiver<()>,
     release: mpsc::Sender<()>,
@@ -889,6 +960,7 @@ fn wake_until_draining(
     let stop = Arc::new(AtomicBool::new(false));
     let driver_stop = Arc::clone(&stop);
     let driver_clock = Arc::clone(clock);
+    let driver_timeline = Arc::clone(timeline);
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let (done_tx, done_rx) = mpsc::channel();
     thread::scope(|scope| {
@@ -915,6 +987,12 @@ fn wake_until_draining(
                         reason = "no code under test waits on the clock (ruling 6179406086)"
                     )]
                     driver_clock.advance(Duration::from_secs(1));
+                    record_driver_advance(
+                        &driver_timeline,
+                        &driver_clock,
+                        Duration::from_secs(1),
+                        None,
+                    );
                     let _sent = release.send(());
                     continue;
                 }
@@ -929,7 +1007,13 @@ fn wake_until_draining(
                             return;
                         }
                         Some(gap) => match try_step(&driver_clock, until, gap) {
-                            Step::Moved | Step::NoPark => {}
+                            Step::Moved => record_driver_advance(
+                                &driver_timeline,
+                                &driver_clock,
+                                gap,
+                                Some(until),
+                            ),
+                            Step::NoPark => {}
                             Step::Next(watched) => {
                                 carried = Some(watched);
                             }
@@ -1212,10 +1296,11 @@ fn the_receive_and_deliver_traces_fire_in_order_for_one_exit() {
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
+    let timeline = rig.timeline_handle();
     thread::scope(|scope| {
         scope.spawn(|| {
             let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
-            drive_runner_clock(&stop, &clock, &script, &started, &deadline, None);
+            drive_runner_clock(&stop, &clock, &script, &started, &timeline, &deadline, None);
         });
         // The watcher folds the scripted line while the child still
         // blocks: the receive lands with no reap in flight.
@@ -1262,6 +1347,7 @@ fn wake_retry(rig: &Rig, at: std::time::Instant, gap: Duration, calls: usize) {
         gap,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(&rig.timeline_handle(), &rig.clock, gap, Some(at));
     wait_calls(rig, calls);
 }
 
@@ -1322,15 +1408,16 @@ fn wait_sleeper(pgid: u32) {
 /// park's own `until` (`docs/testing.md`, "Waits and timeouts": a test
 /// advances a fake clock only after a signal that the code under test is
 /// waiting on that clock); with no park ahead the wait yields.
-fn wait_retired(clock: &Arc<FakeClock>, pgid: u32) {
+fn wait_retired(clock: &Arc<FakeClock>, timeline: &Arc<Mutex<super::Timeline>>, pgid: u32) {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let mut carried: Option<Instant> = None;
     while listed(pgid) {
         if deadline.left().is_zero() {
             panic!(
-                "pgid {pgid} retires; now={:?} parked={:?}",
+                "pgid {pgid} retires; now={:?} parked={:?}\ntimeline:\n{}",
                 clock.now(),
-                clock.parked()
+                clock.parked(),
+                super::lock(timeline)
             );
         }
         let mut candidate = carried.take();
@@ -1340,7 +1427,10 @@ fn wait_retired(clock: &Arc<FakeClock>, pgid: u32) {
         match candidate.or_else(|| park_ahead(clock)) {
             Some(until) => match until.checked_duration_since(clock.now()) {
                 Some(gap) if gap <= super::POLL => match try_step(clock, until, gap) {
-                    Step::Moved | Step::NoPark => {}
+                    Step::Moved => {
+                        record_driver_advance(timeline, clock, gap, Some(until));
+                    }
+                    Step::NoPark => {}
                     Step::Next(watched) => {
                         carried = Some(watched);
                     }
@@ -2148,24 +2238,35 @@ fn hosted_retry_backoff_doubles_after_each_refusal() {
     let _released = release_second_retry.send(());
 
     let second_deadline = started_at + super::START_BACKOFF * 3;
+    let second_advance = Duration::from_millis(50);
     let advance_to_second_boundary = rig.clock.try_advance_when_parked(
         Some(second_deadline),
         None,
-        Duration::from_millis(50),
+        second_advance,
         MUST_SUCCEED_WITHIN,
     );
+    if advance_to_second_boundary.is_ok() {
+        record_driver_advance(
+            &rig.timeline_handle(),
+            &rig.clock,
+            second_advance,
+            Some(second_deadline),
+        );
+    }
     let (retry_park, calls_before_second_deadline) = match advance_to_second_boundary {
         Ok(_) => (second_deadline, rig.script.calls().len()),
         Err(Miss::Mismatch {
             watched: (_, Some(actual)),
             ..
         }) => {
+            let fake_delta = actual.duration_since(rig.clock.now());
             rig.clock.advance_when_parked(
                 Some(actual),
                 None,
-                actual.duration_since(rig.clock.now()),
+                fake_delta,
                 &Deadline::after(MUST_SUCCEED_WITHIN),
             );
+            record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(actual));
             wait_calls(&rig, 3);
             (actual, rig.script.calls().len())
         }
@@ -2176,6 +2277,10 @@ fn hosted_retry_backoff_doubles_after_each_refusal() {
 
     let _released = third_release.send(());
     finish_hosted(&rig, events, done);
+    assert!(
+        rig.timeline_output().contains("DriverAdvanced"),
+        "hosted driver advances are recorded"
+    );
     assert_eq!(retry_park, second_deadline);
     assert_eq!(
         calls_before_second_deadline, 2,
@@ -2198,11 +2303,18 @@ fn hosted_retry_comparison_launches_after_the_deadline() {
             .await_parked(retry_deadline, Deadline::after(MUST_SUCCEED_WITHIN)),
         "the hosted runner parks until its retry deadline"
     );
+    let fake_delta = Duration::from_nanos(1);
     rig.clock.advance_when_parked(
         Some(retry_deadline),
         None,
-        Duration::from_nanos(1),
+        fake_delta,
         &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        fake_delta,
+        Some(retry_deadline),
     );
     let launched = rig.script.await_calls(1, MUST_SUCCEED_WITHIN);
     finish_hosted(&rig, events, done);
@@ -2339,7 +2451,13 @@ fn a_delayed_drain_still_feeds_the_fold() {
     // bound. Each wake is given only after the runner has parked on the
     // clock, so the reap lands on a wake it is waiting for; the clock stays
     // still once the bound park is seen, so only the drain's end can wake it.
-    wake_until_draining(&rig.clock, Duration::from_secs(30), reached_rx, release_tx);
+    wake_until_draining(
+        &rig.clock,
+        &rig.timeline_handle(),
+        Duration::from_secs(30),
+        reached_rx,
+        release_tx,
+    );
     assert!(
         rig.inbox.try_recv().is_err(),
         "the fold waits for the drain"
@@ -2393,6 +2511,8 @@ fn a_member_holding_stdout_past_the_reap_ends_indeterminate() {
     let stop = Arc::new(AtomicBool::new(false));
     let driver_stop = Arc::clone(&stop);
     let clock = Arc::clone(&rig.clock);
+    let timeline = rig.timeline_handle();
+    let driver_timeline = Arc::clone(&timeline);
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let notice = thread::scope(|scope| {
         scope.spawn(move || {
@@ -2403,9 +2523,10 @@ fn a_member_holding_stdout_past_the_reap_ends_indeterminate() {
                 }
                 if deadline.left().is_zero() {
                     panic!(
-                        "the drain's end did not report; now={:?} parked={:?}",
+                        "the drain's end did not report; now={:?} parked={:?}\ntimeline:\n{}",
                         clock.now(),
-                        clock.parked()
+                        clock.parked(),
+                        super::lock(&driver_timeline)
                     );
                 }
                 // The carried instant stands in for the park read this
@@ -2436,8 +2557,13 @@ fn a_member_holding_stdout_past_the_reap_ends_indeterminate() {
                 let until = ahead[0];
                 let advance = until - now;
                 match try_step(&clock, until, advance) {
-                    Step::Moved if until >= now + BOUND => return,
-                    Step::Moved | Step::NoPark => {}
+                    Step::Moved => {
+                        record_driver_advance(&driver_timeline, &clock, advance, Some(until));
+                        if until >= now + BOUND {
+                            return;
+                        }
+                    }
+                    Step::NoPark => {}
                     Step::Next(watched) => {
                         carried = Some(watched);
                     }
@@ -2547,12 +2673,14 @@ fn a_stalled_startup_backs_off_to_one_second_then_flows() {
             ),
             "the runner parks until {at:?}"
         );
+        let fake_delta = Duration::from_millis(gap);
         rig.clock.advance_when_parked(
             Some(at),
             None,
-            Duration::from_millis(gap),
+            fake_delta,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(at));
         wait_calls(&rig, held + 2);
     }
     // The eighth call succeeds; the child binds and its lines flow.
@@ -2624,11 +2752,18 @@ fn a_closed_watch_is_retried_and_each_seq_counts_once() {
     // runner's own park, and the take above the pause saw nothing, because
     // the watch is still gated.
     let at = rig.script.calls()[0];
+    let fake_delta = super::POLL;
     rig.clock.advance_when_parked(
         Some(at + super::POLL),
         None,
-        super::POLL,
+        fake_delta,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        fake_delta,
+        Some(at + super::POLL),
     );
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&reached_rx)
@@ -2657,12 +2792,14 @@ fn a_closed_watch_is_retried_and_each_seq_counts_once() {
                 .await_parked(at, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
             "the runner parks until {at:?}"
         );
+        let fake_delta = Duration::from_millis(gap);
         rig.clock.advance_when_parked(
             Some(at),
             None,
-            Duration::from_millis(gap),
+            fake_delta,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&rig.timeline_handle(), &rig.clock, fake_delta, Some(at));
         wait_calls(&rig, calls);
     }
     // The fourth call returns before the watch folds the envelope:
@@ -2723,11 +2860,18 @@ fn the_watch_is_not_called_again_after_fiber_exited() {
     // runner's own park, and the take above the pause saw nothing, because
     // the watch is still gated.
     let at = rig.script.calls()[0];
+    let fake_delta = super::POLL;
     rig.clock.advance_when_parked(
         Some(at + super::POLL),
         None,
-        super::POLL,
+        fake_delta,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        fake_delta,
+        Some(at + super::POLL),
     );
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&reached_rx)
@@ -2764,6 +2908,10 @@ fn the_watch_is_not_called_again_after_fiber_exited() {
     // cannot expire into another watch before the reap.
     let notice = reported_before(&rig, Some(rig.clock.now()));
     assert_eq!(notice.completed.status, Outcome::Completed);
+    assert!(
+        rig.timeline_output().contains("DriverZeroWake"),
+        "the driver's zero-time wake is recorded"
+    );
     // Waiting for the runner to return rules out later watches and timer signals.
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&done)
@@ -2828,6 +2976,12 @@ fn timeout_stops_a_term_trap_without_sigkill() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     rig.clock
         .advance_when_parked(Some(origin + timeout), None, timeout, &deadline);
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        timeout,
+        Some(origin + timeout),
+    );
     // Wake subsequent polls without moving beyond the stop bound.
     let notice = timeout_report(&rig, &park);
     assert_eq!(notice.completed.status, Outcome::Failed);
@@ -2984,6 +3138,7 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
     let driver_clock = Arc::clone(&rig.clock);
     let driver_script = Arc::clone(&rig.script);
     let driver_started = Arc::clone(&rig.runner_started);
+    let driver_timeline = rig.timeline_handle();
     let driver_deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let notice = thread::scope(|scope| {
         scope.spawn(|| {
@@ -2992,6 +3147,7 @@ fn a_stop_reaches_a_live_grandchild_without_sigkill() {
                 &driver_clock,
                 &driver_script,
                 &driver_started,
+                &driver_timeline,
                 &driver_deadline,
                 Some(kill_at),
             )
@@ -3265,7 +3421,7 @@ fn a_group_kill_after_reap_does_not_change_the_leaders_status() {
         Some(0)
     );
     assert!(member.wait().unwrap().success());
-    wait_retired(&rig.clock, pgid);
+    wait_retired(&rig.clock, &rig.timeline_handle(), pgid);
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&done)
         .expect("runner returns");
@@ -3360,7 +3516,7 @@ fn a_member_outliving_a_stop_is_killed_and_the_job_still_cancels() {
     );
     // Retired, not just empty, once the runner has run: without the
     // retire loop the pgid would stay listed after its members are gone.
-    wait_retired(&rig.clock, pgid);
+    wait_retired(&rig.clock, &rig.timeline_handle(), pgid);
     assert!(!listed(pgid));
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
@@ -3400,6 +3556,7 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
         None,
         None,
     );
+    let timeline = runner.timeline();
     // The stop sets the bound; the member ignores nothing and no other
     // thread signals this group.
     stop.0();
@@ -3408,19 +3565,23 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
         runner.retire(&mut listing);
         let _sent = done_tx.send(());
     });
+    let first_until = clock.origin() + Duration::from_secs(1);
     let mut mark = clock.advance_when_parked(
-        Some(clock.origin() + Duration::from_secs(1)),
+        Some(first_until),
         None,
         super::POLL,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(&timeline, &clock, super::POLL, Some(first_until));
     for k in 2..=BOUND.as_secs() {
+        let until = clock.origin() + Duration::from_secs(k);
         mark = clock.advance_when_parked(
-            Some(clock.origin() + Duration::from_secs(k)),
+            Some(until),
             None,
             super::POLL,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&timeline, &clock, super::POLL, Some(until));
     }
     let after_bound = clock.origin() + BOUND + Duration::from_secs(1);
     assert!(
@@ -3448,6 +3609,7 @@ fn a_member_listed_past_the_bound_gets_sigkill_from_retire() {
         super::POLL,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
+    record_driver_advance(&timeline, &clock, super::POLL, Some(after_bound));
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&done_rx)
         .expect("retire returned once the group was empty");
@@ -3522,6 +3684,7 @@ fn a_blocked_watch_still_lets_a_stop_through() {
             super::POLL,
             &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         );
+        record_driver_advance(&rig.timeline_handle(), &rig.clock, super::POLL, Some(at));
     }
     let notice = reported(&rig);
     assert_eq!(notice.completed.status, Outcome::Cancelled);
@@ -3888,6 +4051,8 @@ fn the_fold_starts_from_the_run_boundary() {
         None,
         None,
     );
+    let timeline = runner.timeline();
+    *rig.timeline.lock().unwrap() = Some(Arc::clone(&timeline));
     let launched = Launched {
         worktree: None,
         depth: 1,
@@ -4052,9 +4217,12 @@ fn take_report_with_usages(
     let clock = Arc::clone(&rig.clock);
     let script = Arc::clone(&rig.script);
     let started = Arc::clone(&rig.runner_started);
+    let timeline = rig.timeline_handle();
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     thread::scope(|scope| {
-        scope.spawn(|| drive_runner_clock(&stop, &clock, &script, &started, &deadline, None));
+        scope.spawn(|| {
+            drive_runner_clock(&stop, &clock, &script, &started, &timeline, &deadline, None);
+        });
         let mut usages = Vec::new();
         let mut notice = None;
         while notice.is_none() || usages.len() < want {
@@ -4495,6 +4663,12 @@ fn the_trip_calls_stop_once_on_crossing_and_never_before() {
         None,
         super::POLL,
         &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    record_driver_advance(
+        &rig.timeline_handle(),
+        &rig.clock,
+        super::POLL,
+        Some(at + super::POLL),
     );
     // The crossing line persisted and parked before its fold: the first
     // line already streamed below the budget, so only the replay can
