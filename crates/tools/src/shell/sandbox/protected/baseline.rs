@@ -26,12 +26,15 @@ pub(crate) struct Identity {
 
 /// Resolves the identity of `workspace` with one `git rev-parse`, through
 /// the scrubbed git command, so the caller's environment cannot redirect
-/// the discovery. Outside a repository the workspace itself is the
+/// the discovery. A workspace that cannot name a project key is rejected
+/// before Git is invoked. Outside a repository the workspace itself is the
 /// identity. A `.git` entry that does not point to a git directory with a
 /// `HEAD` entry also uses the workspace identity. Other Git failures with a
 /// repository marker remain errors, so broken metadata cannot silently omit
 /// protected paths.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
+    config::ProjectKey::new(support::project_key::project_key(workspace))
+        .map_err(|source| source.to_string())?;
     let mut command = support::git::command("git");
     command.arg("-C").arg(workspace).args([
         "rev-parse",
