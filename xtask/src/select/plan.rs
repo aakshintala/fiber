@@ -272,7 +272,8 @@ pub(crate) fn plan(
         // The backstop on `main` compiles the whole workspace on every push.
         // Linux x86_64 runs the selected tests on every event; `test` runs
         // the other platforms on the backstop and its macOS leg on selected
-        // pull requests (`docs/ci.md`).
+        // pull requests (`docs/ci.md`, "On every pull request that changes
+        // code").
         ("test_linux", test),
         ("test", !pr && test),
         ("mutants", shards > 0),
@@ -357,7 +358,8 @@ pub(crate) fn budget_breach_section(body: &str) -> bool {
 
 /// Add the pull-request-only macOS selections from the head paths and their
 /// current contents. `test` follows the `clippy_macos` content predicate on
-/// pull requests; non-pull-request selection stays unchanged.
+/// pull requests; non-pull-request selection stays unchanged
+/// (`docs/ci.md`, "On every pull request that changes code").
 pub(crate) fn plan_with_changed_paths(
     mut plan: Plan,
     pull_request: bool,

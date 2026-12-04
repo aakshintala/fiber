@@ -2,6 +2,7 @@ use super::*;
 use crate::select::tests::strings;
 use crate::select::{CommitSha, MatchedReuse};
 
+// (`docs/ci.md`, "Runners").
 const BOTH_TEST_RUNNERS: [&str; 2] = ["ubuntu-24.04-arm", "macos-26"];
 const MACOS_TEST_RUNNERS: [&str; 1] = ["macos-26"];
 
@@ -312,33 +313,36 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
         );
         assert_eq!(plan.jobs["clippy_macos"], clippy);
         assert_eq!(plan.jobs["scripts_self_test_macos"], scripts);
+        // The test selection follows (`docs/ci.md`, "On every pull request
+        // that changes code"); its runner set follows (`docs/ci.md`,
+        // "Runners").
         assert_eq!(plan.jobs["test"], test);
         assert_eq!(plan.test_runners.as_slice(), test_runners);
-    }
 
-    let mut already_selected = plan(
-        "crates",
-        &strings(&["support"]),
-        "pull_request",
-        false,
-        false,
-        MutantPlanInput {
-            labels: Vec::new(),
-            count: 0,
-            reuse: None,
-        },
-    );
-    already_selected.jobs.insert("test", true);
-    let already_selected = plan_with_changed_paths(
-        already_selected,
-        true,
-        &[changed("src/lib.rs", Some("plain"))],
-    );
-    assert!(already_selected.jobs["test"]);
-    assert_eq!(
-        already_selected.test_runners.as_slice(),
-        &BOTH_TEST_RUNNERS[..]
-    );
+        if test {
+            let selected_jobs = plan
+                .jobs
+                .iter()
+                .map(|(name, selected)| ((*name).to_owned(), *selected))
+                .collect();
+            let mut job_results = BTreeMap::from([("select".to_owned(), "success".to_owned())]);
+            for (name, selected) in &plan.jobs {
+                let result = if *selected { "success" } else { "skipped" };
+                job_results.insert((*name).to_owned(), result.to_owned());
+            }
+            // (`docs/ci.md`, "The merge gate").
+            assert_eq!(
+                verdict(
+                    &job_results,
+                    &selected_jobs,
+                    &[],
+                    &BaseResults::Untestable,
+                    false,
+                ),
+                Vec::<String>::new()
+            );
+        }
+    }
 }
 
 #[test]
@@ -383,6 +387,9 @@ fn moved_matching_file_uses_its_head_path_and_content() {
         &[changed("renamed.rs", Some("target_os"))],
     );
     assert!(plan.jobs["clippy_macos"]);
+    // The test selection follows (`docs/ci.md`, "On every pull request
+    // that changes code"); its runner set follows (`docs/ci.md`,
+    // "Runners").
     assert!(plan.jobs["test"]);
     assert_eq!(plan.test_runners.as_slice(), &MACOS_TEST_RUNNERS[..]);
 }
@@ -390,24 +397,30 @@ fn moved_matching_file_uses_its_head_path_and_content() {
 #[test]
 fn macos_jobs_are_off_for_non_pull_request_events() {
     for event in ["push", "workflow_dispatch"] {
+        let initial = plan(
+            "all",
+            &[],
+            event,
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        );
+        let initial_test = initial.jobs["test"];
+        let initial_test_runners = initial.test_runners.clone();
         let plan = plan_with_changed_paths(
-            plan(
-                "all",
-                &[],
-                event,
-                false,
-                false,
-                MutantPlanInput {
-                    labels: Vec::new(),
-                    count: 0,
-                    reuse: None,
-                },
-            ),
-            event == "pull_request",
+            initial,
+            false,
             &[changed("scripts/test-x", Some("target_os"))],
         );
         assert!(!plan.jobs["clippy_macos"]);
         assert!(!plan.jobs["scripts_self_test_macos"]);
+        assert_eq!(plan.jobs["test"], initial_test);
+        assert_eq!(plan.test_runners, initial_test_runners);
+        // (`docs/ci.md`, "Runners").
         assert!(plan.jobs["test"]);
         assert_eq!(plan.test_runners.as_slice(), &BOTH_TEST_RUNNERS[..]);
     }

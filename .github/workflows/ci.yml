@@ -832,6 +832,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # A target_os pull request runs only the macOS test leg (`docs/ci.md`, "Runners").
   test:
     name: Tests (${{ matrix.runner }})
     needs: select
@@ -839,7 +840,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The selector chooses the runners (`docs/ci.md`).
+        # The selector chooses the runners (`docs/ci.md`, "Runners").
         runner: ${{ fromJSON(needs.select.outputs.test_runners) }}
     runs-on: ${{ matrix.runner }}
     # Backstop medians 21m on arm64 and 36m on macOS over the recent runs;
