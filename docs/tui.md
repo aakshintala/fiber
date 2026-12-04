@@ -1474,6 +1474,11 @@ draft stay. After reconnecting, the terminal sends `sessions` once and drops
 every live row its answer does not list, unless a feed line for that row
 arrived after `sessions` was sent.
 
+A request the terminal waits on before it draws again, such as reading or
+writing settings, rules or sign-in rows, gets 10 seconds. With no answer by
+then it fails as a lost connection, and a late answer is discarded by its id,
+so a stalled hub can't freeze the screen or input.
+
 ## The conversation
 
 ### Turns
