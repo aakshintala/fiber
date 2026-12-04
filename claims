@@ -1085,15 +1085,6 @@ crates/main/src/session_command.rs:1912-1913	fiber-5147	plan	2026-12-04T03:34:45
 crates/main/src/session_command_tests.rs:18-19	fiber-5147	plan	2026-12-04T03:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:910-911	fiber-5147	plan	2026-12-04T03:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
 crates/main/tests/hub_daemon/keeper.rs:913-913	fiber-5147	plan	2026-12-04T03:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5147-assemble-session	
-crates/contract/src/steering.rs:223-233	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/contract/src/steering.rs:309-312	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/contract/src/steering_tests.rs:320-330	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/contract/src/steering_tests.rs:339-342	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/contract/src/steering_tests.rs:386-389	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/contract/src/steering_tests.rs:443-465	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/loop/src/inbox/session_message_tests.rs:1887-1893	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/loop/src/inbox/session_message_tests.rs:1904-1904	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
-crates/loop/src/inbox/session_message_tests.rs:1906-1906	fiber-5453	plan	2026-12-04T03:35:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
 crates/fakes/src/temp_dir.rs:7-8	fiber-5457	plan	2026-12-04T03:45:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
 crates/fakes/src/temp_dir.rs:428-429	fiber-5457	plan	2026-12-04T03:45:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
 crates/fakes/src/temp_dir.rs:434-434	fiber-5457	plan	2026-12-04T03:45:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
