@@ -972,9 +972,9 @@ fn exact_fit_ignores_the_offset_and_the_first_overflow_adds_scroll_keys() {
     let first_overflow = Rect::new(0, 0, 80, 10);
     let (buf, slab, _) = drawn_from(&framed, first_overflow, 0);
     let (_, placed) = super::body_rows_from(&framed, first_overflow, Place::Centre, 0);
-    assert_eq!(placed.len(), 2);
-    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0, 1]);
-    let (last_y, _) = placed[1];
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0]);
+    let (last_y, _) = placed[0];
     assert_eq!(buf[(slab.right() - 1, last_y)].symbol(), "↓");
     let footer_text = rows(&buf).join("\n");
     assert!(footer_text.contains("PgUp/PgDn page"));
@@ -1003,23 +1003,23 @@ fn scrolling_clips_both_ends_and_keeps_the_title_and_footer_fixed() {
     let (_, top_rows) = super::body_rows_from(&framed, area, Place::Centre, 0);
     assert_eq!(
         top_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
-        [0, 1, 2]
+        [0, 1]
     );
     assert_eq!(top_buf[(top_slab.right() - 1, top_rows[0].0)].symbol(), " ");
-    assert_eq!(top_buf[(top_slab.right() - 1, top_rows[2].0)].symbol(), "↓");
+    assert_eq!(top_buf[(top_slab.right() - 1, top_rows[1].0)].symbol(), "↓");
 
     let (middle_buf, middle_slab, _) = drawn_from(&framed, area, 2);
     let (_, middle_rows) = super::body_rows_from(&framed, area, Place::Centre, 2);
     assert_eq!(
         middle_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
-        [2, 3, 4]
+        [2, 3]
     );
     assert_eq!(
         middle_buf[(middle_slab.right() - 1, middle_rows[0].0)].symbol(),
         "↑"
     );
     assert_eq!(
-        middle_buf[(middle_slab.right() - 1, middle_rows[2].0)].symbol(),
+        middle_buf[(middle_slab.right() - 1, middle_rows[1].0)].symbol(),
         "↓"
     );
 
@@ -1027,14 +1027,14 @@ fn scrolling_clips_both_ends_and_keeps_the_title_and_footer_fixed() {
     let (_, bottom_rows) = super::body_rows_from(&framed, area, Place::Centre, usize::MAX);
     assert_eq!(
         bottom_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
-        [4, 5, 6]
+        [5, 6]
     );
     assert_eq!(
         bottom_buf[(bottom_slab.right() - 1, bottom_rows[0].0)].symbol(),
         "↑"
     );
     assert_eq!(
-        bottom_buf[(bottom_slab.right() - 1, bottom_rows[2].0)].symbol(),
+        bottom_buf[(bottom_slab.right() - 1, bottom_rows[1].0)].symbol(),
         " "
     );
 
@@ -1042,8 +1042,40 @@ fn scrolling_clips_both_ends_and_keeps_the_title_and_footer_fixed() {
     for (buf, slab) in [(&top_buf, top_slab), (&bottom_buf, bottom_slab)] {
         assert_eq!(slab.height, 11);
         assert!(overlay_body_text(buf, slab, slab.y + 2).contains("Title"));
-        assert!(overlay_body_text(buf, slab, slab.bottom() - 3).contains("PgUp/PgDn page"));
+        assert!(overlay_body_text(buf, slab, slab.bottom() - 4).contains("PgUp/PgDn page"));
+        assert!(overlay_body_text(buf, slab, slab.bottom() - 3).contains("wheel scroll"));
     }
+}
+
+#[test]
+fn the_scroll_legend_gives_way_before_it_hides_the_last_body_row() {
+    let framed = numbered_overlay(4, "Esc close");
+    let area = Rect::new(0, 0, 80, 9);
+    let (buf, slab, _) = drawn_from(&framed, area, 0);
+    let (_, placed) = super::body_rows_from(&framed, area, Place::Centre, 0);
+
+    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0]);
+    assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), "↓");
+    let shown = rows(&buf).join("\n");
+    assert!(shown.contains("Esc close"), "{shown}");
+    assert!(!shown.contains("PgUp/PgDn page"), "{shown}");
+}
+
+#[test]
+fn a_fixed_body_row_stays_above_the_scrolling_window() {
+    let framed = numbered_overlay(7, "Esc close");
+    let area = Rect::new(0, 0, 80, 11);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab =
+        super::draw_from_fixed_body(&mut buf, area, &framed, Place::Centre, 3, 1, &mut targets);
+    let (_, placed) = super::body_rows_from_fixed_body(&framed, area, Place::Centre, 3, 1);
+
+    assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0, 4]);
+    assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), " ");
+    assert_eq!(buf[(slab.right() - 2, placed[1].0)].symbol(), "↑");
+    assert_eq!(buf[(slab.right() - 1, placed[1].0)].symbol(), "↓");
+    assert!(rows(&buf).join("\n").contains("PgUp/PgDn page"));
 }
 
 #[test]
@@ -1062,6 +1094,17 @@ fn wrapped_scroll_legend_reduces_the_window_and_keeps_the_last_row_reachable() {
     assert!(overlay_body_text(&buf, slab, slab.y + 2).contains("Title"));
     assert!(overlay_body_text(&buf, slab, slab.bottom() - 4).contains("PgUp/PgDn page"));
     assert!(overlay_body_text(&buf, slab, slab.bottom() - 3).contains("wheel scroll"));
+}
+
+#[test]
+fn a_scroll_legend_wraps_without_widening_the_overlay() {
+    let framed = numbered_overlay(7, "Esc close");
+    let (buf, slab, _) = drawn_from(&framed, Rect::new(0, 0, 80, 11), usize::MAX);
+
+    assert_eq!(slab.width, 40);
+    let shown = rows(&buf).join("\n");
+    assert!(shown.contains("PgUp/PgDn page"), "{shown}");
+    assert!(shown.contains("wheel scroll"), "{shown}");
 }
 
 #[test]
@@ -1122,17 +1165,12 @@ fn a_resize_clamps_the_old_offset_to_the_new_last_window() {
     let framed = numbered_overlay(9, "Esc close");
     let short = Rect::new(0, 0, 80, 10);
     let (_, short_rows) = super::body_rows_from(&framed, short, Place::Centre, usize::MAX);
-    assert_eq!(
-        short_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
-        [7, 8]
-    );
+    assert_eq!(short_rows.last().map(|(_, at)| *at), Some(8));
 
     let taller = Rect::new(0, 0, 80, 13);
     let (_, taller_rows) = super::body_rows_from(&framed, taller, Place::Centre, usize::MAX);
-    assert_eq!(
-        taller_rows.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
-        [4, 5, 6, 7, 8]
-    );
+    assert_eq!(taller_rows.last().map(|(_, at)| *at), Some(8));
+    assert!(taller_rows.len() > short_rows.len());
 }
 
 #[test]

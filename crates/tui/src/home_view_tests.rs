@@ -4450,24 +4450,9 @@ fn short_picker_keeps_its_selection_barred() {
         .map(|x| buf[(x, bars[0])].symbol().to_owned())
         .collect();
     assert!(row.contains("/repo8"), "{shown}");
-    // Two body rows fit the chrome: the selection and the one above.
-    // Read inside the bar's columns, past the session list showing
-    // through the side margins.
-    let from = (0..80)
-        .find(|x| buf[(*x, bars[0])].bg == accent)
-        .unwrap_or(0);
-    let to = (0..80)
-        .rev()
-        .find(|x| buf[(*x, bars[0])].bg == accent)
-        .unwrap_or(0);
-    let above: String = (from..=to)
-        .map(|x| buf[(x, bars[0].saturating_sub(1))].symbol().to_owned())
-        .collect();
-    assert!(above.contains("/repo7"), "{shown}");
-    let higher: String = (from..=to)
-        .map(|x| buf[(x, bars[0].saturating_sub(2))].symbol().to_owned())
-        .collect();
-    assert!(!higher.contains("/repo"), "{shown}");
+    // The overflow legend takes the spare row; the focused choice stays
+    // visible with the shared frame's up marker.
+    assert!(row.contains("↑"), "{shown}");
 }
 
 /// Home at 80x24 with `/` open and the sixth match focused: the fit

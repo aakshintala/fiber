@@ -274,11 +274,14 @@ pub(super) fn draw_typed_picker(
         footer: Some(picker_footer(escapes)),
         prefer: 55,
     };
-    let slab = overlay::draw_from(buf, area, &framed, place, top, targets);
+    let fixed_body = 1;
+    let slab = overlay::draw_from_fixed_body(buf, area, &framed, place, top, fixed_body, targets);
     // Picker rows are cut to one visual row each; each starts its own
     // line.
     let joins = vec![crate::rows::Join::Break; framed.body.len()];
-    overlay::note_overlay_from(app, buf, slab, &framed, area, place, top, &joins);
+    overlay::note_overlay_from_fixed_body(
+        app, buf, slab, &framed, area, place, top, fixed_body, &joins,
+    );
     slab
 }
 
@@ -386,7 +389,7 @@ pub(crate) fn visible_rows(app: &App, area: Rect) -> usize {
             spans: vec![Span::raw("x".repeat(row_width))],
             right: Vec::new(),
             targets: Vec::new(),
-            barred: false,
+            barred: picker.focus.is_some(),
         })
         .collect();
     let framed = overlay::Overlay {
@@ -396,9 +399,11 @@ pub(crate) fn visible_rows(app: &App, area: Rect) -> usize {
         footer: Some(picker_footer(picker.escapes)),
         prefer: 55,
     };
-    overlay::body_rows_from(&framed, area, overlay::Place::Centre, 0)
+    let fixed_body = usize::from(picker.typed.is_some());
+    overlay::body_rows_from_fixed_body(&framed, area, overlay::Place::Centre, 0, fixed_body)
         .1
         .len()
+        .saturating_sub(fixed_body)
 }
 
 /// The nearest focusable picker choice in the window, as its focus index,
@@ -410,7 +415,9 @@ pub(crate) fn focus_in_window(
     near: Option<usize>,
 ) -> Option<usize> {
     let picker = app.home_screen()?.picker?;
-    let end = top.saturating_add(visible);
+    let fixed_body = usize::from(picker.typed.is_some());
+    let start = fixed_body.saturating_add(top);
+    let end = start.saturating_add(visible);
     let near = near.unwrap_or(top);
     let mut choices = if let Some(typed) = picker.typed.as_ref() {
         typed_body(
@@ -423,9 +430,10 @@ pub(crate) fn focus_in_window(
         .into_iter()
         .enumerate()
         .filter_map(|(body, row)| {
-            if body < top || body >= end {
+            if body < start || body >= end {
                 return None;
             }
+            let body = body.saturating_sub(fixed_body);
             match row {
                 TypedRow::Completion(at) => Some((body, at)),
                 TypedRow::Recent(at) => Some((body, typed.completions.len().saturating_add(at))),

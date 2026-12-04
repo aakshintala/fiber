@@ -60,7 +60,7 @@ pub(super) struct Chooser {
 pub(super) struct Picker {
     /// The recent workspaces, refreshed until a key touches the picker.
     recents: Vec<String>,
-    /// The first body row shown by the shared picker frame.
+    /// The first scrollable body row shown after any fixed typed row.
     top: usize,
     /// The selected recent while the recents show alone.
     selected: usize,
@@ -509,7 +509,7 @@ impl App {
         }
     }
 
-    /// The workspace picker's shared-frame body offset.
+    /// The workspace picker's shared-frame offset after its fixed typed row.
     pub(crate) fn workspace_picker_top(&self) -> usize {
         self.home
             .chooser
@@ -527,7 +527,12 @@ impl App {
         if visible == 0 {
             return;
         }
-        let body_len = crate::view::home::picker::body_len(self);
+        let fixed_body = usize::from(
+            self.home
+                .picker_screen()
+                .is_some_and(|picker| picker.typed.is_some()),
+        );
+        let body_len = crate::view::home::picker::body_len(self).saturating_sub(fixed_body);
         let max = body_len.saturating_sub(visible);
         let old_top = self.workspace_picker_top();
         let current_top = old_top.min(max);
@@ -545,7 +550,8 @@ impl App {
         if top == current_top {
             return;
         }
-        let previous_body = crate::view::home::picker::focused_body_index(self);
+        let previous_body = crate::view::home::picker::focused_body_index(self)
+            .map(|body| body.saturating_sub(fixed_body));
         let previous_focus = self.home.picker_screen().and_then(|picker| picker.focus);
         if let Some(picker) = self.home.chooser.picker.as_mut() {
             picker.top = top;
@@ -586,6 +592,12 @@ impl App {
         let Some(focus) = crate::view::home::picker::focused_body_index(self) else {
             return;
         };
+        let fixed_body = usize::from(
+            self.home
+                .picker_screen()
+                .is_some_and(|picker| picker.typed.is_some()),
+        );
+        let focus = focus.saturating_sub(fixed_body);
         let visible = crate::view::home::picker::visible_rows(self, area);
         if visible == 0 {
             return;
