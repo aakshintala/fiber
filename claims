@@ -349,7 +349,6 @@ crates/main/tests/support/mod.rs:447-448	fiber-4481	plan	2026-12-03T21:38:58Z	ro
 crates/main/tests/support/mod.rs:471-471	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/ci.md:686-686	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
 docs/testing/running.md:56-57	fiber-4481	plan	2026-12-03T21:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4481-stop-cross-version	
-crates/main/tests/support/mod.rs:542-543	fiber-5293	plan	2026-12-03T22:10:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
 crates/doors/src/session.rs:814-824	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
 crates/doors/src/session.rs:838-838	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
 crates/doors/src/session.rs:843-845	fiber-3692	plan	2026-12-03T22:21:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3692-delete-flake	
@@ -487,8 +486,6 @@ crates/tui/src/view/model_picker/install_tests.rs	fiber-5197	grant	2026-12-03T23
 crates/tui/src/app/status_command_tests.rs	fiber-5197	grant	2026-12-03T23:20:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 crates/main/tests/delegation/delegates.rs	fiber-5197	grant	2026-12-03T23:20:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
 docs/tui.md	fiber-5197	grant	2026-12-03T23:20:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5197-swapped-view-layout	
-crates/main/tests/commands/delete.rs:58-72	fiber-5293	plan	2026-12-03T23:28:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
-crates/main/tests/hub_daemon/support_helpers.rs:195-196	fiber-5293	plan	2026-12-03T23:28:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5293-install-test-to-support	
 crates/main/tests/tool_calls/jobs_wait_output_tail.rs:14-14	fiber-4832	plan	2026-12-03T23:34:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
 crates/main/tests/tool_calls/jobs_wait_output_tail.rs:47-54	fiber-4832	plan	2026-12-03T23:34:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
 crates/main/tests/tool_calls/jobs_wait_output_tail.rs:63-65	fiber-4832	plan	2026-12-03T23:34:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
