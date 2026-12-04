@@ -70,6 +70,7 @@ const KINDS: &[(ErrorCode, Kind)] = &[
     (ErrorCode::Sandbox, Kind::Event),
     (ErrorCode::SessionHeld, Kind::Event),
     (ErrorCode::SessionNotFound, Kind::Event),
+    (ErrorCode::SkillDirIgnored, Kind::Event),
     (ErrorCode::SkillInvalid, Kind::Event),
     (ErrorCode::SkillShadowed, Kind::Event),
     (ErrorCode::SkillsLarge, Kind::Event),
