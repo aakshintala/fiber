@@ -119,7 +119,11 @@ Each archive holds both the `fiber` and `fiber-keeper` binaries and
 binaries are shipped stripped. `Cargo.toml` sets `strip = "symbols"` in
 `[profile.release]`, so `scripts/release-size` measures their shipped sizes.
 Both Linux musl release binaries are position-independent executables (PIE),
-so address-space layout randomisation remains enabled. They are statically
+so address-space layout randomisation remains enabled. For arm64, the build
+uses `musl-gcc` with `-C link-self-contained=no` and `-static-pie`, so the
+system musl toolchain supplies `rcrt1.o`, the self-relocating start file a
+static PIE needs. The target linker and flags are in `.cargo/config.toml`,
+shared by release, nightly and the arm64 CI check. The binaries are statically
 linked against musl, so one file runs on any Linux distribution, including
 Alpine and ones with an older glibc. Panic reports still contain the message,
 thread name and backtrace described in `docs/code-quality.md`, "What a panic

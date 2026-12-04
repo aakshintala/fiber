@@ -24,8 +24,17 @@ their body has a complete `## Budget breach` section) and macOS arm64 jobs
 (`bug_red_macos` on the same bug pull requests unless their body has a
 complete `## Budget breach` section, `clippy_macos` when its diff touches a
 file containing `target_os`, and `scripts_self_test_macos` when its diff
-touches `scripts/`; the latter two
-run on the macOS arm64 runner ("On every pull request that changes code")).
+touches `scripts/`; the latter two run on the macOS arm64 runner
+("On every pull request that changes code")). The `arm64_static_pie` job
+runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
+`Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/ci.yml`,
+`.github/workflows/release.yml`, or a workspace `Cargo.toml` outside
+`research/`. It builds the release binary with the shared arm64 linker setup
+in `.cargo/config.toml`: `musl-gcc`, `-C link-self-contained=no` and
+`-static-pie` use the system musl `rcrt1.o` start file. The job checks that
+the binary is a static PIE, launches it, and runs the paging jig. This
+pull-request check does not replace the release and nightly launch checks in
+`release.yml`.
 Each macOS job holds one macOS slot against the 5-slot cap while it runs; no
 Linux-side job changes. The scripts job is selected only for pull requests
 with a path under `scripts/`, never on the backstop. A pull request that fixes
@@ -125,8 +134,12 @@ A pull request runs only what its diff can affect.
   package readers, below, even when it is Markdown.
 - A diff that changes `Cargo.lock`, any `Cargo.toml`, `rust-toolchain.toml`,
   anything under `.github/` or `scripts/`, `clippy.toml`, `deny.toml`,
-  `.cargo/config.toml` or `.config/nextest.toml` runs everything. These
-  files are matched outside `research/`, which is not part of the
+  `.cargo/config.toml` or `.config/nextest.toml` runs everything. The
+  `arm64_static_pie` job is selected only for present changed paths matching
+  `.cargo/config.toml`, the root `Cargo.toml`, `rust-toolchain.toml`,
+  `.github/workflows/ci.yml`, `.github/workflows/release.yml`, or a workspace
+  `Cargo.toml` outside `research/`; the selection chooses whether that job
+  runs. These files are matched outside `research/`, which is not part of the
   workspace: a manifest there is a docs file.
 - A file a crate compiles in runs that crate alone, not the crates that
   depend on it. This covers Markdown anywhere, and any file outside the
