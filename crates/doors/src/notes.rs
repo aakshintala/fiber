@@ -3,7 +3,6 @@
 //! loop's inbox, so this reader reads on.
 
 use std::collections::HashMap;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, mpsc};
@@ -155,12 +154,11 @@ fn git_remote_command(workspace: &Path) -> Command {
 fn remote_urls(
     workspace: &Path,
     make_command: &RemoteCommand,
-    _bound: Duration,
-    _clock: &dyn Clock,
+    bound: Duration,
+    clock: &dyn Clock,
 ) -> Vec<(String, String)> {
     let mut command = make_command(workspace);
-    command.process_group(0);
-    let output = command.output();
+    let output = support::git::output_bounded(&mut command, bound, clock);
     let Ok(output) = output else {
         return Vec::new();
     };

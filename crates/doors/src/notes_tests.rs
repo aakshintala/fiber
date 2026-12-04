@@ -26,6 +26,7 @@ use contract::shapes::{DeclaredEffects, Effect};
 use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
+use support::clock::Sleep;
 
 fn gather(
     home: &Path,
@@ -454,7 +455,7 @@ fn a_hung_remote_listing_returns_no_items_at_its_bound() {
         fakes::shell_quote(ready.path())
     );
     let command = shell_remote(script);
-    let clock = FakeClock::new();
+    let clock = FakeClock::with_sleep(Sleep::Waits);
     let worker_clock = Arc::clone(&clock);
     let worker_workspace = workspace.clone();
     let (done_tx, done_rx) = mpsc::channel();
@@ -492,20 +493,15 @@ fn a_hung_remote_listing_returns_no_items_at_its_bound() {
 fn a_prompt_remote_listing_keeps_its_fetch_url() {
     let root = fakes::TempDir::new("doors-notes-remote-prompt");
     let workspace = repo(root.path(), "work");
-    let clock = FakeClock::new();
+    let clock = fakes::clock::SystemClock;
     let command =
         shell_remote("printf 'origin https://example.com/fiber.git (fetch)\\n'\n".to_owned());
     assert_eq!(
-        super::remote_urls(&workspace, &command, Duration::from_secs(1), &*clock),
+        super::remote_urls(&workspace, &command, Duration::from_secs(1), &clock),
         [(
             "origin".to_owned(),
             "https://example.com/fiber.git".to_owned()
         )]
-    );
-    assert_eq!(
-        clock.now(),
-        clock.origin(),
-        "a prompt read does not advance time"
     );
 }
 
@@ -519,9 +515,9 @@ fn a_failed_or_unreadable_remote_listing_gives_no_items() {
         "printf 'not a remote listing\\n'",
     ] {
         let command = shell_remote(script.to_owned());
-        let clock = FakeClock::new();
+        let clock = fakes::clock::SystemClock;
         assert!(
-            super::remote_urls(&workspace, &command, Duration::from_secs(1), &*clock).is_empty(),
+            super::remote_urls(&workspace, &command, Duration::from_secs(1), &clock).is_empty(),
             "{script:?} gives no remote items"
         );
     }
