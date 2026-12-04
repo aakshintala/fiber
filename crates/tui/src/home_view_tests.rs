@@ -3509,6 +3509,38 @@ fn home_cascade_question_with_many_dependents_wraps_every_id() {
 }
 
 #[test]
+fn wrapped_delete_question_keeps_its_rows_and_warning() {
+    let mut app = home(40, 16);
+    app.on_line(hello());
+    app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
+    app.on_line(left("s_0123456789abcdef", "exited"));
+    let dependents: Vec<String> = (1..=20u8).map(|n| format!("s_{n:016x}")).collect();
+    ask_cascade(&mut app, "s_0123456789abcdef", &dependents);
+    let screen = app.home_screen().expect("home draws");
+    let question = screen.question.expect("delete question");
+    let area = Rect::new(0, 0, 25, 16);
+    let footer = super::question::delete_footer(&question);
+    assert!(crate::view::overlay::footer::height(&footer, area.width) > 1);
+
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::question::draw_command_delete_question(&app, &question, 0, area, &mut buf, &mut targets);
+    let shown = text(&buf);
+    assert!(shown.contains("Enter delete all"), "{shown}");
+    assert!(shown.contains("Esc keep"), "{shown}");
+    assert!(shown.contains("s_0000000000000001"), "{shown}");
+    assert!(shown.contains("It cannot be undone."), "{shown}");
+
+    let max =
+        super::question::max_question_scroll(&app, &app.home_screen().expect("home draws"), area);
+    let mut buf = Buffer::empty(area);
+    super::question::draw_delete_question(&app, &question, max, area, &mut buf, &mut targets);
+    let shown = text(&buf);
+    assert!(shown.contains("s_0000000000000014"), "{shown}");
+    assert!(shown.contains("It cannot be undone."), "{shown}");
+}
+
+#[test]
 fn the_delete_question_scrolls_past_the_screen() {
     let mut app = home(80, 14);
     app.on_line(hello());
