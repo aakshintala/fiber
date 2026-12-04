@@ -994,14 +994,23 @@ fn page_keys_move_by_a_page_clamped() {
     let mut app = home();
     app.on_models(Ok(thirty()));
     assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
-    // Page steps use the picker area's width and height below its
-    // one-row swapped-view header, including the two-row footer at 80 columns.
+    let width = app.model_picker_area_width();
+    let height = app.model_picker_area_height();
+    let view = app.model_picker_view().expect("picker is open");
+    // `home()` is 80x24. The picker area excludes its one-row swapped-view
+    // header; at 80 columns the footer wraps to two rows, leaving six
+    // focusable rows in the window. The list moves by one less, so a page
+    // advances five models (`docs/tui.md`, "Rules").
+    let page = crate::view::model_picker::page_step(&view, width, height);
+    assert_eq!(page, 6);
+    let step = page.saturating_sub(1);
+
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m04"));
+    assert_eq!(selected(&app), Some(format!("acme/m{step:02}")));
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m08"));
+    assert_eq!(selected(&app), Some(format!("acme/m{:02}", 2 * step)));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
-    assert_eq!(selected(&app).as_deref(), Some("acme/m04"));
+    assert_eq!(selected(&app), Some(format!("acme/m{step:02}")));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
     assert_eq!(selected(&app).as_deref(), Some("acme/m00"));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);

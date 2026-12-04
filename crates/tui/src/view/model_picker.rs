@@ -620,12 +620,31 @@ fn rows_for(view: &PickerView, items: &[Item], start: usize, end: usize) -> usiz
 /// The items around the focused one that fit `fit` body rows: the window
 /// starts at the focused item and takes earlier items while they fit,
 /// then later ones, so the focus stays visible.
-fn window(view: &PickerView, fit: usize) -> (usize, usize) {
-    let items = items(view);
+fn window_from(view: &PickerView, items: &[Item<'_>], fit: usize, pos: usize) -> (usize, usize) {
     let total = items.len() + view.installs.len();
     if total == 0 {
         return (0, 0);
     }
+    let pos = pos.min(total.saturating_sub(1));
+    let (mut start, mut end) = (pos, pos.saturating_add(1));
+    // Iterators bound each walk by `total`, so no comparison mutant can spin.
+    for s in (0..pos).rev() {
+        if rows_for(view, items, s, end) > fit {
+            break;
+        }
+        start = s;
+    }
+    for e in pos.saturating_add(2)..=total {
+        if rows_for(view, items, start, e) > fit {
+            break;
+        }
+        end = e;
+    }
+    (start, end)
+}
+
+fn window(view: &PickerView, fit: usize) -> (usize, usize) {
+    let items = items(view);
     let pos = items
         .iter()
         .position(|item| Some(item.at()) == view.focused)
@@ -635,23 +654,8 @@ fn window(view: &PickerView, fit: usize) -> (usize, usize) {
                 .position(|install| Some(install.at) == view.focused)
                 .map(|at| items.len() + at)
         })
-        .unwrap_or(0)
-        .min(total.saturating_sub(1));
-    let (mut start, mut end) = (pos, pos.saturating_add(1));
-    // Iterators bound each walk by `total`, so no comparison mutant can spin.
-    for s in (0..pos).rev() {
-        if rows_for(view, &items, s, end) > fit {
-            break;
-        }
-        start = s;
-    }
-    for e in pos.saturating_add(2)..=total {
-        if rows_for(view, &items, start, e) > fit {
-            break;
-        }
-        end = e;
-    }
-    (start, end)
+        .unwrap_or(0);
+    window_from(view, &items, fit, pos)
 }
 
 /// The filter and buttons rows, status lines, no-match line and outcomes
@@ -669,15 +673,14 @@ fn model_fit(view: &PickerView, width: u16, height: u16) -> usize {
     usize::from(height.saturating_sub(chrome)).saturating_sub(reserved_rows(view))
 }
 
-/// The page step over `view` at `width` by `height`: the windowed
-/// focusable model, logged-out and install stops, which the list pages by
-/// less one. Count
-/// rows consume viewport and window rows but never focus, so they stay in
-/// the window without growing the step.
+/// The page step at `width` by `height`: the focusable stops in the
+/// first window, which the list pages by less one. Anchoring it at the
+/// list's start keeps headings from changing the step as focus moves.
+/// Count rows consume viewport and window rows but never add a stop.
 pub(crate) fn page_step(view: &PickerView, width: u16, height: u16) -> usize {
     let fit = model_fit(view, width, height);
     let shown = items(view);
-    let (start, end) = window(view, fit);
+    let (start, end) = window_from(view, &shown, fit, 0);
     let mut step = 0;
     for at in start..end {
         if let Some(item) = shown.get(at) {
