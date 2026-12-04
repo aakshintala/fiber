@@ -852,3 +852,9 @@ crates/support/src/git_tests.rs:854-854	fiber-5483	plan	2026-12-04T14:57:22Z	rou
 crates/worktree/src/project_tests.rs:434-435	fiber-5483	plan	2026-12-04T14:57:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
 crates/worktree/src/project_tests.rs:443-443	fiber-5483	plan	2026-12-04T14:57:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
 crates/worktree/src/list.rs	fiber-5506	grant	2026-12-04T14:57:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/doors/src/notes.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/doors/src/notes_tests.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/tui/src/convert.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/tui/src/convert_tests.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/cli/src/hub_service.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/cli/src/hub_service_tests.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
