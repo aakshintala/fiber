@@ -271,8 +271,7 @@ fn codex_is_generated_from_the_snapshot() {
     }
 }
 
-#[test]
-fn opencode_go_models_have_their_sourced_thinking_levels() {
+fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
     let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
     let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
@@ -283,23 +282,25 @@ fn opencode_go_models_have_their_sourced_thinking_levels() {
     )
     .expect("OpenCode Go models are generated from the snapshot");
     let file: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let models = file["models"].as_array().unwrap();
-    let glm = models
+    let model = file["models"]
+        .as_array()
+        .unwrap()
         .iter()
-        .find(|model| model["id"] == "glm-5.4")
+        .find(|model| model["id"] == id)
         .unwrap();
-    assert_eq!(
-        glm["thinking_levels"],
-        serde_json::json!(["low", "high", "max"])
-    );
-    let minimax = models
-        .iter()
-        .find(|model| model["id"] == "minimax-m4")
-        .unwrap();
-    assert_eq!(
-        minimax["thinking_levels"],
-        serde_json::json!(["low", "medium", "high", "xhigh", "max"])
-    );
+    // `docs/model-routing.md`, "Thinking": supported levels follow the
+    // documented level order.
+    assert_eq!(model["thinking_levels"], serde_json::json!(levels));
+}
+
+#[test]
+fn opencode_go_glm_5_4_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("glm-5.4", &["low", "high", "max"]);
+}
+
+#[test]
+fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("minimax-m4", &["low", "medium", "high", "xhigh", "max"]);
 }
 
 #[test]
