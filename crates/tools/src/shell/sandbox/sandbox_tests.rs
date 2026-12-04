@@ -1579,18 +1579,19 @@ fn macos_profile_denies_a_link_and_its_target() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_profile_protects_a_checkout_gitdir() {
-    let fixture = MacosFixture::new();
-    let gitdir = fixture.workspace.join(".git");
-    std::fs::create_dir_all(&gitdir).expect("create git dir");
-    let prepared = prepare(&fixture.settings, &fixture.workspace, None).expect("a profile builds");
-    let resolved = std::fs::canonicalize(&fixture.workspace).expect("resolve workspace");
+    let repo = fakes::git::repo("fiber-macos-checkout-gitdir");
+    let dir = fixture();
+    let settings = workspace_settings(dir.path());
+    let prepared = prepare(&settings, repo.path(), None).expect("a profile builds");
+    let resolved = std::fs::canonicalize(repo.path()).expect("resolve workspace");
+    let gitdir = resolved.join(".git");
     assert_eq!(
         MacosFixture::binding(&prepared, "FIBER_GITDIR"),
-        resolved.join(".git").to_str().expect("utf8")
+        gitdir.to_str().expect("utf8")
     );
     assert_eq!(
         MacosFixture::binding(&prepared, "FIBER_COMMONDIR"),
-        resolved.join(".git").to_str().expect("utf8")
+        gitdir.to_str().expect("utf8")
     );
 }
 
@@ -4279,8 +4280,8 @@ mod protected_mutant_regressions {
 
         #[cfg(target_os = "macos")]
         {
-            let fiber_home = fixture();
-            let settings = workspace_settings(fiber_home.path());
+            let fiber_home = super::fixture();
+            let settings = super::workspace_settings(fiber_home.path());
             let error = super::prepare(&settings, repo.path(), None)
                 .expect_err("profile construction must fail closed without repository HEAD");
             assert!(
