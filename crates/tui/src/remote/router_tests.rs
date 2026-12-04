@@ -224,7 +224,7 @@ fn loop_ask_times_out_at_the_deadline_and_drops_a_late_reply() {
     router.attach(client);
     let lines = read(hub);
     let (tx, rx) = mpsc::channel();
-    let (line, result, registered) = thread::scope(|scope| {
+    let (line, result, registered, routed_late) = thread::scope(|scope| {
         let _detach = DetachOnDrop(Arc::clone(&router));
         let worker = Arc::clone(&router);
         scope.spawn(move || {
@@ -238,9 +238,14 @@ fn loop_ask_times_out_at_the_deadline_and_drops_a_late_reply() {
         } else {
             Err(mpsc::RecvTimeoutError::Timeout)
         };
-        (line, result, router.registered())
+        let routed_late = if let Ok(line) = &line {
+            router.route(&answer(line["id"].as_str().unwrap(), "command_accepted"))
+        } else {
+            false
+        };
+        (line, result, router.registered(), routed_late)
     });
-    let line = line.expect("the loop ask reached the hub");
+    line.expect("the loop ask reached the hub");
     assert_eq!(registered, 0, "the timed-out request is removed");
     assert_eq!(
         result,
@@ -248,7 +253,7 @@ fn loop_ask_times_out_at_the_deadline_and_drops_a_late_reply() {
         "Caller::Loop timeout retains the AskError contract"
     );
     assert!(
-        !router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")),
+        !routed_late,
         "a reply after the deadline has no registered request"
     );
 }
