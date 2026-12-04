@@ -1061,6 +1061,6 @@ crates/loop/Cargo.toml:25-26	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-701
 crates/loop/tests/turn.rs:26-26	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/loop/tests/turn.rs:1790-2030	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/main/tests/loop_job_cancel.rs	fiber-5455	plan	2026-12-04T13:50:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
-crates/main/tests/commands/change_workspace.rs:1235-1235	fiber-5492	plan	2026-12-04T14:01:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
-crates/main/tests/commands/change_workspace.rs:1313-1313	fiber-5492	plan	2026-12-04T14:01:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
-crates/main/tests/commands/change_workspace.rs:1601-1601	fiber-5492	plan	2026-12-04T14:01:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
+crates/main/tests/commands/change_workspace.rs:1235-1235	fiber-5492	plan	2026-12-04T14:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
+crates/main/tests/commands/change_workspace.rs:1313-1313	fiber-5492	plan	2026-12-04T14:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
+crates/main/tests/commands/change_workspace.rs:1601-1601	fiber-5492	plan	2026-12-04T14:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
