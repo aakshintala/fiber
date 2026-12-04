@@ -742,8 +742,6 @@ crates/extensions/src/lua_provider.rs	fiber-5210	plan	2026-12-04T20:56:38Z	round
 crates/extensions/src/providers.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/within.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/deadline.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/jobs/src/delegate/run.rs:350-350	fiber-5531	plan	2026-12-04T21:25:28Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5531-runner-started-flake	
-crates/jobs/src/delegate/run_tests.rs:800-801	fiber-5531	plan	2026-12-04T21:25:28Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5531-runner-started-flake	
 crates/tui/src/changed_files_view.rs:10-10	fiber-5197	plan	2026-12-04T21:33:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/changed_files_view.rs:831-833	fiber-5197	plan	2026-12-04T21:33:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/changed_files_view.rs:836-836	fiber-5197	plan	2026-12-04T21:33:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
