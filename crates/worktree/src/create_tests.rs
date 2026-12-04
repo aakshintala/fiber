@@ -903,7 +903,7 @@ fn run_with_fake_git_and_clock(
         scope.spawn(move || {
             let args = ["status", "--porcelain", "hang-run"];
             let output = crate::run(&program, worker_clock.as_ref(), &dir, &path, &args);
-            let _ = finished.send(output);
+            finished.send(output).unwrap_or(());
         });
         let watchdog = Watchdog::matching(&marker);
         let output = bounded_result(&clock, &result, "worktree git read");
@@ -925,7 +925,7 @@ fn remove_with_fake_git_and_clock(
         scope.spawn(move || {
             let removed =
                 crate::remove_with(&program, worker_clock.as_ref(), &path, &inspected, false);
-            let _ = finished.send(removed);
+            finished.send(removed).unwrap_or(());
         });
         let watchdog = Watchdog::matching(&marker);
         let removed = bounded_result(&clock, &result, "worktree removal");
@@ -945,7 +945,12 @@ fn assert_git_timeout(error: Error, path: &Path, command: &str) {
             assert_eq!(actual_command, command);
             assert_eq!(stderr, "git command did not finish before its bound");
         }
-        other => panic!("expected a bounded {command} git error, got {other:?}"),
+        other @ Error::GitMissing
+        | other @ Error::NotARepository { .. }
+        | other @ Error::Exists { .. }
+        | other @ Error::Io { .. } => {
+            panic!("expected a bounded {command} git error, got {other:?}")
+        }
     }
 }
 
@@ -1061,10 +1066,10 @@ fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
                         worker_clock.as_ref(),
                         &launch,
                         &worker_path,
-                        &branch,
+                        branch,
                         &fail_after_add,
                     );
-                    let _ = finished.send(result);
+                    finished.send(result).unwrap_or(());
                 });
                 let watchdog = Watchdog::matching(&marker);
                 let result = bounded_result(&clock, &result, "worktree rollback");
@@ -1074,11 +1079,19 @@ fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
                         assert_eq!(source.kind(), io::ErrorKind::Interrupted);
                         assert_eq!(source.to_string(), "original add failure");
                     }
-                    other => panic!("expected the original add failure, got {other:?}"),
+                    Ok(created) => {
+                        panic!("expected the original add failure, got {created:?}")
+                    }
+                    Err(error @ Error::GitMissing)
+                    | Err(error @ Error::NotARepository { .. })
+                    | Err(error @ Error::Exists { .. })
+                    | Err(error @ Error::Git { .. }) => {
+                        panic!("expected the original add failure, got {error:?}")
+                    }
                 }
             });
             assert!(path.is_dir(), "the timed-out rollback leaves its worktree");
-            assert!(branch_exists(home.path(), &branch));
+            assert!(branch_exists(home.path(), branch));
         },
     );
 }
@@ -1112,7 +1125,12 @@ fn a_failing_add_still_rolls_back_its_worktree_and_branch() {
                     assert_eq!(source.kind(), io::ErrorKind::Interrupted);
                     assert_eq!(source.to_string(), "original add failure");
                 }
-                other => panic!("expected the original add failure, got {other:?}"),
+                Error::GitMissing
+                | Error::NotARepository { .. }
+                | Error::Exists { .. }
+                | Error::Git { .. } => {
+                    panic!("expected the original add failure, got {err:?}")
+                }
             }
             assert!(!path.exists(), "rollback removed the added worktree");
             assert!(!branch_exists(home.path(), "fiber/cleanup"));

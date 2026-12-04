@@ -6,7 +6,7 @@ use std::process::{Command, Output, Stdio};
 
 use support::clock::Clock;
 
-use super::{Error, git_failed, run};
+use super::{DELEGATE_WORKTREE_BOUND, Error, git_failed, run};
 
 /// A worktree `create` made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -228,14 +228,14 @@ fn shared_body(
 /// was given, then the branch this same call proved absent beforehand. Each
 /// runs hook-free and keeps its own result: a cleanup step that fails is
 /// left for prune. Never runs after [`create`] has returned `Ok`.
-fn rollback(program: &str, _clock: &dyn Clock, launch: &Path, path: &Path, branch: &str) {
+fn rollback(program: &str, clock: &dyn Clock, launch: &Path, path: &Path, branch: &str) {
     let mut remove = support::git::command(program);
     remove
         .arg("-C")
         .arg(launch)
         .args(["worktree", "remove", "--force"])
         .arg(path);
-    match support::git::output(&mut remove) {
+    match support::git::output_bounded(&mut remove, DELEGATE_WORKTREE_BOUND, clock) {
         Ok(_) | Err(_) => {}
     }
     let mut delete_branch = support::git::command(program);
@@ -243,7 +243,7 @@ fn rollback(program: &str, _clock: &dyn Clock, launch: &Path, path: &Path, branc
         .arg("-C")
         .arg(launch)
         .args(["branch", "-D", branch]);
-    match support::git::output(&mut delete_branch) {
+    match support::git::output_bounded(&mut delete_branch, DELEGATE_WORKTREE_BOUND, clock) {
         Ok(_) | Err(_) => {}
     }
 }
