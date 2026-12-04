@@ -963,9 +963,6 @@ crates/main/tests/commands/change_workspace.rs:806-807	fiber-3797	plan	2026-12-0
 crates/main/tests/commands/change_workspace.rs:1214-1214	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
 crates/main/tests/commands/change_workspace.rs:1215-1216	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
 crates/main/tests/commands/change_workspace.rs:1578-1579	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
-crates/loop/src/status_tests.rs:3318-3318	fiber-5484	plan	2026-12-04T10:43:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
-crates/loop/src/status_tests.rs:3366-3367	fiber-5484	plan	2026-12-04T10:43:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
-crates/loop/src/status_tests.rs:3370-3373	fiber-5484	plan	2026-12-04T10:43:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
 crates/jobs/src/delegate/run.rs:7-8	fiber-5364	plan	2026-12-04T10:48:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
 crates/jobs/src/delegate/run.rs:274-275	fiber-5364	plan	2026-12-04T10:48:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
 crates/jobs/src/delegate/run.rs:331-332	fiber-5364	plan	2026-12-04T10:48:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
