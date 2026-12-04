@@ -1468,9 +1468,79 @@ fn a_refused_model_never_asks_for_the_credential() {
 }
 
 #[test]
-fn a_start_held_past_the_sweep_is_refused_closed_with_no_bind_no_job_no_launch() {
+fn a_start_held_past_the_sweep_is_refused_closed_with_a_bind_no_job_no_launch() {
     let rig = rig();
     let mut spawned = tool(&rig);
+    let temp = fakes::TempDir::new("fiber-delegate-refused-worktree");
+    let repository = temp.path().join("repository");
+    let worktrees = temp.path().join("worktrees");
+    std::fs::create_dir_all(&repository).unwrap();
+    std::fs::create_dir_all(&worktrees).unwrap();
+    fakes::git::git(&repository, &["init", "--quiet"]);
+    std::fs::write(repository.join("file.txt"), "first").unwrap();
+    fakes::git::git(&repository, &["add", "."]);
+    fakes::git::git(&repository, &["commit", "--quiet", "-m", "first"]);
+
+    let created = Arc::new(Mutex::new(None::<(PathBuf, String)>));
+    let created_by_factory = Arc::clone(&created);
+    let repository_for_factory = repository.clone();
+    let worktrees_for_factory = worktrees.clone();
+    spawned.wiring.create = Arc::new(
+        #[allow(
+            clippy::result_large_err,
+            reason = "the jobs boundary returns its typed error by value"
+        )]
+        move |workspace, id| {
+            assert_eq!(workspace, repository_for_factory);
+            let path = worktrees_for_factory.join(&id.0);
+            let branch = format!("fiber/{}", id.0);
+            let path_text = path.to_string_lossy().into_owned();
+            let base = fakes::git::git(&repository_for_factory, &["rev-parse", "HEAD"]);
+            fakes::git::git(
+                &repository_for_factory,
+                &[
+                    "worktree", "add", "--quiet", "-b", &branch, &path_text, "HEAD",
+                ],
+            );
+            *created_by_factory.lock().unwrap() = Some((path.clone(), branch.clone()));
+            Ok((
+                super::EndWorktree {
+                    path,
+                    branch,
+                    base: Some(base),
+                    remove: true,
+                },
+                super::WorktreeGuard::new(|| {}),
+            ))
+        },
+    );
+    let repository_for_finish = repository.clone();
+    spawned.wiring.finish = Arc::new(move |end| {
+        assert!(end.remove);
+        assert!(
+            end.path.exists(),
+            "the refused worktree exists before finish"
+        );
+        assert!(fakes::git::branch_exists(
+            &repository_for_finish,
+            &end.branch
+        ));
+        let path = end.path.to_string_lossy().into_owned();
+        fakes::git::git(
+            &repository_for_finish,
+            &["worktree", "remove", "--force", &path],
+        );
+        fakes::git::git(&repository_for_finish, &["branch", "-D", &end.branch]);
+        contract::events::FinishedWorktree {
+            worktree: contract::shapes::Worktree {
+                path: end.path.to_string_lossy().into_owned(),
+                branch: end.branch,
+                repository: None,
+            },
+            dirty: false,
+        }
+    });
+
     let (reached_tx, reached_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let held_release = std::sync::Mutex::new(release_rx);
@@ -1479,12 +1549,16 @@ fn a_start_held_past_the_sweep_is_refused_closed_with_no_bind_no_job_no_launch()
         let _released = held_release.lock().unwrap().recv();
         Ok(None)
     });
+    let mut args = arguments("fiber:fake/m");
+    args.insert("isolation".into(), serde_json::json!("worktree"));
+    args.insert(
+        "workspace".into(),
+        serde_json::json!(repository.to_string_lossy()),
+    );
     let (result_tx, result_rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut bound = Vec::new();
-        let result = spawned.start_extension("a", &arguments("fiber:fake/m"), &mut |id| {
-            bound.push(id.clone())
-        });
+        let result = spawned.start_extension("a", &args, &mut |id| bound.push(id.clone()));
         let _sent = result_tx.send((result.map(|id| id.0), bound));
     });
     let wait = Deadline::after(DEADLINE);
@@ -1501,33 +1575,59 @@ fn a_start_held_past_the_sweep_is_refused_closed_with_no_bind_no_job_no_launch()
     let error = result.expect_err("the held start is refused");
     assert!(matches!(&error, crate::JobsError::ExtensionStartsClosed));
     assert_eq!(error.code(), contract::ErrorCode::Closing);
-    assert!(bound.is_empty(), "bind never ran");
+    assert_eq!(
+        bound.len(),
+        1,
+        "binding precedes the closed admission check"
+    );
     assert!(
         contract::jobs::Jobs::running(rig.registry.as_ref()).is_empty(),
         "no job was recorded"
     );
     assert_eq!(rig.launch_count.load(Ordering::SeqCst), 0);
+    let (path, branch) = created
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("worktree creation completed before refusal");
+    assert!(!path.exists(), "the refused worktree path is gone");
+    assert!(
+        !fakes::git::branch_exists(&repository, &branch),
+        "the refused worktree branch is gone"
+    );
 }
 
 #[test]
 fn a_close_waits_for_a_start_holding_the_gate_then_lists_it() {
     let rig = rig();
-    let spawned = Arc::new(tool(&rig));
+    let mut spawn = tool(&rig);
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let block_first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let should_block = Arc::clone(&block_first);
+    let release = Arc::clone(&release_rx);
+    let launch = Arc::clone(&spawn.wiring.launch);
+    spawn.wiring.launch = Arc::new(move |launched| {
+        if should_block.swap(false, Ordering::SeqCst) {
+            let _sent = entered_tx.send(());
+            let _released = release.lock().unwrap().recv();
+        }
+        launch(launched)
+    });
+    let spawned = Arc::new(spawn);
     let (result_tx, result_rx) = mpsc::channel();
     let starter = Arc::clone(&spawned);
     std::thread::spawn(move || {
         let mut bound = Vec::new();
         let result = starter.start_extension("a", &arguments("fiber:fake/m"), &mut |id| {
             bound.push(id.clone());
-            let _sent = entered_tx.send(());
-            let _released = release_rx.recv();
         });
         let _sent = result_tx.send((result.map(|id| id.0), bound));
     });
     let wait = Deadline::after(DEADLINE);
-    wait.recv(&entered_rx).expect("bind holds the gate");
+    wait.recv(&entered_rx)
+        .expect("the admitted start reached its launcher");
     // The close takes the same gate, so it cannot return yet.
     let closed_registry = Arc::clone(&rig.registry);
     let (closed_tx, closed_rx) = mpsc::channel();
@@ -1601,7 +1701,11 @@ fn a_closed_start_at_the_cap_is_refused_closed_not_full() {
         .expect_err("the closed start is refused");
     assert!(matches!(&error, crate::JobsError::ExtensionStartsClosed));
     assert_eq!(error.code(), contract::ErrorCode::Closing);
-    assert!(bound.is_empty(), "bind never ran");
+    assert_eq!(
+        bound.len(),
+        1,
+        "binding precedes the closed admission check"
+    );
     assert_eq!(
         contract::jobs::Jobs::running(rig.registry.as_ref()).len(),
         10,
