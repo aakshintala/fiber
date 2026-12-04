@@ -1707,3 +1707,7 @@ crates/main/tests/support/pty.rs:1411-1412	fiber-5041	plan	2026-12-04T09:46:37Z	
 crates/main/tests/support/pty.rs:1412-1413	fiber-5041	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
 crates/main/tests/support/pty.rs:1496-1497	fiber-5041	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
 crates/main/tests/support/pty.rs:1512-1516	fiber-5041	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/tui/src/app/home/workspace.rs	fiber-5108	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/app/home/prompt/hooks_offer.rs	fiber-5108	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/notices.rs	fiber-5108	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/app/top.rs	fiber-5108	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
