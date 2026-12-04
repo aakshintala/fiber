@@ -2137,9 +2137,11 @@ fn root_ancestor_prompt_to_another_session_is_accepted() {
     finish(hub, client, guard, &[&session], &[&sub]);
 }
 
-/// A child of the shell that launched `fiber ask` cannot steer its socket.
+/// `docs/permissions.md`, "Sessions on the sockets": a shell that is the
+/// target's kernel parent, such as one that ran `fiber ask`, is refused like
+/// any process below the session.
 #[test]
-fn shell_that_is_its_asks_parent_is_outside_the_socket_boundary() {
+fn shell_that_is_its_asks_parent_is_refused_from_session() {
     const PROBE: &str = r#"import json, subprocess, sys, threading
 fifo_path = sys.argv[1]
 run_dir = sys.argv[2]
@@ -2282,7 +2284,8 @@ print(result.stdout, end="", flush=True)
     }
     let ask_id = ask_id.expect("the probe reports the ask session");
     let answer = answer.expect("the probe prints the steer answer");
-    assert_eq!(answer["kind"], "command_accepted", "{answer}");
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
 
     let hold_release = hold.clone();
     support::bounded(setup.deadline, "the ask shell to release", move || {
