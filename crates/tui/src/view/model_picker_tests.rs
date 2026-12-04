@@ -1915,6 +1915,33 @@ fn short_model_fit_boundaries_keep_footer_and_window_terms_distinct() {
 }
 
 #[test]
+fn a_count_keeps_the_wrapped_footer_when_two_body_rows_fit() {
+    let mut catalogue = left_out_catalogue();
+    catalogue.models.clear();
+    let mut app = attached(80, 12);
+    app.on_models(Ok(catalogue));
+    open(&mut app);
+    let view = app.model_picker_view().expect("open");
+    let footer = crate::view::overlay::legend(&view.footer);
+
+    assert_eq!(model_fit(&view, 80, 12), 2);
+    assert!(crate::view::overlay::footer::height(&footer, 80) > 1);
+    assert_eq!(short_model_fit(&view, 80, 12), None);
+
+    let text = picker_screen(&view, 80, 12);
+    for entry in [
+        "↑↓ move",
+        "←→ levels",
+        "Enter choose",
+        "Ctrl+S session",
+        "Ctrl+R refresh",
+        "Esc close",
+    ] {
+        assert!(text.contains(entry), "missing {entry:?}: {text}");
+    }
+}
+
+#[test]
 fn a_non_heading_row_cannot_stand_in_for_the_provider_heading() {
     let mut view = choosing_current("acme/m2");
     view.focused = None;

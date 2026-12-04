@@ -134,3 +134,42 @@ fn trailing_alignment_spaces_do_not_wrap_a_visible_one_row_footer() {
     assert_eq!(fitted.len(), 1);
     assert_eq!(fitted[0].spans, footer.spans);
 }
+
+#[test]
+fn the_right_entry_contributes_to_the_preferred_footer_width() {
+    let mut footer = hint(&"x".repeat(36));
+    footer.right = vec![Span::raw("R".to_owned())];
+
+    assert_eq!(width(&footer, 160), 42);
+}
+
+#[test]
+fn a_wrapping_footer_keeps_its_right_entry_on_the_last_row() {
+    let mut footer = hint("a · b · c");
+    footer.right = vec![Span::raw("R".to_owned())];
+
+    let fitted = rows(&footer, 5);
+
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a · b", "c"]);
+    assert!(fitted[0].right.is_empty());
+    assert_eq!(fitted[1].right, footer.right);
+}
+
+#[test]
+fn a_span_boundary_keeps_a_variation_selector_with_its_source_width() {
+    let footer = Row {
+        spans: vec![Span::raw("❤".to_owned()), Span::raw("️ · b".to_owned())],
+        right: Vec::new(),
+        targets: Vec::new(),
+        barred: false,
+    };
+    let inner =
+        u16::try_from(crate::format::width("❤").saturating_add(crate::format::width("️ · b")))
+            .unwrap_or(u16::MAX);
+    assert!(crate::format::width("❤️ · b") > usize::from(inner));
+
+    assert_eq!(
+        rows(&footer, inner).iter().map(text).collect::<Vec<_>>(),
+        ["❤️ · b"]
+    );
+}

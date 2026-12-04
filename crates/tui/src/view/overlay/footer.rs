@@ -57,15 +57,6 @@ pub(crate) fn rows(footer: &Row, inner: u16) -> Vec<Row> {
             fitted.push(std::mem::take(&mut current));
             current_width = 0;
         }
-        if entry_width > inner {
-            if !current.is_empty() {
-                fitted.push(std::mem::take(&mut current));
-                current_width = 0;
-            }
-            fitted.push(entry);
-            continue;
-        }
-
         let separator = if current.is_empty() {
             &[][..]
         } else {
