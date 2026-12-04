@@ -907,7 +907,7 @@ fn run_with_fake_git_and_clock(
         });
         let watchdog = Watchdog::matching(&marker);
         let output = bounded_result(&clock, &result, "worktree git read");
-        watchdog.stand_down(Deadline::after(BUDGET));
+        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         output
     })
 }
@@ -929,7 +929,7 @@ fn remove_with_fake_git_and_clock(
         });
         let watchdog = Watchdog::matching(&marker);
         let removed = bounded_result(&clock, &result, "worktree removal");
-        watchdog.stand_down(Deadline::after(BUDGET));
+        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         removed
     })
 }
@@ -958,7 +958,7 @@ fn assert_git_timeout(error: Error, path: &Path, command: &str) {
 fn a_hung_worktree_git_read_is_bounded() {
     fakes::within(
         "a_hung_worktree_git_read_is_bounded",
-        Deadline::after(BUDGET),
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         || {
             let home = repo("worktree-hang-read");
             let path = home.path().join("hang-run");
@@ -980,7 +980,7 @@ fn a_hung_worktree_git_read_is_bounded() {
 fn a_hung_worktree_remove_is_bounded_and_keeps_the_tree() {
     fakes::within(
         "a_hung_worktree_remove_is_bounded_and_keeps_the_tree",
-        Deadline::after(BUDGET),
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         || {
             let home = repo("worktree-hang-remove");
             let path = home.path().join("wt-hang-remove");
@@ -1006,7 +1006,7 @@ fn a_hung_worktree_remove_is_bounded_and_keeps_the_tree() {
 fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
     fakes::within(
         "a_hung_branch_delete_keeps_the_branch_after_removing_the_tree",
-        Deadline::after(BUDGET),
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         || {
             let home = repo("worktree-hang-branch-delete");
             let path = home.path().join("wt");
@@ -1039,7 +1039,7 @@ fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
 fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
     fakes::within(
         "a_hung_rollback_returns_the_original_add_error_within_the_bound",
-        Deadline::after(BUDGET),
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         || {
             let home = repo("worktree-hang-rollback");
             let launch = home.path().to_owned();
@@ -1073,7 +1073,7 @@ fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
                 });
                 let watchdog = Watchdog::matching(&marker);
                 let result = bounded_result(&clock, &result, "worktree rollback");
-                watchdog.stand_down(Deadline::after(BUDGET));
+                watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
                 match result {
                     Err(Error::Io { source, .. }) => {
                         assert_eq!(source.kind(), io::ErrorKind::Interrupted);
@@ -1100,7 +1100,7 @@ fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
 fn a_failing_add_still_rolls_back_its_worktree_and_branch() {
     fakes::within(
         "a_failing_add_still_rolls_back_its_worktree_and_branch",
-        Deadline::after(BUDGET),
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         || {
             let home = repo("worktree-bounded-rollback-cleanup");
             let path = home.path().join("wt");
