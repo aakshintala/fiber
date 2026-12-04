@@ -590,6 +590,7 @@ fn a_leader_that_exits_while_its_descendant_holds_stdout_times_out_and_the_group
 
 #[test]
 fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use rustix::fs::{Mode, OFlags};
     use std::fs::File;
     use std::io::Write;
@@ -613,9 +614,26 @@ fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
         "readable data without hangup still has a writer"
     );
     drop(writer);
+    let mut fds = [PollFd::new(&stdout, PollFlags::IN)];
+    assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 1);
+    let revents = fds[0].revents();
+    assert!(
+        revents.contains(PollFlags::IN),
+        "poll reports unread data: {revents:?}"
+    );
+    #[cfg(target_os = "macos")]
+    assert!(
+        !revents.contains(PollFlags::HUP),
+        "macOS poll reports no hangup while pipe data remains: {revents:?}"
+    );
+    #[cfg(target_os = "linux")]
+    assert!(
+        revents.contains(PollFlags::HUP),
+        "Linux poll reports hangup with unread pipe data: {revents:?}"
+    );
     assert!(
         !stdout_has_writer(&stdout).unwrap(),
-        "unread data with hangup has no writer"
+        "unread data with hangup has no writer; poll revents: {revents:?}"
     );
 }
 
