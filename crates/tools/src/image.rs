@@ -213,15 +213,15 @@ impl Images for ImageChild {
         let status = match wait {
             ChildWait::Exited(status) => status,
             ChildWait::Cancelled => {
-                stop_drains(out, err);
+                let _discarded = stop_drains(out, err);
                 return Err(ImageError::Cancelled);
             }
             ChildWait::TimedOut => {
-                stop_drains(out, err);
+                let _discarded = stop_drains(out, err);
                 return Err(ImageError::Failed(DRAIN_TIMEOUT_MESSAGE.to_owned()));
             }
             ChildWait::Failed(error) => {
-                stop_drains(out, err);
+                let _discarded = stop_drains(out, err);
                 return Err(ImageError::Failed(format!(
                     "the image child could not start: {error}."
                 )));
@@ -237,11 +237,11 @@ impl Images for ImageChild {
         ) {
             DrainsWait::Complete => {}
             DrainsWait::Cancelled => {
-                stop_drains(out, err);
+                let _discarded = stop_drains(out, err);
                 return Err(ImageError::Cancelled);
             }
             DrainsWait::TimedOut => {
-                stop_drains(out, err);
+                let _discarded = stop_drains(out, err);
                 return Err(ImageError::Failed(DRAIN_TIMEOUT_MESSAGE.to_owned()));
             }
         }
@@ -374,15 +374,6 @@ impl Drain {
     }
 }
 
-impl Drop for Drain {
-    fn drop(&mut self) {
-        self.stop.stop();
-        if let Some(reader) = self.reader.take() {
-            drop(reader.join());
-        }
-    }
-}
-
 /// Closing the writer wakes the reader's poll without relying on pipe data.
 struct DrainStop(Mutex<Option<io::PipeWriter>>);
 
@@ -458,10 +449,11 @@ fn read_pipe(mut pipe: impl Read + AsFd, wake: io::PipeReader) -> Vec<u8> {
     }
 }
 
-fn stop_drains(stdout: Option<Drain>, stderr: Option<Drain>) {
-    for drain in [stdout, stderr].into_iter().flatten() {
-        let _discarded = drain.stop_and_join();
-    }
+fn stop_drains(stdout: Option<Drain>, stderr: Option<Drain>) -> (Vec<u8>, Vec<u8>) {
+    (
+        stdout.map(Drain::stop_and_join).unwrap_or_default(),
+        stderr.map(Drain::stop_and_join).unwrap_or_default(),
+    )
 }
 
 fn join_drains(stdout: Option<Drain>, stderr: Option<Drain>) -> (Vec<u8>, Vec<u8>) {
@@ -601,15 +593,15 @@ fn run_to_end_clock(
     let status = match wait_for_child(&mut process, cancel, clock, started) {
         ChildWait::Exited(status) => status,
         ChildWait::Cancelled => {
-            stop_drains(out, err);
+            let _discarded = stop_drains(out, err);
             return None;
         }
         ChildWait::TimedOut => {
-            stop_drains(out, err);
+            let _discarded = stop_drains(out, err);
             return Some(Err(drain_timeout()));
         }
         ChildWait::Failed(error) => {
-            stop_drains(out, err);
+            let _discarded = stop_drains(out, err);
             return Some(Err(error));
         }
     };
@@ -623,11 +615,11 @@ fn run_to_end_clock(
     ) {
         DrainsWait::Complete => {}
         DrainsWait::Cancelled => {
-            stop_drains(out, err);
+            let _discarded = stop_drains(out, err);
             return None;
         }
         DrainsWait::TimedOut => {
-            stop_drains(out, err);
+            let _discarded = stop_drains(out, err);
             return Some(Err(drain_timeout()));
         }
     }
