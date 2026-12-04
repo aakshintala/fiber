@@ -21,12 +21,13 @@ use std::thread;
 
 use support::*;
 
+use ::support::mint;
 use contract::SessionId;
 use contract::inbox::Delivery;
 use contract::inbox::Rejection;
 use contract::shapes::ContentPart;
 use contract::{CommandId, ErrorCode, SCHEMA_VERSION};
-use doors::{Steered, mint};
+use doors::Steered;
 use fakes::{Client, Deadline};
 
 /// A commit that counts its calls and answers as told.

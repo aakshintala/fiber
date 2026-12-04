@@ -585,7 +585,7 @@ fn late_switch_starts_fresh_with_the_sink() {
     install_test_provider(&setup, &url);
     install_late_provider(&setup, &url);
     configure(&setup, "test/m1", true);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");

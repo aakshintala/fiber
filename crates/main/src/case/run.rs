@@ -62,7 +62,7 @@ pub(crate) fn extension_case(path: PathBuf, process: &crate::startup::Process) -
         Err(error) => return report(&name, &[format!("case signals: {error}")]),
     };
     let result = crate::session_command::new_session(
-        contract::SessionId(doors::mint("s_")),
+        contract::SessionId(support::mint("s_")),
         crate::per_run(Some("scripted/script.json".to_owned()), Vec::new()),
         prompt,
         false,

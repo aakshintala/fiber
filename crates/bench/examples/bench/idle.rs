@@ -85,7 +85,7 @@ pub(crate) fn ms(clock: &dyn Clock, since: Instant) -> Value {
     json!(clock.now().saturating_duration_since(since).as_secs_f64() * 1000.0)
 }
 fn start_session(ctx: &Ctx<'_>) -> Result<(Session, String), String> {
-    let id = doors::mint("s_");
+    let id = support::mint("s_");
     let workspace = ctx.home.workspace();
     let mut command = run::command(
         ctx.home.fiber(),
@@ -333,7 +333,7 @@ const SEED: Fixture = Fixture {
 /// Runs and closes one prompted session in `home`, checking that its
 /// `recent.jsonl` row was written and its session socket was removed.
 fn seed(ctx: &Ctx<'_>, home: &Home, notes: &mut Vec<String>) -> Result<(), String> {
-    let id = doors::mint("s_");
+    let id = support::mint("s_");
     resume::generate(ctx, home, &SEED, &id, notes)?;
     // The script ends with the reply to a resumed run's prompt, which the
     // seed never sends.

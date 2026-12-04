@@ -226,7 +226,7 @@ fn process_command_host_tool_runs_alone_while_idle() {
         &json!({}),
         &command_tool_plan(first.to_str().unwrap(), second.to_str().unwrap()),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -345,7 +345,7 @@ fn process_command_inner_call_waits_behind_interaction_until_step_boundary() {
         &json!({}),
         &command_tool_plan(first.to_str().unwrap(), second.to_str().unwrap()),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");

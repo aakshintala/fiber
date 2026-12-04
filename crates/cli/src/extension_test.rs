@@ -708,19 +708,19 @@ fn run_dir_name(mint: &str) -> String {
 
 /// The longest socket path a case can bind: `<temp>/fx<mint>/h/run/<id>`.
 /// The case session id is always `s_` plus sixteen hex digits (the
-/// `doors::mint` in the case child), so any mint measures the bound.
+/// `support::mint` in the case child), so any mint measures the bound.
 fn longest_planned_socket(temp_root: &Path) -> PathBuf {
     temp_root
-        .join(run_dir_name(&doors::mint("")))
+        .join(run_dir_name(&support::mint("")))
         .join("h")
         .join("run")
-        .join(doors::mint("s_"))
+        .join(support::mint("s_"))
 }
 
 impl RunDirectory {
     fn new(parent: &Path) -> io::Result<Self> {
         fs::create_dir_all(parent)?;
-        let path = parent.join(run_dir_name(&doors::mint("")));
+        let path = parent.join(run_dir_name(&support::mint("")));
         fs::create_dir(&path)?;
         // Fiber home is private machine state (`docs/state.md`, "Override").
         if let Err(error) = fs::set_permissions(&path, fs::Permissions::from_mode(0o700)) {

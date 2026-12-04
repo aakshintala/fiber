@@ -761,7 +761,7 @@ fn fiber_ask_resume_on_a_form_suspended_session_ends_the_turn_with_the_questions
     setup.provider(&server);
     idle(&setup, Some(0));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let suspended = run_to_exit(
         setup.deadline,
         "fiber session",

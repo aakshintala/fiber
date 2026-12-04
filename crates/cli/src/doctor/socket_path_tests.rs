@@ -156,7 +156,7 @@ fn a_home_at_the_limit_still_starts() {
     // stands in for all of them.
     let home = home_with(
         setup.root.path(),
-        &doors::mint("s_"),
+        &support::mint("s_"),
         doors::SOCKET_PATH_MAX,
     );
     fs::create_dir_all(&home).unwrap();

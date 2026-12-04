@@ -487,7 +487,7 @@ fn a_debug_switch_writes_one_routing_line_with_the_session() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "diagnostics": {"level": "debug"}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let _stream = switch_journey(&setup, &id);
     assert!(
         server.await_requests(1, setup.deadline),
@@ -525,13 +525,13 @@ fn at_default_a_switch_writes_no_timing_line_and_leaves_the_same_log() {
         &debug.home().join("config.json"),
         &json!({"model": "fake/m", "diagnostics": {"level": "debug"}}),
     );
-    let debug_id = doors::mint("s_");
+    let debug_id = ::support::mint("s_");
     switch_journey(&debug, &debug_id);
 
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     switch_journey(&setup, &id);
     assert!(
         server.await_requests(1, setup.deadline),

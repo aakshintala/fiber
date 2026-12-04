@@ -14,13 +14,14 @@ mod support;
 use std::io;
 use std::sync::Arc;
 
+use ::support::mint;
 use contract::clock::Clock;
 use contract::events::{
     CacheLifetime, Event, PreambleBuilt, PreambleReason, SentTool, UsageRecorded,
 };
 use contract::shapes::Tokens;
 use contract::{ActionId, GenerationId, SessionId};
-use doors::{Session, mint};
+use doors::Session;
 use fakes::Client;
 use fakes::clock::FakeClock;
 use log::Log;

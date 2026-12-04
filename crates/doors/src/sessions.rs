@@ -136,7 +136,7 @@ fn probe_socket(path: &Path, id: &SessionId, clock: &Arc<dyn Clock>) -> SocketCl
         &mut stream,
         id,
         &CommandLine {
-            id: contract::CommandId(crate::mint("c_")),
+            id: contract::CommandId(support::mint("c_")),
             command: Command::Subscribe(SubscribeArgs {
                 level: SubscribeLevel::Summary,
                 credential: None,
@@ -298,7 +298,7 @@ impl SessionSockets {
                 continue;
             };
             let id = SessionId(name);
-            let command = crate::mint("c_");
+            let command = support::mint("c_");
             let sent = crate::attach::send(
                 &mut stream,
                 &id,
@@ -536,8 +536,8 @@ impl SessionSockets {
         W: FnMut(&mut UnixStream, &[u8]) -> io::Result<usize>,
         R: FnMut(&mut UnixStream, &mut [u8]) -> io::Result<usize>,
     {
-        let subscribe = crate::mint("c_");
-        let command = crate::mint("c_");
+        let subscribe = support::mint("c_");
+        let command = support::mint("c_");
         let mut out = Vec::new();
         out.extend_from_slice(
             &serde_json::to_vec(&CommandLine {

@@ -207,7 +207,7 @@ fn resume(ctx: &Ctx<'_>, fixture: &Fixture, notes: &mut Vec<String>) -> Result<S
     let script = fixture.script();
     let requests = script.len();
     in_home(ctx.home.child(script)?, |home| {
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         generate(ctx, home, fixture, &id, notes)?;
         let session = Session::spawn(&mut session(ctx, home, &id, &["--resume"]), ctx.clock)?;
         let pid = session.proc.pid();

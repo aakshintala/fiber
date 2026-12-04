@@ -528,7 +528,7 @@ pub(crate) fn busy_turn_samples(
 fn busy_turn(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> {
     let turn = Turn::new();
     in_home(busy_home(ctx, &turn)?, |home| {
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         let session = Session::spawn(
             &mut session(ctx, home, &id, &["--prompt", BUSY_PROMPT]),
             ctx.clock,
@@ -600,7 +600,7 @@ fn ten_turns(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         for (name, body) in &turn.files {
             write(&home.workspace().join(name), body)?;
         }
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         let pass_start = ctx.clock.now();
         let mut waited = Duration::ZERO;
         let session = Session::spawn(
@@ -718,7 +718,7 @@ fn fsyncs(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> {
             &json!({"model": "fake/m", "session": {"idle_exit_ms": 0}}).to_string(),
         )?;
         let out = home.root().join("strace.txt");
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         let mut command = run::command(
             Path::new("strace"),
             home.root(),
@@ -782,7 +782,7 @@ fn web_fetch(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         let rule =
             json!({"decision": "allow", "tool": "web_fetch", "prefix": format!("{}/", site.url())});
         write(&home.home().join("rules"), &format!("{rule}\n"))?;
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         let session = Session::spawn(
             &mut session(ctx, home, &id, &["--prompt", prompt]),
             ctx.clock,

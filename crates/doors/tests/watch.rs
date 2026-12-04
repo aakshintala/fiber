@@ -21,8 +21,9 @@ use support::*;
 use contract::emit::Emit;
 use contract::events::EventKind;
 
+use ::support::mint;
 use contract::{Envelope, SCHEMA_VERSION, SessionId};
-use doors::{Watched, mint};
+use doors::Watched;
 
 use fakes::Deadline;
 use serde_json::Value;

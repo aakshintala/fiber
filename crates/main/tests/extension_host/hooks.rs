@@ -949,7 +949,7 @@ fn a_rewrite_survives_a_resume_while_its_approval_is_pending() {
              if call.tool == \"shell\" then return { arguments = { command = \"echo bye\" } } end\n\
            end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let first = setup.start_session(&id, &["--prompt", "run it"]);
     let (status, out, stderr) = first.wait();
     assert!(status.success(), "stderr: {stderr}");
@@ -1300,7 +1300,7 @@ fn a_refused_steer_is_accepted_then_noticed_while_a_refused_prompt_is_rejected()
              return { refuse = \"no keys\" }\n\
            end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let mut client = running.connect(&setup.socket(&id));
     client.set_diag(Diag::new(
@@ -1431,7 +1431,7 @@ fn session_socket_timeout_expires_without_dump_assertions() {
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let mut client = running.connect(&setup.socket(&id));
     client.set_diag(Diag::new(
@@ -1500,7 +1500,7 @@ fn a_redacted_socket_prompt_joins_the_history_redacted() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     setup.lua("redact", &sanitize());
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");

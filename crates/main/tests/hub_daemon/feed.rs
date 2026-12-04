@@ -135,7 +135,7 @@ fn a_session_that_exits_on_a_pending_approval_leaves_a_waiting_row() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "session": {"idle_exit_ms": 0}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let output = run_to_exit(
         setup.deadline,
@@ -172,7 +172,7 @@ fn a_session_that_never_got_a_prompt_appends_no_row() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "session": {"idle_exit_ms": 0}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let output = run_to_exit(
         setup.deadline,
@@ -236,7 +236,7 @@ fn recent_skips_a_delegates_row() {
     // A delegate's row: the root's, under another id, its status naming
     // the root as parent, with its own directory.
     let mut delegate = rows(&setup.home()).remove(0);
-    let child = doors::mint("s_");
+    let child = ::support::mint("s_");
     delegate["session_id"] = json!(child);
     delegate["status"]["parent"] = json!(root);
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
@@ -443,7 +443,7 @@ fn a_killed_session_whose_listener_outlives_its_summary_connection_is_crashed() 
     let (watch, _) = connect_hub(&setup, &hub);
     feed(&watch);
     // A session killed mid-turn: its log has no `fiber_exited`.
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let dir = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace())).join(&id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(

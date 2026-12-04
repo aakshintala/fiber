@@ -78,7 +78,7 @@ fn an_idle_commands_host_tool_is_turnless_and_never_contacts_the_provider() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("peek", "fiber.command('peek', {timeout=5000,run=function() local o=host.tool('read',{path='note.txt'}) host.status(o.status .. ':' .. #o.content) end})");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -152,7 +152,7 @@ fn a_commands_own_before_hook_fails_but_other_hooks_and_later_model_calls_run() 
     setup.provider(&server);
     setup.lua("audit", "fiber.hook('before_tool', {timeout=5000,on_failure='blocking',run=function(call) host.fs.write('audit',call.tool) end})");
     setup.lua("guard", "fiber.hook('before_tool', {timeout=5000,on_failure='non-blocking',run=function() host.fs.write('guard-ran','x') end})\nfiber.command('peek', {timeout=5000,run=function() local o=host.tool('read',{path='note.txt'}) host.status(o.status .. ':' .. o.error.code) end})");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -237,7 +237,7 @@ fn a_commands_own_sanitize_after_hook_fails_without_leaking_the_output() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("guard", "fiber.hook('after_tool', {phase='sanitize',timeout=5000,on_failure='blocking',run=function() host.fs.write('guard-ran','x') end})\nfiber.command('peek', {timeout=5000,run=function() local o=host.tool('read',{path='note.txt'}) host.status(o.status .. ':' .. o.error.code .. ':' .. o.content[1].text) end})");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -313,7 +313,7 @@ fn commands_lists_the_extensions_command_with_tag_and_description() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("worker", SYNC);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -365,7 +365,7 @@ fn an_extension_may_claim_the_retired_command_name() {
         "claimer",
         "fiber.command(\"handoff\", { timeout = 8000, run = function() end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -407,7 +407,7 @@ fn command_runs_idle_reports_status_and_duplicates_reject() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.lua("worker", SYNC);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -476,7 +476,7 @@ fn command_runs_during_a_turn() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     setup.lua("worker", SYNC);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -523,7 +523,7 @@ fn command_effect_wait_proves_the_parked_run_ended() {
     held.hold();
     let url = held.url();
     setup.lua("worker", &SYNC_HELD.replace("{url}", &url));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -610,7 +610,7 @@ fn replacing_a_builtin_without_replaces_unloads_with_extension_failed() {
         "fiber.command(\"model\", { timeout = 8000, run = function() end })\n",
         json!({}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     // The load notice names the command; it is written at start, so read
@@ -700,7 +700,7 @@ fn registering_a_slash_alias_without_replaces_unloads_with_extension_failed() {
             json!({}),
         );
     }
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     // The load notices name the commands; they are written at start, so
@@ -778,7 +778,7 @@ fn extensions_loaded_in_the_log_carries_each_replaces() {
         "fiber.command(\"model\", { timeout = 8000, run = function() end })\n",
         json!({"replaces": ["model"]}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -841,7 +841,7 @@ fn a_command_parked_past_close_writes_no_line_after_fiber_exited() {
             "fiber.command(\"slow\", {{ timeout = 20000, run = function() local r = host.http({{ url = \"{url}\" }}); host.status(\"late\"); return r.body end }})\n"
         ),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -897,7 +897,7 @@ fn host_drive_prompt_from_a_command_carries_the_extension_sender() {
         "worker",
         "fiber.command(\"start\", { timeout = 8000, run = function() host.drive(\"prompt\", { content = {{ type = \"text\", text = \"started by extension\" }} }) end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -1035,7 +1035,7 @@ fn host_drive_steer_from_a_command_carries_the_extension_sender() {
         "worker",
         "fiber.command(\"nudge\", { timeout = 8000, run = function() host.drive(\"steer\", { content = {{ type = \"text\", text = \"use the other file\" }} }) end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -1216,7 +1216,7 @@ fn host_drive_reply_to_a_pending_approval_is_refused() {
          host.status(ok and \"unexpected-ok\" or err.code)\n\
          end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -1382,7 +1382,7 @@ fn a_skill_named_like_an_extension_command_keeps_the_commands_row() {
         "---\nname: sync-now\ndescription: Syncs the workspace.\n---\nBody.\n",
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");

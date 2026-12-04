@@ -74,9 +74,10 @@ pub(crate) fn startup(
 ) -> Startup {
     // A `FIBER_HOME` too long for a session socket stops every session
     // regardless of configuration, so it is the first blocker.
-    // `doors::mint("s_")` is always the longest session-id form (`s_`
+    // `support::mint("s_")` is always the longest session-id form (`s_`
     // plus 16 hex), so a home it passes binds every session id.
-    if let Err(failure) = doors::check_socket_path(home, &doors::mint("s_")).map_err(Failure::from)
+    if let Err(failure) =
+        doors::check_socket_path(home, &support::mint("s_")).map_err(Failure::from)
     {
         let line = clean(&failure.message);
         return Startup::blocked(line, failure.code);
