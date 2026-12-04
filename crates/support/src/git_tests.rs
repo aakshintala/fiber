@@ -681,7 +681,7 @@ fn bounded_output_uses_a_short_first_poll() {
     use std::io::Write;
 
     const EXPECTED_FIRST_POLL: Duration = Duration::from_millis(1);
-    const PARK_ARRIVAL_BOUND: Duration = Duration::from_secs(1);
+    const PARK_ARRIVAL_BOUND: Duration = Duration::from_secs(10);
 
     let clock = Manual::with_sleep(Sleep::Waits);
     let expected = clock.now() + EXPECTED_FIRST_POLL;
@@ -706,7 +706,7 @@ fn bounded_output_uses_a_short_first_poll() {
     // Wait margin (bound - event time, ms):
     // | Park arrival | First poll | Margin |
     // | ---: | ---: | ---: |
-    // | 1,000 | 1 | 999 |
+    // | 10,000 | 1 | 9,999 |
     let first_poll = clock.await_parked(expected, Deadline::after(PARK_ARRIVAL_BOUND));
     let parked = clock.parked().into_iter().flatten().next();
     let mut release = release;

@@ -163,7 +163,18 @@ fn advance_git_clock_until<T>(
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
-        let poll = Duration::from_millis(10);
+        let elapsed = clock.parked_offsets().0;
+        let remaining = super::GIT_BRANCH_BOUND.saturating_sub(elapsed);
+        if remaining.is_zero() {
+            return deadline.recv_or_fail(result, what);
+        }
+        // Bounded Git output polls after 1 ms once, then every 10 ms.
+        let interval = if elapsed.is_zero() {
+            Duration::from_millis(1)
+        } else {
+            Duration::from_millis(10)
+        };
+        let poll = interval.min(remaining);
         let pause = poll.min(deadline.left());
         assert!(
             !pause.is_zero(),
