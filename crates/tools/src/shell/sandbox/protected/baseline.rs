@@ -27,10 +27,10 @@ pub(crate) struct Identity {
 /// Resolves the identity of `workspace` with one `git rev-parse`, through
 /// the scrubbed git command, so the caller's environment cannot redirect
 /// the discovery. Outside a repository the workspace itself is the
-/// identity. When a `.git` entry is reachable from the workspace but git
-/// cannot answer, the discovery is incomplete — the protected config may
-/// itself be what broke git — so the lookup fails instead of leaving the
-/// shared paths unprotected.
+/// identity. An unusable `.git` entry that Git reports as no repository
+/// also uses the workspace identity. Other Git failures with a reachable
+/// `.git` entry remain errors, so broken metadata cannot silently omit
+/// protected paths.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     let mut command = support::git::command("git");
     command.arg("-C").arg(workspace).args([
@@ -54,10 +54,10 @@ pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     }
 }
 
-/// The workspace itself when no `.git` entry is reachable from it, else
-/// the git failure that leaves discovery incomplete.
+/// The workspace itself when Git reports no repository or no `.git` entry
+/// is reachable; other failures with a Git entry remain errors.
 fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
-    if has_git_entry(workspace) {
+    if has_git_entry(workspace) && !is_no_repository_error(cause) {
         return Err(format!(
             "the project identity of {} could not be read: {cause}",
             workspace.display()
@@ -71,8 +71,14 @@ fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
     })
 }
 
-/// Whether `workspace` or any ancestor holds a `.git` entry: a repository
-/// git cannot see is broken discovery, never a plain directory.
+/// Git diagnostics that mean no project identity can be resolved.
+fn is_no_repository_error(cause: &str) -> bool {
+    cause.starts_with("fatal: not a git repository")
+        || cause.starts_with("fatal: gitfile does not point to a valid repository")
+}
+
+/// Whether `workspace` or any ancestor holds a `.git` entry: errors other
+/// than Git's no-repository diagnostics mean discovery is incomplete.
 fn has_git_entry(workspace: &Path) -> bool {
     let base = workspace
         .canonicalize()

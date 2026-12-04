@@ -4117,6 +4117,54 @@ mod protected_mutant_regressions {
     }
 
     #[test]
+    fn workspace_identity_is_used_when_git_cannot_find_a_repository() {
+        let plain = fakes::TempDir::new("fiber-protected-no-repository");
+        let plain_workspace = plain.path().join("workspace");
+        std::fs::create_dir(&plain_workspace).expect("create workspace");
+        let identity = baseline::identity(&plain_workspace).expect("no repository uses workspace");
+        assert_eq!(
+            identity.path,
+            std::fs::canonicalize(&plain_workspace).expect("resolve workspace")
+        );
+        assert!(
+            baseline::registered_git_metadata(&plain_workspace)
+                .expect("no repository has no registered metadata")
+                .is_empty()
+        );
+
+        let invalid = fakes::TempDir::new("fiber-protected-invalid-gitfile");
+        let invalid_workspace = invalid.path().join("workspace");
+        std::fs::create_dir(&invalid_workspace).expect("create workspace");
+        std::fs::write(invalid_workspace.join(".git"), "gitdir: /missing/gitdir\n")
+            .expect("write invalid Git pointer");
+        let identity =
+            baseline::identity(&invalid_workspace).expect("invalid pointer uses workspace");
+        assert_eq!(
+            identity.path,
+            std::fs::canonicalize(&invalid_workspace).expect("resolve workspace")
+        );
+        assert!(
+            baseline::registered_git_metadata(&invalid_workspace)
+                .expect("invalid pointer has no registered metadata")
+                .is_empty()
+        );
+
+        let empty = fakes::TempDir::new("fiber-protected-empty-gitdir");
+        let empty_workspace = empty.path().join("workspace");
+        std::fs::create_dir_all(empty_workspace.join(".git")).expect("create empty Git dir");
+        let identity = baseline::identity(&empty_workspace).expect("empty Git dir uses workspace");
+        assert_eq!(
+            identity.path,
+            std::fs::canonicalize(&empty_workspace).expect("resolve workspace")
+        );
+        assert!(
+            baseline::registered_git_metadata(&empty_workspace)
+                .expect("empty Git dir has no registered metadata")
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn broken_git_discovery_keeps_git_diagnostic_text() {
         let repo = fakes::git::repo("fiber-protected-git-diagnostic");
         std::fs::write(repo.path().join(".git/config"), b"garbage{{{\n").expect("config broken");
