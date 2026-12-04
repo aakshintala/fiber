@@ -3278,6 +3278,14 @@ fn window_caps_at_cap_minus_one_cap_and_cap_plus_one() {
     assert_eq!(window(&tall, 0), (0, 1));
 }
 
+#[test]
+fn window_offsets_a_focused_second_install_after_all_items() {
+    let mut view = layout_fixture_a();
+    // `I2` is install index 1, after five windowed items.
+    view.focused = Some(8);
+    assert_eq!(window(&view, 2), (6, 7));
+}
+
 /// Every display row's trim flag and focus: no fixture-A blank trims,
 /// while a count-headed section trims its blank, its heading and its
 /// count row. Focus is the row's own layout index.
