@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// The package whose tests are the binary-level tests (`docs/ci.md`,
 /// "Selection"): the `fiber` binary.
 pub(super) const BINARY_TESTS: &str = "main";
+const TEST_RUNNERS: [&str; 2] = ["ubuntu-24.04-arm", "macos-26"];
+const MACOS_TEST_RUNNERS: [&str; 1] = ["macos-26"];
 /// `docs/ci.md`: the most mutants one shard tests, measured from CI runs.
 const MUTANTS_PER_SHARD: u64 = 15;
 /// `docs/ci.md`: the most shards one run starts.
@@ -207,6 +209,7 @@ pub(crate) fn base_rows_skipped(event: &str, release_paths: &[String]) -> Vec<&'
 pub(crate) struct Plan {
     pub(crate) jobs: BTreeMap<&'static str, bool>,
     pub(crate) shards: u64,
+    pub(crate) test_runners: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,7 +288,11 @@ pub(crate) fn plan(
         // workspace manifest changes (`docs/ci.md`).
         ("arm64_static_pie", false),
     ]);
-    Plan { jobs, shards }
+    Plan {
+        jobs,
+        shards,
+        test_runners: TEST_RUNNERS.to_vec(),
+    }
 }
 
 /// Inputs used to decide the final mutants selection.
@@ -363,6 +370,11 @@ pub(crate) fn plan_with_changed_paths(
         plan.jobs
             .entry("test")
             .and_modify(|selected| *selected |= clippy_macos);
+        plan.test_runners = if clippy_macos {
+            MACOS_TEST_RUNNERS.to_vec()
+        } else {
+            TEST_RUNNERS.to_vec()
+        };
     }
     let scripts_self_test_macos = pull_request
         && changed_paths.iter().any(|entry| {

@@ -322,6 +322,7 @@ fn run(args: &[String]) -> Result<bool, String> {
                         .map(|(k, v)| ((*k).to_owned(), Value::from(*v)))
                 ))
             );
+            println!("test_runners={}", Value::from(plan.test_runners));
             println!("shards={}", Value::from(shards));
             println!("mutants={}", plan.shards > 0);
             match reuse {

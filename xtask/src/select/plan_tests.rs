@@ -2,6 +2,9 @@ use super::*;
 use crate::select::tests::strings;
 use crate::select::{CommitSha, MatchedReuse};
 
+const BOTH_TEST_RUNNERS: [&str; 2] = ["ubuntu-24.04-arm", "macos-26"];
+const MACOS_TEST_RUNNERS: [&str; 1] = ["macos-26"];
+
 fn changed(path: &str, contents: Option<&str>) -> ChangedPath {
     ChangedPath {
         path: path.to_owned(),
@@ -235,44 +238,62 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             false,
             false,
             false,
+            &BOTH_TEST_RUNNERS[..],
         ),
         (
             vec![changed("src/lib.rs", Some("target_os"))],
             true,
             false,
             true,
+            &MACOS_TEST_RUNNERS[..],
         ),
         (
             vec![changed("src/lib.rs", Some("target_o"))],
             false,
             false,
             false,
+            &BOTH_TEST_RUNNERS[..],
         ),
         (
             vec![changed("scripts/test-x", Some("plain"))],
             false,
             true,
             false,
+            &BOTH_TEST_RUNNERS[..],
         ),
-        (vec![changed("scripts", Some("plain"))], false, false, false),
+        (
+            vec![changed("scripts", Some("plain"))],
+            false,
+            false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
+        ),
         (
             vec![changed("scripts-extra/test-x", Some("plain"))],
             false,
             false,
             false,
+            &BOTH_TEST_RUNNERS[..],
         ),
-        (vec![changed("old.rs", None)], false, false, false),
+        (
+            vec![changed("target_os.rs", None)],
+            false,
+            false,
+            false,
+            &BOTH_TEST_RUNNERS[..],
+        ),
         (
             vec![ChangedPath {
-                path: "src/lib.rs".into(),
+                path: "target_os.rs".into(),
                 state: PathState::Present(None),
             }],
             false,
             false,
             false,
+            &BOTH_TEST_RUNNERS[..],
         ),
     ];
-    for (paths, clippy, scripts, test) in cases {
+    for (paths, clippy, scripts, test, test_runners) in cases {
         let plan = plan_with_changed_paths(
             plan(
                 "docs",
@@ -292,6 +313,7 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
         assert_eq!(plan.jobs["clippy_macos"], clippy);
         assert_eq!(plan.jobs["scripts_self_test_macos"], scripts);
         assert_eq!(plan.jobs["test"], test);
+        assert_eq!(plan.test_runners.as_slice(), test_runners);
     }
 
     let mut already_selected = plan(
@@ -313,6 +335,10 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
         &[changed("src/lib.rs", Some("plain"))],
     );
     assert!(already_selected.jobs["test"]);
+    assert_eq!(
+        already_selected.test_runners.as_slice(),
+        &BOTH_TEST_RUNNERS[..]
+    );
 }
 
 #[test]
@@ -357,6 +383,8 @@ fn moved_matching_file_uses_its_head_path_and_content() {
         &[changed("renamed.rs", Some("target_os"))],
     );
     assert!(plan.jobs["clippy_macos"]);
+    assert!(plan.jobs["test"]);
+    assert_eq!(plan.test_runners.as_slice(), &MACOS_TEST_RUNNERS[..]);
 }
 
 #[test]
@@ -381,6 +409,7 @@ fn macos_jobs_are_off_for_non_pull_request_events() {
         assert!(!plan.jobs["clippy_macos"]);
         assert!(!plan.jobs["scripts_self_test_macos"]);
         assert!(plan.jobs["test"]);
+        assert_eq!(plan.test_runners.as_slice(), &BOTH_TEST_RUNNERS[..]);
     }
 }
 
@@ -461,7 +490,8 @@ fn a_docs_only_pull_request_runs_no_job_after_the_selection() {
         plan,
         Plan {
             jobs: jobs(false, false, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -484,7 +514,8 @@ fn a_code_pull_request_runs_what_it_selected() {
         plan,
         Plan {
             jobs: jobs(true, true, false, true, true, false, false),
-            shards: 7
+            shards: 7,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -839,7 +870,8 @@ fn a_docs_push_runs_lint_tests_release_and_stress_but_no_mutants() {
         plan,
         Plan {
             jobs: jobs(true, true, true, false, false, true, true),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -862,7 +894,8 @@ fn a_code_push_runs_lint_tests_release_and_stress_but_no_mutants_or_bug_check() 
         plan,
         Plan {
             jobs: jobs(true, true, true, false, false, true, true),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -1043,7 +1076,8 @@ fn a_pull_request_touching_only_the_performance_table_skips_the_release_job() {
         plan,
         Plan {
             jobs: jobs(true, true, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -1066,7 +1100,8 @@ fn a_pull_request_touching_another_docs_file_skips_the_release_job() {
         plan,
         Plan {
             jobs: jobs(true, true, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -1115,7 +1150,8 @@ fn a_docs_only_pull_request_touching_the_bench_crate_runs_no_job() {
         plan,
         Plan {
             jobs: jobs(false, false, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
@@ -1138,7 +1174,8 @@ fn an_ordinary_docs_only_pull_request_still_runs_no_job() {
         plan,
         Plan {
             jobs: jobs(false, false, false, false, false, false, false),
-            shards: 0
+            shards: 0,
+            test_runners: BOTH_TEST_RUNNERS.to_vec()
         }
     );
 }
