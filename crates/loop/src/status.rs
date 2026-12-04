@@ -40,6 +40,9 @@ const GIT: &str = "status_git";
 /// The maximum time the workspace branch probe gets to exit.
 const GIT_BRANCH_BOUND: Duration = Duration::from_secs(2);
 
+// Keep every status branch poll below the idle-settle probe interval.
+const GIT_BRANCH_POLL_INTERVAL: Duration = Duration::from_millis(1);
+
 #[cfg(test)]
 fn status_git_fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status_git")
@@ -101,7 +104,13 @@ impl GitChild {
                 return None;
             }
         }
-        let output = support::git::output_bounded(command, bound, clock).ok()?;
+        let output = support::git::output_bounded_with_poll_interval(
+            command,
+            bound,
+            GIT_BRANCH_POLL_INTERVAL,
+            clock,
+        )
+        .ok()?;
         let state = self
             .state
             .lock()

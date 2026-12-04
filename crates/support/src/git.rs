@@ -237,6 +237,40 @@ pub fn output_bounded(
     bound: Duration,
     clock: &dyn Clock,
 ) -> io::Result<Output> {
+    output_bounded_with_poll_intervals(
+        command,
+        bound,
+        FIRST_OUTPUT_POLL_INTERVAL,
+        OUTPUT_POLL_INTERVAL,
+        clock,
+    )
+}
+
+/// Runs a bounded Git command with the same process-group cleanup as
+/// [`output_bounded`], using `poll_interval` between every child check.
+/// A zero interval is rejected.
+pub fn output_bounded_with_poll_interval(
+    command: &mut Command,
+    bound: Duration,
+    poll_interval: Duration,
+    clock: &dyn Clock,
+) -> io::Result<Output> {
+    if poll_interval.is_zero() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "git poll interval must be non-zero",
+        ));
+    }
+    output_bounded_with_poll_intervals(command, bound, poll_interval, poll_interval, clock)
+}
+
+fn output_bounded_with_poll_intervals(
+    command: &mut Command,
+    bound: Duration,
+    first_poll_interval: Duration,
+    poll_interval: Duration,
+    clock: &dyn Clock,
+) -> io::Result<Output> {
     let (files, stdout, stderr) = OutputFiles::create()?;
     command.process_group(0);
     let mut child = command
@@ -264,9 +298,9 @@ pub fn output_bounded(
         }
         let interval = if first_poll {
             first_poll = false;
-            FIRST_OUTPUT_POLL_INTERVAL
+            first_poll_interval
         } else {
-            OUTPUT_POLL_INTERVAL
+            poll_interval
         };
         clock.sleep(interval.min(bound.saturating_sub(elapsed)));
     };

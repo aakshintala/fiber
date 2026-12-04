@@ -25,7 +25,8 @@ use std::time::Duration;
 
 use super::{
     OutputFiles, command, common_dir_above, create_output_file_at, hooked_command, is_bare, output,
-    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    output_bounded, output_bounded_with_poll_interval, read_bounded, read_gitdir_pointer,
+    read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 use crate::deadline::Deadline;
@@ -672,6 +673,20 @@ printf 'git stderr\n' >&2
     outside_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
     leader_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
     pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+/// A zero poll interval cannot turn bounded output into a busy loop.
+#[test]
+fn bounded_output_rejects_a_zero_poll_interval() {
+    let mut command = Command::new("git");
+    let error = output_bounded_with_poll_interval(
+        &mut command,
+        Duration::from_secs(1),
+        Duration::ZERO,
+        &crate::clock::System,
+    )
+    .expect_err("a zero poll interval is invalid");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 }
 
 /// After finding the leader still running, a bounded command waits one millisecond
