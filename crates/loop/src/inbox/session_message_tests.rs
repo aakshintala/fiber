@@ -1893,10 +1893,14 @@ fn a_running_rewrite_stages_its_verdict_on_the_shared_queue_entry() {
     impl Emit for Discard {
         fn emit(&self, _event: &contract::events::Event) {}
     }
-    let taken = looped.steering.take_staged(&Discard);
-    assert_eq!(taken.len(), 1, "take_staged drains the session entry");
+    let taken = looped
+        .steering
+        .take_staged(&Discard)
+        .into_iter()
+        .next()
+        .expect("take_staged claims the session entry");
     assert_eq!(
-        taken[0]
+        taken
             .staged
             .as_ref()
             .and_then(|staged| staged.changed_by.clone()),
