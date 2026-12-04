@@ -93,8 +93,18 @@ pub(crate) fn running_step(
     if cancelled {
         return Step::Stop(StopKind::Cancel);
     }
+    // A Background, Terminal or Monitor start moves even when the group is
+    // already empty: the receipt names the job, and the job's end goes
+    // through the normal job path (RULING-4430-3). Foreground and Stay keep
+    // the drain: a foreground shell ends with its own result, and a Stay
+    // call never moves.
     if seen_empty {
-        return Step::Drain;
+        return match policy {
+            MovePolicy::Background | MovePolicy::Terminal | MovePolicy::Monitor => {
+                Step::Move(MoveReason::StartedInBackground)
+            }
+            MovePolicy::Foreground | MovePolicy::Stay => Step::Drain,
+        };
     }
     match policy {
         MovePolicy::Stay => Step::Park,

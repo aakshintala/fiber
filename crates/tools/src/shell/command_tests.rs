@@ -912,18 +912,21 @@ fn a_cancel_wins_over_a_move_and_an_empty_group() {
 
 #[test]
 fn an_empty_group_finishes_in_the_foreground() {
-    assert_eq!(
-        running_step(
-            MovePolicy::Background,
-            false,
-            false,
-            true,
-            Some(3),
-            true,
-            false
-        ),
-        Step::Drain
-    );
+    // RULING-4430-3: a Background, Terminal or Monitor start on an empty
+    // group moves with the started-in-background receipt instead of
+    // draining; the job's end goes through the normal job path. Foreground
+    // keeps the drain.
+    for policy in [
+        MovePolicy::Background,
+        MovePolicy::Terminal,
+        MovePolicy::Monitor,
+    ] {
+        assert_eq!(
+            running_step(policy, false, false, true, Some(3), true, false),
+            Step::Move(MoveReason::StartedInBackground),
+            "{policy:?}"
+        );
+    }
     assert_eq!(
         running_step(
             MovePolicy::Foreground,
@@ -1477,7 +1480,8 @@ fn a_job_streams_paced_deltas_and_flushes_the_rest_at_its_end() {
 }
 
 /// A monitor moves as `run_in_background` does: a timeout (its deadline)
-/// and an empty group come first, then it moves on the first pass.
+/// comes first, then it moves on the first pass — an empty group included
+/// (RULING-4430-3).
 #[test]
 fn a_monitor_moves_on_the_first_pass_after_its_deadline_and_an_empty_group() {
     let step = |timed_out, empty| {
@@ -1492,7 +1496,10 @@ fn a_monitor_moves_on_the_first_pass_after_its_deadline_and_an_empty_group() {
         )
     };
     assert_eq!(step(true, true), Step::Stop(StopKind::Timeout));
-    assert_eq!(step(false, true), Step::Drain);
+    assert_eq!(
+        step(false, true),
+        Step::Move(MoveReason::StartedInBackground)
+    );
     assert_eq!(
         step(false, false),
         Step::Move(MoveReason::StartedInBackground)
@@ -2016,6 +2023,73 @@ fn a_monitor_start_on_an_already_finished_command_still_moves_at_once() {
     let LoopEnd::Move(MoveReason::StartedInBackground) = end else {
         panic!("a monitor start on a finished command still moves at once");
     };
+}
+
+/// RULING-4430-3: a Background start whose command already exited still
+/// opens a job, and that job ends promptly keeping the command's output.
+/// `printf hello` finishes before the first pass; the move carries it, and
+/// the job's drive ends through the normal job path with the bytes kept.
+#[test]
+fn a_job_opened_on_an_empty_group_ends_promptly_and_keeps_its_output() {
+    let dir = fakes::TempDir::new("fiber-shell-empty-group-job");
+    let clock = FakeClock::new();
+    let cancel = CancelToken::new();
+    let sandbox = crate::shell::sandbox::Settings {
+        enabled: false,
+        allow_write: Vec::new(),
+        deny_read: Vec::new(),
+        fiber_home: std::path::PathBuf::new(),
+    };
+    let ran = execute(
+        std::path::Path::new("/bin/sh"),
+        "printf hello",
+        dir.path(),
+        Some(Duration::from_secs(60)),
+        clock.as_ref(),
+        &cancel,
+        &Recorder::default(),
+        MovePolicy::Background,
+        None,
+        None,
+        None,
+        &sandbox,
+        dir.path(),
+        None,
+    )
+    .unwrap();
+    let super::Ran::Moved(mut moved) = ran else {
+        panic!("a background start on a finished command still moves");
+    };
+    let pgid = moved.pgid();
+    let watchdog = fakes::Watchdog::group(pgid);
+    let out = dir.path().join("job.log");
+    moved.attach_output(std::fs::File::create(&out).unwrap(), &out);
+    moved.arm(&cancel);
+    moved.detach_call_cancel();
+    let deltas = Arc::new(fakes::jobs::JobDeltas::default());
+    let (tx, done) = mpsc::channel();
+    thread::spawn({
+        let clock = Arc::clone(&clock);
+        let cancel = cancel.clone();
+        move || {
+            let stream = super::super::output::PacedStream::job(
+                contract::JobId("j_t".to_owned()),
+                Arc::clone(&deltas) as Arc<dyn contract::emit::Emit>,
+            );
+            let (finished, _) = moved.drive_job(clock.as_ref(), &cancel, stream, None);
+            let _sent = tx.send(finished);
+        }
+    });
+    let finished = Deadline::after(JOB_DEADLINE)
+        .recv(&done)
+        .expect("a job opened on an empty group ends promptly");
+    assert!(!alive(pgid), "the group was left running");
+    watchdog.stand_down(fakes::Deadline::after(JOB_DEADLINE));
+    assert_eq!(exit_code_of(finished.status), 0);
+    // The move copies the foreground bytes to the job's file (`Inner::attach`),
+    // so the finished in-memory output is empty and the file keeps them.
+    assert!(matches!(finished.output, super::Kept::Whole(_)));
+    assert_eq!(std::fs::read(&out).unwrap(), b"hello");
 }
 
 /// Only a shell exit lists the group: any other move returns at once
