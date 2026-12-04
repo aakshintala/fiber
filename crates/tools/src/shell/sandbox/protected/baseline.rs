@@ -612,6 +612,7 @@ impl SnapshotBuilder<'_> {
         }
     }
 
+    /// Records a path once, preserving one restore operation per filesystem path.
     fn record(&mut self, path: &Path) -> Result<(), String> {
         if self.recorded.insert(path.to_path_buf()) {
             self.entries
