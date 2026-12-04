@@ -2137,11 +2137,10 @@ fn root_ancestor_prompt_to_another_session_is_accepted() {
     finish(hub, client, guard, &[&session], &[&sub]);
 }
 
-/// The ask socket's recorded boundary is its direct parent shell. Ancestors
-/// above that boundary do not make the shell a session-owned caller.
+/// A child of the shell that launched an ask cannot steer it through the ask's socket.
 #[test]
 fn shell_that_is_its_asks_parent_is_outside_the_socket_boundary() {
-    const PROBE: &str = r#"import json, os, socket, sys, threading
+    const PROBE: &str = r#"import json, subprocess, sys, threading
 fifo_path = sys.argv[1]
 run_dir = sys.argv[2]
 fifo = open(fifo_path)
@@ -2156,6 +2155,8 @@ for line in fifo:
         break
 print(json.dumps({"ask_session": ask_id}), flush=True)
 threading.Thread(target=lambda: [line for line in fifo], daemon=True).start()
+client = r'''import json, os, socket, sys
+run_dir, ask_id = sys.argv[1:]
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.connect(os.path.join(run_dir, ask_id))
 f = s.makefile("r")
@@ -2170,6 +2171,9 @@ wait_for("c_fifo_sub")
 steer = {"id": "c_fifo_steer", "command": "steer", "args": {"content": [{"type": "text", "text": "from the shell"}]}}
 s.sendall((json.dumps(steer) + "\n").encode())
 print(json.dumps(wait_for("c_fifo_steer")), flush=True)
+'''
+result = subprocess.run([sys.executable, "-c", client, run_dir, ask_id], check=True, capture_output=True, text=True)
+print(result.stdout, end="", flush=True)
 "#;
     let setup = Setup::new();
     let fiber = env!("CARGO_BIN_EXE_fiber");
