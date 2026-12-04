@@ -337,6 +337,30 @@ fn the_list_marks_key_and_browser() {
 }
 
 #[test]
+fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
+    let fake = fake_with(many_targets());
+    let mut login = Login::open(&ctx_h(&fake, 12));
+    login.selected = 3;
+    let area = Rect::new(0, 0, 26, 12);
+    let (framed, _) = login.list_framed(area);
+    let footer = framed.footer.as_ref().expect("list footer");
+    assert!(overlay::footer::height(footer, area.width) > 1);
+    assert_eq!(super::shown_body_rows(12, 26), 3);
+
+    let screen = drawn(&login, area.width, area.height);
+    for name in ["p00", "p01", "p02"] {
+        assert!(
+            screen.contains(name),
+            "the fitted row {name} draws:\n{screen}"
+        );
+    }
+    assert!(!screen.contains("p03"), "the next row waits:\n{screen}");
+    for entry in ["↑↓ move", "Enter log in", "Esc close"] {
+        assert!(screen.contains(entry), "the whole footer draws:\n{screen}");
+    }
+}
+
+#[test]
 fn exactly_one_row_is_barred_on_the_focused_target() {
     let fake = fake_with(targets());
     let (buf, _) = overlaid(&Login::open(&ctx(&fake)), 80, 24);
@@ -805,9 +829,9 @@ fn keys_on_a_failed_read_do_nothing() {
 fn the_window_maths_saturate() {
     // The list overlay's chrome is eight rows: shorter than it no body
     // row shows, at nine rows tall exactly one does.
-    assert_eq!(super::shown_body_rows(7), 0);
-    assert_eq!(super::shown_body_rows(8), 0);
-    assert_eq!(super::shown_body_rows(9), 1);
+    assert_eq!(super::shown_body_rows(7, 80), 0);
+    assert_eq!(super::shown_body_rows(8, 80), 0);
+    assert_eq!(super::shown_body_rows(9, 80), 1);
     // An empty body or window starts at the top without underflowing.
     assert_eq!(super::window_start(0, 0, 0), 0);
     assert_eq!(super::window_start(0, 0, 1), 0);
@@ -3880,9 +3904,9 @@ fn notices_fill_only_the_remaining_budget() {
         notices: ["note-one".to_owned()].to_vec(),
     };
     let choices = super::Choices::open("acme".to_owned(), models);
-    let (rows, _) = super::choice_rows(&choices, 60, 3, 24);
+    let (rows, _) = super::choice_rows(&choices, 60, 3, 24, 80);
     assert_eq!(texts(&rows), ["  1) m1", "  2) m2", "note-one"]);
-    let (rows, _) = super::choice_rows(&choices, 60, 2, 24);
+    let (rows, _) = super::choice_rows(&choices, 60, 2, 24, 80);
     assert_eq!(
         texts(&rows),
         ["  1) m1", "  2) m2"],
@@ -3970,7 +3994,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     }
     let (stored, selected) = (login.top, login.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
-    let shown = super::shown_body_rows(12);
+    let shown = super::shown_body_rows(12, 80);
     let rows = login.body_len(80);
     let end = rows.saturating_sub(shown);
     let low = selected.saturating_add(1).saturating_sub(shown);

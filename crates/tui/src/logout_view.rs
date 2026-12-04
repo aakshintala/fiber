@@ -13,7 +13,9 @@ use crate::configure::LogoutRow;
 use crate::format;
 use crate::keys::Key;
 use crate::login_logout_view::{
-    Group, Item, blank_row, build, shown_body_rows as shared_shown_body_rows, text_row,
+    Group, Item, blank_row, build, list_footer as shared_list_footer,
+    shown_body_rows as shared_shown_body_rows,
+    shown_body_rows_with_footer as shared_shown_body_rows_with_footer, text_row,
 };
 use crate::mouse::{Target, TargetId};
 use crate::settings_view::{Act, Ctx};
@@ -118,7 +120,7 @@ impl Logout {
             return Act::Stay;
         }
         // With no body row shown both selections stay put.
-        if shown_body_rows(ctx.height) == 0 {
+        if shown_body_rows(ctx.height, ctx.width) == 0 {
             return Act::Stay;
         }
         let targets = self.target_rows();
@@ -134,7 +136,9 @@ impl Logout {
             self.selected = crate::swapped::step_target(&targets, before, true);
         } else {
             // A page is the shown body rows less one, at least one.
-            let page = shown_body_rows(ctx.height).saturating_sub(1).max(1);
+            let page = shown_body_rows(ctx.height, ctx.width)
+                .saturating_sub(1)
+                .max(1);
             if *key == Key::PageUp {
                 let land = before.saturating_sub(page);
                 // The nearest target at or above the landing row, else
@@ -171,7 +175,7 @@ impl Logout {
         if !matches!(self.mode, Mode::Rows) {
             return Act::Stay;
         }
-        let shown = shown_body_rows(ctx.height);
+        let shown = shown_body_rows(ctx.height, ctx.width);
         let targets = self.target_rows();
         (self.selected, self.top) = crate::swapped::wheel_targets_window(
             up,
@@ -297,8 +301,8 @@ impl Logout {
 }
 
 /// Logout's list body rows, retaining the test module's existing helper seam.
-fn shown_body_rows(height: usize) -> usize {
-    shared_shown_body_rows(height, false)
+fn shown_body_rows(height: usize, width: usize) -> usize {
+    shared_shown_body_rows(height, width, false)
 }
 
 /// One plain row per wrapped line of `text`.
@@ -406,7 +410,7 @@ impl Logout {
             })
             .max()
             .unwrap_or(0);
-        let mut footer = overlay::legend(&[("↑↓", "move"), ("Enter", "delete"), ("Esc", "close")]);
+        let mut footer = shared_list_footer(false);
         let have: usize = footer
             .spans
             .iter()
@@ -415,7 +419,12 @@ impl Logout {
         footer
             .spans
             .push(Span::raw(" ".repeat(wide.saturating_sub(have))));
-        let shown = shown_body_rows(usize::from(area.height));
+        let shown = shared_shown_body_rows_with_footer(
+            usize::from(area.height),
+            usize::from(area.width),
+            false,
+            &footer,
+        );
         // The window starts at the wheel's top row, moved only as far
         // as needed to keep the focus shown: the keys never re-derive
         // the window from the focus, so a wheeled position survives
@@ -463,8 +472,13 @@ impl Logout {
                 Style::new(),
             ));
         }
-        body.truncate(shown_body_rows(usize::from(area.height)));
         let footer = overlay::legend(&[("Enter", "confirm"), ("Esc", "back")]);
+        body.truncate(shared_shown_body_rows_with_footer(
+            usize::from(area.height),
+            usize::from(area.width),
+            false,
+            &footer,
+        ));
         let framed = overlay::Overlay {
             title: Some((row.name().to_owned(), Some(Span::raw("✕")))),
             close: Some(TargetId::View(Spot::Close)),

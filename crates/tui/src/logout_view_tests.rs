@@ -166,7 +166,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     }
     let (stored, selected) = (logout.top, logout.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
-    let shown = super::shown_body_rows(12);
+    let shown = super::shown_body_rows(12, 80);
     let rows = logout.body_len(80);
     let end = rows.saturating_sub(shown);
     let low = selected.saturating_add(1).saturating_sub(shown);
@@ -200,6 +200,81 @@ fn body_len_counts_wrapped_status_and_short_draw_clips() {
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     let _ = logout.draw(area, &mut buf, &mut targets);
+}
+
+#[test]
+fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
+    let fake = fake_with(many_targets());
+    let mut context = ctx_h(&fake, 12);
+    context.width = 26;
+    let mut logout = Logout::open(&context);
+    logout.selected = 3;
+    let area = Rect::new(0, 0, 26, 12);
+    let footer = crate::login_logout_view::list_footer(false);
+    assert!(crate::view::overlay::footer::height(&footer, area.width) > 1);
+    assert_eq!(super::shown_body_rows(12, 26), 3);
+
+    let mut screen = Buffer::empty(area);
+    let _ = logout.draw(area, &mut screen, &mut Vec::new());
+    let shown = crate::view::text(&screen);
+    for name in ["p00", "p01", "p02"] {
+        assert!(
+            shown.contains(name),
+            "the fitted row {name} draws:\n{shown}"
+        );
+    }
+    assert!(!shown.contains("p03"), "the next row waits:\n{shown}");
+    for entry in ["↑↓ move", "Enter delete", "Esc close"] {
+        assert!(shown.contains(entry), "the whole footer draws:\n{shown}");
+    }
+}
+
+#[test]
+fn the_wrapped_confirm_footer_keeps_its_body_rows() {
+    let fake = Fake::new(Vec::new());
+    if let Ok(mut rows) = fake.logout.lock() {
+        *rows = Ok(vec![crate::configure::LogoutRow::Provider {
+            name: "codex".to_owned(),
+            label: "default".to_owned(),
+            default: false,
+            deletable: true,
+            origin: None,
+            siblings: (1..=8).map(|at| format!("provider-{at:02}")).collect(),
+        }]);
+    }
+    let mut context = ctx_h(&fake, 12);
+    context.width = 26;
+    let mut logout = Logout::open(&context);
+    assert!(matches!(logout.key(&Key::Enter, &context), Act::Stay));
+    let area = Rect::new(0, 0, 26, 12);
+    let footer = crate::view::overlay::legend(&[("Enter", "confirm"), ("Esc", "back")]);
+    assert!(crate::view::overlay::footer::height(&footer, area.width) > 1);
+    assert_eq!(
+        crate::login_logout_view::shown_body_rows_with_footer(12, 26, false, &footer),
+        3
+    );
+
+    let mut screen = Buffer::empty(area);
+    let _ = logout.draw(area, &mut screen, &mut Vec::new());
+    let shown = crate::view::text(&screen);
+    for text in ["Delete codex/default?", "Also used by:", "provider-01"] {
+        assert!(
+            shown.contains(text),
+            "the fittable confirm row {text} draws:\n{shown}"
+        );
+    }
+    assert!(
+        !shown.contains("provider-08"),
+        "later rows do not displace the footer:\n{shown}"
+    );
+    assert!(
+        shown.contains("Enter confirm"),
+        "the confirm legend draws:\n{shown}"
+    );
+    assert!(
+        shown.contains("Esc back"),
+        "the back legend draws:\n{shown}"
+    );
 }
 
 /// Space and clicking a deletable row start the Enter confirmation; its

@@ -19,7 +19,9 @@ use crate::format;
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::login_logout_view::{
-    Group, Item, blank_row, build, shown_body_rows as shared_shown_body_rows, text_row,
+    Group, Item, blank_row, build, list_footer as shared_list_footer,
+    shown_body_rows as shared_shown_body_rows,
+    shown_body_rows_with_footer as shared_shown_body_rows_with_footer, text_row,
 };
 use crate::login_worker::{LoginStep, LoginTicket, LoginWorker};
 use crate::mouse::{Target, TargetId};
@@ -73,8 +75,8 @@ impl SecretField {
 }
 
 /// Login's list body rows, retaining the test module's existing helper seam.
-fn shown_body_rows(height: usize) -> usize {
-    shared_shown_body_rows(height, true)
+fn shown_body_rows(height: usize, width: usize) -> usize {
+    shared_shown_body_rows(height, width, true)
 }
 
 /// Where the list overlay's window starts so `focused` shows in `shown`
@@ -566,7 +568,7 @@ impl Login {
             })
             .max()
             .unwrap_or(0);
-        let mut footer = overlay::legend(&[("↑↓", "move"), ("Enter", "log in"), ("Esc", "close")]);
+        let mut footer = shared_list_footer(true);
         let have: usize = footer
             .spans
             .iter()
@@ -575,7 +577,12 @@ impl Login {
         footer
             .spans
             .push(Span::raw(" ".repeat(wide.saturating_sub(have))));
-        let shown = shown_body_rows(usize::from(area.height));
+        let shown = shared_shown_body_rows_with_footer(
+            usize::from(area.height),
+            usize::from(area.width),
+            true,
+            &footer,
+        );
         // The window starts at the wheel's top row, moved only as far
         // as needed to keep the focus shown: the keys never re-derive
         // the window from the focus, so a wheeled position survives
@@ -675,7 +682,7 @@ impl Login {
             return Act::Stay;
         }
         // With no body row shown both selections stay put.
-        if shown_body_rows(ctx.height) == 0 {
+        if shown_body_rows(ctx.height, ctx.width) == 0 {
             return Act::Stay;
         }
         let targets = self.target_rows();
@@ -691,7 +698,9 @@ impl Login {
             self.selected = crate::swapped::step_target(&targets, before, true);
         } else {
             // A page is the shown body rows less one, at least one.
-            let page = shown_body_rows(ctx.height).saturating_sub(1).max(1);
+            let page = shown_body_rows(ctx.height, ctx.width)
+                .saturating_sub(1)
+                .max(1);
             if *key == Key::PageUp {
                 let land = before.saturating_sub(page);
                 // The nearest target at or above the landing row, else
@@ -728,7 +737,7 @@ impl Login {
         if !matches!(self.mode, Mode::Rows) {
             return Act::Stay;
         }
-        let shown = shown_body_rows(ctx.height);
+        let shown = shown_body_rows(ctx.height, ctx.width);
         let targets = self.target_rows();
         (self.selected, self.top) = crate::swapped::wheel_targets_window(
             up,
@@ -1533,9 +1542,13 @@ impl Login {
                 }
                 (rows, overlay::legend(&[("Enter", "save"), ("Esc", "back")]))
             }
-            Mode::Choices(choices) => {
-                choice_rows(choices, inner, self.body_count(), usize::from(area.height))
-            }
+            Mode::Choices(choices) => choice_rows(
+                choices,
+                inner,
+                self.body_count(),
+                usize::from(area.height),
+                usize::from(area.width),
+            ),
         };
         let kept = self.body_count();
         let mut body = content_rows;
@@ -1543,7 +1556,6 @@ impl Login {
         while body.len() < kept {
             body.push((blank_row(), Join::Break));
         }
-        body.truncate(shown_body_rows(usize::from(area.height)));
         let mut footer = legend;
         let have: usize = footer
             .spans
@@ -1553,6 +1565,12 @@ impl Login {
         footer
             .spans
             .push(Span::raw(" ".repeat(content.saturating_sub(have))));
+        body.truncate(shared_shown_body_rows_with_footer(
+            usize::from(area.height),
+            usize::from(area.width),
+            true,
+            &footer,
+        ));
         let joins = body.iter().map(|(_, join)| *join).collect();
         let framed = overlay::Overlay {
             title: Some((name, Some(Span::raw("✕")))),
@@ -1579,9 +1597,13 @@ fn choice_rows(
     inner: usize,
     kept: usize,
     height: usize,
+    width: usize,
 ) -> (Vec<(overlay::Row, Join)>, overlay::Row) {
     let dim = Style::new().add_modifier(Modifier::DIM);
-    let budget = kept.min(shown_body_rows(height));
+    let footer = overlay::legend(&[("↑↓", "move"), ("Enter", "save"), ("Esc", "back")]);
+    let budget = kept.min(shared_shown_body_rows_with_footer(
+        height, width, true, &footer,
+    ));
     let mut rows: Vec<(overlay::Row, Join)> = Vec::new();
     // One selectable model row stays visible while the body has room:
     // the stale notice gives up its last row rather than hiding every
@@ -1631,10 +1653,7 @@ fn choice_rows(
         }
         rows.extend(wrapped_rows(notice, inner, dim));
     }
-    (
-        rows,
-        overlay::legend(&[("↑↓", "move"), ("Enter", "save"), ("Esc", "back")]),
-    )
+    (rows, footer)
 }
 
 /// `text` cut from the left to at most `max` columns, keeping its tail:

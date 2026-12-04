@@ -55,17 +55,42 @@ pub(super) fn build(provider_rows: &[bool]) -> Vec<Item> {
     items
 }
 
-/// The list overlay's chrome in rows, measured with a one-row probe.
-pub(super) fn shown_body_rows(height: usize, login: bool) -> usize {
+/// The row legend for the login or logout list.
+pub(super) fn list_footer(login: bool) -> overlay::Row {
+    overlay::legend(&[
+        ("↑↓", "move"),
+        ("Enter", if login { "log in" } else { "delete" }),
+        ("Esc", "close"),
+    ])
+}
+
+/// The list overlay's body rows, measured with a one-row probe.
+pub(super) fn shown_body_rows(height: usize, width: usize, login: bool) -> usize {
+    let footer = list_footer(login);
+    shown_body_rows_with_footer(height, width, login, &footer)
+}
+
+/// The list overlay's body rows when drawing `footer` at `width`.
+pub(super) fn shown_body_rows_with_footer(
+    height: usize,
+    width: usize,
+    login: bool,
+    footer: &overlay::Row,
+) -> usize {
     let (title, action) = if login {
         ("Log in", "log in")
     } else {
         ("Log out", "delete")
     };
-    height.saturating_sub(list_chrome(title, action))
+    height.saturating_sub(list_chrome(title, action, width, footer))
 }
 
-fn list_chrome(title: &'static str, action: &'static str) -> usize {
+fn list_chrome(
+    title: &'static str,
+    action: &'static str,
+    width: usize,
+    footer: &overlay::Row,
+) -> usize {
     let probe = overlay::Overlay {
         title: Some((title.to_owned(), Some(Span::raw("✕")))),
         close: None,
@@ -82,7 +107,10 @@ fn list_chrome(title: &'static str, action: &'static str) -> usize {
         ])),
         prefer: 96,
     };
-    usize::from(overlay::height(&probe)).saturating_sub(1)
+    let fixed = usize::from(overlay::height(&probe)).saturating_sub(1);
+    fixed.saturating_add(usize::from(
+        overlay::footer::height(footer, u16::try_from(width).unwrap_or(u16::MAX)).saturating_sub(1),
+    ))
 }
 
 /// One overlay body row holding `text` in `style`.
