@@ -189,10 +189,8 @@ fn an_isolated_fork_adopts_before_reading_its_point() {
     assert!(!stdout.contains("session_not_found"), "{stdout}");
 }
 
-/// The session lock stays held from the door close through the exited
-/// row's publication: an archive racing the close is refused, and only
-/// after the row lands does the lock free, so the row cannot reset an
-/// archive that landed in between.
+/// The lock is free by the time the closed session reaches the Hub's
+/// `session_left` boundary, and its exited row is already visible.
 #[test]
 fn provisional_close_removes_the_log_and_writes_no_exited_row() {
     use super::provisional_close;
@@ -229,8 +227,8 @@ fn provisional_close_removes_the_log_and_writes_no_exited_row() {
 }
 
 #[test]
-fn close_keeps_the_session_lock_until_the_row_is_published() {
-    use super::{close, combine_close_result, pause_before_row_arm};
+fn close_releases_the_session_lock_before_session_left() {
+    use super::{close, combine_close_result, pause_after_close_arm};
     use contract::SessionId;
     use doors::Session;
 
@@ -261,7 +259,7 @@ fn close_keeps_the_session_lock_until_the_row_is_published() {
     let keeper = crate::keeper::Host::idle(Arc::clone(&timed));
     let (paused_tx, paused_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();
-    pause_before_row_arm(move || {
+    pause_after_close_arm(move || {
         paused_tx.send(()).unwrap();
         release_rx.recv().unwrap();
     });
@@ -280,21 +278,22 @@ fn close_keeps_the_session_lock_until_the_row_is_published() {
     });
     fakes::Deadline::after(Duration::from_secs(10))
         .recv(&paused_rx)
-        .expect("the close pauses before the row");
-    // The door is closed but the row is not published: the lock is
-    // still held, so an archive now would be refused as held.
-    let probe = || {
-        std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(dir.join("session.lock"))
-            .unwrap()
-            .try_lock()
-            .is_err()
-    };
-    assert!(probe(), "the lock is held through the pause");
+        .expect("the close reaches the post-close pause");
+    // The session lock is the archive/row ordering boundary: an archive can
+    // acquire it only after the exited row has been published. At this
+    // post-socket seam, both the row and the free lock must be visible.
+    let lock_free = matches!(
+        ::log::try_hold(&dir).expect("probe the session lock after close"),
+        ::log::Hold::Held(_)
+    );
+    let row_published = std::fs::read_to_string(home.path().join("recent.jsonl"))
+        .is_ok_and(|rows| rows.lines().count() == 1);
     release_tx.send(()).unwrap();
     let home = closer.join().expect("the close returns");
+    assert!(
+        lock_free && row_published,
+        "`docs/state.md`, \"Sockets\": At exit, `Session::close` in the same file runs the caller's step under `session.lock`, then releases the lock, stops readers, unlinks the socket path and drops its listener. The lock is free and the exited row is visible before the Hub's `session_left` boundary",
+    );
     // The row is published exactly once, and the lock is free after it.
     let rows: Vec<serde_json::Value> = std::fs::read_to_string(home.join("recent.jsonl"))
         .unwrap()
@@ -303,7 +302,53 @@ fn close_keeps_the_session_lock_until_the_row_is_published() {
         .collect();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["session_id"], "s_0123456789abcdef");
-    assert!(!probe(), "the lock frees after the row");
+    assert!(matches!(
+        ::log::try_hold(&dir).expect("probe the session lock after close"),
+        ::log::Hold::Held(_)
+    ));
+}
+
+#[test]
+fn close_leaves_no_row_for_an_unprompted_session() {
+    use super::close;
+    use contract::SessionId;
+    use doors::Session;
+
+    let home = fakes::TempDir::new("fiber-close-unprompted");
+    let sessions = home.path().join("projects/-p/sessions");
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn contract::clock::Clock> = Arc::clone(&clock) as _;
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let log = Arc::new(log::Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
+    let dir = sessions.join(&id.0);
+    let session = Session::open(
+        home.path(),
+        &dir,
+        &log,
+        Arc::clone(&timed),
+        Vec::new(),
+        Box::new(std::io::sink()),
+    )
+    .unwrap();
+    let keeper = crate::keeper::Host::idle(Arc::clone(&timed));
+    let workspace = std::path::PathBuf::from("/w");
+
+    close(
+        session,
+        log,
+        home.path(),
+        &dir,
+        &workspace,
+        &*clock,
+        &keeper,
+    )
+    .expect("closing the unprompted session succeeds");
+
+    assert!(!dir.exists(), "the unprompted session directory is removed");
+    assert!(
+        !home.path().join("recent.jsonl").exists(),
+        "the removed session leaves no recent row"
+    );
 }
 
 /// Installs the signals, records a real SIGTERM to this process when

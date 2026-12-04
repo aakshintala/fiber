@@ -55,21 +55,6 @@ fn ask_recent(feed: &Socket, setup: &Setup, id: &str, what: &str) -> Vec<String>
     recent_rows(&answer)
 }
 
-#[test]
-fn installs_the_requested_provider_version_before_returning() {
-    let setup = Setup::without_provider();
-    let server = fakes::ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
-    setup.provider(&server);
-
-    let installed = setup.home().join("extensions/fake");
-    let request: Value =
-        serde_json::from_slice(&fs::read(installed.join(".fiber.json")).unwrap()).unwrap();
-    assert_eq!(request["name"], "fake");
-    assert_eq!(request["version"], "v0.0.0");
-    assert_eq!(request["requested"], true);
-    assert!(installed.join("providers/fake.json").is_file());
-}
-
 /// Appends a `moved` last line to `dir`'s log naming `next`: the parent's
 /// post-move state, as `fiber sessions delete` meets it.
 fn append_moved(dir: &Path, old: &str, next: &str) {

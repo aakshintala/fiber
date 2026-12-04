@@ -2662,6 +2662,33 @@ pub(crate) const TEXT_REPLY: &[&str] = &[
     "turn_completed",
 ];
 
+/// The event kinds for a model request that returns a `name_session` call.
+pub(crate) const MODEL_NAME_CALL_REQUEST: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+
+/// The event kinds for a model call that successfully changes the session name.
+pub(crate) const MODEL_NAME_CALL_APPLIED: &[&str] =
+    &["tool_call_started", "session_named", "tool_call_completed"];
+
+/// The tool-call events when a model name change is refused because a person pinned it.
+pub(crate) const PINNED_MODEL_NAME_CALL: &[&str] = &["tool_call_started", "tool_call_completed"];
+
+/// A person changing the session name writes one `session_named` event.
+pub(crate) const PERSON_NAME_CHANGE: &[&str] = &["session_named"];
+
+/// The start of a resumed session's first turn, before its model request.
+pub(crate) const RESUMED_TURN_START: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "turn_started",
+];
+
 /// The durable completion kinds following a text reply's `assistant_message_started`.
 pub(crate) const DURABLE_TEXT_REPLY: &[&str] = &[
     "text_completed",
@@ -2871,6 +2898,10 @@ impl EventKind for String {
         self
     }
 }
+
+/// The verbatim count rule the multiset calls cite
+/// (`docs/testing.md`, "Event streams").
+pub(crate) const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": the event kinds as a set with counts, so a duplicated or missing event fails"#;
 
 #[track_caller]
 pub(crate) fn assert_kinds_multiset(

@@ -2276,10 +2276,51 @@ jobs:
               esac
             done < "$CLASSES"
 
+  arm64_static_pie:
+    name: Linux arm64 static PIE launch
+    needs: select
+    if: fromJSON(needs.select.outputs.jobs).arm64_static_pie
+    runs-on: ubuntu-24.04-arm
+    # No history yet: a generous bound, retuned to twice the median after
+    # twenty runs (docs/ci.md, "Job time limits").
+    timeout-minutes: 60
+    env:
+      # The Rust linker and static-PIE flags are shared in .cargo/config.toml.
+      CC_aarch64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Install the musl target and tools
+        timeout-minutes: 5
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          scripts/install-shells "$RUNNER_TEMP/musl-debs" musl-tools binutils time strace
+      - name: Build the arm64 release binary
+        env:
+          FIBER_RELEASE_BUILD: "1"
+        run: cargo build --locked --release --target aarch64-unknown-linux-musl -p main --bin fiber
+      - name: Verify the arm64 static PIE and launch
+        run: |
+          binary=target/aarch64-unknown-linux-musl/release/fiber
+          readelf -hW "$binary" | grep -F 'Type:' | grep -F 'DYN'
+          if readelf -lW "$binary" | grep -F 'INTERP'; then
+            echo 'the static PIE has a PT_INTERP program header' >&2
+            exit 1
+          fi
+          "$binary" --version
+      - name: Build and run the arm64 paging jig
+        run: |
+          cargo build -p bench --example bench
+          cargo build --release --target aarch64-unknown-linux-musl -p tui --example paging
+          target/debug/examples/bench --fiber target/aarch64-unknown-linux-musl/release/fiber --out "$RUNNER_TEMP/paging.json" --only wheel --paging target/aarch64-unknown-linux-musl/release/examples/paging --idle-secs 60
+
   ci:
     # On a draft the required `CI` check stays pending, so a draft's partial run never satisfies it.
     name: ${{ github.event.pull_request.draft && 'CI (draft)' || 'CI' }}
-    needs: [select, lint, test_linux, test, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress]
+    needs: [select, lint, test_linux, test, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
     if: always()
     runs-on: ubuntu-24.04
     # Median 46 s; floor.

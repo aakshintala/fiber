@@ -16,6 +16,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 top=$PWD
+unset GITHUB_EVENT_PATH
 
 tmp=$(mktemp -d)
 # mktemp keeps the logical spelling of a symlinked TMPDIR while git
