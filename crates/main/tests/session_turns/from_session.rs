@@ -70,6 +70,72 @@ for line in lines:
         wait_for(cid)
 "#;
 
+/// Starts a nested hub as the caller's child, then sends it a session command.
+/// The nested session and its caller both descend from the outer session.
+const FOREIGN_HUB_PROBE: &str = r#"import json, os, select, socket, subprocess, sys, time
+fiber, root, home, workspace = sys.argv[1:]
+env = os.environ.copy()
+env.update({"HOME": root, "FIBER_HOME": home, "FIBER_TEST_FAKE_KEY": "sk-test"})
+hub = subprocess.Popen([fiber, "hub", "serve"], cwd=root, env=env,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+s = None
+try:
+    path = os.path.join(home, "run", "hub")
+    deadline = time.monotonic() + 20
+    while True:
+        if hub.poll() is not None:
+            raise RuntimeError("the nested hub exited before it accepted a connection")
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.connect(path)
+            break
+        except (FileNotFoundError, ConnectionRefusedError):
+            s.close()
+            s = None
+            if time.monotonic() >= deadline:
+                raise RuntimeError("the nested hub did not accept a connection")
+            select.select([], [], [], 0.01)
+    f = s.makefile("r")
+    f.readline()
+
+    def wait_for(cid):
+        while True:
+            line = f.readline()
+            if not line:
+                raise RuntimeError("the nested hub closed its socket")
+            try:
+                value = json.loads(line)
+            except Exception:
+                continue
+            payload = value.get("payload", {})
+            if isinstance(payload, dict) and payload.get("command_id") == cid:
+                return value
+
+    def send(line):
+        s.sendall((json.dumps(line) + "\n").encode())
+        return wait_for(line["id"])
+
+    started = send({"id": "c_nested_start", "command": "start",
+                    "args": {"workspace": workspace}})
+    if started.get("kind") != "command_accepted":
+        raise RuntimeError("nested session did not start: " + json.dumps(started))
+    target = started["payload"]["result"]["session_id"]
+    subscribed = send({"id": "c_nested_sub", "session_id": target,
+                       "command": "subscribe", "args": {"level": "full"}})
+    if subscribed.get("kind") != "command_accepted":
+        raise RuntimeError("nested session did not subscribe: " + json.dumps(subscribed))
+    answer = send({"id": "c_foreign_hub_prompt", "session_id": target,
+                   "command": "prompt",
+                   "args": {"content": [{"type": "text", "text": "from another hub"}]}})
+    print(json.dumps(answer), flush=True)
+finally:
+    if s is not None:
+        s.close()
+    hub.kill()
+    hub.wait()
+"#;
+
 /// Writes the probe beside the workspace and returns its path.
 fn write_probe(setup: &Setup) -> String {
     let path = setup.workspace().join("probe.py");
@@ -1672,41 +1738,29 @@ fn caller_under_another_hub_session_is_not_refused() {
     )
     .unwrap();
     let caller_server = fakes::ProviderServer::start([hello(), hello(), hello()]).unwrap();
-    let receiver_server = fakes::ProviderServer::start([hello(), hello(), hello()]).unwrap();
-    let probe = write_probe(&caller);
+    let receiver_server = fakes::ProviderServer::start([hello()]).unwrap();
+    receiver.provider(&receiver_server);
     let (caller_hub, caller_client, caller_guard, caller_session, caller_sub) =
         start_hub_and_session(&caller, &caller_server, "caller session");
-    let (receiver_hub, receiver_client, receiver_guard, receiver_session, receiver_sub) =
-        start_hub_and_session(&receiver, &receiver_server, "receiver session");
     until(
-        &receiver_client,
-        "the receiver session's first turn to end",
-        |line| line["kind"] == "turn_completed" && line["session_id"] == receiver_session,
+        &caller_client,
+        "the caller session's first turn to end",
+        |line| line["kind"] == "turn_completed" && line["session_id"] == caller_session,
     );
 
-    let receiver_socket = receiver.hub_socket().to_string_lossy().into_owned();
-    let answer = probe_answer_to(
-        &caller_client,
-        &caller_session,
-        &receiver_session,
-        &probe,
-        &receiver_socket,
-        &json!({
-            "id": "c_foreign_hub_prompt",
-            "session_id": receiver_session,
-            "command": "prompt",
-            "args": {"content": [{"type": "text", "text": "from another hub"}]},
-        }),
+    let probe = caller.workspace().join("foreign_hub_probe.py");
+    fs::write(&probe, FOREIGN_HUB_PROBE).unwrap();
+    let command = format!(
+        "python3 {} {} {} {} {}",
+        probe.display(),
+        env!("CARGO_BIN_EXE_fiber"),
+        receiver.root.path().display(),
+        receiver.home().display(),
+        receiver.workspace().display(),
     );
+    let answer = run_probe_command(&caller_client, &caller_session, command);
     assert_eq!(answer["kind"], "command_accepted", "{answer}");
 
-    finish(
-        receiver_hub,
-        receiver_client,
-        receiver_guard,
-        &[&receiver_session],
-        &[&receiver_sub],
-    );
     finish(
         caller_hub,
         caller_client,
