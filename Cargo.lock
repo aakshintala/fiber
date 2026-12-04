@@ -1684,7 +1684,6 @@ dependencies = [
  "contract",
  "fakes-contract",
  "jiff",
- "jobs",
  "log 0.0.0",
  "proptest",
  "rustix",
