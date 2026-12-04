@@ -1017,3 +1017,8 @@ crates/loop/src/status.rs	fiber-5491	grant	2026-12-04T11:43:00Z	Amoghs-MacBook-P
 crates/loop/src/status_tests.rs	fiber-5491	grant	2026-12-04T11:43:00Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5491-macos-git-branch-probe	
 crates/main/src/switch/read.rs	fiber-5490	grant	2026-12-04T11:46:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
 crates/main/src/switch/read_tests.rs	fiber-5490	grant	2026-12-04T11:46:37Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5490-macos-pipe-hangup-writer	
+crates/extensions/src/repository/declared.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
+crates/extensions/src/repository/content.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
+crates/extensions/src/repository/store.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
+crates/extensions/src/repository/content_tests.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
+crates/extensions/src/repository/store_tests.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
