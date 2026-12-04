@@ -696,7 +696,9 @@ never blocks a merge.
 
 The backstop is the only run that saves the build cache. Pull requests
 restore it and never write it, so branches do not fill the repository's
-10 GB cache. When the backstop saves a new generation of the build cache, a final job
+10 GB cache. Pull requests also save the separately keyed Part 1 executable
+cache on a miss, for the cross-version stop test; this cache is independent
+of the build cache. When the backstop saves a new generation of the build cache, a final job
 (`scripts/cache-prune`, the only one with `actions: write`) deletes the older
 ones, and it keeps a stored release binary pair only for a commit among the 10
 nearest first-parent commits of `main`'s head or of an open pull request's

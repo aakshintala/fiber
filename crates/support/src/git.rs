@@ -1,10 +1,15 @@
 //! A `git` command with the scrubbed environment and bounded readers for
 //! repository pointers.
 
-use std::io::Read;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::Duration;
+
+use crate::clock::Clock;
 
 /// The most bytes read from a `.git` or `commondir` pointer.
 const MAX_GITFILE_BYTES: usize = 512;
@@ -80,6 +85,11 @@ fn read_pointer(path: &Path) -> Option<Vec<u8>> {
 
 /// Read at most `bound + 1` bytes from a regular file without following a symlink.
 pub fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
+    read_limited(path, bound.saturating_add(1))
+}
+
+/// Read at most `limit` bytes from a regular file without following a symlink.
+fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
     use rustix::fs::OFlags;
     let flags = OFlags::RDONLY
         .union(OFlags::NOFOLLOW)
@@ -91,8 +101,82 @@ pub fn read_bounded(path: &Path, bound: usize) -> Option<Vec<u8>> {
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(bound as u64 + 1).read_to_end(&mut bytes).ok()?;
+    file.take(u64::try_from(limit).unwrap_or(u64::MAX))
+        .read_to_end(&mut bytes)
+        .ok()?;
     Some(bytes)
+}
+
+/// The private directory holding one command's regular-file outputs.
+struct OutputFiles {
+    directory: PathBuf,
+    stdout: PathBuf,
+    stderr: PathBuf,
+}
+
+impl OutputFiles {
+    /// Creates output files under a private temporary directory.
+    fn create() -> io::Result<(Self, File, File)> {
+        let directory = create_output_directory(|| {
+            std::env::temp_dir().join(crate::mint("fiber-git-output-"))
+        })?;
+        let files = Self {
+            stdout: directory.join("stdout"),
+            stderr: directory.join("stderr"),
+            directory,
+        };
+        let stdout = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&files.stdout)?;
+        let stderr = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&files.stderr)?;
+        Ok((files, stdout, stderr))
+    }
+
+    /// Reads only the bytes present when collection starts. Later writes by
+    /// an outside descriptor holder cannot extend the captured output.
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let len = usize::try_from(fs::metadata(path)?.len()).unwrap_or(usize::MAX);
+        read_limited(path, len).ok_or_else(|| io::Error::other("could not read git output"))
+    }
+
+    /// Builds a command's captured output from the files it wrote.
+    fn collect(&self, status: std::process::ExitStatus) -> io::Result<Output> {
+        Ok(Output {
+            status,
+            stdout: self.read(&self.stdout)?,
+            stderr: self.read(&self.stderr)?,
+        })
+    }
+}
+
+/// Creates a private output directory, retrying only when a candidate exists.
+fn create_output_directory(mut candidate: impl FnMut() -> PathBuf) -> io::Result<PathBuf> {
+    const DIRECTORY_TRIES: usize = 32;
+
+    for _ in 0..DIRECTORY_TRIES {
+        let path = candidate();
+        match fs::DirBuilder::new().mode(0o700).create(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free temporary directory for git output",
+    ))
+}
+
+impl Drop for OutputFiles {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.directory).unwrap_or(());
+    }
 }
 
 /// Whether a directory carries the markers of a bare repository: `HEAD` as a
@@ -118,6 +202,67 @@ pub fn command(program: &str) -> Command {
     let mut command = hooked_command(program);
     command.args(["-c", "core.hooksPath=/dev/null"]);
     command
+}
+
+/// Runs a git command with file-backed output, so an inherited stdout or
+/// stderr descriptor cannot hold this caller after the command exits.
+pub fn output(command: &mut Command) -> io::Result<Output> {
+    let (files, stdout, stderr) = OutputFiles::create()?;
+    let status = command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()?
+        .wait()?;
+    files.collect(status)
+}
+
+/// Runs git with file-backed output and returns a timed-out error if its leader
+/// has not exited within `bound`. Its process group is killed on timeout.
+pub fn output_bounded(
+    command: &mut Command,
+    bound: Duration,
+    clock: &dyn Clock,
+) -> io::Result<Output> {
+    let (files, stdout, stderr) = OutputFiles::create()?;
+    command.process_group(0);
+    let mut child = command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()?;
+    let started = clock.now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                stop_process_group(&mut child);
+                return Err(error);
+            }
+        }
+        let elapsed = clock.now().saturating_duration_since(started);
+        if elapsed >= bound {
+            stop_process_group(&mut child);
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "git command did not finish before its bound",
+            ));
+        }
+        clock.sleep(Duration::from_millis(10).min(bound.saturating_sub(elapsed)));
+    };
+    files.collect(status)
+}
+
+/// Kills and reaps a bounded command's process group after an error or timeout.
+fn stop_process_group(child: &mut Child) {
+    match crate::group::signal(child.id(), rustix::process::Signal::KILL) {
+        Ok(()) | Err(_) => {}
+    }
+    match child.kill() {
+        Ok(()) | Err(_) => {}
+    }
+    match child.wait() {
+        Ok(_) | Err(_) => {}
+    }
 }
 
 /// A `git` command that runs the repository's hooks: only `git worktree add`
