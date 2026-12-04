@@ -23,18 +23,19 @@ use fakes::children::Ready;
 use fakes::git::git;
 use support::clock::{Clock, Miss, Sleep};
 
-/// A re-run child's own bound: it fires before the parent's 30 s wait, so the
-/// two no longer contradict.
-const CHILD_BUDGET: Duration = Duration::from_secs(20);
+/// A re-run child's own bound: it expires before the parent's shared wait.
+const CHILD_BUDGET: Duration = Duration::from_secs(5);
 
 /// The outer wait around a test that re-runs a child: at least twice the
 /// parent's wait (`docs/testing.md`, "Waits and timeouts").
 const RERUN_OUTER: Duration = Duration::from_secs(60);
 
-/// Re-run bounds keep their margins: the child's budget is below the 30 s
-/// parent wait, which is half of nextest's per-test timeout, and the outer
-/// wrapper is at least twice the parent wait.
-const _: () = assert!(CHILD_BUDGET.as_secs() < 30 && RERUN_OUTER.as_secs() >= 2 * 30);
+/// Re-run bounds keep their margins: the parent wait is at least twice the
+/// child's budget, and the outer wrapper is at least twice the parent wait.
+const _: () = assert!(
+    CHILD_BUDGET.as_secs() * 2 <= fakes::MUST_SUCCEED_WITHIN.as_secs()
+        && RERUN_OUTER.as_secs() >= 2 * fakes::MUST_SUCCEED_WITHIN.as_secs()
+);
 
 #[test]
 fn project_ignores_a_hostile_git_environment() {
@@ -93,7 +94,7 @@ fn project_ignores_a_hostile_git_environment() {
                     ("FIBER_WORKTREE_PROJECT_ENV_CHILD", "1"),
                     ("FIBER_WORKTREE_PROJECT_ENV_REPO", repo.to_str().unwrap()),
                 ],
-                Deadline::after(Duration::from_secs(30)),
+                Deadline::after(fakes::MUST_SUCCEED_WITHIN),
             );
             assert!(
                 out.status.success(),
@@ -183,7 +184,7 @@ PATH=${PATH#*:} exec git "$@"
                     ("GIT_OPTIONAL_LOCKS", "9"),
                     ("GIT_TERMINAL_PROMPT", "ask"),
                 ],
-                Deadline::after(Duration::from_secs(30)),
+                Deadline::after(fakes::MUST_SUCCEED_WITHIN),
                 |_| {},
             );
             assert!(
@@ -415,8 +416,6 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
     const CHILD: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_CHILD";
     const REPO: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_REPO";
     const READY: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_READY";
-    const PROBE_RESULT_GUARD: Duration = fakes::MUST_SUCCEED_WITHIN;
-    assert_eq!(PROBE_RESULT_GUARD, fakes::MUST_SUCCEED_WITHIN);
 
     if std::env::var(CHILD).is_ok() {
         let repo = PathBuf::from(std::env::var(REPO).unwrap());
