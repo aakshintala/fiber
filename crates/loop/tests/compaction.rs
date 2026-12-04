@@ -1895,23 +1895,6 @@ const FAILED_NOTE: &[&str] = &[
     "assistant_message_completed",
     "compaction_completed",
 ];
-/// A reply that calls two tools, with their runs.
-const TWO_CALLS_REPLY: &[&str] = &[
-    "assistant_message_started",
-    "assistant_message_delta",
-    "tool_call_arguments_delta",
-    "tool_call_arguments_delta",
-    "tool_call_requested",
-    "tool_call_requested",
-    "usage_recorded",
-    "assistant_message_completed",
-];
-const TWO_CALLS_RUNS: &[&str] = &[
-    "tool_call_started",
-    "tool_call_started",
-    "tool_call_completed",
-    "tool_call_completed",
-];
 const MOVED: &str = "Fiber: this result was moved out of your context. Its full text is at ";
 /// What the `long` tool returns, and the first four bytes of it its bound
 /// keeps.
@@ -1963,8 +1946,8 @@ fn a_provider_overflow_moves_the_last_steps_results_and_compacts() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             COMPACTED,
@@ -2063,8 +2046,8 @@ fn a_retried_note_request_counts_its_own_attempts() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             &[
@@ -2103,8 +2086,8 @@ fn a_note_request_rejected_for_size_fails_the_turn_context_overflow() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             FAILED_NOTE,
@@ -2136,8 +2119,8 @@ fn a_provider_overflow_with_automatic_compaction_off_fails_the_turn() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             ENDED,
@@ -2597,8 +2580,8 @@ fn the_live_conversation_after_an_overflow_compaction_is_what_a_rebuild_renders(
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             COMPACTED,
@@ -2636,8 +2619,8 @@ fn a_failed_overflow_compaction_leaves_what_a_rebuild_renders_as_before() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             FAILED_NOTE,
@@ -2668,8 +2651,8 @@ fn a_result_carried_past_a_tool_compaction_keeps_its_artifact_for_an_overflow() 
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             &["compaction_completed", "opening_message"],
             STEP,
             REJECTED,
@@ -3326,8 +3309,8 @@ fn a_blocking_session_start_failure_at_an_overflow_compaction_fails_context_over
         &[
             OPENING,
             STEP,
-            TWO_CALLS_REPLY,
-            TWO_CALLS_RUNS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             FAILED_CTX,
