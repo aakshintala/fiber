@@ -1817,3 +1817,14 @@ crates/loop/src/status_tests.rs:2270-2270	fiber-5437	plan	2026-12-04T08:30:45Z	r
 crates/loop/src/status_tests.rs:2272-2273	fiber-5437	plan	2026-12-04T08:30:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5437-bounded-git-waits	
 crates/loop/tests/fixtures/status_git/git	fiber-5437	plan	2026-12-04T08:30:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5437-bounded-git-waits	
 crates/main/build.rs:47-48	fiber-5437	plan	2026-12-04T08:30:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5437-bounded-git-waits	
+view/overlay.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/app/keyboard_tests.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/feedback_view.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/view/home/picker.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/import_report_tests.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/view/hooks_offer.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/view/hooks_offer_tests.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/view/notice_rows.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/view/notice_rows_tests.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/view/completions.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/tui/src/view/completions_tests.rs	fiber-5108	plan	2026-12-04T08:36:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
