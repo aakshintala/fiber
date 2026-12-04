@@ -5,7 +5,7 @@ use std::collections::hash_map::RandomState;
 use std::fs;
 use std::hash::BuildHasher;
 use std::io;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -559,7 +559,7 @@ fn image_of(pid: support::peer::Pid) -> Option<PathBuf> {
 
 /// The path the kernel wrote into a NUL-terminated byte buffer: the bytes up
 /// to the first NUL, never an empty path.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn path_from_cstr(bytes: &[u8]) -> Option<PathBuf> {
     let end = bytes.iter().position(|byte| *byte == 0)?;
     let path = bytes.get(..end)?;

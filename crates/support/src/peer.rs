@@ -7,9 +7,6 @@
 use std::collections::HashSet;
 use std::os::unix::net::UnixStream;
 
-#[cfg(any(target_os = "macos", test))]
-use std::os::unix::ffi::OsStrExt;
-
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 compile_error!("socket process attribution is supported only on Linux and macOS");
 
@@ -423,18 +420,6 @@ fn argv_of(pid: Pid) -> Result<Vec<Vec<u8>>, ReadError> {
 #[must_use]
 pub fn within_dir(dir: &std::path::Path, candidate: &std::path::Path) -> bool {
     candidate.starts_with(dir)
-}
-
-/// The path the kernel wrote into a NUL-terminated byte buffer: the bytes up
-/// to the first NUL, never an empty path.
-#[cfg(any(target_os = "macos", test))]
-fn path_from_cstr(bytes: &[u8]) -> Option<std::path::PathBuf> {
-    let end = bytes.iter().position(|byte| *byte == 0)?;
-    let path = bytes.get(..end)?;
-    if path.is_empty() {
-        return None;
-    }
-    Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(path)))
 }
 
 /// The parent pid and effective uid of one process from the kernel's
