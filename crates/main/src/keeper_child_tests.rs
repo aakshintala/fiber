@@ -2418,11 +2418,16 @@ fn malformed_oversized_and_torn_candidates_leave_the_keeper_alone() {
         }
     });
     assert_eq!(hear(&flood, "the oversize rejection").map(|_| ()), None);
-    // `hear` observed the keeper's close. Drop our handle instead of shutting
-    // down a connection the keeper has already closed; the sender exits when
-    // its writes see that close.
-    drop(flood.writer);
-    assert!(sender.join().is_ok());
+    // `hear` observed the keeper's close; bound the sender's write loop while
+    // it sees that close.
+    assert!(
+        fakes::within(
+            "the flood sender to finish",
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+            move || sender.join(),
+        )
+        .is_ok()
+    );
     // The keeper still holds the log and still answers a real candidate.
     assert!(lock_holder(&keeper).is_some_and(|label| label.starts_with("keeper ")));
     let mut real = connect(&keeper);
