@@ -50,12 +50,6 @@ impl Drop for TempDir {
     }
 }
 
-// debt: ceiling two matching-watchdog scripts, one in each crate. Upgrade trigger: a third copy
-// is needed; consolidate without restoring support's fakes dev edge.
-const MATCHING_WATCHDOG_SCRIPT: &str = r#"[ -n "$FIBER_SUPPORT_WATCHDOG_PATTERN" ] || exit 2; read -r line || { out="${TMPDIR:-/tmp}/fiber-support-watchdog-$$"; pgrep -f -- "$FIBER_SUPPORT_WATCHDOG_PATTERN" > "$out" 2>/dev/null & lookup=$!; (trap 'kill -9 "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; exit 0' TERM; sleep 3 & timer=$!; wait "$timer" 2>/dev/null; kill -9 "$lookup" 2>/dev/null) & killer=$!; wait "$lookup" 2>/dev/null; kill -TERM "$killer" 2>/dev/null; wait "$killer" 2>/dev/null; wait "$lookup" 2>/dev/null; for p in $(cat "$out" 2>/dev/null); do [ "$p" -gt 1 ] || continue; kill -s KILL -- "-$p"; kill -s KILL "$p"; done; rm -f "$out"; }"#;
-
-// debt: ceiling two implementations, one in each crate. Upgrade trigger: a third copy is
-// needed; consolidate without restoring support's fakes dev edge.
 /// Kills a test child process group if its test unwinds before reaping it.
 pub(crate) struct Watchdog {
     child: Child,
@@ -71,7 +65,7 @@ impl Watchdog {
         command
             .args([
                 "-c",
-                "[ \"$1\" -gt 1 ] || exit 2; read -r _ || kill -s KILL -- \"-$1\"",
+                support::group::WATCHDOG_SCRIPT,
                 "fiber-support-test-watchdog",
             ])
             .arg(group.to_string());
@@ -81,14 +75,10 @@ impl Watchdog {
         })
     }
 
-    // debt: ceiling two implementations, one in each crate. Upgrade trigger: a third copy is
-    // needed; consolidate without restoring support's fakes dev edge.
     /// Kills every process carrying a unique marker on its command line
     /// if the test unwinds before it learns the process-group id.
     pub(crate) fn matching() -> (Self, String) {
         const PREFIX: &str = "fiber-support-child-";
-        const PATTERN_VAR: &str = "FIBER_SUPPORT_WATCHDOG_PATTERN";
-
         let marker = support::mint(PREFIX);
         let suffix = marker
             .strip_prefix('f')
@@ -98,10 +88,10 @@ impl Watchdog {
         command
             .args([
                 "-c",
-                MATCHING_WATCHDOG_SCRIPT,
+                support::group::MATCHING_WATCHDOG_SCRIPT,
                 "fiber-support-matching-watchdog",
             ])
-            .env(PATTERN_VAR, pattern);
+            .env(support::group::MATCHING_PATTERN_VAR, pattern);
         (
             Self::spawn(command)
                 .unwrap_or_else(|error| panic!("starting matching process watchdog: {error}")),
