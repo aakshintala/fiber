@@ -1016,3 +1016,4 @@ crates/support/src/git_tests.rs:846-849	fiber-5483	plan	2026-12-04T14:57:22Z	rou
 crates/support/src/git_tests.rs:854-854	fiber-5483	plan	2026-12-04T14:57:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
 crates/worktree/src/project_tests.rs:434-435	fiber-5483	plan	2026-12-04T14:57:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
 crates/worktree/src/project_tests.rs:443-443	fiber-5483	plan	2026-12-04T14:57:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5483-attach-regression	
+crates/worktree/src/list.rs	fiber-5506	grant	2026-12-04T14:57:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
