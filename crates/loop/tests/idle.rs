@@ -128,23 +128,14 @@ fn a_queued_prompt_starts_a_turn_even_at_a_zero_delay() {
         session.turn(),
         Some(contract::events::TurnOutcome::Completed)
     );
-    assert_eq!(
-        kinds(&session.lines()),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &session.lines(),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
 }
 
@@ -410,34 +401,27 @@ fn a_reply_before_the_deadline_resolves_the_approval() {
     );
     answered.join().unwrap();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert_eq!(lines.last().unwrap().payload["outcome"], "completed");
 }

@@ -374,38 +374,29 @@ fn a_replaced_steer_applies_hooked_with_its_context_after_it() {
     assert_eq!(lines[at + 1].payload["extension"], "fiber.test/redact");
     assert_eq!(lines[at + 1].payload["text"], "ctx");
 
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "steering_queue",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_applied",
-            "context_added",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "steering_queue",
+                "permission_resolved",
+                "tool_call_started",
+            ],
+            &["tool_call_completed"],
+            support::STEP,
+            &["steering_queue", "steering_applied", "context_added"],
+            support::REPLY,
+            support::ENDED,
+        ],
     );
 }
 
@@ -438,33 +429,26 @@ fn the_request_after_a_replaced_prompt_carries_the_replacement_then_its_context(
             .count(),
         1
     );
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "context_added",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            &["context_added"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
 
     let requests = session.requests();

@@ -843,27 +843,29 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
         );
         assert_eq!(first.tools, vec![own_definition]);
         let lines = log::read(&dir).unwrap();
-        assert_eq!(
-            kinds(&lines),
-            [
-                "session_started",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "tool_call_started",
-                "tool_call_completed",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-            ]
-            .map(EventKind::from_name)
+        support::assert_kinds(
+            &lines,
+            &[
+                &["session_started", "turn_started"],
+                support::STEP,
+                &[
+                    "assistant_message_started",
+                    "text_completed",
+                    "tool_call_requested",
+                    "usage_recorded",
+                    "assistant_message_completed",
+                    "tool_call_started",
+                    "tool_call_completed",
+                ],
+                support::STEP,
+                &[
+                    "assistant_message_started",
+                    "text_completed",
+                    "usage_recorded",
+                    "assistant_message_completed",
+                ],
+                support::ENDED,
+            ],
         );
         let completion = lines
             .iter()

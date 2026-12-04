@@ -81,19 +81,12 @@ fn allow_with_feedback() -> ReplyAnswer {
 
 fn plain() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -120,19 +113,19 @@ fn applied(middle: &[&str]) -> Vec<EventKind> {
 /// A turn whose first reply calls `once` and whose second says "Done.", with
 /// `middle` between the reply and the next step.
 fn tool_turn(middle: &[&str]) -> Vec<EventKind> {
-    let mut out = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
+    let mut out = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+    ]
+    .concat();
     out.extend(middle);
     out.extend([
         "step_started",
@@ -252,33 +245,30 @@ fn asked(after: &[&str]) -> Vec<EventKind> {
 /// Two asks in one reply, both denied without a second request, then "Done.".
 fn denied_pair() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "permission_requested",
-        "permission_resolved",
-        "permission_resolved",
-        "tool_call_completed",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_requested",
+            "permission_resolved",
+        ],
+        &[
+            "permission_resolved",
+            "tool_call_completed",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -289,28 +279,16 @@ fn denied_pair() -> Vec<EventKind> {
 /// again, with nothing applied.
 fn continued() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "steering_queue",
-        "step_started",
-        "steering_queue",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        &["steering_queue"],
+        support::STEP,
+        &["steering_queue"],
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -320,29 +298,16 @@ fn continued() -> Vec<EventKind> {
 /// flight: the steer is applied on the step that continues it.
 fn closed_and_steered() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "steering_queue",
-        "step_started",
-        "steering_queue",
-        "steering_applied",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        &["steering_queue"],
+        support::STEP,
+        &["steering_queue", "steering_applied"],
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -351,40 +316,37 @@ fn closed_and_steered() -> Vec<EventKind> {
 /// A steer applied on the second step, then a later drop that is too late.
 fn applied_then_dropped() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "steering_queue",
-        "steering_queue",
-        "steering_applied",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        &[
+            "steering_queue",
+            "steering_queue",
+            "steering_applied",
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+        ],
+        &["tool_call_completed"],
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()

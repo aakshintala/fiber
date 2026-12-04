@@ -682,7 +682,8 @@ fn an_overflow_compaction_hands_the_hook_the_moved_results() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS,
+            TWO_CALLS_REPLY,
+            TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             HOOK_COMPACTED,
@@ -730,7 +731,7 @@ fn an_overflow_compaction_hands_the_hook_the_moved_results() {
 
 /// A reply calling both tools, with its streamed fragments, and the calls'
 /// runs.
-const TWO_CALLS: &[&str] = &[
+const TWO_CALLS_REPLY: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "tool_call_arguments_delta",
@@ -739,6 +740,8 @@ const TWO_CALLS: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const TWO_CALLS_RUNS: &[&str] = &[
     "tool_call_started",
     "tool_call_started",
     "tool_call_completed",

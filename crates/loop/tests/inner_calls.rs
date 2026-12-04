@@ -146,20 +146,20 @@ fn session(tools: Vec<Arc<dyn Tool>>) -> Session {
 }
 
 fn assert_turn_events(lines: &[Envelope], inner: &[&str]) {
-    let mut expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-    ];
+    let mut expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+        ],
+    ]
+    .concat();
     expected.extend_from_slice(inner);
     expected.extend_from_slice(&[
         "tool_call_completed",
@@ -1297,19 +1297,19 @@ fn command_at_step_boundary(hold: StepHold, cancel: bool) {
     );
     let lines = session.lines();
     assert_command_anchor(&lines);
-    let mut expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
+    let mut expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+    ]
+    .concat();
     if let StepHold::Approval = hold {
         expected.extend(["permission_requested", "permission_resolved"]);
     }
@@ -2049,24 +2049,24 @@ fn an_inner_call_settle_is_written_at_the_inner_finish_under_its_action() {
     assert_eq!(*runs.lock().unwrap(), 1, "the settle ran once");
     let lines = session.lines();
     let id = inner_id(&lines);
-    let mut expected = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_requested",
-        "tool_call_started",
-        "job_completed",
-        "tool_call_completed",
-    ];
+    let mut expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "tool_call_started",
+            "tool_call_requested",
+            "tool_call_started",
+            "job_completed",
+        ],
+        &["tool_call_completed"],
+    ]
+    .concat();
     expected.extend_from_slice(&[
         "tool_call_completed",
         "step_started",
