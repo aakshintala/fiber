@@ -1755,11 +1755,6 @@ fn caller_under_another_hub_session_is_not_refused() {
     receiver.provider(&receiver_server);
     let (caller_hub, caller_client, caller_guard, caller_session, caller_sub) =
         start_hub_and_session(&caller, &caller_server, "caller session");
-    until(
-        &caller_client,
-        "the caller session's first turn to end",
-        |line| line["kind"] == "turn_completed" && line["session_id"] == caller_session,
-    );
 
     let probe = caller.workspace().join("foreign_hub_probe.py");
     fs::write(&probe, FOREIGN_HUB_PROBE).unwrap();
