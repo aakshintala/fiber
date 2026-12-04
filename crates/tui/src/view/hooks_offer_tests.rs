@@ -150,41 +150,40 @@ fn offer_names_the_sorted_blocking_hooks() {
     );
 }
 
-/// Enter is the single focused choice: barred, bold, and the only › row.
+/// Enter is the focused choice: accented and bold, with Esc left dim.
 #[test]
-fn enter_is_the_single_barred_focus() {
+fn enter_is_the_single_focused_choice() {
     let (mut app, _) = home(80, 24);
     enter(&mut app, "hi");
     offer(&mut app, vec!["fmt".to_owned()]);
     let area = Rect::new(0, 0, 80, 24);
     let mut buf = Buffer::empty(area);
     draw(&app, area, &mut buf, &mut Vec::new());
-    let mut barred = 0;
+    let mut focused = 0;
     for y in 0..24 {
         let row = row_text(&buf, y, 80);
-        if row.contains("› ") {
-            barred += 1;
-            assert!(row.contains("Enter"), "{row}");
+        if row.contains("› Enter") {
+            focused += 1;
             assert!(row.contains("install and start"), "{row}");
-            assert!(
-                (0..80)
-                    .filter(|x| buf[(*x, y)].symbol() != " ")
-                    .all(|x| buf[(x, y)].modifier.contains(Modifier::BOLD)),
-                "{row}"
-            );
+            let arrow = (0..80)
+                .find(|x| buf[(*x, y)].symbol() == "›")
+                .expect("the focused marker");
+            for x in arrow..arrow.saturating_add(26) {
+                assert_eq!(buf[(x, y)].bg, crate::theme::Role::Accent.color(), "{row}");
+                assert!(buf[(x, y)].modifier.contains(Modifier::BOLD), "{row}");
+            }
         }
         if row.contains("Esc") && row.contains("cancel") {
-            assert!(!row.contains("› "), "{row}");
             let at = row.find("cancel").expect("the cancel label");
+            let start = u16::try_from(crate::format::width(&row[..at])).unwrap_or(u16::MAX);
             assert!(
-                (u16::try_from(at).unwrap_or(u16::MAX)
-                    ..u16::try_from(at + "cancel".len()).unwrap_or(0))
+                (start..start.saturating_add(6))
                     .all(|x| buf[(x, y)].modifier.contains(Modifier::DIM)),
                 "{row}"
             );
         }
     }
-    assert_eq!(barred, 1);
+    assert_eq!(focused, 1);
 }
 
 /// With the names still on the worker the offer draws nothing.
@@ -316,4 +315,54 @@ fn offer_choice_clicks_use_the_drawn_screen_targets() {
             assert!(!app.hooks_offer_open(), "the cancel closes the offer");
         }
     }
+}
+
+#[test]
+fn long_hook_names_scroll_while_the_choices_and_footer_stay_visible() {
+    let (mut app, _) = home(80, 24);
+    enter(&mut app, "hi");
+    let long = format!("FIRST-HOOK {} LAST-HOOK", "hook-name ".repeat(400));
+    offer(&mut app, vec![long]);
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    draw(&app, area, &mut buf, &mut Vec::new());
+    let top = crate::view::text(&buf);
+    assert!(top.contains("Install hooks?"), "{top}");
+    assert!(top.contains("FIRST-HOOK"), "{top}");
+    assert!(top.contains("PgUp/PgDn page"), "{top}");
+    assert!(!top.contains("LAST-HOOK"), "{top}");
+
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let slab = app
+        .frames()
+        .slab_of(crate::app::Surface::HooksOffer)
+        .expect("the offer frame is noted");
+    app.on_wheel(&Mouse {
+        kind: MouseKind::WheelDown,
+        col: slab.x.saturating_add(slab.width / 2),
+        row: slab.y.saturating_add(slab.height / 2),
+    });
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let wheeled = crate::view::text(&buf);
+    assert!(!wheeled.contains("FIRST-HOOK"), "{wheeled}");
+    assert!(wheeled.contains("Install hooks?"), "{wheeled}");
+    assert!(wheeled.contains("Esc"), "{wheeled}");
+    assert!(!wheeled.contains("↑↓ scroll"), "{wheeled}");
+
+    for _ in 0..40 {
+        assert_eq!(
+            app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+            Effect::None
+        );
+    }
+    let mut buf = Buffer::empty(area);
+    draw(&app, area, &mut buf, &mut Vec::new());
+    let bottom = crate::view::text(&buf);
+    assert!(bottom.contains("LAST-HOOK"), "{bottom}");
+    assert!(bottom.contains("Enter"), "{bottom}");
+    assert!(bottom.contains("Esc"), "{bottom}");
+    assert!(bottom.contains("Install hooks?"), "{bottom}");
 }

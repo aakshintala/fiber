@@ -17,7 +17,7 @@ use crate::mouse::{self, Target, TargetId};
 use crate::text::to_u16;
 use crate::theme::{Role, style};
 
-pub(super) mod picker;
+pub(crate) mod picker;
 pub(super) mod question;
 
 /// The home input box's tint.
@@ -1150,39 +1150,20 @@ pub(super) fn render(
                 picker.focus,
                 picker.escapes,
                 (area, placed.box_top),
+                app.workspace_picker_top(),
                 buf,
                 &mut targets,
             ),
-            None => {
-                let items = &picker.recents;
-                let selected = picker.focus.unwrap_or(0);
-                let visible = usize::from(placed.box_top.saturating_sub(area.y)).min(items.len());
-                let start = selected
-                    .saturating_sub(visible.saturating_sub(1))
-                    .min(items.len().saturating_sub(visible));
-                let end = start.saturating_add(visible).min(items.len());
-                // Fit the window to the body rows, keeping the selection
-                // visible: the chrome is two edges, two pad rows, the title
-                // and its gap, and the footer's gap and row.
-                let room = usize::from(area.height.saturating_sub(8));
-                let len = end.saturating_sub(start);
-                let (off, take) = completions::window(selected.saturating_sub(start), len, room);
-                let at = start.saturating_add(off);
-                if let Some(window) = items.get(at..at.saturating_add(take)) {
-                    picker::draw_picker(
-                        app,
-                        window,
-                        at,
-                        selected,
-                        picker.escapes,
-                        area,
-                        buf,
-                        &mut targets,
-                    )
-                } else {
-                    Rect::default()
-                }
-            }
+            None => picker::draw_picker(
+                app,
+                &picker.recents,
+                picker.focus.unwrap_or(0),
+                picker.escapes,
+                area,
+                app.workspace_picker_top(),
+                buf,
+                &mut targets,
+            ),
         };
         app.frames().note(Surface::WorkspacePicker, slab);
     }

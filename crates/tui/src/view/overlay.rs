@@ -475,7 +475,12 @@ struct Marker {
 
 /// The overflow-only scroll labels; choices already use Up and Down to move.
 fn scroll_legend(overlay: &Overlay) -> Row {
-    if overlay.body.iter().any(|row| row.barred) {
+    if overlay.body.iter().any(|row| row.barred)
+        || overlay
+            .footer
+            .as_ref()
+            .is_some_and(|footer| !footer.targets.is_empty())
+    {
         legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll")])
     } else {
         legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll"), ("↑↓", "scroll")])
@@ -540,7 +545,7 @@ fn layout(
     let below = body
         .last()
         .filter(|(at, _)| at.saturating_add(1) < overlay.body.len());
-    if let (Some((up_at, up_y)), Some((down_at, down_y))) = (above, below)
+    if let (Some((up_at, up_y)), Some((_, down_y))) = (above, below)
         && up_y == down_y
     {
         let barred = overlay.body[*up_at].barred;
@@ -803,11 +808,25 @@ pub(crate) fn note_overlay(
     place: Place,
     joins: &[Join],
 ) {
+    note_overlay_from(app, buf, slab, framed, area, place, 0, joins);
+}
+
+/// Notes the body rows drawn at the same `top` offset as the frame.
+pub(crate) fn note_overlay_from(
+    app: &App,
+    buf: &mut Buffer,
+    slab: Rect,
+    framed: &Overlay,
+    area: Rect,
+    place: Place,
+    top: usize,
+    joins: &[Join],
+) {
     if slab.is_empty() {
         return;
     }
     let (text_x, inner) = inner_width(slab);
-    let (_, placed) = body_rows(framed, area, place);
+    let (_, placed) = body_rows_from(framed, area, place, top);
     let mut noted = Vec::with_capacity(placed.len());
     for (y, at) in placed {
         let (Some(row), Some(join)) = (framed.body.get(at), joins.get(at)) else {
@@ -857,6 +876,37 @@ pub(crate) fn body_rows_from(
     top: usize,
 ) -> (Rect, Vec<(u16, usize)>) {
     body_rows_with_width_footer_from(overlay, area, place, None, top)
+}
+
+/// Moves a frame offset by `rows`, clamped to the actual body window.
+pub(crate) fn scroll_top_by(
+    overlay: &Overlay,
+    area: Rect,
+    place: Place,
+    top: usize,
+    rows: usize,
+    down: bool,
+) -> usize {
+    let visible = body_rows_from(overlay, area, place, 0).1.len();
+    let max = overlay.body.len().saturating_sub(visible);
+    let top = top.min(max);
+    if down {
+        top.saturating_add(rows).min(max)
+    } else {
+        top.saturating_sub(rows)
+    }
+}
+
+/// Moves a frame offset by one displayed body page.
+pub(crate) fn scroll_top_page(
+    overlay: &Overlay,
+    area: Rect,
+    place: Place,
+    top: usize,
+    down: bool,
+) -> usize {
+    let page = body_rows_from(overlay, area, place, 0).1.len();
+    scroll_top_by(overlay, area, place, top, page, down)
 }
 
 /// The slab and body rows when a footer sizes the slab without being drawn.

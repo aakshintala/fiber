@@ -982,6 +982,19 @@ fn exact_fit_ignores_the_offset_and_the_first_overflow_adds_scroll_keys() {
 }
 
 #[test]
+fn footer_choices_suppress_arrow_scroll_labels() {
+    let mut framed = numbered_overlay(7, "Enter run");
+    if let Some(footer) = framed.footer.as_mut() {
+        footer.targets.push((0, u16::MAX, TargetId::Badge));
+    }
+    let (buf, _, _) = drawn_from(&framed, Rect::new(0, 0, 80, 11), 0);
+    let text = rows(&buf).join("\n");
+    assert!(text.contains("PgUp/PgDn page"), "{text}");
+    assert!(text.contains("wheel scroll"), "{text}");
+    assert!(!text.contains("↑↓ scroll"), "{text}");
+}
+
+#[test]
 fn scrolling_clips_both_ends_and_keeps_the_title_and_footer_fixed() {
     let framed = numbered_overlay(7, "Esc close");
     let area = Rect::new(0, 0, 80, 11);

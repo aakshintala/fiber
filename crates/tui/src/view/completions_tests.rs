@@ -8,8 +8,8 @@ use ratatui::style::Modifier;
 use std::path::PathBuf;
 
 use super::{cut_left, match_in, range_text};
-use crate::app::{App, Effect};
-use crate::keys::Key;
+use crate::app::{App, Effect, Surface};
+use crate::keys::{Key, Mouse, MouseKind};
 use crate::theme::Role;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
@@ -153,6 +153,58 @@ fn slash_eight_of_long_list() {
     // The first match is focused (`docs/tui.md`, "Rules").
     assert_eq!(bars.len(), 1, "{shown}");
     assert!(row_text(&buf, bars[0]).contains("home"), "{shown}");
+}
+
+#[test]
+fn page_keys_move_the_focused_completion_by_the_displayed_body_page() {
+    let mut app = slash_list_with_skills();
+    type_text(&mut app, "/");
+    app.set_size(100, 24);
+    let top = screen(&app, 100, 24);
+    assert!(!top.contains("skill16"), "{top}");
+
+    let slab = app.frames().slab_of(Surface::Completion).unwrap();
+    let page = usize::from(slab.height.saturating_sub(4));
+    assert_eq!(
+        app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    let selected = app.completions().and_then(|rows| {
+        rows.selected
+            .map(|selected| rows.start.saturating_add(selected))
+    });
+    assert_eq!(selected, Some(page));
+    for _ in 0..12 {
+        assert_eq!(
+            app.on_key(Key::PageDown, fakes::clock::FakeClock::new().now()),
+            Effect::None
+        );
+    }
+    let bottom = screen(&app, 100, 24);
+    assert!(bottom.contains("skill16"), "{bottom}");
+    assert_eq!(barred(&buffer(&app, 100, 24)).len(), 1, "{bottom}");
+}
+
+#[test]
+fn wheel_over_the_completion_frame_moves_three_rows_and_not_the_conversation() {
+    let mut app = slash_list_with_skills();
+    type_text(&mut app, "/");
+    app.set_size(100, 24);
+    let _ = screen(&app, 100, 24);
+    let slab = app.frames().slab_of(Surface::Completion).unwrap();
+    let before = app
+        .completions()
+        .and_then(|rows| rows.selected)
+        .unwrap_or(0);
+    app.on_wheel(&Mouse {
+        kind: MouseKind::WheelDown,
+        col: slab.x.saturating_add(slab.width / 2),
+        row: slab.y.saturating_add(slab.height / 2),
+    });
+    assert_eq!(
+        app.completions().and_then(|rows| rows.selected),
+        Some(before + 3)
+    );
 }
 
 #[test]

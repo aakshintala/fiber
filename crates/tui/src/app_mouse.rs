@@ -358,25 +358,51 @@ impl App {
             self.scroll_report_rows(!up, WHEEL_ROWS);
             return Effect::None;
         }
-        // The hooks offer consumes the wheel while it is on top: its
-        // names query draws no frame, so the frame-only guard below
-        // would let the wheel reach the home list, the panel or the
-        // rail.
-        if self.top_surface() == Surface::HooksOffer {
+        // Feedback owns the wheel only over its slab; the open result
+        // still consumes a wheel outside it rather than moving the screen
+        // below.
+        if self.top_surface() == Surface::Feedback {
+            if crate::view::frame_of(self, Surface::Feedback).contains(at) {
+                self.scroll_feedback_overlay(!up, WHEEL_ROWS);
+            }
             return Effect::None;
         }
-        // The quit, hooks offer and clear questions and the notice
-        // overlay have nothing to scroll, and their frames cover the
-        // rows beneath: the wheel over a frame is theirs and moves
-        // nothing.
-        if [
-            Surface::Quit,
-            Surface::HooksOffer,
-            Surface::Clear,
-            Surface::Notice,
-        ]
-        .into_iter()
-        .any(|frame| order.contains(&frame) && crate::view::frame_of(self, frame).contains(at))
+        // The hooks offer consumes the wheel while it is on top: its
+        // names query draws no frame, so the wheel cannot reach the home
+        // list, the panel or the rail. Once shown, the frame scrolls.
+        if self.top_surface() == Surface::HooksOffer {
+            if self
+                .frames()
+                .slab_of(Surface::HooksOffer)
+                .is_some_and(|slab| slab.contains(at))
+            {
+                self.scroll_hooks_offer(!up, Some(WHEEL_ROWS));
+            }
+            return Effect::None;
+        }
+        // The workspace picker covers the home list and scrolls its own
+        // rows only while the pointer is over its drawn slab.
+        if self.top_surface() == Surface::WorkspacePicker {
+            if self
+                .frames()
+                .slab_of(Surface::WorkspacePicker)
+                .is_some_and(|slab| slab.contains(at))
+            {
+                self.scroll_picker(!up, WHEEL_ROWS);
+            }
+            return Effect::None;
+        }
+        // The notice overlay scrolls its whole text over the frame; the
+        // quit and clear questions remain fixed choices.
+        if self.top_surface() == Surface::Notice
+            && crate::view::frame_of(self, Surface::Notice).contains(at)
+        {
+            self.scroll_notice_overlay(!up, Some(WHEEL_ROWS));
+            return Effect::None;
+        }
+        if [Surface::Quit, Surface::Clear]
+            .into_iter()
+            .any(|frame| order.contains(&frame) && crate::view::frame_of(self, frame).contains(at))
         {
             return Effect::None;
         }
@@ -438,17 +464,23 @@ impl App {
         {
             return Some(Effect::None);
         }
-        // Search and Completion draw after swapped views, so their slabs
-        // own the wheel before anything underneath them.
+        // Search draws after swapped views and owns the wheel without
+        // scrolling. Completion moves its focused row by three displayed
+        // body rows.
         if self
             .frames()
             .slab_of(Surface::Search)
             .is_some_and(|slab| slab.contains(at))
-            || self
+        {
+            return Some(Effect::None);
+        }
+        if self.top_surface() == Surface::Completion
+            && self
                 .frames()
                 .slab_of(Surface::Completion)
                 .is_some_and(|slab| slab.contains(at))
         {
+            self.scroll_completion(!up, Some(WHEEL_ROWS));
             return Some(Effect::None);
         }
         // The key map replaces the swapped view over the full content

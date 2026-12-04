@@ -448,6 +448,46 @@ impl App {
         self.completion.theme_closed |= theme;
     }
 
+    /// Scrolls the open completion list by `rows`, or one displayed
+    /// body page when `rows` is `None`.
+    pub(crate) fn scroll_completion(&mut self, down: bool, rows: Option<usize>) {
+        let len = if self.slash_open() {
+            self.slash_names().len()
+        } else if self.completion.files.is_some() {
+            self.file_paths().len()
+        } else {
+            self.theme_names().len()
+        };
+        let page = self.completion_page_rows();
+        if page == 0 || len <= page {
+            return;
+        }
+        let step = rows.unwrap_or(page);
+        self.completion.selected = if down {
+            self.completion
+                .selected
+                .saturating_add(step)
+                .min(len.saturating_sub(1))
+        } else {
+            self.completion.selected.saturating_sub(step)
+        };
+    }
+
+    /// The completion frame's displayed body rows for one page.
+    fn completion_page_rows(&self) -> usize {
+        if let Some(slab) = self.frames().slab_of(super::Surface::Completion) {
+            return usize::from(slab.height.saturating_sub(4).max(1));
+        }
+        let (_, screen_height) = self.screen_size();
+        let height = if self.on_home() {
+            screen_height
+        } else {
+            u16::try_from(self.conversation_height().min(usize::from(screen_height)))
+                .unwrap_or(screen_height)
+        };
+        usize::from(height.saturating_sub(4).max(1))
+    }
+
     /// A key for the open completion panel; `None` when no panel is open
     /// or the key is the input box's.
     pub(super) fn completion_key(&mut self, key: &Key) -> Option<Effect> {
@@ -479,6 +519,8 @@ impl App {
                 self.completion.selected =
                     crate::swapped::wrap_step(self.completion.selected, names.len(), 1);
             }
+            Key::PageUp => self.scroll_completion(false, None),
+            Key::PageDown => self.scroll_completion(true, None),
             Key::Esc => {
                 if theme {
                     self.completion.theme_closed = true;
@@ -534,8 +576,6 @@ impl App {
             Key::Char(_)
             | Key::Backspace
             | Key::CtrlC
-            | Key::PageUp
-            | Key::PageDown
             | Key::End
             | Key::AltA
             | Key::AltUp

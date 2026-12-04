@@ -1210,11 +1210,12 @@ pub(crate) fn note_selection(
         footer: picker_footer(view, area.width, area.height),
         prefer: PREFER,
     };
-    let (_, placed) = overlay::body_rows_with_width_footer(
+    let (_, placed) = overlay::body_rows_with_width_footer_from(
         &framed,
         area,
         Place::Under { top: area.y },
         Some(&width_footer),
+        0,
     );
     let (text_x, inner) = overlay::inner_width(slab);
     let room = usize::from(inner);
@@ -1267,12 +1268,13 @@ pub(crate) fn draw(
         footer: picker_footer(view, area.width, area.height),
         prefer: PREFER,
     };
-    overlay::draw_with_width_footer(
+    overlay::draw_with_width_footer_from(
         buf,
         area,
         &framed,
         Place::Under { top: area.y },
         Some(&width_footer),
+        0,
         targets,
     )
 }
