@@ -23,12 +23,12 @@ fn measure(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> {
     in_home(ctx.home.child(script)?, |home| {
         let mut idle = Vec::new();
         for _ in 0..2 {
-            let id = doors::mint("s_");
+            let id = support::mint("s_");
             let running = Session::spawn(&mut session(ctx, home, &id, &[]), ctx.clock)?;
             until_stdout(ctx, &running, "session_status", READY)?;
             idle.push(running);
         }
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         let running = Session::spawn(
             &mut session(ctx, home, &id, &["--prompt", prompt]),
             ctx.clock,

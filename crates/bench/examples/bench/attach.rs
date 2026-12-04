@@ -714,7 +714,7 @@ fn line_has_tail(line: &Value) -> bool {
 /// session id, as the terminal's own subscribe does. The client is
 /// dropped, so the session is idle with no client for the next sample.
 fn hub_replay(ctx: &Ctx<'_>, home: &Home, id: &str) -> Result<f64, String> {
-    let command = doors::mint("c_");
+    let command = support::mint("c_");
     let line =
         json!({"id": command, "command": "subscribe", "session_id": id, "args": {"level": "full"}})
             .to_string();
@@ -788,7 +788,7 @@ fn prepare_fixture(
     notes: &mut Vec<String>,
 ) -> Result<AttachFixture, String> {
     let prepared = (|| {
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         resume::generate(ctx, &home, fixture, &id, notes)?;
         let hub = busy::start_hub(ctx, &home)?;
         let session = (|| {
@@ -952,10 +952,10 @@ fn probe_turn_bytes(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<(u64, u64)
     let home = ctx.home.child(script)?;
     let (mut first, mut extra) = (0, 0);
     in_home(home, |home| {
-        let a = doors::mint("s_");
+        let a = support::mint("s_");
         resume::generate(ctx, home, &PROBE_A, &a, notes)?;
         first = read_log_bytes(home, &a)?;
-        let b = doors::mint("s_");
+        let b = support::mint("s_");
         resume::generate(ctx, home, &PROBE_B, &b, notes)?;
         extra = read_log_bytes(home, &b)?.saturating_sub(first);
         Ok(vec![])

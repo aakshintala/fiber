@@ -898,8 +898,8 @@ fn prepare_session(
 pub(crate) fn prepare_wheel(ctx: &Ctx<'_>) -> Result<WheelPrepared, String> {
     let home = ctx.home.child([])?;
     let prepared = (|| {
-        let paging = doors::mint("s_");
-        let read = doors::mint("s_");
+        let paging = support::mint("s_");
+        let read = support::mint("s_");
         write_paging_log(&home, &paging)?;
         write_read_log(&home, &read)?;
         let hub = busy::start_hub(ctx, &home)?;

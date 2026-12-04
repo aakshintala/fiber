@@ -1603,9 +1603,9 @@ fn a_delegate_tool_child_receives_the_delegates_own_session_id() {
     .unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut running, lifeline) = Running::spawn_stdin(
         &setup,
         &[
@@ -1653,9 +1653,9 @@ fn a_depth_one_delegate_starts_depth_two_with_the_same_tools_but_no_grandchild()
     let child = ProviderServer::start_responding(depth_responder).unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut running, lifeline) = Running::spawn_stdin(
         &setup,
         &[
@@ -1776,9 +1776,9 @@ fn a_resumed_depth_two_session_still_refuses_delegate_spawn() {
     let child = ProviderServer::start([support::hello()]).unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     for resume in [false, true] {
         let log = ask_sessions(&setup).join(&id).join("events.jsonl");
         let before = read_lines(&log).len();
@@ -2516,7 +2516,7 @@ fn a_parent_crash_keeps_the_delegate_under_its_keeper_until_stopped() {
     standing_allow(&setup);
     slow_idle(&setup);
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -2572,7 +2572,7 @@ fn a_close_with_now_stops_the_delegate_and_exits_0() {
     standing_allow(&setup);
     slow_idle(&setup);
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -3084,7 +3084,7 @@ fn a_crashed_delegate_ends_failed_while_its_sibling_completes() {
     providers(&setup, &parent, &child);
     slow_idle(&setup);
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -3686,7 +3686,7 @@ fn a_turn_that_hits_the_budget_stops_its_running_delegate() {
     // Held until the child stalls: the budget then ends the turn on a
     // running delegate, whatever the scheduling.
     parent.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -4031,7 +4031,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
     // Held until the root parks in the wait: the grandchild's reply then
     // lands while both ancestors wait, whatever the scheduling.
     child.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -4393,7 +4393,7 @@ fn a_delegate_whose_call_fails_without_a_claimed_trip_keeps_its_own_exit_code() 
     );
     standing_allow(&setup);
     slow_idle(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -4515,7 +4515,7 @@ fn a_delegate_skips_repository_code_nobody_approved() {
     // The skip itself is ephemeral, as every notice is: it goes to the
     // delegate's stdout, which its parent drains. The same delegate mode
     // run directly shows it.
-    let direct = doors::mint("s_");
+    let direct = ::support::mint("s_");
     let job = format!("j_{}", "0".repeat(16));
     let parent_id = lines[0]["session_id"].as_str().unwrap();
     // stdin held open: it is the delegate's lifeline.
@@ -6291,9 +6291,9 @@ fn a_delegate_failing_before_session_reports_its_error_and_no_log_path() {
     // code and message are the expected failure, not an invented one.
     // Stdin stays open: it is the delegate lifeline, and end of file on it
     // reads as the parent going away.
-    let probe_id = doors::mint("s_");
-    let probe_parent = doors::mint("s_");
-    let probe_job = doors::mint("j_");
+    let probe_id = ::support::mint("s_");
+    let probe_parent = ::support::mint("s_");
+    let probe_job = ::support::mint("j_");
     let workspace = setup.workspace().to_str().unwrap().to_owned();
     let (probe, held) = Running::spawn_stdin(
         &setup,
@@ -7339,7 +7339,7 @@ const UNKNOWN_PARENT_DURABLE: &[&str] = &[
 fn delegate_message_to_a_job_this_session_never_started_fails_as_jobs_does() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
-    let missing = doors::mint("j_");
+    let missing = ::support::mint("j_");
     let missing_call = missing.clone();
     let parent = ProviderServer::start_responding(move |request: &Request| {
         let text = String::from_utf8_lossy(&request.body);
@@ -7430,9 +7430,9 @@ fn a_depth_two_session_refuses_delegate_message() {
     let child = ProviderServer::start([support::hello()]).unwrap();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
-    let id = doors::mint("s_");
-    let parent_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut running, lifeline) = Running::spawn_stdin(
         &setup,
         &[
@@ -7752,7 +7752,7 @@ fn an_extension_command_reaches_host_delegate_in_a_new_and_a_resumed_session() {
     let server = ProviderServer::start([support::hello(), support::hello()]).unwrap();
     setup.provider(&server);
     setup.lua("probe", PROBE);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // `--prompt` runs a turn, so the session counts as prompted and its
     // directory survives the close for the resume; the probe still runs
     // through the driver, beside the turn. A resume takes no prompt: only
@@ -7971,7 +7971,7 @@ fn fork_parent() -> ForkParent {
     let parent = ProviderServer::start_responding(fork_text).unwrap();
     let child = ProviderServer::start_responding(fork_text).unwrap();
     providers(&setup, &parent, &child);
-    let parent_id = doors::mint("s_");
+    let parent_id = ::support::mint("s_");
     let mut parent_running = Running::start(
         &setup,
         &parent_id,
@@ -8014,15 +8014,15 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
         "the parent built its preamble"
     );
     // Case (a): `--forked-from` names a missing session.
-    let missing = doors::mint("s_");
-    let new_a = doors::mint("s_");
+    let missing = ::support::mint("s_");
+    let new_a = ::support::mint("s_");
     let (failed_a, _) = start_fork_child(
         setup,
         &new_a,
         &missing,
         3,
         &missing,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_a.wait();
@@ -8034,18 +8034,18 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     );
     assert_no_fork_log(setup, &new_a);
     // Case (b): `--forked-from` names a corrupt log.
-    let corrupt = doors::mint("s_");
+    let corrupt = ::support::mint("s_");
     let corrupt_dir = fork.sessions.join(&corrupt);
     fs::create_dir_all(&corrupt_dir).unwrap();
     fs::write(corrupt_dir.join("events.jsonl"), "this is not a log line\n").unwrap();
-    let new_b = doors::mint("s_");
+    let new_b = ::support::mint("s_");
     let (failed_b, _) = start_fork_child(
         setup,
         &new_b,
         &corrupt,
         1,
         &corrupt,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_b.wait();
@@ -8058,14 +8058,14 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     assert_no_fork_log(setup, &new_b);
     // Case (c): the point precedes any `preamble_built`, so there is no
     // build to fork from.
-    let new_c = doors::mint("s_");
+    let new_c = ::support::mint("s_");
     let (failed_c, _) = start_fork_child(
         setup,
         &new_c,
         parent_id,
         first_seq,
         parent_id,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_c.wait();
@@ -8080,17 +8080,17 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     // A self-looping link fails the metadata read with an error other
     // than missing, so the failure is `io_failed`, not
     // `session_not_found`.
-    let looped = doors::mint("s_");
+    let looped = ::support::mint("s_");
     let looped_link = fork.sessions.join(&looped);
     std::os::unix::fs::symlink(&looped_link, &looped_link).unwrap();
-    let new_d = doors::mint("s_");
+    let new_d = ::support::mint("s_");
     let (failed_d, _) = start_fork_child(
         setup,
         &new_d,
         &looped,
         1,
         &looped,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_d.wait();
@@ -8103,16 +8103,16 @@ fn a_fork_child_that_cannot_start_fails_before_any_session_log() {
     assert_no_fork_log(setup, &new_d);
     // Case (e): a file where the point's session directory belongs is
     // no session either: `session_not_found`, as a missing one.
-    let filed = doors::mint("s_");
+    let filed = ::support::mint("s_");
     fs::write(fork.sessions.join(&filed), "not a session\n").unwrap();
-    let new_e = doors::mint("s_");
+    let new_e = ::support::mint("s_");
     let (failed_e, _) = start_fork_child(
         setup,
         &new_e,
         &filed,
         1,
         &filed,
-        &doors::mint("j_"),
+        &::support::mint("j_"),
         Stdio::null(),
     );
     let (status, lines, stderr) = failed_e.wait();
@@ -8162,8 +8162,8 @@ fn a_fork_child_of_a_worktree_parent_holds_the_shared_lock() {
         "{}.lock",
         worktree.file_name().unwrap().to_str().unwrap()
     ));
-    let job = doors::mint("j_");
-    let new = doors::mint("s_");
+    let job = ::support::mint("j_");
+    let new = ::support::mint("s_");
     // Stdin held open: it is the delegate's lifeline.
     let (mut running, lifeline) = start_fork_child(
         setup,
@@ -9989,7 +9989,7 @@ fn an_extension_delegate_run_writes_the_final_message_where_the_model_never_read
     let child = ProviderServer::start_responding(|_: &Request| text_reply(SENTINEL)).unwrap();
     providers(&setup, &parent, &child);
     setup.lua("scan", DELEGATE_INIT);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (client, running, _prefix) = subscribed_command_session(&setup, &id);
     send(
         &client,
@@ -10277,7 +10277,7 @@ fn a_reload_that_disables_the_extension_ends_its_delegate_cancelled() {
     child.hold();
     providers(&setup, &parent, &child);
     setup.lua("scan", DELEGATE_INIT);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (client, running, mut stream) = subscribed_command_session(&setup, &id);
     send(
         &client,
@@ -10656,7 +10656,7 @@ fn a_parent_crash_delivers_the_keeper_completed_delegate_and_backfills_usage() {
     // the child records anything, whatever the scheduling.
     parent.hold();
     child.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = Running::start(
         &setup,
         &id,
@@ -11379,9 +11379,9 @@ fn seed_isolated_delegate(setup: &support::Setup) -> SeededDelegate {
     fs::write(workspace.join("base.txt"), "parent repository").unwrap();
     fakes::git::git(&workspace, &["add", "."]);
     fakes::git::git(&workspace, &["commit", "--quiet", "-m", "base"]);
-    let parent = doors::mint("s_");
-    let child = doors::mint("s_");
-    let job = doors::mint("j_");
+    let parent = ::support::mint("s_");
+    let child = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let branch = format!("fiber/{child}");
     let raw = setup.root.path().join("wt").to_string_lossy().into_owned();
     fakes::git::git(&workspace, &["worktree", "add", "-b", &branch, &raw]);

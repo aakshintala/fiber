@@ -248,7 +248,7 @@ fn an_invalid_pasted_image_is_refused_with_no_picture_run() {
     // At debug, so the zero-picture assertion below is sensitive to an
     // accidental image-child entry: info would suppress timing regardless.
     debug_home(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
 
     let client = running.connect(&setup.socket(&id));
@@ -609,7 +609,7 @@ fn at_debug_a_pasted_image_writes_one_picture_run() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
     debug_home(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
 
     let client = running.connect(&setup.socket(&id));
@@ -695,7 +695,7 @@ fn at_debug_a_decoded_unreadable_paste_enters_process_once() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
     debug_home(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
 
     let client = running.connect(&setup.socket(&id));

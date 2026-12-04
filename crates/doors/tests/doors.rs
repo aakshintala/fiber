@@ -12,11 +12,12 @@
 
 mod support;
 
+use ::support::mint;
 use contract::events::{Event, FiberStarted, InputItem, TurnStarted};
 use contract::inbox::Delivery;
 use contract::shapes::{ContentPart, Failure, Origin};
 use contract::{ErrorCode, SessionId, TurnId};
-use doors::{SOCKET_PATH_MAX, Session, SessionError, exit_before_session, failure, mint, prompt};
+use doors::{SOCKET_PATH_MAX, Session, SessionError, exit_before_session, failure, prompt};
 use fakes::Deadline;
 use log::Log;
 use serde_json::Value;

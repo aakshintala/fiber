@@ -383,7 +383,7 @@ impl Driven {
     /// stays the setup's root, so both import runs below read identical
     /// source fixtures.
     fn start(setup: &Setup) -> Self {
-        let session = doors::mint("s_");
+        let session = ::support::mint("s_");
         let workspace = setup.workspace();
         let mut command = setup.fiber(&[
             "session",
@@ -444,7 +444,7 @@ impl Driven {
     /// speaks the driver protocol, where the session is the connection
     /// itself and carries no `session_id`.
     fn import(&self, source: Option<&str>) -> Value {
-        let id = doors::mint("c_");
+        let id = ::support::mint("c_");
         let line = match source {
             None => json!({"id": id, "command": "import"}),
             Some(source) => json!({"id": id, "command": "import", "args": {"source": source}}),

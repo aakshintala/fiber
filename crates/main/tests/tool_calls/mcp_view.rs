@@ -429,7 +429,7 @@ fn list_shows_a_ready_a_failed_and_a_needs_login_server() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -518,7 +518,7 @@ fn reconnect_restarts_the_failed_server() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -547,7 +547,7 @@ fn login_against_a_fake_authorization_server_makes_the_server_ready() {
         &setup,
         &json!({"remote": {"url": format!("{}/mcp", remote.url())}}),
     );
-    let mut driver = Driver::start(setup, &doors::mint("s_"), empty.as_os_str());
+    let mut driver = Driver::start(setup, &::support::mint("s_"), empty.as_os_str());
 
     // The session starts its servers before the test's `full` subscribe
     // replays the log, so the failure may already sit in the startup
@@ -638,7 +638,7 @@ fn a_login_during_a_permission_hold_is_accepted_despite_the_busy_reconnect() {
         ),
     )
     .unwrap();
-    let mut driver = Driver::start(setup, &doors::mint("s_"), empty.as_os_str());
+    let mut driver = Driver::start(setup, &::support::mint("s_"), empty.as_os_str());
     driver.client.send(
         &json!({"id": "c_prompt", "command": "prompt", "args": {"content": [{"type": "text", "text": "hi"}]}}).to_string(),
     );
@@ -689,7 +689,7 @@ fn a_login_whose_server_is_removed_before_its_callback_is_rejected() {
         &setup,
         &json!({"remote": {"url": format!("{}/mcp", remote.url())}}),
     );
-    let mut driver = Driver::start(setup, &doors::mint("s_"), empty.as_os_str());
+    let mut driver = Driver::start(setup, &::support::mint("s_"), empty.as_os_str());
     driver.client.send(
         &json!({"id": "c_login", "command": "mcp_login", "args": {"server": "remote"}}).to_string(),
     );
@@ -718,7 +718,7 @@ fn reconnect_of_an_unknown_server_is_invalid_arguments() {
     let _model = configure(&setup, &json!({}));
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -761,7 +761,7 @@ fn reconnect_of_an_unapproved_repository_server_gives_the_approve_advice() {
     .unwrap();
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -823,7 +823,7 @@ fn two_quick_reconnects_spawn_the_server_once() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -887,7 +887,7 @@ fn two_quick_reconnects_join_a_start_that_fails() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
     let rows = driver.servers("c_before");

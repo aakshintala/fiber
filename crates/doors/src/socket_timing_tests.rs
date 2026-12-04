@@ -57,7 +57,7 @@ impl Temp {
         // limit, so the secret lives in a tool name instead.
         let home = held.path().join("h");
         let sessions = home.join("projects/p/sessions");
-        let id = SessionId(crate::mint("s_"));
+        let id = SessionId(::support::mint("s_"));
         let clock = FakeClock::new();
         let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
         let log = Arc::new(Log::create(&sessions, id.clone(), timed).unwrap());

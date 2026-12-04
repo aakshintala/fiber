@@ -92,7 +92,7 @@ fn lists_running_sessions_marks_itself_and_waits_out_a_silent_one() {
     assert!(server.await_requests(1, deadline));
     let socket = Socket::connect(deadline, &setup.session_socket(&b_id));
     socket.send(
-        &json!({"id":doors::mint("c_"),"command":"subscribe","args":{"level":"summary"}})
+        &json!({"id": ::support::mint("c_"),"command":"subscribe","args":{"level":"summary"}})
             .to_string(),
     );
     let b_status = support::until(&socket, "B summary names its prompt", |line| {
@@ -105,12 +105,12 @@ fn lists_running_sessions_marks_itself_and_waits_out_a_silent_one() {
     drop(socket);
 
     let run = setup.home().join("run");
-    let silent_id = doors::mint("s_");
+    let silent_id = ::support::mint("s_");
     let silent = UnixListener::bind(run.join(&silent_id)).unwrap();
-    let stale_id = doors::mint("s_");
+    let stale_id = ::support::mint("s_");
     drop(UnixListener::bind(run.join(&stale_id)).unwrap());
     let hub = UnixListener::bind(run.join("hub")).unwrap();
-    let delegate_id = doors::mint("s_");
+    let delegate_id = ::support::mint("s_");
     let delegate = UnixListener::bind(run.join(&delegate_id)).unwrap();
     let parent = b_id.clone();
     let delegate_workspace = w3.clone();
@@ -170,7 +170,7 @@ fn lists_running_sessions_marks_itself_and_waits_out_a_silent_one() {
         .to_owned();
     let socket = Socket::connect(deadline, &setup.session_socket(&a_socket));
     socket.send(
-        &json!({"id":doors::mint("c_"),"command":"subscribe","args":{"level":"summary"}})
+        &json!({"id": ::support::mint("c_"),"command":"subscribe","args":{"level":"summary"}})
             .to_string(),
     );
     support::until(&socket, "A summary names its prompt", |line| {

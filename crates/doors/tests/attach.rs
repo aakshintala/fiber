@@ -24,6 +24,7 @@ use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use support::*;
 
+use ::support::mint;
 use contract::events::EventKind;
 use contract::events::{
     Clients, Empty, Event, FiberExited, InputItem, TurnCompleted, TurnOutcome, TurnStarted,
@@ -31,7 +32,7 @@ use contract::events::{
 use contract::inbox::{Ack, Delivery, Rejection};
 use contract::shapes::{ContentPart, Failure, Origin, Sender, Tokens, Usage};
 use contract::{CommandId, ErrorCode, SCHEMA_VERSION, SessionId, TurnId};
-use doors::{Session, SessionError, attach, failure, mint};
+use doors::{Session, SessionError, attach, failure};
 use fakes::Deadline;
 use log::Log;
 use serde_json::Value;
