@@ -248,22 +248,22 @@ impl App {
         if self.hooks_offer_installing() {
             return Some(Effect::None);
         }
-        match key {
-            Key::Enter => Some(self.commit_hooks_offer()),
-            Key::Esc => {
-                self.decline_hooks_offer();
-                Some(Effect::None)
-            }
-            Key::PageUp => {
-                self.scroll_hooks_offer(false, None);
-                Some(Effect::None)
-            }
-            Key::PageDown => {
-                self.scroll_hooks_offer(true, None);
-                Some(Effect::None)
-            }
-            _ => Some(Effect::None),
+        if key == &Key::Enter {
+            return Some(self.commit_hooks_offer());
         }
+        if key == &Key::Esc {
+            self.decline_hooks_offer();
+            return Some(Effect::None);
+        }
+        if key == &Key::PageUp {
+            self.scroll_hooks_offer(false, None);
+            return Some(Effect::None);
+        }
+        if key == &Key::PageDown {
+            self.scroll_hooks_offer(true, None);
+            return Some(Effect::None);
+        }
+        Some(Effect::None)
     }
 
     /// The offer's choice: installing commits the install and the

@@ -561,32 +561,28 @@ impl App {
 
     /// Routes keys for the notice text: page, arrow and close keys only.
     pub(crate) fn notice_overlay_key(&mut self, key: &Key) -> Option<crate::app::Effect> {
-        if self.notices.overlay.is_none() {
-            return None;
+        self.notices.overlay.as_ref()?;
+        if key == &Key::Esc {
+            self.notices.close();
+            return Some(crate::app::Effect::None);
         }
-        match key {
-            Key::Esc => {
-                self.notices.close();
-                Some(crate::app::Effect::None)
-            }
-            Key::PageUp => {
-                self.scroll_notice_overlay(false, None);
-                Some(crate::app::Effect::None)
-            }
-            Key::PageDown => {
-                self.scroll_notice_overlay(true, None);
-                Some(crate::app::Effect::None)
-            }
-            Key::Up => {
-                self.scroll_notice_overlay(false, Some(1));
-                Some(crate::app::Effect::None)
-            }
-            Key::Down => {
-                self.scroll_notice_overlay(true, Some(1));
-                Some(crate::app::Effect::None)
-            }
-            _ => None,
+        if key == &Key::PageUp {
+            self.scroll_notice_overlay(false, None);
+            return Some(crate::app::Effect::None);
         }
+        if key == &Key::PageDown {
+            self.scroll_notice_overlay(true, None);
+            return Some(crate::app::Effect::None);
+        }
+        if key == &Key::Up {
+            self.scroll_notice_overlay(false, Some(1));
+            return Some(crate::app::Effect::None);
+        }
+        if key == &Key::Down {
+            self.scroll_notice_overlay(true, Some(1));
+            return Some(crate::app::Effect::None);
+        }
+        None
     }
 
     /// The newest notice's text.

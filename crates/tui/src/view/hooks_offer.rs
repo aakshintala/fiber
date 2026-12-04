@@ -130,13 +130,13 @@ fn framed(app: &App, area: Rect) -> Option<(overlay::Overlay, Vec<crate::rows::J
         display(&names)
     );
     let inner = overlay::question_inner(area.width);
-    let mut body = overlay::wrapped_text_rows(&message, inner.into(), "", "");
+    let mut body = overlay::wrapped_text_rows(&message, inner, "", "");
     for row in &mut body {
         for span in &mut row.spans {
             span.style = ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::DIM);
         }
     }
-    let joins: Vec<crate::rows::Join> = crate::format::wrap_joined(&message, usize::from(inner))
+    let joins: Vec<crate::rows::Join> = crate::format::wrap_joined(&message, inner)
         .into_iter()
         .map(|(_, join)| join)
         .collect();

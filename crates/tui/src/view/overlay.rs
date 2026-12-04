@@ -533,48 +533,50 @@ fn layout(
     let measured_footer = width_footer.map(|footer| append_footer(Some(footer), &scrolling));
     let width_footer = measured_footer.as_ref().or(width_footer);
     let mut layout = layout_once(overlay, area, place, width_footer, Some(&draw_footer), top);
-    let body: Vec<(usize, u16)> = layout
+    let body: Vec<(usize, u16, bool)> = layout
         .placed
         .iter()
-        .filter_map(|(slot, y)| match slot {
-            Slot::Body(at) => Some((*at, *y)),
-            _ => None,
+        .filter_map(|(slot, y)| {
+            if let Slot::Body(at) = slot {
+                overlay.body.get(*at).map(|row| (*at, *y, row.barred))
+            } else {
+                None
+            }
         })
         .collect();
-    let above = body.first().filter(|(at, _)| *at > 0);
+    let above = body.first().filter(|(at, _, _)| *at > 0);
     let below = body
         .last()
-        .filter(|(at, _)| at.saturating_add(1) < overlay.body.len());
-    if let (Some((up_at, up_y)), Some((_, down_y))) = (above, below)
+        .filter(|(at, _, _)| at.saturating_add(1) < overlay.body.len());
+    if let (Some((_, up_y, barred)), Some((_, down_y, _))) = (above, below)
         && up_y == down_y
     {
-        let barred = overlay.body[*up_at].barred;
         layout.markers.push(Marker {
             y: *up_y,
             symbol: '↑',
-            barred,
+            barred: *barred,
             right_offset: 2,
         });
         layout.markers.push(Marker {
             y: *down_y,
             symbol: '↓',
-            barred,
+            barred: *barred,
             right_offset: 1,
         });
     } else {
-        if let Some((at, y)) = above {
+        if let Some((_, y, barred)) = above {
             layout.markers.push(Marker {
                 y: *y,
                 symbol: '↑',
-                barred: overlay.body[*at].barred,
+                barred: *barred,
                 right_offset: 1,
             });
         }
-        if let Some((at, y)) = below {
+        if let Some((_, y, barred)) = below {
             layout.markers.push(Marker {
                 y: *y,
                 symbol: '↓',
-                barred: overlay.body[*at].barred,
+                barred: *barred,
                 right_offset: 1,
             });
         }
@@ -685,10 +687,7 @@ fn layout_once(
     let keep_bodies = bodies - drop;
     let start = top.min(bodies.saturating_sub(keep_bodies));
     let end = start.saturating_add(keep_bodies);
-    stack.retain(|slot| match slot {
-        Slot::Body(at) => *at >= start && *at < end,
-        _ => true,
-    });
+    stack.retain(|slot| !matches!(slot, Slot::Body(at) if *at < start || *at >= end));
     if stack_height(&stack) > area.height {
         stack.retain(|slot| !matches!(slot, Slot::Footer(_) | Slot::FootGap));
     }
@@ -812,6 +811,10 @@ pub(crate) fn note_overlay(
 }
 
 /// Notes the body rows drawn at the same `top` offset as the frame.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "keeps body selection mapping on the draw's area, place and offset"
+)]
 pub(crate) fn note_overlay_from(
     app: &App,
     buf: &mut Buffer,
