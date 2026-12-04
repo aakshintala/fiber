@@ -59,6 +59,7 @@ pub(super) fn delete_footer(question: &str) -> overlay::Row {
 }
 
 /// The delete frame's body capacity after reserving the legend's real rows.
+// debt: Share this with import_report.rs once fiber-5108's grant on that file is released.
 fn delete_capacity(area: Rect, footer: &overlay::Row) -> usize {
     overlay::question_capacity(area.height).saturating_sub(usize::from(
         overlay::footer::height(footer, area.width).saturating_sub(1),

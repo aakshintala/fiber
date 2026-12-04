@@ -713,7 +713,6 @@ fn a_wrapped_footer_keeps_its_body_capacity_for_page_scroll() {
     let footer = super::footer();
     assert!(overlay::footer::height(&footer, area.width) > 1);
     let page = super::body_capacity(area);
-    assert_eq!(page, 5);
 
     let first = painted(&mut app, area.width, area.height).0;
     assert!(

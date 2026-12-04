@@ -344,20 +344,16 @@ fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
     let area = Rect::new(0, 0, 26, 12);
     let (framed, _) = login.list_framed(area);
     let footer = framed.footer.as_ref().expect("list footer");
-    assert!(overlay::footer::height(footer, area.width) > 1);
-    assert_eq!(super::shown_body_rows(12, 26), 3);
 
     let screen = drawn(&login, area.width, area.height);
-    for name in ["p00", "p01", "p02"] {
-        assert!(
-            screen.contains(name),
-            "the fitted row {name} draws:\n{screen}"
-        );
-    }
-    assert!(!screen.contains("p03"), "the next row waits:\n{screen}");
-    for entry in ["↑↓ move", "Enter log in", "Esc close"] {
-        assert!(screen.contains(entry), "the whole footer draws:\n{screen}");
-    }
+    crate::login_logout_view::assert_wrapped_footer_rows(
+        footer,
+        area,
+        &screen,
+        &["p00", "p01", "p02"],
+        "p03",
+        &["↑↓ move", "Enter log in", "Esc close"],
+    );
 }
 
 #[test]
@@ -3904,9 +3900,10 @@ fn notices_fill_only_the_remaining_budget() {
         notices: ["note-one".to_owned()].to_vec(),
     };
     let choices = super::Choices::open("acme".to_owned(), models);
-    let (rows, _) = super::choice_rows(&choices, 60, 3, 24, 80);
+    let area = Rect::new(0, 0, 80, 24);
+    let (rows, _) = super::choice_rows(&choices, 60, 3, area, "acme");
     assert_eq!(texts(&rows), ["  1) m1", "  2) m2", "note-one"]);
-    let (rows, _) = super::choice_rows(&choices, 60, 2, 24, 80);
+    let (rows, _) = super::choice_rows(&choices, 60, 2, area, "acme");
     assert_eq!(
         texts(&rows),
         ["  1) m1", "  2) m2"],

@@ -19,9 +19,8 @@ use crate::format;
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::login_logout_view::{
-    Group, Item, blank_row, build, list_footer as shared_list_footer,
-    shown_body_rows as shared_shown_body_rows,
-    shown_body_rows_with_footer as shared_shown_body_rows_with_footer, text_row,
+    Group, Item, area_from_size, blank_row, build, list_footer as shared_list_footer,
+    shown_body_rows as shared_shown_body_rows, text_row,
 };
 use crate::login_worker::{LoginStep, LoginTicket, LoginWorker};
 use crate::mouse::{Target, TargetId};
@@ -76,7 +75,9 @@ impl SecretField {
 
 /// Login's list body rows, retaining the test module's existing helper seam.
 fn shown_body_rows(height: usize, width: usize) -> usize {
-    shared_shown_body_rows(height, width, true)
+    let area = area_from_size(height, width);
+    let footer = shared_list_footer(true);
+    shared_shown_body_rows(area, "Log in", &footer)
 }
 
 /// Where the list overlay's window starts so `focused` shows in `shown`
@@ -577,12 +578,7 @@ impl Login {
         footer
             .spans
             .push(Span::raw(" ".repeat(wide.saturating_sub(have))));
-        let shown = shared_shown_body_rows_with_footer(
-            usize::from(area.height),
-            usize::from(area.width),
-            true,
-            &footer,
-        );
+        let shown = shared_shown_body_rows(area, "Log in", &footer);
         // The window starts at the wheel's top row, moved only as far
         // as needed to keep the focus shown: the keys never re-derive
         // the window from the focus, so a wheeled position survives
@@ -1542,13 +1538,7 @@ impl Login {
                 }
                 (rows, overlay::legend(&[("Enter", "save"), ("Esc", "back")]))
             }
-            Mode::Choices(choices) => choice_rows(
-                choices,
-                inner,
-                self.body_count(),
-                usize::from(area.height),
-                usize::from(area.width),
-            ),
+            Mode::Choices(choices) => choice_rows(choices, inner, self.body_count(), area, &name),
         };
         let kept = self.body_count();
         let mut body = content_rows;
@@ -1565,12 +1555,7 @@ impl Login {
         footer
             .spans
             .push(Span::raw(" ".repeat(content.saturating_sub(have))));
-        body.truncate(shared_shown_body_rows_with_footer(
-            usize::from(area.height),
-            usize::from(area.width),
-            true,
-            &footer,
-        ));
+        body.truncate(shared_shown_body_rows(area, &name, &footer));
         let joins = body.iter().map(|(_, join)| *join).collect();
         let framed = overlay::Overlay {
             title: Some((name, Some(Span::raw("✕")))),
@@ -1596,14 +1581,12 @@ fn choice_rows(
     choices: &Choices,
     inner: usize,
     kept: usize,
-    height: usize,
-    width: usize,
+    area: Rect,
+    title: &str,
 ) -> (Vec<(overlay::Row, Join)>, overlay::Row) {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let footer = overlay::legend(&[("↑↓", "move"), ("Enter", "save"), ("Esc", "back")]);
-    let budget = kept.min(shared_shown_body_rows_with_footer(
-        height, width, true, &footer,
-    ));
+    let budget = kept.min(shared_shown_body_rows(area, title, &footer));
     let mut rows: Vec<(overlay::Row, Join)> = Vec::new();
     // One selectable model row stays visible while the body has room:
     // the stale notice gives up its last row rather than hiding every

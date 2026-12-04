@@ -211,22 +211,18 @@ fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
     logout.selected = 3;
     let area = Rect::new(0, 0, 26, 12);
     let footer = crate::login_logout_view::list_footer(false);
-    assert!(crate::view::overlay::footer::height(&footer, area.width) > 1);
-    assert_eq!(super::shown_body_rows(12, 26), 3);
 
     let mut screen = Buffer::empty(area);
     let _ = logout.draw(area, &mut screen, &mut Vec::new());
     let shown = crate::view::text(&screen);
-    for name in ["p00", "p01", "p02"] {
-        assert!(
-            shown.contains(name),
-            "the fitted row {name} draws:\n{shown}"
-        );
-    }
-    assert!(!shown.contains("p03"), "the next row waits:\n{shown}");
-    for entry in ["↑↓ move", "Enter delete", "Esc close"] {
-        assert!(shown.contains(entry), "the whole footer draws:\n{shown}");
-    }
+    crate::login_logout_view::assert_wrapped_footer_rows(
+        &footer,
+        area,
+        &shown,
+        &["p00", "p01", "p02"],
+        "p03",
+        &["↑↓ move", "Enter delete", "Esc close"],
+    );
 }
 
 #[test]
@@ -248,32 +244,17 @@ fn the_wrapped_confirm_footer_keeps_its_body_rows() {
     assert!(matches!(logout.key(&Key::Enter, &context), Act::Stay));
     let area = Rect::new(0, 0, 26, 12);
     let footer = crate::view::overlay::legend(&[("Enter", "confirm"), ("Esc", "back")]);
-    assert!(crate::view::overlay::footer::height(&footer, area.width) > 1);
-    assert_eq!(
-        crate::login_logout_view::shown_body_rows_with_footer(12, 26, false, &footer),
-        3
-    );
 
     let mut screen = Buffer::empty(area);
     let _ = logout.draw(area, &mut screen, &mut Vec::new());
     let shown = crate::view::text(&screen);
-    for text in ["Delete codex/default?", "Also used by:", "provider-01"] {
-        assert!(
-            shown.contains(text),
-            "the fittable confirm row {text} draws:\n{shown}"
-        );
-    }
-    assert!(
-        !shown.contains("provider-08"),
-        "later rows do not displace the footer:\n{shown}"
-    );
-    assert!(
-        shown.contains("Enter confirm"),
-        "the confirm legend draws:\n{shown}"
-    );
-    assert!(
-        shown.contains("Esc back"),
-        "the back legend draws:\n{shown}"
+    crate::login_logout_view::assert_wrapped_footer_rows(
+        &footer,
+        area,
+        &shown,
+        &["Delete codex/default?", "Also used by:", "provider-01"],
+        "provider-08",
+        &["Enter confirm", "Esc back"],
     );
 }
 

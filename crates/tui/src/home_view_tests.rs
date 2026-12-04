@@ -4306,6 +4306,26 @@ fn row_text(buf: &Buffer, y: u16, width: u16) -> String {
         .collect()
 }
 
+fn assert_barred_row_and_previous(
+    buf: &Buffer,
+    shown: &str,
+    width: u16,
+    height: u16,
+    selected: &str,
+    previous: &str,
+) {
+    let accent = crate::theme::Role::Accent.color();
+    let bars: Vec<u16> = (0..height)
+        .filter(|y| (0..width).any(|x| buf[(x, *y)].bg == accent))
+        .collect();
+    assert_eq!(bars.len(), 1, "{shown}");
+    assert!(row_text(buf, bars[0], width).contains(selected), "{shown}");
+    assert!(
+        row_text(buf, bars[0].saturating_sub(1), width).contains(previous),
+        "{shown}"
+    );
+}
+
 /// An app on home at `width` by `height` with the workspace picker open
 /// browsing the launch directory over two recent workspaces.
 fn picking(width: u16, height: u16) -> App {
@@ -4541,15 +4561,7 @@ fn wrapped_untyped_picker_keeps_its_fitted_selection() {
     assert!(shown.contains("↑↓ move"), "{shown}");
     assert!(shown.contains("Enter open"), "{shown}");
     assert!(shown.contains("Esc closes"), "{shown}");
-    let accent = crate::theme::Role::Accent.color();
-    let bars: Vec<u16> = (0..12)
-        .filter(|y| (0..25).any(|x| buf[(x, *y)].bg == accent))
-        .collect();
-    assert_eq!(bars.len(), 1, "{shown}");
-    let selected = row_text(&buf, bars[0], 25);
-    assert!(selected.contains("/repo8"), "{shown}");
-    let previous = row_text(&buf, bars[0].saturating_sub(1), 25);
-    assert!(previous.contains("/repo7"), "{shown}");
+    assert_barred_row_and_previous(&buf, &shown, 25, 12, "/repo8", "/repo7");
 }
 
 /// Home at 80x24 with `/` open and the sixth match focused: the fit
@@ -5293,15 +5305,7 @@ fn wrapped_typed_picker_keeps_a_fitted_focused_recent() {
     assert!(shown.contains("↑↓ move"), "{shown}");
     assert!(shown.contains("Enter open"), "{shown}");
     assert!(shown.contains("Esc closes"), "{shown}");
-    let accent = crate::theme::Role::Accent.color();
-    let bars: Vec<u16> = (0..12)
-        .filter(|y| (0..25).any(|x| buf[(x, *y)].bg == accent))
-        .collect();
-    assert_eq!(bars.len(), 1, "{shown}");
-    let selected = row_text(&buf, bars[0], 25);
-    assert!(selected.contains("/w"), "{shown}");
-    let previous = row_text(&buf, bars[0].saturating_sub(1), 25);
-    assert!(previous.contains("a29"), "{shown}");
+    assert_barred_row_and_previous(&buf, &shown, 25, 12, "/w", "a29");
 
     let mut fitting = home(40, 24);
     fitting.on_line(hello());
@@ -5317,6 +5321,7 @@ fn wrapped_typed_picker_keeps_a_fitted_focused_recent() {
         .position(|line| line.contains("▌ ›"))
         .expect("the input box")
         .saturating_sub(1);
+    // `docs/tui.md`, "Look", "Overlays", "Placement": the picker stays clear of the box.
     assert!(
         footer + 2 < box_top,
         "the picker clears the input box: {shown}"

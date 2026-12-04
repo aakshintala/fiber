@@ -13,9 +13,8 @@ use crate::configure::LogoutRow;
 use crate::format;
 use crate::keys::Key;
 use crate::login_logout_view::{
-    Group, Item, blank_row, build, list_footer as shared_list_footer,
-    shown_body_rows as shared_shown_body_rows,
-    shown_body_rows_with_footer as shared_shown_body_rows_with_footer, text_row,
+    Group, Item, area_from_size, blank_row, build, list_footer as shared_list_footer,
+    shown_body_rows as shared_shown_body_rows, text_row,
 };
 use crate::mouse::{Target, TargetId};
 use crate::settings_view::{Act, Ctx};
@@ -302,7 +301,9 @@ impl Logout {
 
 /// Logout's list body rows, retaining the test module's existing helper seam.
 fn shown_body_rows(height: usize, width: usize) -> usize {
-    shared_shown_body_rows(height, width, false)
+    let area = area_from_size(height, width);
+    let footer = shared_list_footer(false);
+    shared_shown_body_rows(area, "Log out", &footer)
 }
 
 /// One plain row per wrapped line of `text`.
@@ -419,12 +420,7 @@ impl Logout {
         footer
             .spans
             .push(Span::raw(" ".repeat(wide.saturating_sub(have))));
-        let shown = shared_shown_body_rows_with_footer(
-            usize::from(area.height),
-            usize::from(area.width),
-            false,
-            &footer,
-        );
+        let shown = shared_shown_body_rows(area, "Log out", &footer);
         // The window starts at the wheel's top row, moved only as far
         // as needed to keep the focus shown: the keys never re-derive
         // the window from the focus, so a wheeled position survives
@@ -473,12 +469,7 @@ impl Logout {
             ));
         }
         let footer = overlay::legend(&[("Enter", "confirm"), ("Esc", "back")]);
-        body.truncate(shared_shown_body_rows_with_footer(
-            usize::from(area.height),
-            usize::from(area.width),
-            false,
-            &footer,
-        ));
+        body.truncate(shared_shown_body_rows(area, row.name(), &footer));
         let framed = overlay::Overlay {
             title: Some((row.name().to_owned(), Some(Span::raw("✕")))),
             close: Some(TargetId::View(Spot::Close)),

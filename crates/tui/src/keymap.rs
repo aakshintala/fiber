@@ -410,6 +410,14 @@ pub(crate) fn footer() -> Row {
     overlay::legend(&[("↑↓", "move"), ("←→", "tabs"), ("Esc", "close")])
 }
 
+fn frame_rows(footer: bool, footer_rows: usize) -> usize {
+    if footer {
+        7usize.saturating_add(footer_rows)
+    } else {
+        6
+    }
+}
+
 /// The chrome and binding rows in `area_h` rows, with `footer` wrapped
 /// at `inner` columns.
 pub(crate) fn chrome(area_h: usize, inner: u16, footer: &Row) -> Chrome {
@@ -422,11 +430,7 @@ pub(crate) fn chrome(area_h: usize, inner: u16, footer: &Row) -> Chrome {
     // the two dim lines, then the blank row before the tabs, then the
     // footer with its blank row.
     loop {
-        let frame = if footer {
-            7usize.saturating_add(footer_rows)
-        } else {
-            6
-        };
+        let frame = frame_rows(footer, footer_rows);
         let mut need = tabs.saturating_add(1);
         if dims {
             need = need.saturating_add(2);
@@ -447,11 +451,7 @@ pub(crate) fn chrome(area_h: usize, inner: u16, footer: &Row) -> Chrome {
             break;
         }
     }
-    let frame = if footer {
-        7usize.saturating_add(footer_rows)
-    } else {
-        6
-    };
+    let frame = frame_rows(footer, footer_rows);
     let mut body = area_h.saturating_sub(frame);
     if dims {
         body = body.saturating_sub(2);
