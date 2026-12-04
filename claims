@@ -908,8 +908,6 @@ docs/invocation.md:499-499	fiber-5415	plan	2026-12-04T05:03:23Z	roundhouse-7010-
 docs/invocation.md:501-501	fiber-5415	plan	2026-12-04T05:03:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md:314-315	fiber-5415	plan	2026-12-04T05:03:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md:1105-1114	fiber-5415	plan	2026-12-04T05:03:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
-crates/main/tests/commands/archive.rs	fiber-5041	grant	2026-12-04T05:14:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
-crates/main/tests/support/pty.rs	fiber-5041	grant	2026-12-04T05:14:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
 providers/bedrock/providers/bedrock.json	fiber-5466	grant	2026-12-04T05:24:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
 providers/gemini/providers/gemini.json	fiber-5466	grant	2026-12-04T05:24:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
 crates/support/src/deadline.rs:186-187	fiber-5455	plan	2026-12-04T05:33:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
@@ -1771,3 +1769,17 @@ crates/main/src/switch/quota/loader.rs	fiber-5458	plan	2026-12-04T07:01:44Z	roun
 crates/main/src/switch/quota/loader/spawn_tests.rs	fiber-5458	plan	2026-12-04T07:01:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
 crates/main/src/switch/quota_tests.rs:1-1	fiber-5458	plan	2026-12-04T07:01:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
 crates/main/src/switch/quota_tests.rs:3-4	fiber-5458	plan	2026-12-04T07:01:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+crates/main/tests/commands/archive.rs:432-432	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/commands/archive.rs:433-434	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:47-48	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:970-971	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1086-1087	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1166-1167	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1191-1192	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1197-1198	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1201-1202	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1408-1408	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1410-1410	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1411-1412	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1496-1497	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
+crates/main/tests/support/pty.rs:1512-1516	fiber-5041	plan	2026-12-04T07:16:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fiber-5041-archive-running-shell-flake	
