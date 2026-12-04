@@ -4034,19 +4034,17 @@ fn a_clean_omitted_path_joins_no_diff_without_being_chosen() {
         false,
     ));
     let frame = app.session_view_screen(0).expect("changed-files frame");
-    // The frame carries the file indent; the shared renderer reserves the
-    // separate two-column gutter when it draws the row.
     let dimmed: Vec<String> = frame
         .rows
         .iter()
         .map(|row| row.iter().map(|cell| cell.0.as_str()).collect())
         .collect();
     assert!(
-        dimmed.contains(&"  D  file-0.rs  +2 −0".to_owned()),
+        dimmed.contains(&"    D  file-0.rs  +2 −0".to_owned()),
         "{dimmed:?}"
     );
     assert!(
-        dimmed.contains(&"  ·  file-1.rs  no changes".to_owned()),
+        dimmed.contains(&"    ·  file-1.rs  no changes".to_owned()),
         "{dimmed:?}"
     );
 }
