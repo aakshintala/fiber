@@ -429,8 +429,8 @@ fn archive_refuses_a_running_session_without_appending() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
-    run.ready();
     run.write(b"run it\r");
+    run.ready();
     run.wait_screen_leading(
         "the running shell job",
         |grid| {
