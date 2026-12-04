@@ -149,9 +149,6 @@ fn progress_a_malformed_subject_is_skipped() {
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The bound for every wait in these tests that uses it.
 const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-/// The outer guard for a re-run child, twice the subsystem wait.
-const RERUN_OUTER: std::time::Duration = std::time::Duration::from_secs(60);
-
 fn advance_git_clock_until<T>(
     clock: &fakes::clock::FakeClock,
     deadline: Deadline,
@@ -2167,7 +2164,7 @@ fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
 
     fakes::within(
         "a_branch_read_returns_while_an_outside_process_holds_stdout",
-        Deadline::after(RERUN_OUTER),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         || {
             let root = fakes::TempDir::new("status-git-pipe-holder");
             let workspace = root.path().join("workspace");
@@ -2247,7 +2244,7 @@ fn a_branch_read_returns_none_at_its_bound_when_git_never_exits() {
 
     fakes::within(
         "a_branch_read_returns_none_at_its_bound_when_git_never_exits",
-        Deadline::after(RERUN_OUTER),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         || {
             let root = fakes::TempDir::new("status-git-never-exits");
             let workspace = root.path().join("workspace");
