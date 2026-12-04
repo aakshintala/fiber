@@ -1818,3 +1818,7 @@ crates/loop/src/status_tests.rs:2270-2270	fiber-5437	plan	2026-12-04T07:42:27Z	r
 crates/loop/src/status_tests.rs:2272-2273	fiber-5437	plan	2026-12-04T07:42:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5437-bounded-git-waits	
 crates/loop/tests/fixtures/status_git/git	fiber-5437	plan	2026-12-04T07:42:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5437-bounded-git-waits	
 crates/main/build.rs:47-48	fiber-5437	plan	2026-12-04T07:42:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5437-bounded-git-waits	
+docs/ci.md	fiber-5465	grant	2026-12-04T07:55:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
+.github/workflows/ci.yml	fiber-5465	grant	2026-12-04T07:55:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
+xtask/src/select/plan.rs	fiber-5465	grant	2026-12-04T07:55:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
+xtask/src/select/plan_tests.rs	fiber-5465	grant	2026-12-04T07:55:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
