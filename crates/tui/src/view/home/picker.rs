@@ -117,7 +117,7 @@ pub(super) fn typed_body(
 }
 
 /// The workspace picker's footer: what the mouse does.
-fn picker_footer(escapes: bool) -> overlay::Row {
+pub(super) fn picker_footer(escapes: bool) -> overlay::Row {
     let mut legend = vec![("↑↓", "move"), ("Enter", "open")];
     if escapes {
         legend.push(("Esc", "closes"));
@@ -162,8 +162,13 @@ pub(super) fn draw_typed_picker(
     let dim = Style::new().add_modifier(Modifier::DIM);
     let info = Style::new().fg(Role::Info.color());
     // The chrome is two edges, two pad rows, the title and its gap, and
-    // the footer's gap and row.
+    // the footer's gap and rows.
     const CHROME: u16 = 8;
+    let footer = picker_footer(escapes);
+    let footer_rows = overlay::footer::height(&footer, area.width);
+    let chrome = CHROME.saturating_sub(1).saturating_add(footer_rows);
+    // Build the full body so the shared frame, rather than a separate
+    // picker window, applies the scroll offset exactly once.
     let body_rows = typed_body(
         typed.completions.len(),
         recents.len(),
@@ -171,7 +176,7 @@ pub(super) fn draw_typed_picker(
         typed.missing,
         usize::MAX,
     );
-    let tall = to_u16(body_rows.len()).saturating_add(CHROME);
+    let tall = to_u16(body_rows.len()).saturating_add(chrome);
     let centred_bottom = area
         .y
         .saturating_add(area.height.saturating_sub(tall) / 2)
@@ -271,7 +276,7 @@ pub(super) fn draw_typed_picker(
         title: Some(("Workspaces".to_owned(), None)),
         close: None,
         body,
-        footer: Some(picker_footer(escapes)),
+        footer: Some(footer),
         prefer: 55,
     };
     let fixed_body = 1;
@@ -285,8 +290,16 @@ pub(super) fn draw_typed_picker(
     slab
 }
 
+/// Places an untyped picker above the input box when the frame fits there.
+fn untyped_place(app: &App, area: Rect) -> overlay::Place {
+    app.home_screen()
+        .map_or(overlay::Place::Centre, |screen| overlay::Place::Across {
+            bottom: super::layout(app, &screen, area).box_top,
+        })
+}
+
 /// Draws the workspace picker over `area`: `window` with the selection
-/// barred, in the overlay frame centred across and down home. A long
+/// barred, in the overlay frame above the input box when it fits. A long
 /// path is cut on the right; rows keep their pick targets.
 #[allow(
     clippy::too_many_arguments,
@@ -296,7 +309,7 @@ pub(super) fn draw_picker(
     app: &App,
     items: &[String],
     selected: usize,
-    escapes: bool,
+    footer: overlay::Row,
     area: Rect,
     top: usize,
     buf: &mut Buffer,
@@ -331,23 +344,15 @@ pub(super) fn draw_picker(
         title: Some(("Workspaces".to_owned(), None)),
         close: None,
         body,
-        footer: Some(picker_footer(escapes)),
+        footer: Some(footer),
         prefer: 55,
     };
-    let slab = overlay::draw_from(buf, area, &framed, overlay::Place::Centre, top, targets);
+    let place = untyped_place(app, area);
+    let slab = overlay::draw_from(buf, area, &framed, place, top, targets);
     // Picker rows are cut to one visual row each; each starts its own
     // line.
     let joins = vec![crate::rows::Join::Break; framed.body.len()];
-    overlay::note_overlay_from(
-        app,
-        buf,
-        slab,
-        &framed,
-        area,
-        overlay::Place::Centre,
-        top,
-        &joins,
-    );
+    overlay::note_overlay_from(app, buf, slab, &framed, area, place, top, &joins);
     slab
 }
 
@@ -400,7 +405,12 @@ pub(crate) fn visible_rows(app: &App, area: Rect) -> usize {
         prefer: 55,
     };
     let fixed_body = usize::from(picker.typed.is_some());
-    overlay::body_rows_from_fixed_body(&framed, area, overlay::Place::Centre, 0, fixed_body)
+    let place = if fixed_body == 0 {
+        untyped_place(app, area)
+    } else {
+        overlay::Place::Centre
+    };
+    overlay::body_rows_from_fixed_body(&framed, area, place, 0, fixed_body)
         .1
         .len()
         .saturating_sub(fixed_body)
@@ -473,7 +483,7 @@ pub(crate) fn focused_body_index(app: &App) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::draw_picker;
+    use super::{draw_picker, picker_footer};
     use crate::app::App;
     use crate::home::Spot;
     use crate::mouse::TargetId;
@@ -491,7 +501,16 @@ mod tests {
             .collect();
         let mut buf = Buffer::empty(area);
         let mut targets = Vec::new();
-        let slab = draw_picker(&app, &items, 5, true, area, 5, &mut buf, &mut targets);
+        let slab = draw_picker(
+            &app,
+            &items,
+            5,
+            picker_footer(true),
+            area,
+            5,
+            &mut buf,
+            &mut targets,
+        );
 
         assert!(!slab.is_empty());
         assert!(crate::view::text(&buf).contains("PgUp/PgDn page"));

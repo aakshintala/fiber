@@ -1158,7 +1158,7 @@ pub(super) fn render(
                 app,
                 &picker.recents,
                 picker.focus.unwrap_or(0),
-                picker.escapes,
+                picker::picker_footer(picker.escapes),
                 area,
                 app.workspace_picker_top(),
                 buf,

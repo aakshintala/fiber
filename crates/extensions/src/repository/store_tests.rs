@@ -3,11 +3,12 @@
 
 use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, UNIX_EPOCH};
 
 use config::ProjectKey;
+use contract::ErrorCode;
 use contract::clock::Clock as _;
 use contract::events::OfferedKind;
 use fakes::Deadline;
@@ -95,6 +96,52 @@ fn approvals_dir(repo: &Repo, project: bool) -> PathBuf {
 /// The `.ready` marker beside a copy in `pinned/`.
 fn ready(repo: &Repo, hash: &str) -> PathBuf {
     repo.home().join("pinned").join(format!("{hash}.ready"))
+}
+
+fn approve_while_paused(
+    store: &Store,
+    item: &RepoItem,
+    hash: &str,
+    path: &Path,
+    arm_pause: fn(&Path, Option<super::content::PauseChannels>),
+    swap: impl FnOnce(),
+) -> Result<(), Error> {
+    let store = store.clone();
+    let item = item.clone();
+    let hash = hash.to_owned();
+    super::content::run_while_repository_paused(
+        path,
+        arm_pause,
+        move || store.approve(&item, &hash),
+        swap,
+    )
+}
+
+#[test]
+fn an_inside_package_link_hashes_and_approves_its_target_bytes() {
+    let linked = Repo::new();
+    extension(&linked, &json!({}));
+    linked.write("target.lua", "-- target bytes\n");
+    linked.link("pkg/alias.lua", &linked.root().join("target.lua"));
+    let item = linked.item(OfferedKind::Extension, "fiber.test/p");
+    let hash = hashed(&item);
+
+    let regular = Repo::new();
+    extension(&regular, &json!({}));
+    regular.write("pkg/alias.lua", "-- target bytes\n");
+    let expected = hashed(&regular.item(OfferedKind::Extension, "fiber.test/p"));
+    assert_eq!(hash, expected);
+
+    store(&linked).approve(&item, &hash).unwrap();
+    let copy = linked.home().join("pinned").join(&hash);
+    assert_eq!(
+        fs::read_to_string(copy.join("alias.lua")).unwrap(),
+        "-- target bytes\n"
+    );
+    assert_eq!(
+        store(&linked).decision(OfferedKind::Extension, &hash),
+        Some(Decision::Approve)
+    );
 }
 
 #[test]
@@ -340,6 +387,80 @@ fn an_approval_without_its_copy_is_given_a_copy_again() {
     fs::remove_dir_all(repo.home().join("pinned")).unwrap();
     store.approve(&item, &hash).unwrap();
     assert_eq!(pinned_names(&repo), [hash]);
+}
+
+#[test]
+fn pinned_copy_is_read_from_the_hashed_descriptor() {
+    let repo = Repo::new();
+    let item = server(&repo);
+    let hash = hashed(&item);
+    let source = item.files[0].path.clone();
+    let outside = repo.elsewhere("elsewhere/run.js", "run\n");
+    let store = store(&repo);
+    let error = approve_while_paused(
+        &store,
+        &item,
+        &hash,
+        &source,
+        super::content::set_repository_open_pause,
+        || {
+            fs::remove_file(&source).unwrap();
+            repo.link("srv/run.js", &outside);
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&source.display().to_string()),
+        "{error}"
+    );
+    assert!(
+        fs::symlink_metadata(&source)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(pinned_names(&repo).is_empty());
+    assert!(!ready(&repo, &hash).exists());
+    assert!(!approvals_dir(&repo, false).join(&hash).exists());
+}
+
+#[test]
+fn a_pinned_copy_uses_the_hashed_descriptor_after_its_path_is_replaced() {
+    let repo = Repo::new();
+    let item = server(&repo);
+    let hash = hashed(&item);
+    let source = item.files[0].path.clone();
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o600)).unwrap();
+    let outside = repo.elsewhere("elsewhere/run.js", "outside\n");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+    let store = store(&repo);
+    approve_while_paused(
+        &store,
+        &item,
+        &hash,
+        &source,
+        super::content::set_repository_hash_pause,
+        || {
+            fs::remove_file(&source).unwrap();
+            repo.link("srv/run.js", &outside);
+        },
+    )
+    .unwrap();
+    let pinned = repo.home().join("pinned").join(&hash).join("srv/run.js");
+    assert_eq!(fs::read_to_string(&pinned).unwrap(), "run\n");
+    assert_eq!(
+        fs::metadata(&pinned).unwrap().permissions().mode() & 0o111,
+        0
+    );
+    assert_eq!(
+        store.decision(OfferedKind::McpServer, &hash),
+        Some(Decision::Approve)
+    );
 }
 
 #[test]

@@ -1474,6 +1474,11 @@ draft stay. After reconnecting, the terminal sends `sessions` once and drops
 every live row its answer does not list, unless a feed line for that row
 arrived after `sessions` was sent.
 
+A request the terminal waits on before it draws again, such as reading or
+writing settings, rules or sign-in rows, gets 10 seconds. With no answer by
+then it fails as a lost connection, and a late answer is discarded by its id,
+so a stalled hub can't freeze the screen or input.
+
 ## The conversation
 
 ### Turns
@@ -3056,7 +3061,7 @@ inside its view.
   overlay may be, it wraps onto further rows, each aligned left with the
   body. It breaks only at a " · ", which is dropped at the break, and fills
   each row before starting the next. An entry wider than the row gets a row
-  of its own, cut to fit. **Not built yet: see #5433.**
+  of its own, cut to fit.
 - **Scrolling.** When the body overflows, PageUp and PageDown move one
   displayed body page and the wheel moves three body rows. Dim ↑ and ↓ in the
   trailing pad mark content above and below without using a body column. The

@@ -725,6 +725,47 @@ fn a_wrapped_footer_does_not_strand_the_last_report_row() {
 }
 
 #[test]
+fn a_wrapped_footer_keeps_its_body_capacity_for_page_scroll() {
+    let mut app = home_app();
+    app.set_size(45, 14);
+    open_direct(&mut app, Some("codex"));
+    let area = Rect::new(0, 0, 45, 14);
+    let footer = super::footer();
+    assert!(overlay::footer::height(&footer, area.width) > 1);
+    let page = super::body_capacity(area);
+
+    let first = painted(&mut app, area.width, area.height).0;
+    assert!(
+        first.contains("Imported items apply on the next /reload"),
+        "the full reload reminder stays visible:\n{first}"
+    );
+    assert!(
+        first.contains("Esc closes"),
+        "the full legend stays visible:\n{first}"
+    );
+    assert!(
+        first.contains("server-03"),
+        "fittable rows stay visible:\n{first}"
+    );
+    assert!(
+        !first.contains("server-04"),
+        "the next row waits for paging:\n{first}"
+    );
+
+    assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
+    assert_eq!(top_of(&app), page);
+    let next = painted(&mut app, area.width, area.height).0;
+    assert!(
+        next.contains("server-04"),
+        "paging starts at the next row:\n{next}"
+    );
+    assert!(
+        !next.contains("server-01"),
+        "paging advances the body:\n{next}"
+    );
+}
+
+#[test]
 fn the_frame_windows_the_body_at_the_scrolled_offset() {
     let mut report = full();
     let inner = 67;
