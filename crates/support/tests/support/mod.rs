@@ -50,6 +50,8 @@ impl Drop for TempDir {
     }
 }
 
+// debt: ceiling two matching-watchdog scripts, one in each crate. Upgrade trigger: a third copy
+// is needed; consolidate without restoring support's fakes dev edge.
 const MATCHING_WATCHDOG_SCRIPT: &str = r#"[ -n "$FIBER_SUPPORT_WATCHDOG_PATTERN" ] || exit 2; read -r line || { out="${TMPDIR:-/tmp}/fiber-support-watchdog-$$"; pgrep -f -- "$FIBER_SUPPORT_WATCHDOG_PATTERN" > "$out" 2>/dev/null & lookup=$!; (trap 'kill -9 "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; exit 0' TERM; sleep 3 & timer=$!; wait "$timer" 2>/dev/null; kill -9 "$lookup" 2>/dev/null) & killer=$!; wait "$lookup" 2>/dev/null; kill -TERM "$killer" 2>/dev/null; wait "$killer" 2>/dev/null; wait "$lookup" 2>/dev/null; for p in $(cat "$out" 2>/dev/null); do [ "$p" -gt 1 ] || continue; kill -s KILL -- "-$p"; kill -s KILL "$p"; done; rm -f "$out"; }"#;
 
 // debt: ceiling two implementations, one in each crate. Upgrade trigger: a third copy is

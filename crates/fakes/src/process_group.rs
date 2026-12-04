@@ -207,6 +207,8 @@ pub fn pid_alive(pid: u32) -> bool {
 /// the command line, so the watchdog never matches itself.
 pub(crate) const MATCHING_PATTERN_VAR: &str = "FIBER_WATCHDOG_PATTERN";
 
+// debt: ceiling two matching-watchdog scripts, one in each crate. Upgrade trigger: a third copy
+// is needed; consolidate without restoring support's fakes dev edge.
 /// The shell script of a matching watchdog, `sh -c MATCHING_WATCHDOG_SCRIPT
 /// watchdog` with [`MATCHING_PATTERN_VAR`] set to a [`pattern`]. Reading a
 /// line from stdin means the run finished; EOF means the test process died,

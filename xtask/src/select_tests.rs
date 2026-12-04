@@ -1436,7 +1436,6 @@ fn historical_expectation(pr: u32, everything: &[String]) -> Selection {
         ]),
         5180 => crates(&["bench", "xtask"]),
         5174 => Selection::Docs,
-        // #5455 Part 1 dropped the support/contract -> fakes dev edges.
         5121 => crates(&[
             "bench",
             "config",
