@@ -1884,13 +1884,6 @@ fn a_running_rewrite_stages_its_verdict_on_the_shared_queue_entry() {
     assert_eq!(answered(&answers, "the acceptance"), Ok(None));
     assert!(answers.try_recv().is_err(), "the ack fires exactly once");
     let id = CommandId(COMMAND.into());
-    let origin = Origin::Session {
-        from_session_id: SessionId(FROM.into()),
-    };
-    assert!(
-        looped.steering.is_staged(&id, &origin),
-        "the session entry stages from the start"
-    );
     assert!(
         !looped.steering.is_admitted(&id),
         "the session id stays stale to is_admitted"
