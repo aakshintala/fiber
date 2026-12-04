@@ -131,7 +131,6 @@ try:
     session = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     session.connect(os.path.join(home, "run", target))
     session_file = session.makefile("r")
-    session_file.readline()
     session.sendall((json.dumps({"id": "c_nested_session_sub", "command": "subscribe",
                                  "args": {"level": "full"}}) + "\n").encode())
     while True:
