@@ -395,8 +395,10 @@ pub(crate) fn frame(
             Compaction::Off | Compaction::Unknown => None,
         };
         let span = trigger.unwrap_or(sized.window);
-        // The bar leaves the indent's two columns.
-        let cells = usize::from(width).saturating_sub(2);
+        // The bar fits after the two-column gutter and the two-column indent.
+        let cells = usize::from(width)
+            .saturating_sub(crate::swapped::GUTTER)
+            .saturating_sub(2);
         let runs = if sized.window == 0 {
             Vec::new()
         } else {
@@ -418,21 +420,25 @@ pub(crate) fn frame(
                     break;
                 }
             }
-            let (pad, label) = if runs.is_empty() {
-                (String::new(), String::new())
+            let (pad, label, figure) = if runs.is_empty() {
+                (String::new(), String::new(), String::new())
             } else {
-                let label = format!("compaction {}", compact(point));
-                (
-                    " ".repeat(
-                        end.saturating_add(2)
-                            .saturating_sub(crate::format::width(&label)),
-                    ),
-                    label,
-                )
+                // Keep the figure at the marker's right edge; when the
+                // row is narrow, cut the label to make room for it.
+                let edge = end.saturating_add(2);
+                let figure = format!(" {}", compact(point));
+                let label = crate::text::cut(
+                    "compaction",
+                    edge.saturating_sub(crate::format::width(&figure)),
+                    "…",
+                );
+                let used = crate::format::width(&label) + crate::format::width(&figure);
+                (" ".repeat(edge.saturating_sub(used)), label, figure)
             };
             rows.push(vec![
                 (pad, None, Ink::Plain),
                 (label, None, Ink::Role(Role::Attention)),
+                (figure, None, Ink::Role(Role::Attention)),
             ]);
         }
         if breakdown.is_some() {

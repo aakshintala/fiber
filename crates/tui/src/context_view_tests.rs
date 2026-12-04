@@ -134,7 +134,7 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
     };
     let frame = frame(&fold, rate(), Some(sized), List::default(), 80);
     // The body is indented two columns: "268k tokens" bold, then the
-    // dim tail, and the bar leaves the indent's two columns.
+    // dim tail, and the bar leaves the gutter and two-column indent.
     assert_eq!(
         frame.rows[0][1],
         ("268k tokens".to_owned(), None, Ink::Heading)
@@ -158,8 +158,8 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
         runs,
         [
             (19, Ink::Role(Role::Accent)),
-            (10, Ink::Role(Role::Info)),
-            (23, Ink::Role(Role::Error)),
+            (9, Ink::Role(Role::Info)),
+            (22, Ink::Role(Role::Error)),
             (25, Ink::Role(Role::Rule)),
             (1, Ink::Role(Role::Attention)),
         ]
@@ -173,8 +173,8 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
         format!(
             "  {}{}{}{}│",
             "█".repeat(19),
-            "█".repeat(10),
-            "█".repeat(23),
+            "█".repeat(9),
+            "█".repeat(22),
             "▁".repeat(25)
         )
     );
@@ -184,15 +184,14 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
             .iter()
             .map(|(text, _, _)| text.as_str())
             .collect::<String>(),
-        format!("{}compaction 400k", " ".repeat(65))
+        format!("{}compaction 400k", " ".repeat(63))
     );
     assert_eq!(
-        frame.rows[2].last(),
-        Some(&(
-            "compaction 400k".to_owned(),
-            None,
-            Ink::Role(Role::Attention)
-        ))
+        &frame.rows[2][1..],
+        [
+            ("compaction".to_owned(), None, Ink::Role(Role::Attention)),
+            (" 400k".to_owned(), None, Ink::Role(Role::Attention)),
+        ]
     );
     // One row per category: the mark in its colour, the padded name,
     // the size and its share dim.
@@ -810,4 +809,26 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
         .collect::<Vec<_>>()
         .join("\n");
     insta::assert_snapshot!("context_80x24", screen);
+}
+
+#[test]
+fn the_compaction_figure_stays_right_aligned_when_its_label_is_cut() {
+    let view = frame(
+        &ContextFold::default(),
+        Rate::default(),
+        Some(Sized {
+            total: 61_234,
+            window: 200_000,
+            trigger: Compaction::At(140_000),
+        }),
+        List::default(),
+        14,
+    );
+    let label = view.rows[2]
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect::<String>();
+
+    assert_eq!(label, "compac… 140k");
+    assert_eq!(crate::format::width(&label), 14 - crate::swapped::GUTTER);
 }
