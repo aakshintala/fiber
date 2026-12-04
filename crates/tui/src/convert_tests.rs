@@ -14,6 +14,7 @@ use contract::clock::Clock;
 use super::{CONVERTER_READ_BOUND, Convert, OUTPUT_CAP, spawn as spawn_with_clock};
 use crate::Input;
 use fakes::{Deadline, MUST_SUCCEED_WITHIN, clock::FakeClock};
+use support::clock::Sleep;
 
 /// A 1 by 1 red PNG: the scripted child's fixed output.
 pub(crate) const PNG: &[u8] = &[
@@ -80,7 +81,7 @@ fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
         OsString::from(script),
         OsString::from("fiber-convert-fake"),
     ];
-    let fake_clock = FakeClock::new();
+    let fake_clock = FakeClock::with_sleep(Sleep::Waits);
     let clock: Arc<dyn Clock> = fake_clock.clone();
     let (out, rx) = mpsc::channel();
     spawn_with_clock(
