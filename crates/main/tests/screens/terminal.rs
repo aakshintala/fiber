@@ -3640,8 +3640,8 @@ fn hooks_lists_registered_rows_and_names_its_empty_state() {
 
 #[test]
 fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
-    // Two home skills, each shadowed by the same name in the person's
-    // `~/.agents/skills`: the first session stacks one grouped row, and
+    // Two Repository skills, each shadowed by the same name in the
+    // person's `~/.agents/skills`: the first session stacks one grouped row, and
     // a second session in the same terminal run stacks none (`#3679`,
     // "The rule"; `docs/tui.md`, "Notices": one pass stacks one grouped
     // row, and a notice shown once does not show again in the same run).
@@ -3651,10 +3651,10 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     for name in ["dup00", "dup01"] {
         let body =
             format!("---\nname: {name}\ndescription: {name} skill.\n---\n{name} does things.\n");
-        let winner = setup.home().join("skills").join(name);
+        let winner = setup.workspace().join(".agents/skills").join(name);
         fs::create_dir_all(&winner).unwrap();
         fs::write(winner.join("SKILL.md"), &body).unwrap();
-        let loser = setup.root.path().join(".agents").join("skills").join(name);
+        let loser = setup.root.path().join(".agents/skills").join(name);
         fs::create_dir_all(&loser).unwrap();
         fs::write(loser.join("SKILL.md"), &body).unwrap();
     }

@@ -16,6 +16,7 @@ use contract::ErrorCode;
 use contract::clock::{Clock, Wake};
 use contract::shapes::Failure;
 use doors::failure;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Pid, Signal};
 use support::clock::Parker;
 use support::group::GROUP_POLL;
@@ -348,7 +349,9 @@ impl Reads {
     /// `TimedOut`; at the bound the group stays listed for later
     /// settlement even if the leader never exits. The stdout reader is never
     /// waited on after the kill, so a process that left the group and holds
-    /// stdout keeps only that reader thread alive, never the caller. Once
+    /// stdout keeps only that reader thread alive, never the caller. If the
+    /// group exits while an outside writer still holds stdout, this returns
+    /// an error without waiting for its deadline. Once
     /// [`Reads::cancel`] ran, this returns `Interrupted`, whether it was
     /// waiting, timing out or not yet spawned. A `timeout` no deadline on
     /// `clock` can hold starts nothing and is `InvalidInput`.
@@ -375,6 +378,17 @@ impl Reads {
         let group = child.id();
         // Taken before the reaper below owns the child.
         let stdout = child.stdout.take();
+        let stdout_probe = match stdout.as_ref() {
+            Some(stdout) => match rustix::io::dup(stdout) {
+                Ok(probe) => Some(probe),
+                Err(error) => {
+                    kill_group(group);
+                    let _reaped = child.wait();
+                    return Err(io::Error::from(error));
+                }
+            },
+            None => None,
+        };
         // The leader's exit wakes the wait on its own: a helper that prints
         // its key, closes stdout, then finishes cleanup bumps here when it
         // exits, after the stdout reader's bump was already spent waiting
@@ -574,6 +588,33 @@ impl Reads {
                     return Err(interrupted());
                 }
                 return Err(timed_out());
+            }
+            if exit.is_some() && output.is_none() && !alive(group) {
+                let stdout_held = match stdout_probe.as_ref() {
+                    Some(probe) => stdout_has_writer(probe)?,
+                    None => false,
+                };
+                if stdout_held {
+                    let mut state = self.lock();
+                    if state.cancelled {
+                        drop(state);
+                        kill_group(group);
+                        return Err(interrupted());
+                    }
+                    if deadline_due(clock.now(), deadline) {
+                        drop(state);
+                        self.settle_group(group, clock, end);
+                        if self.lock().cancelled {
+                            kill_group(group);
+                            return Err(interrupted());
+                        }
+                        return Err(timed_out());
+                    }
+                    state.prune_empty();
+                    return Err(io::Error::other(
+                        "the credential process group ended before stdout reached end-of-file",
+                    ));
+                }
             }
             // The checkpoint holds the wait here, past its checks and
             // before its park, only when a test armed one.
@@ -1074,6 +1115,19 @@ impl Drop for CancelOnDrop {
 fn kill_group(group: u32) {
     if let Some(pid) = signallable(group).then(|| pid(group)).flatten() {
         rustix::process::kill_process_group(pid, Signal::KILL).unwrap_or(());
+    }
+}
+
+/// Whether a pipe still has a writer: `POLLHUP` means every write end closed,
+/// even when unread bytes still make the pipe readable.
+fn stdout_has_writer(stdout: &std::os::fd::OwnedFd) -> io::Result<bool> {
+    let mut fds = [PollFd::new(stdout, PollFlags::IN)];
+    loop {
+        match poll(&mut fds, Some(&Timespec::default())) {
+            Ok(ready) => return Ok(ready == 0 || !fds[0].revents().contains(PollFlags::HUP)),
+            Err(rustix::io::Errno::INTR) => {}
+            Err(error) => return Err(io::Error::from(error)),
+        }
     }
 }
 /// A read shutdown cancelled: the switch is rejected `closing`.

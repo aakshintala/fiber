@@ -607,6 +607,7 @@ impl DelegateMessage {
             | ErrorCode::SessionHeld
             | ErrorCode::SessionNotFound
             | ErrorCode::Signal
+            | ErrorCode::SkillDirIgnored
             | ErrorCode::SkillInvalid
             | ErrorCode::SkillShadowed
             | ErrorCode::SkillsLarge

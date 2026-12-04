@@ -1124,7 +1124,10 @@ fn skills_setup() -> Setup {
             setup.workspace().join(".agents/skills/review"),
             "Checks a diff.",
         ),
-        (setup.home().join("skills/review"), "Personal notes."),
+        (
+            setup.root.path().join(".agents/skills/review"),
+            "Personal notes.",
+        ),
     ] {
         fs::create_dir_all(&dir).unwrap();
         fs::write(
@@ -1420,7 +1423,7 @@ fn the_skills_view_keeps_switches_whole_on_a_narrow_screen() {
     // The wait predicate checks the full shadow block before the test reads
     // it (`docs/testing/screens.md`, "Screens").
     run.write(b"\r");
-    let personal_path = setup.home().join("skills/review/SKILL.md");
+    let personal_path = setup.root.path().join(".agents/skills/review/SKILL.md");
     let extension_path = installed_extension_dir(&setup).join("skills/review/SKILL.md");
     run.wait_screen("the shadow list", |grid| {
         shadow_list_ready(

@@ -54,6 +54,20 @@ run, without changing the exit status. Neither case sends a signal. An
 orphan that is neither is still invisible on macOS: it is caught by the
 test's own cleanup above, not the scan.
 
+The Linux cross-version stop test needs `FIBER_OLDER_BIN`, an absolute path to
+an executable built from Part 1. An unset, invalid, non-executable path, or a
+path to the current binary (including a hard link), fails the test rather
+than skipping it. The test never builds or fetches another version. CI
+provides the pinned binary through a cache. To build it locally from the
+repository root:
+
+```sh
+git worktree add --detach target/older-source ad0aa27eff8521eed48565b298ad7d1db611fdf9
+FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path target/older-source/Cargo.toml --target-dir "$PWD/target/older-build" -p main --bin fiber
+git worktree remove target/older-source
+export FIBER_OLDER_BIN="$PWD/target/older-build/debug/fiber"
+```
+
 Run the suite from a shell outside any Fiber session. Inside one, such as
 through a session's shell tool, a test that starts `fiber session` through
 the shared session-spawn test helper is refused before it starts a child,

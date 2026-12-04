@@ -687,23 +687,40 @@ fn required_failure_writes_socket_and_connect_timings() {
     assert!(stderr.contains("MCP server `fx`"), "{stderr}");
     assert!(provider.requests().is_empty(), "no model request is sent");
 
-    // The socket and connection timings share the pre-attach diagnostic
-    // stream. Check their presence without ordering independent lines.
+    // `startup.socket` belongs to this session's diagnostic; `mcp.connect`
+    // may finish on either side of attach, so look for it across all files.
     let lines = log_lines(&setup.home());
-    let op_timings = timings(&lines);
+    let session_log = setup.home().join("logs").join(format!("session-{id}.log"));
+    let session_diagnostics = fs::read_to_string(session_log).unwrap();
+    let session_lines: Vec<Value> = session_diagnostics
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let socket_timings = timings(&session_lines);
     assert!(
-        op_timings.iter().any(|data| data["op"] == "startup.socket"),
-        "the bound socket is timed: {lines:?}"
+        socket_timings
+            .iter()
+            .any(|data| data["op"] == "startup.socket"),
+        "the bound socket is timed in the session diagnostic: {session_diagnostics}"
     );
+    let op_timings = timings(&lines);
     assert!(
         op_timings.iter().any(|data| data["op"] == "mcp.connect"),
         "the failed connection is timed: {lines:?}"
     );
     assert_timing_shape(&lines);
-    for line in lines.iter().filter(|line| line["code"] == "op_timing") {
+    // `docs/state.md`, "What each part holds": only these startup timers
+    // are promised to be written before attach without a session id.
+    for line in lines.iter().filter(|line| {
+        line["code"] == "op_timing"
+            && matches!(
+                line["data"]["op"].as_str(),
+                Some("startup.config" | "startup.extensions" | "startup.routing")
+            )
+    }) {
         assert!(
             line.get("session_id").is_none(),
-            "the diagnostic has not attached yet: {line}"
+            "documented pre-attach timing has no session id: {line}"
         );
     }
 }

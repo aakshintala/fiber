@@ -309,12 +309,12 @@ const DROPPED: u64 = u64::MAX;
 /// its root; or why there are none: the first line git wrote to stderr, or
 /// the error running it.
 pub fn list(workspace: &Path) -> Result<Vec<String>, String> {
-    let output = support::git::command("git")
+    let mut command = support::git::command("git");
+    command
         .arg("-C")
         .arg(workspace)
-        .args(["ls-files", "-z", "--full-name", ":/"])
-        .output()
-        .map_err(|error| error.to_string())?;
+        .args(["ls-files", "-z", "--full-name", ":/"]);
+    let output = support::git::output(&mut command).map_err(|error| error.to_string())?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(stderr
