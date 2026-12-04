@@ -55,7 +55,7 @@ pub(crate) struct Overlay {
     pub(crate) close: Option<TargetId>,
     /// The body rows.
     pub(crate) body: Vec<Row>,
-    /// The footer row.
+    /// The footer: one row, or more when it wraps.
     pub(crate) footer: Option<Row>,
     /// The content width the rows wrap at before the overlay shrinks to
     /// what they need: 71 for a question, 55 for the workspace picker, 96
@@ -450,6 +450,15 @@ enum Slot {
     EdgeBottom,
 }
 
+/// The footer's rows at the overlay's inner width.
+fn footer_rows(overlay: &Overlay, slab_width: u16) -> Vec<Row> {
+    overlay
+        .footer
+        .as_ref()
+        .map(|footer| self::footer::rows(footer, inner(slab_width)))
+        .unwrap_or_default()
+}
+
 /// The slab an overlay takes and its rows' screen rows: the stack the
 /// draw keeps, with each kept slot's row. Shared by the draw and the
 /// selection noting, so a drag maps the same rows the frame drew.
@@ -487,11 +496,7 @@ fn layout(overlay: &Overlay, area: Rect, place: Place) -> (Rect, Vec<(Slot, u16)
             fit_width(content, overlay.prefer, overlay.footer.as_ref(), area.width)
         }
     };
-    let footer_rows = overlay
-        .footer
-        .as_ref()
-        .map(|footer| self::footer::rows(footer, inner(slab_w)))
-        .unwrap_or_default();
+    let footer_rows = footer_rows(overlay, slab_w);
     // The full stack, then chrome gives way until it fits: body rows from
     // the bottom, the footer and its gap, the title's gap, the pad rows
     // with the bottom one first, and the top edge before the bottom one.
@@ -721,11 +726,7 @@ pub(crate) fn draw(
     let stack: Vec<Slot> = placed.iter().map(|(slot, _)| *slot).collect();
     let (slab_x, slab_y, slab_w) = (slab.x, slab.y, slab.width);
     let inner_w = inner(slab_w);
-    let footer_rows = overlay
-        .footer
-        .as_ref()
-        .map(|footer| self::footer::rows(footer, inner_w))
-        .unwrap_or_default();
+    let footer_rows = footer_rows(overlay, slab_w);
     // The tint covers the slab's text rows, with only the edges the
     // height stack kept: a trimmed edge row would draw above or below
     // the slab, outside the area.

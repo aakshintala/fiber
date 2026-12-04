@@ -997,14 +997,11 @@ fn page_keys_move_by_a_page_clamped() {
     // Page steps use the picker area's width and height below its
     // one-row swapped-view header, including the two-row footer at 80 columns.
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    let first = selected(&app).expect("PageDown selects a model");
-    assert_ne!(first, "acme/m00");
+    assert_eq!(selected(&app).as_deref(), Some("acme/m04"));
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    let second = selected(&app).expect("second PageDown selects a model");
-    assert_ne!(second, first);
+    assert_eq!(selected(&app).as_deref(), Some("acme/m08"));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
-    let previous = selected(&app).expect("PageUp selects a model");
-    assert!(previous < second, "PageUp moves toward the first model");
+    assert_eq!(selected(&app).as_deref(), Some("acme/m04"));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
     assert_eq!(selected(&app).as_deref(), Some("acme/m00"));
     assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);

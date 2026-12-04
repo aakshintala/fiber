@@ -2537,14 +2537,33 @@ fn a_list_under_two_rows_with_no_model_draws_a_count_and_its_heading_together_or
         2,
         "ten picker rows fit two body rows"
     );
-    insta::assert_snapshot!("trim-keep", screen(&app, 80, 16));
+    let keep = screen(&app, 80, 16);
+    assert_count_and_wrapped_footer(&keep);
+    insta::assert_snapshot!("trim-keep", keep);
     app.set_size(80, 15);
     assert_eq!(
         app.conversation_area_height().saturating_sub(1),
         9,
         "the cut screen leaves nine picker rows"
     );
-    insta::assert_snapshot!("trim-cut", screen(&app, 80, 15));
+    let cut = screen(&app, 80, 15);
+    assert_count_and_wrapped_footer(&cut);
+    insta::assert_snapshot!("trim-cut", cut);
+}
+
+fn assert_count_and_wrapped_footer(text: &str) {
+    for entry in [
+        "opencode",
+        "1 model needs workspace: run `fiber login opencode`",
+        "↑↓ move",
+        "←→ levels",
+        "Enter choose",
+        "Ctrl+S session",
+        "Ctrl+R refresh",
+        "Esc close",
+    ] {
+        assert!(text.contains(entry), "missing {entry:?}: {text}");
+    }
 }
 
 /// A far focus resets to a nonzero window offset (`docs/tui.md`, "The model picker").
