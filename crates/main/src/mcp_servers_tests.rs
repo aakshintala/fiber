@@ -132,6 +132,33 @@ fn userinfo_is_a_named_config_error_without_exposing_credentials() {
 }
 
 #[test]
+fn reconnect_before_startup_join_rejects_a_declared_server() {
+    use std::sync::{Arc, Mutex};
+
+    let rig = crate::test_support::Rig::new("fiber-mcp-reconnect-before-join");
+    rig.write_global(
+        &serde_json::json!({"mcp":{"servers":{"db":{"url":"https://db.example/mcp"}}}}),
+    );
+    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let reconnect = super::reconnect_server(
+        sources_of(&rig),
+        Arc::new(std::sync::OnceLock::new()),
+        Arc::new(|_, _| {}),
+        rig.root.path().join("artifacts"),
+        Arc::new(DummyImages),
+        clock,
+        Arc::new(Mutex::new(std::collections::BTreeSet::new())),
+    );
+    let mut collect = |_: &str| {};
+
+    let failure = reconnect("db", &mut collect)
+        .err()
+        .expect("a reconnect before startup joins is rejected");
+    assert_eq!(failure.code, contract::ErrorCode::InvalidArguments);
+    assert_eq!(failure.message, "MCP startup has not joined yet.");
+}
+
+#[test]
 fn reconnect_validation_precedes_the_flight_and_each_start_clears_it() {
     use std::sync::{Arc, Mutex};
     fakes::within(

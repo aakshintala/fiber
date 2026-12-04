@@ -98,6 +98,25 @@ fn connecting_line_counts_down_with_singular_and_plural_forms() {
 }
 
 #[test]
+fn connecting_line_keeps_elapsed_time_and_falls_back_when_settled() {
+    let started = 1_000_000;
+    let now = started + 5_000;
+    let mut line = working(Some(started));
+    line.connecting = Some(2);
+    let connecting = lay(&line, Some(now), "⠋", 80);
+    assert_eq!(
+        connecting.text,
+        "  ⠋ Connecting 2 MCP servers… 5s · Esc to interrupt"
+    );
+    assert_eq!(connecting.next_ms, Some(started + 6_000));
+
+    line.connecting = None;
+    let settled = lay(&line, Some(now), "⠋", 80);
+    assert_eq!(settled.text, "  ⠋ Working 5s · Esc to interrupt");
+    assert_eq!(settled.next_ms, Some(started + 6_000));
+}
+
+#[test]
 fn without_now_or_start_there_is_no_time() {
     let started = 1_000_000;
     for now in [None, Some(started + 5_000)] {

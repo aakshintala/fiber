@@ -20,6 +20,7 @@ use crate::support;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::mpsc;
@@ -215,6 +216,57 @@ impl Driver {
     }
 }
 
+/// Connects while the listener comes up, keeping the successful stream
+/// instead of treating the socket path's existence as readiness.
+fn connect_when_listening(
+    deadline: support::Deadline,
+    path: &Path,
+    on_refused: impl Fn() + Send + 'static,
+) -> Socket {
+    let target = path.to_owned();
+    let (connected, stream) = mpsc::channel();
+    fakes::wait_until(
+        "the session socket to accept a connection",
+        deadline,
+        move || match UnixStream::connect(&target) {
+            Ok(stream) => connected.send(stream).is_ok(),
+            Err(_) => {
+                on_refused();
+                false
+            }
+        },
+    );
+    let stream = deadline.recv_or_fail(&stream, "the session socket connection");
+    Socket::from(deadline, stream)
+}
+
+#[test]
+fn socket_path_existing_before_listener_retries_connect() {
+    let root = fakes::TempDir::new("mcp-view-socket-retry");
+    let path = root.path().join("session");
+    fs::write(&path, b"bound").unwrap();
+    let deadline = support::Deadline::start();
+    let (refused, refusals) = mpsc::channel();
+    let (connected, stream) = mpsc::channel();
+    let target = path.clone();
+    let worker = thread::spawn(move || {
+        let client = connect_when_listening(deadline, &target, move || {
+            refused
+                .send(())
+                .expect("the test waits for a refused connection");
+        });
+        connected
+            .send(client)
+            .expect("the test waits for a successful connection");
+    });
+
+    deadline.recv_or_fail(&refusals, "the first refused socket connection");
+    fs::remove_file(&path).unwrap();
+    let _listener = UnixListener::bind(&path).unwrap();
+    let _client = deadline.recv_or_fail(&stream, "the listener to accept a connection");
+    worker.join().unwrap();
+}
+
 /// A session socket bound while its session-start MCP owner is still
 /// joining. Unlike [`Driver::start`], construction does not wait for
 /// `fiber_started`, so the test can query the early readers.
@@ -239,13 +291,7 @@ impl PendingSession {
         let (child, watchdog) = spawn_watched(&mut command);
         let guard = KillGroup(child.id());
         let socket_path = setup.session_socket(id);
-        let bound = socket_path.clone();
-        fakes::wait_until(
-            "the session socket to bind during MCP startup",
-            setup.deadline,
-            move || bound.exists(),
-        );
-        let client = Socket::connect(setup.deadline, &socket_path);
+        let client = connect_when_listening(setup.deadline, &socket_path, || {});
         Self {
             child,
             guard,

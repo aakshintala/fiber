@@ -69,8 +69,8 @@ pub(crate) fn lay_with_hint(
         Some(count) => format!("Connecting {count} MCP servers…"),
         None => WORD.to_owned(),
     };
-    let time = match (connecting, now_ms, working.started_ms) {
-        (None, Some(now), Some(started)) => Some(format::duration(now.saturating_sub(started))),
+    let time = match (now_ms, working.started_ms) {
+        (Some(now), Some(started)) => Some(format::duration(now.saturating_sub(started))),
         _ => None,
     };
     let head = match &time {
@@ -105,10 +105,7 @@ pub(crate) fn lay_with_hint(
         spinner,
         interrupt,
         retrying: false,
-        next_ms: connecting
-            .is_none()
-            .then(|| next_second(now_ms, working.started_ms))
-            .flatten(),
+        next_ms: next_second(now_ms, working.started_ms),
     }
 }
 

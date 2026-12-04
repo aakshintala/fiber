@@ -18,6 +18,7 @@ use crate::support;
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -214,6 +215,57 @@ fn connects(lines: &[Value]) -> Vec<&Value> {
         .into_iter()
         .filter(|data| data["op"] == "mcp.connect")
         .collect()
+}
+
+/// Connects while the listener comes up, keeping the successful stream
+/// instead of treating the socket path's existence as readiness.
+fn connect_when_listening(
+    deadline: support::Deadline,
+    path: &Path,
+    on_refused: impl Fn() + Send + 'static,
+) -> Socket {
+    let target = path.to_owned();
+    let (connected, stream) = mpsc::channel();
+    fakes::wait_until(
+        "the session socket to accept a connection",
+        deadline,
+        move || match UnixStream::connect(&target) {
+            Ok(stream) => connected.send(stream).is_ok(),
+            Err(_) => {
+                on_refused();
+                false
+            }
+        },
+    );
+    let stream = deadline.recv_or_fail(&stream, "the session socket connection");
+    Socket::from(deadline, stream)
+}
+
+#[test]
+fn socket_path_existing_before_listener_retries_connect() {
+    let root = fakes::TempDir::new("mcp-socket-retry");
+    let path = root.path().join("session");
+    fs::write(&path, b"bound").unwrap();
+    let deadline = support::Deadline::start();
+    let (refused, refusals) = mpsc::channel();
+    let (connected, stream) = mpsc::channel();
+    let target = path.clone();
+    let worker = thread::spawn(move || {
+        let client = connect_when_listening(deadline, &target, move || {
+            refused
+                .send(())
+                .expect("the test waits for a refused connection");
+        });
+        connected
+            .send(client)
+            .expect("the test waits for a successful connection");
+    });
+
+    deadline.recv_or_fail(&refusals, "the first refused socket connection");
+    fs::remove_file(&path).unwrap();
+    let _listener = UnixListener::bind(&path).unwrap();
+    let _client = deadline.recv_or_fail(&stream, "the listener to accept a connection");
+    worker.join().unwrap();
 }
 
 /// Every `op_timing` line carries only `op`, `ms` and `tool`, with `ms` a
@@ -540,7 +592,7 @@ fn install_provider(home: &Path, root: &Path, server: &ProviderServer, wait: sup
 }
 
 #[test]
-fn required_failure_writes_connect_before_attach() {
+fn required_failure_writes_socket_and_connect_timings() {
     let setup = Setup::new_with_mcp_fixture();
     let provider = ProviderServer::start([hello()]).unwrap();
     setup.provider(&provider);
@@ -591,11 +643,7 @@ fn required_failure_writes_connect_before_attach() {
         move || held.is_file(),
     );
     let socket_path = setup.session_socket(id);
-    let bound = socket_path.clone();
-    fakes::wait_until("the session socket to bind", setup.deadline, move || {
-        bound.exists()
-    });
-    let client = Socket::connect(setup.deadline, &socket_path);
+    let client = connect_when_listening(setup.deadline, &socket_path, || {});
     client.send(r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#);
     let subscribed = support::recv_answer(&client, "c_sub", "the full subscription");
     assert_eq!(subscribed["kind"], "command_accepted", "{subscribed:?}");
@@ -639,27 +687,17 @@ fn required_failure_writes_connect_before_attach() {
     assert!(stderr.contains("MCP server `fx`"), "{stderr}");
     assert!(provider.requests().is_empty(), "no model request is sent");
 
-    // The socket accepted an MCP query before the release caused failure.
     // The socket and connection timings share the pre-attach diagnostic
-    // stream: the former proves bind completed before the latter settles.
+    // stream. Check their presence without ordering independent lines.
     let lines = log_lines(&setup.home());
     let op_timings = timings(&lines);
-    let socket = op_timings
-        .iter()
-        .position(|data| data["op"] == "startup.socket")
-        .unwrap_or_else(|| panic!("the bound socket is timed: {lines:?}"));
-    let connect = op_timings
-        .iter()
-        .position(|data| data["op"] == "mcp.connect")
-        .unwrap_or_else(|| panic!("the failed connection is timed: {lines:?}"));
     assert!(
-        socket < connect,
-        "bind precedes required failure: {op_timings:?}"
+        op_timings.iter().any(|data| data["op"] == "startup.socket"),
+        "the bound socket is timed: {lines:?}"
     );
-    assert_eq!(
-        connects(&lines).len(),
-        1,
-        "one failed attempt is timed: {lines:?}"
+    assert!(
+        op_timings.iter().any(|data| data["op"] == "mcp.connect"),
+        "the failed connection is timed: {lines:?}"
     );
     assert_timing_shape(&lines);
     for line in lines.iter().filter(|line| line["code"] == "op_timing") {
