@@ -160,11 +160,11 @@ impl Runtime {
     }
 
     /// Installs the process `invoke` for (`owner`, `command`, `key`) under
-    /// the owner's current generation and returns its reference: the seam
-    /// the transport fills in production and tests fill directly.
+    /// the owner's current generation and returns its reference. Tests use
+    /// this as a stand-in for registration through the process transport.
     #[allow(
         dead_code,
-        reason = "installs the transport's handler in a later part; the tests' stand-in"
+        reason = "tests use this method as the process transport registration stand-in"
     )]
     pub(crate) fn install_process_handler(
         &self,
