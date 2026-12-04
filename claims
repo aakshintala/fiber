@@ -702,3 +702,4 @@ crates/cli/src/prune_tests.rs	fiber-5458	grant	2026-12-04T19:52:26Z	roundhouse-7
 crates/cli/src/prune/hub.rs	fiber-5458	grant	2026-12-04T19:52:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-notes-2	
 crates/doors/tests/attach.rs	fiber-5455	grant	2026-12-04T19:55:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/doors/tests/steer.rs	fiber-5455	grant	2026-12-04T19:55:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/doors/tests/connect_jig.rs	fiber-5455	grant	2026-12-04T19:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
