@@ -767,3 +767,17 @@ crates/extensions/src/runtime/refs.rs:95-96	fiber-5457	plan	2026-12-04T19:13:33Z
 crates/extensions/src/runtime/refs.rs:100-101	fiber-5457	plan	2026-12-04T19:13:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-extensions-allows	
 crates/extensions/src/runtime/refs.rs:105-106	fiber-5457	plan	2026-12-04T19:13:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-extensions-allows	
 crates/extensions/src/runtime/refs.rs:110-111	fiber-5457	plan	2026-12-04T19:13:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-extensions-allows	
+crates/main/src/case/run.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/main/src/main.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/main/tests/	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/bench/examples/bench/attach.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+busy.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+idle.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+keeper.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+listing.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+resume.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+session_list.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+wheel.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/cli/src/doctor/socket_path_tests.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/cli/src/doctor/startup.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/cli/src/extension_test.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
