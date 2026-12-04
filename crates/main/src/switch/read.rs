@@ -5,10 +5,13 @@
 //! every group a read started (`docs/invocation.md`, "Shutdown").
 
 use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::process::CommandExt as _;
-use std::process::{Child, Command, Output};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -200,6 +203,85 @@ struct GroupScript {
     sent: usize,
 }
 
+/// Private regular files for one command's stdout and stderr. A foreign
+/// descriptor can keep writing after the leader exits, but cannot hold a
+/// regular-file read open as it can a pipe.
+struct CommandOutputFiles {
+    stdout: PathBuf,
+    stderr: PathBuf,
+}
+
+impl CommandOutputFiles {
+    /// Creates exclusive private output files, cleaning up a partial pair.
+    fn create() -> io::Result<(Self, File, File)> {
+        let (stdout_path, stdout) = create_command_output_file()?;
+        let (stderr_path, stderr) = match create_command_output_file() {
+            Ok(files) => files,
+            Err(error) => {
+                fs::remove_file(stdout_path).unwrap_or(());
+                return Err(error);
+            }
+        };
+        Ok((
+            Self {
+                stdout: stdout_path,
+                stderr: stderr_path,
+            },
+            stdout,
+            stderr,
+        ))
+    }
+
+    /// Reads the bytes present when collection starts, not later writes by
+    /// an outside descriptor holder.
+    fn read(path: &Path) -> io::Result<Vec<u8>> {
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let mut bytes = Vec::new();
+        file.take(len).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    /// Builds the child's captured output from its exit status and files.
+    fn collect(&self, status: std::process::ExitStatus) -> io::Result<Output> {
+        Ok(Output {
+            status,
+            stdout: Self::read(&self.stdout)?,
+            stderr: Self::read(&self.stderr)?,
+        })
+    }
+}
+
+impl Drop for CommandOutputFiles {
+    fn drop(&mut self) {
+        fs::remove_file(&self.stdout).unwrap_or(());
+        fs::remove_file(&self.stderr).unwrap_or(());
+    }
+}
+
+/// Creates an exclusive private output file, retrying only on collisions.
+fn create_command_output_file() -> io::Result<(PathBuf, File)> {
+    const FILE_TRIES: usize = 32;
+
+    for _ in 0..FILE_TRIES {
+        let path = std::env::temp_dir().join(support::mint("fiber-command-output-"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free temporary file for command output",
+    ))
+}
+
 impl State {
     /// Drops groups with no member left — only SRCH retires one — without
     /// signalling: a new spawn prunes, it never kills another group.
@@ -323,26 +405,101 @@ impl Reads {
         got
     }
 
-    /// Runs a credential source's `command` as the leader of a new process
-    /// group and collects its output, through the shared spawn step below.
-    /// A command cancelled before it starts, or killed by a cancel, is
-    /// `Interrupted`.
+    /// Runs a command as the leader of a new process group and collects
+    /// its output under `timeout` on `clock`. A cancel or an expired bound
+    /// kills the whole group and returns `Interrupted` or `TimedOut`; the
+    /// caller never waits for an inherited output descriptor to close.
     pub(crate) fn command(
         &self,
         command: &mut Command,
-        _timeout: Duration,
-        _clock: &dyn Clock,
+        timeout: Duration,
+        clock: &dyn Clock,
     ) -> io::Result<Output> {
+        let deadline = clock.now().checked_add(timeout).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "its timeout is longer than this system's clock can count",
+            )
+        })?;
+        let (files, stdout, stderr) = CommandOutputFiles::create()?;
+        command
+            .stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr));
         let child = self.spawn(command)?;
-        // Held only when a test armed a pause, so the leader stays a
-        // zombie and its group stays listed until the test releases it.
+        let group = child.id();
+        // Held only when a test armed a pause, so the child stays alive
+        // until the test releases it before the wait starts.
         #[cfg(test)]
         self.pause_before_command_reap();
-        let output = child.wait_with_output()?;
-        if self.lock().cancelled {
-            return Err(interrupted());
+
+        // One owner reaps the leader. The caller waits on its answer through
+        // the clock-aware Parker, so cancellation and expiry never block in
+        // `Child::wait`, while the reaper still collects the eventual status.
+        let child = Arc::new(Mutex::new(Some(child)));
+        let reaper = Arc::clone(&child);
+        let (status_sent, status_received) = mpsc::channel();
+        let exit_wake = Arc::clone(&self.wake);
+        let started = std::thread::Builder::new()
+            .name("fiber-switch-command-wait".to_owned())
+            .spawn(move || {
+                let taken = support::lock(&reaper).take();
+                if let Some(mut child) = taken {
+                    let status = child.wait();
+                    match status_sent.send(status) {
+                        Ok(()) | Err(_) => {}
+                    }
+                    exit_wake.bump();
+                }
+            });
+        if let Err(error) = started {
+            kill_group(group);
+            if let Some(mut child) = support::lock(&child).take() {
+                let _reaped = child.wait();
+            }
+            return Err(io::Error::new(
+                error.kind(),
+                format!("a thread for the command wait: {error}"),
+            ));
         }
-        Ok(output)
+
+        let wake = Arc::clone(&self.wake);
+        let subscribing: Arc<dyn Wake> = wake.clone();
+        clock.subscribe(Arc::downgrade(&subscribing));
+        loop {
+            // The generation is captured before the checks: a child exit,
+            // clock move or cancel after this point wakes the park below.
+            let seen = self.wake.generation();
+            let status = match status_received.try_recv() {
+                Ok(Ok(status)) => Some(status),
+                Ok(Err(error)) => return Err(error),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return Err(io::Error::other(
+                        "the command wait ended without its leader's exit",
+                    ));
+                }
+            };
+            if self.lock().cancelled {
+                kill_group(group);
+                return Err(interrupted());
+            }
+            if deadline_due(clock.now(), deadline) {
+                kill_group(group);
+                return Err(timed_out());
+            }
+            if let Some(status) = status {
+                let output = files.collect(status)?;
+                if self.lock().cancelled {
+                    return Err(interrupted());
+                }
+                if deadline_due(clock.now(), deadline) {
+                    kill_group(group);
+                    return Err(timed_out());
+                }
+                return Ok(output);
+            }
+            self.wake.park(clock, Some(deadline), seen);
+        }
     }
 
     /// Runs a credential source's `command` as the leader of a new process
