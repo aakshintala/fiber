@@ -1067,3 +1067,4 @@ crates/loop/src/status.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-
 crates/loop/src/status_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
 crates/support/src/git.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
 crates/support/src/git_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
+crates/main/tests/commands/change_workspace.rs	fiber-5492	grant	2026-12-04T13:38:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
