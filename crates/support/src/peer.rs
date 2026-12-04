@@ -129,26 +129,27 @@ impl ProcessRead for KernelProcessRead {
 /// matching strict ancestor. A stop pid can fill the parent or grandparent
 /// field without being read or matched. If a requested stop pid is not
 /// reached, the walk returns no parent or grandparent metadata, keeper flag,
-/// or ordinary matches; same-owner ancestor pids remain available only for
+/// or ordinary matches. Same-owner predicate matches remain separate for
 /// recognizing a retained handover peer (`docs/permissions.md`, "Sessions on the sockets").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessWalk {
-    /// The first strict ancestor, or `None` when the target has no parent,
-    /// its parent is the requested stop pid, or a complete walk misses it.
+    /// The first strict ancestor, or the requested stop pid when it is the
+    /// direct parent. `None` means no parent or a missed requested stop.
     pub parent_pid: Option<Pid>,
-    /// The second strict ancestor, or `None` when fewer than two ancestors
-    /// were included before PID 1 or the requested stop pid, or a complete
-    /// walk misses that stop.
+    /// The second strict ancestor, or the requested stop pid when one
+    /// ancestor lies below it. `None` means no grandparent or a missed stop.
     pub grandparent_pid: Option<Pid>,
-    /// Whether the same-owner direct parent is a keeper; false when a
-    /// requested stop is not reached.
+    /// Whether the same-owner direct parent is a keeper; false when the
+    /// requested stop itself is the direct parent or is not reached.
     pub parent_is_keeper: bool,
     /// Matching strict ancestors, nearest first; empty if a requested stop is not reached.
     pub matched_pids: Vec<Pid>,
-    /// Same-owner strict ancestors observed before the requested stop, nearest first.
-    /// This is not caller attribution; doors uses it only to recognize a retained
-    /// handover peer (`docs/permissions.md`, "Sessions on the sockets").
-    pub same_owner_pids_before_stop: Vec<Pid>,
+    /// Same-owner strict ancestors matching the predicate before the
+    /// requested stop, nearest first. On a missed stop, an unreadable argv is
+    /// reported here without changing ordinary attribution. Doors uses these
+    /// matches only to recognize a retained handover peer
+    /// (`docs/permissions.md`, "Sessions on the sockets").
+    pub same_owner_matches_before_stop: Result<Vec<Pid>, IncompleteWalk>,
 }
 
 /// Every strict ancestor of `pid` through PID 1, nearest first. Reads each
@@ -266,8 +267,8 @@ fn ancestors_until(
 /// only strict ancestors are walked.
 /// Walks strict ancestors until the optional hub process, without reading the
 /// stop process. A complete walk that misses a requested stop returns no
-/// ordinary process metadata or matches; it keeps same-owner ancestor pids
-/// separately for the session-side handover check.
+/// ordinary process metadata or matches; it keeps same-owner predicate
+/// matches separately for the session-side handover check.
 pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
@@ -283,44 +284,59 @@ where
         .current_euid()
         .map_err(|_| IncompleteWalk { pid: peer_pid })?;
     let (ancestors, reached_stop) = ancestors_until(peer_pid, read, stop_pid)?;
-    let same_owner_pids_before_stop = ancestors
-        .iter()
-        .filter(|ancestor| ancestor.euid == current)
-        .map(|ancestor| ancestor.pid)
-        .collect();
-    if stop_pid.is_some() && !reached_stop {
-        return Ok(ProcessWalk {
-            parent_pid: None,
-            grandparent_pid: None,
-            parent_is_keeper: false,
-            matched_pids: Vec::new(),
-            same_owner_pids_before_stop,
-        });
-    }
-    let parent_pid = ancestors.first().map(|ancestor| ancestor.pid);
-    let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid);
+    let reached_boundary = stop_pid.is_none() || reached_stop;
+    let parent_pid = if reached_boundary {
+        ancestors.first().map(|ancestor| ancestor.pid).or(stop_pid)
+    } else {
+        None
+    };
+    let grandparent_pid = if reached_boundary {
+        if let Some(ancestor) = ancestors.get(1) {
+            Some(ancestor.pid)
+        } else if ancestors.len() == 1 && reached_stop {
+            stop_pid
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let mut matched_pids = Vec::new();
+    let mut same_owner_matches = Vec::new();
+    let mut same_owner_error = None;
     let mut parent_is_keeper = false;
     for (index, ancestor) in ancestors.into_iter().enumerate() {
         if ancestor.euid != current {
             continue;
         }
-        let argv = read
-            .argv(ancestor.pid)
-            .map_err(|_| IncompleteWalk { pid: ancestor.pid })?;
-        if index == 0 {
+        let argv = match read.argv(ancestor.pid) {
+            Ok(argv) => argv,
+            Err(_) if !reached_boundary => {
+                same_owner_error = Some(IncompleteWalk { pid: ancestor.pid });
+                break;
+            }
+            Err(_) => return Err(IncompleteWalk { pid: ancestor.pid }),
+        };
+        if reached_boundary && index == 0 {
             parent_is_keeper = is_keeper(&argv);
         }
         if predicate(&argv) {
-            matched_pids.push(ancestor.pid);
+            same_owner_matches.push(ancestor.pid);
+            if reached_boundary {
+                matched_pids.push(ancestor.pid);
+            }
         }
     }
+    let same_owner_matches_before_stop = match same_owner_error {
+        Some(error) => Err(error),
+        None => Ok(same_owner_matches),
+    };
     Ok(ProcessWalk {
         parent_pid,
         grandparent_pid,
         parent_is_keeper,
         matched_pids,
-        same_owner_pids_before_stop,
+        same_owner_matches_before_stop,
     })
 }
 

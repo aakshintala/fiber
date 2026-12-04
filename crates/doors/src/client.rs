@@ -1233,16 +1233,43 @@ fn session_command_refusal_inner(
         Attribution::Local {
             session_process_pids,
             ..
-        } => {
-            if session_process_pids.is_empty() {
-                return None;
-            }
-            session_process_pids
-        }
+        } => session_process_pids,
         // An incomplete caller walk fails closed unless the target's direct
         // parent is a keeper whose kernel parent is the known peer.
         Attribution::Incomplete { .. } => &[],
     };
+    // A missed boundary keeps normal caller attribution empty. A retained
+    // handover peer is the only same-owner ancestor that may still trigger a
+    // refusal, because this session already knows that keeper belongs here.
+    let caller_matches_handover_peer = caller_matches
+        .iter()
+        .any(|pid| handover_peers.contains(pid))
+        || match attribution {
+            Attribution::Local { peer_pid, .. }
+                if caller_matches.is_empty() && !handover_peers.is_empty() =>
+            {
+                match support::peer::walk_ancestors(
+                    *peer_pid,
+                    read,
+                    stop_pid,
+                    contract::session_process::is_session_process,
+                    contract::session_process::is_keeper_process,
+                ) {
+                    Ok(caller_walk) => match caller_walk.same_owner_matches_before_stop {
+                        Ok(matches) => matches.iter().any(|pid| handover_peers.contains(pid)),
+                        Err(_) => true,
+                    },
+                    Err(_) => true,
+                }
+            }
+            Attribution::Local { .. } | Attribution::Incomplete { .. } => false,
+        };
+    if matches!(attribution, Attribution::Local { .. })
+        && caller_matches.is_empty()
+        && !caller_matches_handover_peer
+    {
+        return None;
+    }
     if is_approval_reply(command) {
         return Some(Refused {
             code: ErrorCode::FromSession,
@@ -1330,10 +1357,7 @@ fn session_command_refusal_inner(
     // A caller below a keeper retained by this session is not the person
     // who resumed it, even when the keeper is no longer an ancestor of the
     // resumed session process.
-    if caller_matches
-        .iter()
-        .any(|pid| handover_peers.contains(pid))
-    {
+    if caller_matches_handover_peer {
         return Some(Refused {
             code: ErrorCode::FromSession,
             message: from_session_message(attribution, refusal()),

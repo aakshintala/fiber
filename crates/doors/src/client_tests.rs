@@ -1725,8 +1725,8 @@ mod refusal_tests {
     }
 
     /// `docs/permissions.md`, "Sessions on the sockets": a shell below a
-    /// keeper retained by this session remains refused when the caller walk
-    /// does not reach the session's hub boundary.
+    /// re-parented keeper retained by this session remains refused when the
+    /// caller walk does not reach the session's hub boundary.
     #[test]
     fn a_handed_over_keeper_is_refused_when_caller_walk_misses_boundary() {
         const BOUNDARY: support::peer::Pid = support::peer::Pid(300);

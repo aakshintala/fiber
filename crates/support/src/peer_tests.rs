@@ -1148,7 +1148,11 @@ fn a_complete_walk_that_misses_its_stop_keeps_ordinary_attribution_empty() {
     assert_eq!(walk.grandparent_pid, None);
     assert!(!walk.parent_is_keeper);
     assert!(walk.matched_pids.is_empty());
-    assert!(read.argv_reads.borrow().is_empty());
+    assert_eq!(
+        walk.same_owner_matches_before_stop,
+        Ok(vec![Pid(20), Pid(30)])
+    );
+    assert_eq!(*read.argv_reads.borrow(), vec![Pid(20), Pid(30)]);
 }
 
 #[test]
@@ -1164,12 +1168,26 @@ fn a_fake_fiber_hub_argv_does_not_end_the_walk() {
 
 /// `docs/permissions.md`, "Sessions on the sockets": a hub boundary keeps
 /// ordinary attribution empty when the walk misses it, without losing
-/// same-owner ancestors that a retained handover-peer check may need.
+/// same-owner predicate matches that a retained handover-peer check may need.
 #[test]
 fn walk_returns_matches_found_before_unreached_stop() {
     let read = wanted_walk();
     let walk = super::walk_ancestors(Pid(10), &read, Some(Pid(40)), is_wanted, |_| false).unwrap();
     assert!(walk.matched_pids.is_empty());
-    assert_eq!(walk.same_owner_pids_before_stop, vec![Pid(20), Pid(30)]);
-    assert_eq!(read.argv_reads.borrow().len(), 0);
+    assert_eq!(
+        walk.same_owner_matches_before_stop,
+        Ok(vec![Pid(20), Pid(30)])
+    );
+    assert_eq!(*read.argv_reads.borrow(), vec![Pid(20), Pid(30)]);
+
+    let read = Script {
+        unreadable_argv: vec![Pid(20)],
+        ..wanted_walk()
+    };
+    let walk = super::walk_ancestors(Pid(10), &read, Some(Pid(40)), is_wanted, |_| false).unwrap();
+    assert!(walk.matched_pids.is_empty());
+    assert_eq!(
+        walk.same_owner_matches_before_stop,
+        Err(IncompleteWalk { pid: Pid(20) })
+    );
 }
