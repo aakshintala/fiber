@@ -382,6 +382,8 @@ fn file_digest(index: &mut Index, item: &str, path: &Path) -> Result<(bool, Dige
     Ok((exec, digest))
 }
 
+// debt: a file changed within the same modification-time tick and byte length
+// as when it was hashed is taken as unchanged; fixed when a miss is measured.
 fn cached_digest(index: &Index, key: &str, metadata: &fs::Metadata) -> Option<Digest> {
     let mtime_ns = mtime_ns(metadata)?;
     let entry = index.entries.get(key)?;
