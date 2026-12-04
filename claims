@@ -1241,3 +1241,4 @@ crates/contract/src/steering_tests.rs:339-342	fiber-5453	plan	2026-12-04T02:39:2
 crates/contract/src/steering_tests.rs:386-389	fiber-5453	plan	2026-12-04T02:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
 crates/contract/src/steering_tests.rs:443-465	fiber-5453	plan	2026-12-04T02:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
 crates/loop/src/inbox/session_message_tests.rs:1887-1893	fiber-5453	plan	2026-12-04T02:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
+crates/worktree/src/project_tests.rs	fiber-5461	grant	2026-12-04T02:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
