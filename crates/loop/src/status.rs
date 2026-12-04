@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread::{Builder, JoinHandle};
 use std::time::Duration;
 
+use contract::clock::Clock;
 use contract::emit::Emit;
 use contract::events::{
     CacheLifetime, ContextFill, Event, EventKind, Git, InputItem, Interaction, PreambleReason,
@@ -84,7 +85,7 @@ impl GitChild {
         &self,
         command: &mut Command,
         bound: Duration,
-        clock: &dyn support::clock::Clock,
+        clock: &dyn Clock,
     ) -> Option<GitOutput> {
         {
             let state = self
@@ -1370,11 +1371,7 @@ pub(crate) fn clients_of(log: &Weak<Log>) -> u32 {
 
 /// The workspace's branch: `HEAD` is a detached head, and a failed or
 /// absent `git`, or a directory outside a repository, is no repository.
-fn branch(
-    workspace: &PathBuf,
-    git_child: &GitChild,
-    clock: &dyn support::clock::Clock,
-) -> Option<Git> {
+fn branch(workspace: &PathBuf, git_child: &GitChild, clock: &dyn Clock) -> Option<Git> {
     let mut command = support::git::command("git");
     command
         .arg("-C")
