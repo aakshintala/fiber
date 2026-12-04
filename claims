@@ -860,3 +860,5 @@ crates/hub/src/spawn.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plu
 crates/hub/src/spawn_tests.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/model_host.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/model_host_tests.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/mcp/src/start_tests.rs	fiber-5415	plan	2026-12-04T17:03:40Z	box:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/src/session_command.rs	fiber-5415	plan	2026-12-04T17:03:40Z	box:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
