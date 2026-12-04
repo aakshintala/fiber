@@ -860,3 +860,4 @@ crates/hub/src/spawn.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plu
 crates/hub/src/spawn_tests.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/model_host.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/model_host_tests.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/extensions/src/repository/content.rs	fiber-5457	grant	2026-12-04T17:27:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-extensions-allows	
