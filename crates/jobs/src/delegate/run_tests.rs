@@ -766,6 +766,10 @@ fn the_expiry_diagnostic_names_elapsed_start_and_progress() {
         "runner start is recorded: {timeline}"
     );
     assert!(
+        timeline.contains("WatchLaunched { call: 1 }"),
+        "the regular runner records its first watch call: {timeline}"
+    );
+    assert!(
         timeline.contains("ReportSent"),
         "report send is recorded: {timeline}"
     );
