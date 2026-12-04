@@ -1063,3 +1063,7 @@ docs/invocation.md:501-501	fiber-5415	plan	2026-12-04T13:35:19Z	roundhouse-7010-
 docs/invocation.md:503-503	fiber-5415	plan	2026-12-04T13:35:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md:314-315	fiber-5415	plan	2026-12-04T13:35:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md:1105-1114	fiber-5415	plan	2026-12-04T13:35:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/loop/src/status.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
+crates/loop/src/status_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
+crates/support/src/git.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
+crates/support/src/git_tests.rs	fiber-5502	grant	2026-12-04T13:37:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5502-idle-status-git	
