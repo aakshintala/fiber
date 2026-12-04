@@ -1763,3 +1763,11 @@ xtask/src/models_dev_table.rs:495-496	fiber-5466	plan	2026-12-04T06:58:01Z	round
 xtask/tests/models-dev.json:13772-13773	fiber-5466	plan	2026-12-04T06:58:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
 xtask/tests/models-dev.json:14379-14380	fiber-5466	plan	2026-12-04T06:58:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
 xtask/tests/models_dev.rs:273-274	fiber-5466	plan	2026-12-04T06:58:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
+docs/testing/mutants.md	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/hub/src/connection.rs::attribute_peer	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/hub/src/relay.rs::session_command_refusal	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/doors/src/client.rs::attribute_peer_until	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/doors/src/client.rs::session_command_refusal_until	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/main/src/cli_tests.rs::session_host_commands_match_the_enum_and_the_contract_predicate	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/contract/src/session_process_tests.rs	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
+crates/contract/src/session_process.rs::is_session_process	fiber-5398	plan	2026-12-04T06:58:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub	
