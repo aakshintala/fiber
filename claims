@@ -422,19 +422,6 @@ crates/config/src/layout.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010
 crates/config/src/lib.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
 crates/main/src/parts.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
 crates/main/src/parts_tests.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:14-14	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:47-49	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:51-54	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:63-65	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:69-69	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:71-74	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:89-92	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:99-100	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:105-105	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:110-113	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:122-123	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:127-130	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
-crates/main/tests/tool_calls/jobs_wait_output_tail.rs:133-134	fiber-4832	plan	2026-12-04T00:53:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
 crates/doors/src/client.rs:146-146	fiber-5398	plan	2026-12-04T02:01:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
 crates/doors/src/client.rs:159-160	fiber-5398	plan	2026-12-04T02:01:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
 crates/doors/src/client.rs:168-168	fiber-5398	plan	2026-12-04T02:01:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-from-session-own-hub-red-first	
