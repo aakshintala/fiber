@@ -381,8 +381,6 @@ wheel.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/
 crates/cli/src/doctor/socket_path_tests.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/cli/src/doctor/startup.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/cli/src/extension_test.rs	fiber-5455	plan	2026-12-04T19:18:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
-crates/worktree/src/create_tests.rs	fiber-5526	plan	2026-12-04T19:21:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5526-macos-hung-git-tests	
-crates/worktree/tests/fixtures/fake-git-hang/git	fiber-5526	plan	2026-12-04T19:21:47Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5526-macos-hung-git-tests	
 crates/doors/src/attach.rs	fiber-5455	plan	2026-12-04T19:27:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 drive.rs	fiber-5455	plan	2026-12-04T19:27:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 session.rs	fiber-5455	plan	2026-12-04T19:27:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
