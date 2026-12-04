@@ -220,6 +220,7 @@ fn body_capacity(area: Rect) -> usize {
 }
 
 /// Body rows after reserving the wrapped rows in the report's footer.
+// debt: two copies of the capacity formula, share the helper once view/overlay.rs is writable.
 fn body_capacity_for(footer: &Row, area: Rect) -> usize {
     overlay::question_capacity(area.height).saturating_sub(usize::from(
         overlay::footer::height(footer, area.width).saturating_sub(1),
