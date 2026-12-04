@@ -863,3 +863,4 @@ crates/main/tests/extension_host/reviewer_evidence.rs	fiber-5508	grant	2026-12-0
 crates/tui/src/event_loop.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
 crates/main/src/hub_command.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
 crates/cli/src/update.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+.config/nextest.toml	fiber-5508	grant	2026-12-04T15:13:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
