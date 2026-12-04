@@ -78,7 +78,7 @@ fn held(setup: &Setup) -> (String, Held) {
     let (done_tx, done) = mpsc::channel();
     thread::spawn(move || {
         let content = json!([{"type": "text", "text": "hi"}]);
-        let outcome = start::run(
+        let outcome = start::run_with_pre_session_exit(
             &hub,
             &CommandId("c_start".to_owned()),
             &workspace,
@@ -88,6 +88,7 @@ fn held(setup: &Setup) -> (String, Held) {
             Some(&content),
             None,
             false,
+            None,
         );
         done_tx.send(outcome).unwrap_or(());
     });

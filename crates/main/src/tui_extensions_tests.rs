@@ -2862,9 +2862,11 @@ fn quota_info(provider: &str) -> contract::events::QuotaInfo {
             percent_used: Some(35.0),
             reset: None,
             resets_at: None,
+            window_ms: None,
         }]),
         credit: None,
         unreachable: None,
+        reason: None,
     }
 }
 

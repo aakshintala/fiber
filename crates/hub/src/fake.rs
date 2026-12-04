@@ -52,6 +52,9 @@ pub(crate) struct FakeStarter {
     home: PathBuf,
     bind: bool,
     exited: Option<Failure>,
+    /// The first exit check returns a sentinel; the next has no report.
+    /// Kept separate from `bind` and `exited` so this differs from `hang`.
+    exit_unreported: bool,
     handshake: Arc<Mutex<Option<Handshake>>>,
     /// Which commands the session answers `closing`.
     closing: Closing,
@@ -147,6 +150,14 @@ impl FakeStarter {
     /// Binds nothing; `exited` is what the process exited with.
     pub(crate) fn exit_with(home: &Path, failure: Failure) -> Self {
         Self::new(home, false, Some(failure), None)
+    }
+
+    /// Binds nothing. The first exit check is a sentinel so `await_bind`
+    /// observes `Bind::Exited`; the caller's next `exited()` returns `None`.
+    pub(crate) fn exit_unreported(home: &Path) -> Self {
+        let mut starter = Self::new(home, false, None, None);
+        starter.exit_unreported = true;
+        starter
     }
 
     /// Binds nothing and never exits: `start` waits out its deadline.
@@ -276,6 +287,7 @@ impl FakeStarter {
             home: home.to_path_buf(),
             bind,
             exited,
+            exit_unreported: false,
             handshake: Arc::new(Mutex::new(handshake)),
             closing: Closing::Never,
             append_started: false,
@@ -428,6 +440,7 @@ impl FakeStarter {
             id: id.clone(),
             killed: Arc::clone(&self.killed),
             controlled_exit: self.controlled_exit.clone(),
+            exit_unreported: AtomicBool::new(self.exit_unreported),
         }))
     }
 }
@@ -479,6 +492,7 @@ impl Starter for FakeStarter {
                     id: id.clone(),
                     killed: Arc::clone(&self.killed),
                     controlled_exit: None,
+                    exit_unreported: AtomicBool::new(false),
                 }));
             }
         }
@@ -495,11 +509,17 @@ struct FakeStarted {
     id: SessionId,
     killed: Arc<Mutex<Vec<SessionId>>>,
     controlled_exit: Option<Arc<ControlledExit>>,
+    /// The first exit check uses a marker; the next returns no report.
+    exit_unreported: AtomicBool,
 }
 
 impl Started for FakeStarted {
     fn exited(&self) -> Option<Failure> {
-        self.exited.clone()
+        if self.exit_unreported.swap(false, Ordering::SeqCst) {
+            Some(failure(ErrorCode::IoFailed, "private starter detail"))
+        } else {
+            self.exited.clone()
+        }
     }
 
     fn watch_pre_session_exit(&self, callback: Box<dyn FnOnce(String) + Send>) {

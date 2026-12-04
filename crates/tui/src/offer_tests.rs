@@ -19,16 +19,15 @@ const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// One envelope of `kind` from [`SESSION`].
 fn envelope(kind: &str, payload: Value) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    }
+    crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name(kind),
+        SessionId(SESSION.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        payload.as_object().cloned().unwrap_or_default(),
+    )
 }
 
 /// An offer `id` of `count` MCP servers named `a`, `b`, ...

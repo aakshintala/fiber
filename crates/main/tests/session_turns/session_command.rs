@@ -37,7 +37,11 @@ impl Setup {
         let root = fakes::TempDir::new("fm");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs the provider with the fake model declaring `input`

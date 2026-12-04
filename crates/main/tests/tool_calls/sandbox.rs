@@ -36,6 +36,7 @@ impl Setup {
         Self {
             deadline: support::Deadline::start(),
             root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         }
     }
 

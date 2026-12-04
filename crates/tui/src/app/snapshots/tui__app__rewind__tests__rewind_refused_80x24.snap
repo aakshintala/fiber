@@ -1,12 +1,15 @@
 ---
 source: crates/tui/src/app/rewind_tests.rs
+assertion_line: 1738
 expression: shot(&app)
 ---
  Rewind  /rewind                                                     Esc returns
-before: first
-before: second
-[ ] Summarise the path after the point
-session_held happened
+
+    before: first
+    before: second
+
+    [ ] Summarise the path after the point
+  › session_held happened
 
 
 
@@ -19,10 +22,8 @@ session_held happened
 
 
 
-
-
-Files written since the point: none
-Calls that may have changed files: none
-None of it is undone.
-Jobs that stop: none
-↑↓ move · Enter open/send · Esc close
+  Files written since the point: none
+  Calls that may have changed files: none
+  None of it is undone.
+  Jobs that stop: none
+↑↓ move · Enter open/send · Space follows Enter · Esc close

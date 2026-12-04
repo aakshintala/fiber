@@ -79,6 +79,8 @@ pub struct PromptInputs {
     pub session_log: String,
     /// The clock the opening message's date is read from.
     pub clock: Arc<dyn contract::clock::Clock>,
+    /// The time zone the opening message's date is rendered in.
+    pub time_zone: jiff::tz::TimeZone,
     /// The credential label every request uses, which `preamble_built`
     /// records; absent when the provider takes no credential.
     pub credential: Option<String>,
@@ -121,6 +123,7 @@ impl PromptInputs {
             shell,
             session_log,
             clock,
+            time_zone: jiff::tz::TimeZone::UTC,
             credential: None,
             cache_lifetime: contract::events::CacheLifetime::OneHour,
             thinking: None,

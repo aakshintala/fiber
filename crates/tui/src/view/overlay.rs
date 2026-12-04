@@ -141,6 +141,39 @@ pub(crate) fn height(overlay: &Overlay) -> u16 {
     rows
 }
 
+/// Converts wrapped plain text to overlay rows, preserving copy joins.
+/// The first row gets `first_prefix`, the final row gets `last_suffix`,
+/// and continuation rows retain spaces only when the wrap broke at one.
+pub(crate) fn wrapped_text_rows(
+    text: &str,
+    width: usize,
+    first_prefix: &str,
+    last_suffix: &str,
+) -> Vec<Row> {
+    let wrapped = wrap_joined(text, width.max(1));
+    let count = wrapped.len();
+    wrapped
+        .into_iter()
+        .enumerate()
+        .map(|(at, (line, join))| {
+            let prefix = if at == 0 {
+                first_prefix
+            } else if join == Join::WrapSpace {
+                " "
+            } else {
+                ""
+            };
+            let suffix = if at + 1 == count { last_suffix } else { "" };
+            Row {
+                spans: vec![Span::raw(format!("{prefix}{line}{suffix}"))],
+                right: Vec::new(),
+                targets: Vec::new(),
+                barred: false,
+            }
+        })
+        .collect()
+}
+
 /// Marks `row` as the focused choice. Later bodies bar their focused
 /// row through it.
 #[allow(dead_code, reason = "later bodies bar their focused row through it")]

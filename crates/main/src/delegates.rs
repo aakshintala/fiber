@@ -514,8 +514,15 @@ fn lookup(
     argument: &str,
 ) -> Result<String, String> {
     if let Some(target) = role_target(config, argument) {
-        return resolve_reference(providers, config, &target)
-            .map_err(|reason| format!("Role {argument:?} maps to {target:?}: {reason}"));
+        let reference = role_reference(&target);
+        return resolve_reference(providers, config, &reference).map_err(|reason| {
+            let reason = if reason == unknown_model(&reference) {
+                unknown_model(&target)
+            } else {
+                reason
+            };
+            format!("Role {argument:?} maps to {target:?}: {reason}")
+        });
     }
     if argument.starts_with("fiber:") {
         return resolve_reference(providers, config, argument);
@@ -531,6 +538,16 @@ fn lookup(
         });
     }
     Err(unknown_model(argument))
+}
+
+/// Resolves a role target as a full reference, adding `fiber:` to a bare
+/// provider/model reference.
+fn role_reference(target: &str) -> String {
+    if target.starts_with("fiber:") || !target.contains('/') {
+        target.to_owned()
+    } else {
+        format!("fiber:{target}")
+    }
 }
 
 /// The refusal for an argument that names no usable model: the typed
@@ -616,15 +633,17 @@ fn quota_entry(entry: &QuotaEntry, pending: bool) -> String {
     match entry {
         QuotaEntry::Reported(quota) => quota_value(quota),
         QuotaEntry::NoQuota => String::from("no quota reported"),
-        QuotaEntry::Unreachable {
-            last: Some((quota, age)),
-        } => format!(
-            "unreachable (last: {}, {} ago)",
-            quota_value(quota),
-            quota_age(*age)
-        ),
-        QuotaEntry::Unreachable { last: None } if pending => String::from("no value yet"),
-        QuotaEntry::Unreachable { last: None } => String::from("unreachable"),
+        QuotaEntry::Unreachable { last } | QuotaEntry::UnreachableWithReason { last, .. } => {
+            match last {
+                Some((quota, age)) => format!(
+                    "unreachable (last: {}, {} ago)",
+                    quota_value(quota),
+                    quota_age(*age)
+                ),
+                None if pending => String::from("no value yet"),
+                None => String::from("unreachable"),
+            }
+        }
     }
 }
 
@@ -716,6 +735,12 @@ fn resolve_reference(
     config: &config::Config,
     reference: &str,
 ) -> Result<String, String> {
+    if let Some(script) = reference
+        .strip_prefix("fiber:scripted/")
+        .filter(|script| !script.is_empty() && !script.contains(':'))
+    {
+        return Ok(format!("scripted/{script}"));
+    }
     let Some(resolved) = providers.delegate_model(reference) else {
         return Err(unknown_model(reference));
     };
@@ -802,12 +827,13 @@ fn catalogue(
     } else {
         let mut text = String::from("Roles:");
         for (name, target) in &roles {
-            let marker = if resolve_reference(providers, config, target).is_ok() {
+            let reference = role_reference(target);
+            let marker = if resolve_reference(providers, config, &reference).is_ok() {
                 ""
             } else {
                 " (unavailable)"
             };
-            text.push_str(&format!("\n{name}: {target}{marker}"));
+            text.push_str(&format!("\n{name}: {reference}{marker}"));
         }
         text
     };

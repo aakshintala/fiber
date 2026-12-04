@@ -25,6 +25,7 @@ thiserror.workspace = true
 fakes = { path = "../fakes" }
 insta.workspace = true
 proptest.workspace = true
+vt100 = "0.16.2"
 
 # The `draw` jig has no unit tests of its own: `crates/tui/tests/draw_jig.rs`
 # runs the built jig as a child (`docs/testing.md`, "Jigs"), so the example

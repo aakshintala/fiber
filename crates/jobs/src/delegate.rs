@@ -679,18 +679,9 @@ impl DelegateWiring {
                     }
                 };
                 runner.set_hosted(Arc::clone(&self.host), host_id.clone(), started.pgid);
-                let identity = match run::process_identity(started.pgid) {
-                    Ok(identity) => identity,
-                    Err(source) => {
-                        let _stopped = self.host.stop(&host_id);
-                        for event in events {
-                            if matches!(event, contract::keeper::HostEvent::Exit(_)) {
-                                break;
-                            }
-                        }
-                        runner.end_worktree();
-                        return Err(JobsError::SpawnFailed { source });
-                    }
+                let identity = contract::jobs::JobIdentity {
+                    pgid: started.pgid,
+                    start_time: started.start_time,
                 };
                 let delegate = DelegateStarted {
                     job_id: job_id.clone(),

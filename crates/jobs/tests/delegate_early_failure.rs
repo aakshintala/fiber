@@ -47,6 +47,14 @@ impl contract::keeper::CommandHost for IdleHost {
                 io: error.to_string(),
             })?;
         let pgid = child.id();
+        let start_time = support::group::start_time(pgid).ok_or_else(|| {
+            let kill = child.kill();
+            let wait = child.wait();
+            contract::keeper::HostError {
+                id: id.clone(),
+                io: format!("cannot read child start time; kill: {kill:?}; wait: {wait:?}"),
+            }
+        })?;
         let mut stdout = child.stdout.take().expect("stdout was piped");
         let out_events = events.clone();
         let reader = std::thread::spawn(move || {
@@ -86,7 +94,7 @@ impl contract::keeper::CommandHost for IdleHost {
                     }));
             }
         });
-        Ok(contract::keeper::Started { pgid })
+        Ok(contract::keeper::Started { pgid, start_time })
     }
 
     fn stop(&self, _id: &str) -> bool {

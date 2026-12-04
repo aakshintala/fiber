@@ -213,21 +213,21 @@ fn shared_body(
 /// runs hook-free and keeps its own result: a cleanup step that fails is
 /// left for prune. Never runs after [`create`] has returned `Ok`.
 fn rollback(program: &str, launch: &Path, path: &Path, branch: &str) {
-    match support::git::command(program)
+    let mut remove = support::git::command(program);
+    remove
         .arg("-C")
         .arg(launch)
         .args(["worktree", "remove", "--force"])
-        .arg(path)
-        .output()
-    {
+        .arg(path);
+    match support::git::output(&mut remove) {
         Ok(_) | Err(_) => {}
     }
-    match support::git::command(program)
+    let mut delete_branch = support::git::command(program);
+    delete_branch
         .arg("-C")
         .arg(launch)
-        .args(["branch", "-D", branch])
-        .output()
-    {
+        .args(["branch", "-D", branch]);
+    match support::git::output(&mut delete_branch) {
         Ok(_) | Err(_) => {}
     }
 }

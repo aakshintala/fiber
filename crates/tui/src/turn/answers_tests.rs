@@ -20,16 +20,15 @@ const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// One line of `kind` at `ts` milliseconds.
 fn envelope(kind: &str, action: Option<&str>, ts: u64, payload: Value) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
+    crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name(kind),
+        contract::SessionId(SESSION.to_owned()),
         ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    }
+        None,
+        action.map(|id| contract::ActionId(id.to_owned())),
+        None,
+        payload.as_object().cloned().unwrap_or_default(),
+    )
 }
 
 fn started(ts: u64) -> contract::Envelope {

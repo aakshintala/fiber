@@ -230,13 +230,20 @@ fn wheel_scrolls_the_open_report_over_a_session() {
 /// An app on home at 80x24, with no sessions.
 fn home_app() -> App {
     let mut app = App::new(std::path::PathBuf::from("/w"));
-    app.set_home(crate::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: std::path::PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     app.set_size(80, 24);
     app
@@ -244,15 +251,16 @@ fn home_app() -> App {
 
 /// One live `session_status` line naming `name`.
 fn status_line(session: &str, name: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = json!({
             "name": name, "workspace": "/w", "project": "p",
             "state": "idle", "since": 0, "started": 0, "calls": 0,
             "delegates": 0, "jobs": 0, "clients": 0,
@@ -261,7 +269,8 @@ fn status_line(session: &str, name: &str) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 

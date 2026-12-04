@@ -674,7 +674,8 @@ design:
   no footer.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
-  rules yet. Rules appear when you allow a call always.").
+  rules yet. Rules appear when you allow a call always."). `/rules` uses that
+  sentence when a scope has no rules; allowing a call always adds one.
 - **A click** on a row does what Enter does on it.
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
@@ -685,29 +686,38 @@ bold, its command dim ("  /context"), and "Esc returns" dim, right-aligned;
 a click on it returns too. The mouse wheel over a view moves its visible rows 3 a step and never the conversation under it. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
-  ("main › ◆ review: …"). A status card gives harness, model, calls, elapsed
-  time and session, with a stop target. The transcript uses the same turn
-  cards as the conversation, and the input box sends steering messages to
-  that delegate. The breadcrumb is bold. The status card is a `surface`
-  slab: "harness <name>", then " · model <model> · <level>" dim; under it,
-  dim, the calls, "elapsed <time>" and "session <id>"; then "■ stop <session id>" in
-  `error`. While the delegate's turn runs, "⏸ interrupt" in `attention`
-  comes before the stop target, and the working line shows in the view as it
-  does in the conversation, ending " · ⌥I or click to interrupt" (the first
-  key bound to `interrupt_turn`, or " · click to interrupt" with none): a
-  click on either interrupts the delegate's turn, not the delegate. Both
-  disappear while the delegate is idle or finished. Esc still closes the view.
-  The input box's hint reads "steering goes to ◆ <description>",
-  dim. A delegate that has not bound its socket yet answers
-  `session_not_found`; while its parent lists it running, the terminal asks
-  again every 500 ms. A delegate or job that has finished opens the same
-  view read-only: its status row shows the outcome (`completed`, `failed`
-  or `cancelled`) where the stop target would be, the transcript is the
-  replay of its log, and Enter keeps the finished notice instead of
-  steering. A delegate on another harness, with no fiber log to replay,
-  shows one dim line under the path line instead: "No transcript for
-  <harness> delegates". A finished delegate whose log is missing or
-  unreadable shows "No transcript: <reason>", dim.
+  ("main › ◆ review: …"). A delegate's status card gives harness, model,
+  calls, elapsed time and session. The transcript uses the same turn cards
+  as the conversation, and the input box sends steering messages to that
+  delegate. The breadcrumb is bold. The status card is a `surface` slab.
+  For a delegate it reads "harness <name>", then " · model <model> ·
+  <level>" dim; under it, dim, the calls, "elapsed <time>" and "session
+  <id>"; then "■ stop <session id>" in `error`. While the delegate's turn
+  runs, "⏸ interrupt" in `attention` comes before the stop target, and the
+  working line shows in the view as it does in the conversation, ending
+  " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
+  or " · click to interrupt" with none): a click on either interrupts the
+  delegate's turn, not the delegate. Both disappear while the delegate is
+  idle or finished. Esc still closes the view. The input box's hint reads
+  "steering goes to ◆ <description>", dim. A delegate that has not bound its
+  socket yet answers `session_not_found`; while its parent lists it running,
+  the terminal asks again every 500 ms.
+
+  For a job, the top row is bold "Job" with "/jobs" dim. The breadcrumb
+  names the parent session and the full job description, bold. Its `surface`
+  slab has "job <id>" on the first row. The second row is dim: "running
+  <time>" or the outcome. While the job runs, " · " is dim and "■ stop" is
+  in `error`; the id appears only on the first row. A finished job has no
+  stop target. After the card is a blank row, then the dim heading "Output
+  since this terminal attached · <path>" and the job's output tail. The
+  command appears once, in the breadcrumb. A delegate or job that has
+  finished opens the same view read-only: its status shows the outcome
+  (`completed`, `failed` or `cancelled`) and the transcript is the replay of
+  its log; Enter keeps the finished notice instead of steering.
+  A delegate on another harness, with no fiber log to replay, shows one dim
+  line under the path line instead: "No transcript for <harness> delegates".
+  A finished delegate whose log is missing or unreadable shows "No
+  transcript: <reason>", dim.
 
 While a Fiber delegate's view is open, the Session status card, the
 input box's status row and the status line's cost and cache segments
@@ -728,10 +738,10 @@ instead.
   80 columns by 24 rows, drawn from the job's output since the terminal
   attached. Carriage return, line feed, backspace, tab, cursor movement and
   erasing in a line or the display are applied; other escape sequences are
-  dropped. Its status row is "job <id> · <command> · running <time>", then
-  " · " dim and "■ stop <job id>" in `error`; under it, "live screen · 80
-  columns × 24 rows from attach" dim. The screen sits on a `turn` slab 80
-  columns wide, and the input box's hint reads "type into the job", dim.
+  dropped. Its card uses the job rows above. The dim line "live screen · 80
+  columns × 24 rows from attach" follows the status row. A blank row
+  separates that line from the screen on a `turn` slab 80 columns wide. The
+  input box's hint reads "type into the job", dim.
 - **The running delegates or jobs,** from "N delegates running" or "N jobs
   running" in the narrow layout: two rows for each delegate, or one row for
   each job, in the order they started. `/jobs` (`/tasks` and `/ps` run the
@@ -751,7 +761,7 @@ instead.
   in the Delegates card's format. A row opens that item's view; a
   finished row opens its replay. The top row is `Delegates` with
   `/delegates` dim; there is no heading row and no count. With no
-  delegates the view says "No delegates".
+  delegates the view says "No delegates.".
 
 #### The model picker
 
@@ -1088,7 +1098,7 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks`.
+  `", "`, and `watcher`. With none registered, it says `No hooks.`.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
@@ -1279,7 +1289,8 @@ install still running.
         an entry opens the browser at that entry. With no home folder, the
         sandbox lists' browser doesn't open, and with no repository the
         `repository_extensions` browser doesn't. In either case the row says
-        so.
+        so. A remote launch has no local browser roots, so these path browsers
+        do not open there.
       - For `hub.allowed_origins`, Enter on "+ Add" opens a field with
         "https://fiber.example.ts.net" dim in it as the example, and Enter
         on an entry opens a field holding its text. The field accepts an origin
@@ -1815,7 +1826,6 @@ and text match one already shown does not show again.
 - At most 3 show, then "+N more", which lists them.
 - The "N approvals waiting" row (see "An approval") sits above the notices, and on a screen too short for both it drops first.
 - A notice that arrives during a drag waits for the release.
-**Not built yet: see #1506.**
 
 An accepted `/import` answer opens one import report overlay ("Look",
 "Overlays") and adds no notices. The report is titled "Imported from
@@ -1855,6 +1865,7 @@ and an expiry wakes the loop even with no input.
 | `connection_failed` | condition | The connection cause clears when the hub reconnects; the search-incomplete cause clears when the find bar closes or a rescan completes. A reconnect alone never clears the search text. |
 | `credential_failed` | event | Fades 10 s after it shows. |
 | `credential_missing` | event | Fades 10 s after it shows. |
+| `extension_abandoned` | event | Fades 10 s after it shows. |
 | `extension_failed` | event | Fades 10 s after it shows. |
 | `extension_incompatible` | event | Fades 10 s after it shows. |
 | `extension_shadowed` | event | Fades 10 s after it shows. |
@@ -1918,13 +1929,25 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
 "Rewind"). `/fork` is a rewind to the latest point: it sends `rewind` with
 `at_end`, opens no view and offers no summary.
 
-- Each turn is one row, "before: <prompt>", or "before: rewind summary" for
-  the turn a rewind's summary ran in. The chosen turn opens into every
-  step boundary: after the person's message and after each step, with the
-  step's summary. The default is the start of the latest turn that is not a rewind's summary.
+- Each turn is one row, `before: <prompt>`, or `before: rewind summary` for
+  the turn a rewind's summary ran in. A turn started by finished-job news reads
+  `before: N jobs finished`; a shell command, compaction or other promptless
+  input reads `before: shell command`, `before: compaction` or
+  `before: other input`. A driver message with no text (for example, an
+  image-only message) reads `before: message`; a rewind input reads
+  `before: rewind`. Repeated identical prompts stay separate and gain
+  stable oldest-first numbers, such as `(1)` and `(2)`. The chosen turn opens
+  into every step boundary: after the person's message and after each step,
+  with the step's summary. The default is the start of the latest turn that is
+  not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
   that may have changed files, and that none of it is undone. It lists every
   job that still runs, all of which stop.
+- The history and its details follow the swapped-view margins, with a blank
+  row under the top row. The summary checkbox and Rewind button are separate
+  controls below the history. The footer names every key: `↑↓` moves, Enter
+  opens a turn or chooses the point, Space follows Enter (and toggles the
+  summary on its checkbox), and Esc closes the view.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.
@@ -2663,7 +2686,7 @@ later release still applies.
 | `/close [all]`, `/stop [all]` | Stops the session on screen ("Quit"). `/close all` stops every live top-level session on this hub after one question ("Quit"): with no live session and no keeper it says "No sessions to close", and Enter closes exactly the sessions the question counted. |
 | `/archive` | Stops the session and its cascade as `/delete` does, then archives that one session and goes home, asking nothing ("The session list"). |
 | `/delete` | Asks before stopping the session and its cascade, then deletes the exact confirmed set permanently; it never retries a refusal ("The session list"). |
-| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, and prints its path and the issue link; on fallback, it also prints the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
+| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, then opens an overlay with its path and issue link; on fallback, the overlay shows the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
 | `/quit`, `/exit` | Quits ("Quit"). |
 | `/approvals` | Reopens the waiting approvals and questions. |
 | `/?`, `/help` | Opens the key map. |
@@ -2785,6 +2808,25 @@ widening it. Esc goes back to the provider list.
   error naming the key. Footer: "↑↓ move · Enter save · Esc back". Esc
   returns to the provider list writing nothing.
 
+### Feedback report
+
+A successful `/feedback` opens a shared-frame overlay titled `Feedback`. A
+second success refreshes the overlay with the latest result. It stacks above
+Notice and below Picker and ConfigView, and can remain open with ConfigView,
+Picker or Notice. The first line is
+`Wrote {path}.`, followed by `Open this link to file the issue:` and the full
+issue link. Long paths and links wrap across rows while the content fits. The
+footer is `y copy link · Esc close`; `y` copies the complete original link.
+Esc, the ✕ or a click outside the frame closes only the overlay.
+
+When the link cannot carry the full report, the overlay shows `The full report
+was too long for a link: attach the report file.` on its own line under the
+link. The shared frame does not scroll when content is too tall; `y` still
+copies the complete link.
+
+A failed `/feedback` still shows its `feedback` notice and keeps the draft.
+The separate notice for a session with no diagnostic lines also stays unchanged.
+
 ### Logging out
 
 `/logout` logs out from the terminal with the same delete steps as `fiber logout`. It
@@ -2852,6 +2894,7 @@ question or a finished turn, whether or not it is on screen, the terminal:
   WezTerm, by `TERM_PROGRAM`, `TERM` or `KITTY_WINDOW_ID`, and no tmux or
   screen in between (`TMUX` and `STY` unset), since a multiplexer swallows the
   escape. The text is "Fiber: <name> needs you: <summary>", or
+  "Fiber: <name> needs you" when the waiting summary is empty, or
   "Fiber: <name> finished", with the session's name, or its id when it has
   none, cut to 60 characters, the summary cut to 120, and control characters
   dropped.
@@ -2965,8 +3008,9 @@ Every surface drawn over the screen shares one frame: the
 key map, the quit question, the close-all question, the stop question, the
 hooks install offer, the `/delete` question on an attached session, the
 session-list delete question on home, the workspace picker, the `/login`
-overlay, the Ctrl+R panel, a notice's whole text, the import report, the
-`/` and `@` completion panels, and the model picker inside its view.
+overlay, the `/feedback` overlay, the Ctrl+R panel, a notice's whole text,
+the import report, the `/` and `@` completion panels, and the model picker
+inside its view.
 
 - **The frame** is a `surface` slab with a ▄ edge above and a ▀ edge below,
   and no border glyphs. Each row that holds text opens with two blank
@@ -3129,7 +3173,7 @@ bits, and the 256-colour form is computed ("Look").
 ### Reduced motion
 
 Every animation has a still form. `tui.reduced_motion` turns reduced motion
-on; detection is not built yet (see #1506).
+on; detection is not built yet (see #686).
 
 ### Screen readers
 
@@ -3996,11 +4040,7 @@ The terminal reads these keys (`docs/configuration.md`, "Keys"):
 | `tui.panel.cards` | Which cards the panel shows, and their order |
 | `tui.theme` | The theme; unset, it follows the terminal's appearance |
 | `tui.reduced_motion` | Reduced motion |
-
-**Not built yet: see #1506.**
-
-| Key | What it sets |
-|---|---|
+| `tui.editor` | The command Ctrl+G and "Open in editor" run ("The editor") |
 | `tui.attention.notification` | The OSC 9 desktop notification |
 | `tui.attention.bell` | The bell |
 | `tui.attention.title` | The state in the terminal title |

@@ -1,3 +1,9 @@
+local NON_CHAT = {
+  ["muse-voice-transcribe-1.0"] = true,
+  ["muse-image-1.0"] = true,
+  ["sam-3.1"] = true,
+}
+
 fiber.provider("muse", {
   models = {
     timeout = 10000,
@@ -20,9 +26,7 @@ fiber.provider("muse", {
       local models = {}
       for _, item in ipairs(body.data) do
         if type(item) == "table" and type(item.id) == "string"
-            and item.id ~= "muse-voice-transcribe-1.0"
-            and item.id ~= "muse-image-1.0"
-            and item.id ~= "sam-3.1" then
+            and not NON_CHAT[item.id] then
           models[#models + 1] = {
             id = item.id,
             protocol = "openai-responses",

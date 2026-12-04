@@ -99,6 +99,8 @@ pub(crate) struct State {
     added: Vec<PathBuf>,
     /// The date last given, `YYYY-MM-DD`.
     date: String,
+    /// The session's date zone, shared with its opening message.
+    time_zone: jiff::tz::TimeZone,
     /// Canonical Fiber home: its directory holds only `AGENTS.md`.
     home: PathBuf,
     /// The content the model last had per path, updated as instruction
@@ -137,6 +139,7 @@ impl State {
             dirs: BTreeSet::from([home.clone()]),
             added: Vec::new(),
             date: String::new(),
+            time_zone: jiff::tz::TimeZone::UTC,
             home,
             had: BTreeMap::new(),
             sections: Vec::new(),
@@ -179,6 +182,7 @@ impl State {
         }
         state.track_sections(&prompt.extension_sections, true, pre_stats);
         state.date = message.environment.date.clone();
+        state.time_zone = prompt.time_zone.clone();
         state
     }
 
@@ -207,6 +211,7 @@ impl State {
         // nothing. A resume remembers no sizes or times, so no baseline
         // threads through here.
         state.track_sections(&prompt.extension_sections, false, &BTreeMap::new());
+        state.time_zone = prompt.time_zone.clone();
         // Each started call's declared paths, until its completion: only a
         // call that ran and completed touched its directories, as live.
         let mut running: BTreeMap<ActionId, Vec<String>> = BTreeMap::new();
@@ -364,7 +369,7 @@ impl State {
             self.check_dir(&dir, &mut out);
         }
         out.files.sort_by(|a, b| a.path.cmp(&b.path));
-        let today = opening::date_of(clock.wall());
+        let today = opening::date_in_zone(clock.wall(), &self.time_zone);
         // A plain string comparison of `YYYY-MM-DD`: only a later date
         // appends a line.
         if today > self.date {

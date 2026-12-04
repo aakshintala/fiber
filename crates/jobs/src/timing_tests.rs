@@ -224,13 +224,26 @@ impl Fixture {
     }
 
     fn spawner(&self, launch: Launch, watch: Watch) -> DelegateSpawn {
+        self.spawner_with_host(
+            launch,
+            watch,
+            crate::delegate::tests::test_rig::test_host(
+                Arc::new(std::sync::Mutex::new(Vec::new())),
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            ),
+        )
+    }
+
+    fn spawner_with_host(
+        &self,
+        launch: Launch,
+        watch: Watch,
+        host: Arc<dyn contract::keeper::CommandHost>,
+    ) -> DelegateSpawn {
         DelegateSpawn {
             resolve: resolve(),
             wiring: crate::DelegateWiring {
-                host: crate::delegate::tests::test_rig::test_host(
-                    Arc::new(std::sync::Mutex::new(Vec::new())),
-                    Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                ),
+                host,
                 create: crate::support::no_creation(),
                 finish: crate::support::clean_finish(),
                 depth: 0,
@@ -521,6 +534,7 @@ fn expect_end(inbox: &mpsc::Receiver<Delivery>, deadline: Deadline, what: &str) 
 }
 
 /// The two records a started delegate carries.
+#[track_caller]
 fn started_records(
     output: &contract::tool::Output,
 ) -> (
@@ -560,6 +574,27 @@ fn through_launch(
     )]
     clock.advance(step);
     release.send(()).unwrap();
+}
+
+#[test]
+fn an_exited_child_keeps_its_started_records() {
+    let fixture = Fixture::new("fiber-5281-reaped-start");
+    let marker = "fiber-5281-reaped-start-child";
+    let _watchdog = Watchdog::matching(marker);
+    let host = Arc::new(fakes::CommandHost::new().with_wait_before_return());
+    let spawn = fixture.spawner_with_host(
+        block_launch(&format!(": {marker}; exit 0")),
+        refused_watch(),
+        host,
+    );
+    let output_rx = spawn_async(spawn, spawn_args(), CancelToken::new());
+    let output = Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(
+        &output_rx,
+        "the delegate receipt after its child was reaped",
+    );
+    let (started, delegate) = started_records(&output);
+    assert_eq!(started.tool.as_deref(), Some("delegate_spawn"));
+    assert_eq!(delegate.harness, "fiber");
 }
 
 #[test]

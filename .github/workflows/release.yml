@@ -184,7 +184,8 @@ jobs:
     # deploys only from main. The Linux legs read no secret.
     environment: release
     env:
-      # C code compiles against musl's headers; the Rust linker stays the default.
+      # The target linker and static-PIE flags are shared in .cargo/config.toml.
+      # C code also compiles against musl's headers.
       CC_x86_64_unknown_linux_musl: musl-gcc
       CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
@@ -300,7 +301,8 @@ jobs:
     # deploys only from main. The Linux legs read no secret.
     environment: release
     env:
-      # C code compiles against musl's headers; the Rust linker stays the default.
+      # The target linker and static-PIE flags are shared in .cargo/config.toml.
+      # C code also compiles against musl's headers.
       CC_x86_64_unknown_linux_musl: musl-gcc
       CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
@@ -1378,48 +1380,15 @@ jobs:
         with:
           name: release-aarch64-unknown-linux-musl
           path: ${{ runner.temp }}/release
-      - name: Run the harness on the release artifacts
+      - name: Extract the release binary
         run: |
           out=$RUNNER_TEMP/bench
           mkdir -p "$out"
           tar -xzf "$RUNNER_TEMP/release/fiber-aarch64-unknown-linux-musl.tar.gz" -C "$out"
-          cargo build -p bench --example bench
-          # The jig ships in the release profile for the target that ships
-          # (docs/performance.md, "Measuring").
-          cargo build --release --target aarch64-unknown-linux-musl -p tui --example paging
-          status=0
-          target/debug/examples/bench --fiber "$out/fiber" --out "$out/head.json" \
-            --only all --idle-secs 60 \
-            --paging target/aarch64-unknown-linux-musl/release/examples/paging \
-            > "$out/harness.log" 2>&1 || status=$?
-          echo "harness=$status" >> "$GITHUB_OUTPUT"
-          [ "$status" -eq 0 ] || echo "the harness exited $status; its log is in the artifact."
-          exit 0
-      - name: Report the benchmarks
-        if: always()
-        run: |
-          out=$RUNNER_TEMP/bench
-          {
-            echo "## Benchmarks (Linux arm64, ${{ needs.preflight.outputs.version }})"
-            echo ""
-            if [ -f "$out/head.json" ]; then
-              echo "CPU: $(jq -r '.cpu // "unknown"' "$out/head.json")"
-              echo "Idle window: $(jq -r '.idle_secs // "unknown"' "$out/head.json") s"
-              echo ""
-              echo "Failures the harness noted:"
-              jq -r '.failures[] // empty' "$out/head.json"
-            else
-              echo "The harness wrote no results file."
-            fi
-            echo ""
-            echo "Reported, never gated (docs/ci.md, \"Releases\")."
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+      - uses: ./.github/actions/linux-arm64-bench
         with:
-          name: benchmarks-linux-arm64-${{ needs.preflight.outputs.version }}
-          path: ${{ runner.temp }}/bench/
-          retention-days: 90
+          fiber-path: ${{ runner.temp }}/bench/fiber
+          label: ${{ needs.preflight.outputs.version }}
 
   benchmark-macos:
     name: Benchmarks (macOS arm64)

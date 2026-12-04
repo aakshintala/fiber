@@ -25,16 +25,7 @@ const S_A: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// A session line of `kind` from [`S_A`].
 fn session_line(kind: &str, payload: Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    })
+    crate::app::testkit::session_line(S_A, kind, payload, None)
 }
 
 /// An app connected, attached to [`S_A`], `width` by `height`.
@@ -1035,18 +1026,19 @@ fn no_color_suppresses_box_edges_without_room() {
 
 /// A `tool_call_requested` from [`S_A`] for `action` running `command`.
 fn tool_call(action: &str, command: &str) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::ToolCallRequested,
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId(action.to_owned())),
-        seq: None,
-        payload: json!({"name": "shell", "arguments": {"command": command}})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::ToolCallRequested,
+            contract::SessionId(S_A.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId(action.to_owned())),
+            None,
+            json!({"name": "shell", "arguments": {"command": command}})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     }
 }
 
@@ -1057,15 +1049,16 @@ fn approval_request(id: &str, action: &str, keys: Value) -> contract::Envelope {
     if let (Some(into), Some(from)) = (payload.as_object_mut(), keys.as_object()) {
         into.extend(from.clone());
     }
-    contract::Envelope {
-        kind: EventKind::PermissionRequested,
-        session_id: contract::SessionId(S_A.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId(action.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::PermissionRequested,
+            contract::SessionId(S_A.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId(action.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 

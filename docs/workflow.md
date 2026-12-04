@@ -112,6 +112,9 @@ those.
     library target, so its clippy takes `--bins --tests` in place of
     `--all-targets`. `log` shares its name with a dependency, so its clippy
     takes `-p log@0.0.0`, while `cargo fmt` takes plain `-p log`.
+  - The selector's selected expressions run once each, in selector order,
+    across the nextest calls for that package. An oversized selection runs
+    as several nextest calls.
   - The tests the diff adds or changes, and the tests of the modules it
     changes, selected with a nextest filter (`cargo nextest run -p <crate>
     -E '<filter>'`). There's no whole-crate run and no `main` suite run. A
@@ -186,7 +189,7 @@ last one.
 `split` tickets come from audit verdicts (`docs/code-quality.md`,
 "Size"). An orchestrator choosing its next ticket takes an open `split`
 ticket whose blockers are closed, and whose file no open pull request
-touches, before any other.
+touches, before any other except a red `main` bug ("Merging").
 
 ## The pull request
 
@@ -213,7 +216,9 @@ links it ("When a doc should change").
 A pull request that resolves an issue labelled `bug` proves its fix with a
 red commit, then green. Its first commit, the red commit, holds the test that
 reproduces the bug and any new signature or test seam that test needs, but
-not the fix. CI runs the red commit's new and changed tests on Linux x86_64
+not the fix. This includes added or modified `scripts/test-*` self-tests,
+which `scripts/bug-red` runs with `bash` from the red commit's tree. CI runs
+the red commit's new and changed tests on Linux x86_64
 and macOS arm64. Both legs must build; at least one test must fail on at
 least one leg. A test may pass or have no match on the other leg. The head
 must pass every new and changed test on both platforms
@@ -224,8 +229,13 @@ request whose every changed file is a docs file, as "Selection" defines it,
 passes the check with a message saying so: the doc was wrong and the code
 was right, so no test can show the bug. A pull request fixing a break or a
 budget breach that only a main-only job can show, such as a release build
-that fails to compile or the release size, states the cause and that job's
-result at base and head in place of a red commit.
+that fails to compile or the release size, has its cause and links to the
+main-branch job run that failed at the base and a run that passed at the head
+in its PR body, along with
+`<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-run=<run id> -->`.
+CI checks only that the marker is present and well formed. The reviewer opens
+both runs and confirms the named job failed at the base and passed at the
+head.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
 configuration (`.github/` or a script only CI runs), carries the `test-only`
@@ -247,10 +257,14 @@ Without both, the failure belongs to the pull request.
 
 Every pull request gets one review, after the gate passes. The reviewer is
 given the diff, the ticket, the docs it cites, `GLOSSARY.md` and
-`docs/code-quality.md`, and checks two things:
+`docs/code-quality.md`, and checks three things:
 
 - Spec: the diff does what the ticket and its `docs/<area>.md` pages say.
 - Standards: the items in `docs/code-quality.md`, "What a reviewer checks".
+- Evidence: for a `test-only` pull request, checks the stated root cause and
+evidence. For a main-only proof, opens both linked runs and confirms the
+named job failed at the base and passed at the head; CI checks only the
+marker's presence and shape.
 
 A pull request confined to `research/tui-prototype/` has no review ("Rules
 by path").
@@ -343,6 +357,8 @@ resolved, the orchestrator squash-merges the pull request, deletes its
 branch and checks the ticket closed.
 
 A red nightly pauses merges, except for fix pull requests, until a nightly rerun passes (`docs/releasing.md`, "Nightly pre-releases"). A fix pull request is one that fixes the nightly failure; the orchestrator holds merges human-side through the pause — no script enforces it — and reads a fix pull request against the failure before merging it through the pause. Lanes keep planning and building during the pause. A red post-merge backstop does not pause merges (`docs/ci.md`, "The backstop on `main`"): the backstop never blocks a merge.
+
+`main` is fixed forward. Pull request CI runs a subset of the backstop's jobs, so a merge can turn `main` red. Each failure a backstop or nightly shows is a red `main` bug: an open bug issue for that failure. An orchestrator choosing its next ticket takes a red `main` bug before any other ticket. A merged pull request is reverted only when a break-glass merge caused the failure ("Break-glass merge").
 
 ### Break-glass merge
 

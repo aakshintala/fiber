@@ -55,21 +55,6 @@ fn ask_recent(feed: &Socket, setup: &Setup, id: &str, what: &str) -> Vec<String>
     recent_rows(&answer)
 }
 
-#[test]
-fn installs_the_requested_provider_version_before_returning() {
-    let setup = Setup::without_provider();
-    let server = fakes::ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
-    setup.provider(&server);
-
-    let installed = setup.home().join("extensions/fake");
-    let request: Value =
-        serde_json::from_slice(&fs::read(installed.join(".fiber.json")).unwrap()).unwrap();
-    assert_eq!(request["name"], "fake");
-    assert_eq!(request["version"], "v0.0.0");
-    assert_eq!(request["requested"], true);
-    assert!(installed.join("providers/fake.json").is_file());
-}
-
 /// Appends a `moved` last line to `dir`'s log naming `next`: the parent's
 /// post-move state, as `fiber sessions delete` meets it.
 fn append_moved(dir: &Path, old: &str, next: &str) {
@@ -407,6 +392,55 @@ fn feed(client: &Socket) {
     let ack = recv_answer(client, "c_feed", "the feed acknowledgement");
     assert_eq!(ack["kind"], "command_accepted", "{ack}");
     assert_eq!(ack["payload"]["command_id"], "c_feed");
+}
+
+fn state_lines<'a>(feed_lines: &'a [Value], id: &str) -> impl Iterator<Item = &'a Value> {
+    feed_lines
+        .iter()
+        .filter(move |line| line["session_id"] == id || line["payload"]["session_id"] == id)
+}
+
+#[test]
+fn delete_timeout_state_lines_match_payload_session_ids() {
+    let lines = [json!({"kind": "session_deleted", "payload": {"session_id": "s1"}})];
+    assert_eq!(state_lines(&lines, "s1").count(), 1);
+    let diagnostic = delete_timeout_diagnostics_from_states(&["s1"], &lines);
+    assert!(
+        diagnostic
+            .contains("s1: {\"kind\":\"session_deleted\",\"payload\":{\"session_id\":\"s1\"}}")
+    );
+}
+
+fn delete_timeout_diagnostics_from_states(ids: &[&str], feed_lines: &[Value]) -> String {
+    ids.iter()
+        .map(|id| {
+            let lines = state_lines(feed_lines, id)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>();
+            format!(
+                "{id}: {}",
+                if lines.is_empty() {
+                    "no state line in captured hub feed".to_owned()
+                } else {
+                    lines.join("; ")
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value]) -> String {
+    let directories = ids
+        .iter()
+        .map(|id| format!("{id}: {}", session_dir(setup, id).exists()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let states = delete_timeout_diagnostics_from_states(ids, feed_lines);
+    format!(
+        "session directories: {directories}; hub session states: {states}; hub log tail:\n{}\n",
+        hub_log_tail(&setup.hub_log())
+    )
 }
 
 /// A standing rule allowing the blocked script's shell call, so the
@@ -785,7 +819,8 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
                 .map(|panic| panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "feed diagnostic failed".to_owned()))
                 .unwrap_or_default();
             format!(
-                "delete diagnostics; feed after delete:\n{feed}\nrecent answers: {recents}\n{failure}\n"
+                "delete diagnostics; feed after delete:\n{feed}\nrecent answers: {recents}\n{failure}\n{}",
+                delete_timeout_diagnostics(&setup, &[&a, b, c], &feed_lines)
             )
         },
     );
@@ -964,7 +999,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
     feed(&feed_watch);
     let parent_status = parent.clone();
-    until(&feed_watch, "the parent in the live feed", move |line| {
+    let mut hub_lines = until(&feed_watch, "the parent in the live feed", |line| {
         line["kind"] == "session_status" && line["session_id"] == parent_status.as_str()
     });
     run.write(b"/delete\r");
@@ -978,11 +1013,12 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 
     let leaving = parent.clone();
     let exited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        until(&feed_watch, "the parent to leave exited", move |line| {
+        until(&feed_watch, "the parent to leave exited", |line| {
+            hub_lines.push(line.clone());
             line["kind"] == "session_left"
                 && line["payload"]["session_id"] == leaving.as_str()
                 && line["payload"]["how"] == "exited"
-        })
+        });
     }));
     assert!(
         exited.is_ok(),
@@ -990,9 +1026,28 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
         setup.hub_log(),
         fs::read_to_string(session_dir(&setup, &parent).join("events.jsonl")).unwrap_or_default()
     );
-    run.wait_screen("home after the exact-set delete", |grid| {
-        grid.contents.contains("No sessions yet.")
-    });
+    run.wait_screen_leading(
+        "home after the exact-set delete",
+        |grid| grid.contents.contains("No sessions yet."),
+        || {
+            let recent = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ask_recent(
+                    &feed_watch,
+                    &setup,
+                    "c_recent_cascade_timeout",
+                    "the test's recent answer at the cascade home wait expiry",
+                )
+            }));
+            let recent = match recent {
+                Ok(rows) => format!("hub recent session states: {rows:?}"),
+                Err(_) => "hub recent session states unavailable".to_owned(),
+            };
+            format!(
+                "{}; {recent}",
+                delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines)
+            )
+        },
+    );
     assert!(
         !session_dir(&setup, &parent).exists(),
         "the parent was deleted"

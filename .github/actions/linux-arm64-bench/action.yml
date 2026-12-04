@@ -1,0 +1,63 @@
+name: Linux arm64 benchmark
+
+description: >-
+  Run the Linux arm64 benchmark harness and upload its report. The caller
+  installs the musl target, musl-tools, time and strace first, in a step with
+  its own timeout-minutes, which a composite step can't set.
+
+inputs:
+  fiber-path:
+    description: Path to the Linux arm64 fiber binary.
+    required: true
+  label:
+    description: Label used in the summary and benchmark artifact name.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Build the harness and paging jig, then run benchmarks
+      id: bench
+      shell: bash
+      run: |
+        out=$RUNNER_TEMP/bench
+        mkdir -p "$out"
+        cargo build -p bench --example bench
+        # The jig ships in the release profile for the target that ships (`docs/performance.md`, "Measuring").
+        cargo build --release --target aarch64-unknown-linux-musl -p tui --example paging
+        status=0
+        target/debug/examples/bench --fiber "${{ inputs.fiber-path }}" --out "$out/head.json" \
+          --only all --idle-secs 60 \
+          --paging target/aarch64-unknown-linux-musl/release/examples/paging \
+          > "$out/harness.log" 2>&1 || status=$?
+        echo "harness=$status" >> "$GITHUB_OUTPUT"
+        [ "$status" -eq 0 ] || echo "the harness exited $status; its log is in the artifact."
+        exit 0
+    - name: Report the benchmarks
+      if: always()
+      shell: bash
+      env:
+        BENCH_LABEL: ${{ inputs.label }}
+      run: |
+        out=$RUNNER_TEMP/bench
+        {
+          echo "## Benchmarks (Linux arm64, $BENCH_LABEL)"
+          echo ""
+          if [ -f "$out/head.json" ]; then
+            echo "CPU: $(jq -r '.cpu // "unknown"' "$out/head.json")"
+            echo "Idle window: $(jq -r '.idle_secs // "unknown"' "$out/head.json") s"
+            echo ""
+            echo "Failures the harness noted:"
+            jq -r '.failures[] // empty' "$out/head.json"
+          else
+            echo "The harness wrote no results file."
+          fi
+          echo ""
+          echo 'Reported, never gated (`docs/ci.md`, "Releases").'
+        } >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: benchmarks-linux-arm64-${{ inputs.label }}
+        path: ${{ runner.temp }}/bench/
+        retention-days: 90

@@ -170,7 +170,7 @@ fn list_from_rows(
 /// opening line's `ts`, else JSON null when neither can be read. Neither
 /// the row's `ts` nor `status.started` is ever used.
 fn active_of(dir: &Path) -> Value {
-    match log::last_ts(dir).or_else(|| log::opening_ts(dir)) {
+    match log::activity_ts(dir) {
         Some(ts) => Value::from(ts),
         None => Value::Null,
     }

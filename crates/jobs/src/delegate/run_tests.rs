@@ -498,6 +498,20 @@ fn pause_after_host_retry_baseline(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc:
     (reached_rx, release_tx)
 }
 
+fn pause_after_child_reap() -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let previous = super::AFTER_CHILD_REAP
+        .lock()
+        .unwrap()
+        .replace(Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }));
+    assert!(previous.is_none(), "one child-reap pause per test");
+    (reached_rx, release_tx)
+}
+
 fn pause_before_host_watch_decision(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (reached_tx, reached_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
@@ -3147,6 +3161,75 @@ fn a_stop_before_the_cap_keeps_cancelled() {
     let notice = reported(&rig);
     assert_eq!(notice.completed.status, Outcome::Cancelled);
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_group_kill_after_reap_does_not_change_the_leaders_status() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions};
+
+    let dir = TempDir::new("fiber-delegate-group-kill-after-reap");
+    let pidfile = dir.path().join("pid");
+    let ready = dir.path().join("ready");
+    let block_fifo = fifo(dir.path(), "block");
+    let shell = format!(
+        "trap 'exit 0' TERM; echo $$ > '{}'; echo ready > '{}'; read _ < '{}'",
+        pidfile.display(),
+        ready.display(),
+        block_fifo.display()
+    );
+    let rig = rig(vec![]);
+    let (reaped, release) = pause_after_child_reap();
+    let done = rig.start(&shell, BOUND, 1024);
+    let pgid = pid_in_file(&pidfile);
+    let watchdog = Watchdog::group(pgid);
+    wait_ready(&ready);
+
+    let mut member_command = Command::new("sh");
+    member_command
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(i32::try_from(pgid).unwrap());
+    let mut member = member_command.spawn().unwrap();
+    let member_id = Pid::from_raw(i32::try_from(member.id()).unwrap()).unwrap();
+    let (member_exited, exited) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let result = rustix::process::waitid(
+            WaitId::Pid(member_id),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+        );
+        let _sent = member_exited.send(result.map(|_| ()));
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&exited)
+        .expect("the group member exits without being reaped")
+        .expect("waitid observes the member exit");
+
+    assert_eq!(rig.registry.stop_delegates(), 1);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&reaped)
+        .expect("runner reaped its leader");
+    assert!(
+        support::group::alive(pgid),
+        "unreaped member keeps the group present"
+    );
+    release.send(()).unwrap();
+    let notice = reported(&rig);
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(0)
+    );
+    assert!(member.wait().unwrap().success());
+    wait_retired(&rig.clock, pgid);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&done)
+        .expect("runner returns");
+    watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 #[test]

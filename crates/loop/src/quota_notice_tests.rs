@@ -9,6 +9,7 @@ fn credit(remaining: f64, limit: Option<f64>) -> QuotaInfo {
         windows: None,
         credit: Some(QuotaCredit { remaining, limit }),
         unreachable: None,
+        reason: None,
     }
 }
 

@@ -170,12 +170,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `tui.panel.width` | 21 | no | The panel's share of the screen's width, in percent, kept from 30 to 60 columns; dragging its edge writes it. |
 | `tui.theme` | none | no | The theme's name: `auto`, `dark`, `light` or the name of a theme file in Fiber home's `themes/` or an installed, enabled extension's `themes/`. A switched-off extension's themes are not listed, and naming one reads as a missing file. With none or `auto`, the theme follows the terminal's light or dark appearance (`docs/tui.md`, "Themes"). |
 | `tui.editor` | none | no | The command Ctrl+G and "Open in editor" run, such as `nvim` or `code --wait`; with none, `$VISUAL`, then `$EDITOR` (`docs/tui.md`, "The editor"). |
-| `tui.reduced_motion` | false | no | Whether every animation takes its still form. Detection is not built yet (see #1506) (`docs/tui.md`, "Reduced motion"). |
-
-**Not built yet: see #1506.**
-
-| Key | Default | Needs approval | What it sets |
-|---|---|---|---|
+| `tui.reduced_motion` | false | no | Whether every animation takes its still form. Detection is not built yet (see #686) (`docs/tui.md`, "Reduced motion"). |
 | `tui.attention.notification` | true | no | Whether the terminal sends an OSC 9 desktop notification when a session starts waiting on the person (`docs/tui.md`, "Getting the person's attention"). |
 | `tui.attention.bell` | true | no | Whether it rings the bell where OSC 9 is not supported. |
 | `tui.attention.title` | true | no | Whether the terminal title shows the session's state. |
@@ -781,9 +776,13 @@ One receipt file per source sits at the top of Fiber home,
 time and counts (`docs/state.md`, "What each part holds"). A completed
 receipt short-circuits the command for that source: with a completed
 receipt the command succeeds without reading the source at all. The receipt
-is written last, and only on full success. Over a remote hub connection
-the import runs on that machine: `/import` in the terminal imports the
-hub machine's `~/.claude` or `~/.codex`, never the terminal's own home.
+is written last, and only on full success. If a run fails after copying some
+files but before writing its receipt, a retry leaves those files in place.
+Skills and commands are reported as already existing, and the retry completes
+the remaining import. Identical instruction files and MCP entries are skipped
+silently. Over a remote hub connection the import runs on that machine: `/import`
+in the terminal imports the hub machine's `~/.claude` or `~/.codex`, never the
+terminal's own home.
 
 A provider with a `models()` function returns a list in exactly the shape of
 `models`. Fiber caches it at `cache/models/<name>.json`.

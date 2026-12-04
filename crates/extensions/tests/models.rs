@@ -368,9 +368,9 @@ fn muse_models_callback_excludes_non_chat_models() {
         },
     )
     .unwrap();
-    let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
-    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse;
-    // this pins the resulting chat-model ids and their vendor-list order.
+    let ids: std::collections::BTreeSet<_> = models.iter().map(|model| model.id.as_str()).collect();
+    // `docs/model-routing.md`, "Which models exist, and what Fiber knows about them", scopes the non-chat exclusions to Muse.
+    assert_eq!(ids.len(), models.len(), "duplicate model ids: {ids:?}");
     assert_eq!(
         ids,
         [
@@ -382,6 +382,8 @@ fn muse_models_callback_excludes_non_chat_models() {
             "muse-spark-1.3",
             "muse-spark-1.3-contributor",
         ]
+        .into_iter()
+        .collect()
     );
     assert!(host.unmet().is_empty(), "{:?}", host.unmet());
 }
@@ -2323,6 +2325,9 @@ fn refresh_without_cache_reports_an_omission_once() {
 #[test]
 fn counted_model_invalid_reports_each_rejected_model_and_reason() {
     let list = json!([
+        {"id": "web", "protocol": "anthropic-messages",
+         "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
+         "web_search": "unsupported"},
         {"id": "extra", "protocol": "anthropic-messages",
          "base_url": "http://127.0.0.1:1/v1", "context_window": 1000,
          "extra_body": {"tools": 1}},
@@ -2349,15 +2354,16 @@ fn counted_model_invalid_reports_each_rejected_model_and_reason() {
     assert_eq!(notices[0].code, ErrorCode::ModelInvalid);
     assert_eq!(notices[0].extension.as_deref(), Some("acme"));
     let message = &notices[0].message;
-    assert!(message.contains("3 invalid models"), "{message}");
+    assert!(message.contains("4 invalid models"), "{message}");
     for expected in [
+        "acme/web",
+        "names `unsupported` as its `web_search` type, which its protocol does not read.",
         "acme/extra",
-        "`tools`",
+        "names `tools` in its `extra_body`, a field Fiber builds itself.",
         "acme/thinking",
-        "thinking_default",
+        "names `high` as its `thinking_default`, which is not among its `thinking_levels`.",
         "acme/multi",
-        "context_window",
-        "has no `context_window`",
+        "declares no `context_window`.",
     ] {
         assert!(
             message.contains(expected),

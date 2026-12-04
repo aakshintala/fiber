@@ -2,10 +2,13 @@
 //! (`docs/sandbox.md`, "Protected paths"). Fail closed when discovery or
 //! capture is incomplete, so a confined call never runs unprotected.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStringExt as _;
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,11 +32,13 @@ pub(crate) struct Identity {
 /// itself be what broke git — so the lookup fails instead of leaving the
 /// shared paths unprotected.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
-    let common = support::git::command("git")
-        .arg("-C")
-        .arg(workspace)
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .output();
+    let mut command = support::git::command("git");
+    command.arg("-C").arg(workspace).args([
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ]);
+    let common = support::git::output(&mut command);
     match common {
         Ok(out) if out.status.success() => {
             let text = String::from_utf8_lossy(&out.stdout);
@@ -134,12 +139,13 @@ pub(crate) fn state_paths(home: &Path, workspace: &Path) -> Result<StatePaths, S
 }
 
 /// One registered worktree: its root, and whether git lists it first.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 #[derive(Debug)]
 pub(crate) struct Worktree {
     /// The worktree's root.
     pub(crate) root: PathBuf,
     /// Listed first by `git worktree list`: the main checkout.
+    #[cfg(any(target_os = "linux", test))]
     pub(crate) main: bool,
 }
 
@@ -148,19 +154,19 @@ pub(crate) struct Worktree {
 /// `identity` is listed completely or not at all: a failure, or a listing
 /// that names no checkout, fails instead of leaving registered checkouts
 /// unprotected.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) fn enumerate(workspace: &Path) -> Result<Vec<Worktree>, String> {
-    let out = support::git::command("git")
+    let mut command = support::git::command("git");
+    command
         .arg("-C")
         .arg(workspace)
-        .args(["worktree", "list", "--porcelain"])
-        .output()
-        .map_err(|source| {
-            format!(
-                "the worktrees of {} could not be listed: {source}",
-                workspace.display()
-            )
-        })?;
+        .args(["worktree", "list", "--porcelain"]);
+    let out = support::git::output(&mut command).map_err(|source| {
+        format!(
+            "the worktrees of {} could not be listed: {source}",
+            workspace.display()
+        )
+    })?;
     if !out.status.success() {
         return Err(format!(
             "the worktrees of {} could not be listed: {}",
@@ -175,14 +181,19 @@ pub(crate) fn enumerate(workspace: &Path) -> Result<Vec<Worktree>, String> {
 /// names a checkout, the first one the main checkout. A listing that names
 /// none fails, so a repository git proved never snapshots a single
 /// checkout as its whole project.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) fn parse_worktrees(workspace: &Path, stdout: &[u8]) -> Result<Vec<Worktree>, String> {
     let mut worktrees = Vec::new();
     for line in String::from_utf8_lossy(stdout).lines() {
         if let Some(path) = line.strip_prefix("worktree ") {
             let root = PathBuf::from(path);
+            #[cfg(any(target_os = "linux", test))]
             let main = worktrees.is_empty();
-            worktrees.push(Worktree { root, main });
+            worktrees.push(Worktree {
+                root,
+                #[cfg(any(target_os = "linux", test))]
+                main,
+            });
         }
     }
     if worktrees.is_empty() {
@@ -192,6 +203,282 @@ pub(crate) fn parse_worktrees(workspace: &Path, stdout: &[u8]) -> Result<Vec<Wor
         ));
     }
     Ok(worktrees)
+}
+
+/// A Git metadata path to protect. `subtree` is true only for `hooks/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GitMetadataPath {
+    /// The exact protected file or named hooks directory.
+    pub(crate) path: PathBuf,
+    /// Whether writes beneath this path are protected.
+    pub(crate) subtree: bool,
+}
+
+/// The metadata paths discovered from registered worktrees and gitlinks.
+/// Missing optional module directories remain named; discovery never walks a
+/// worktree and only `.git/modules` is traversed to match registered links.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn registered_git_metadata(workspace: &Path) -> Result<Vec<GitMetadataPath>, String> {
+    let found = identity(workspace)?;
+    if !found.in_repository {
+        return Ok(Vec::new());
+    }
+    let worktrees = enumerate(workspace)?;
+    registered_git_metadata_for_worktrees(&found.path, &worktrees)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn registered_git_metadata_for_worktrees(
+    common: &Path,
+    worktrees: &[Worktree],
+) -> Result<Vec<GitMetadataPath>, String> {
+    let mut paths = BTreeMap::new();
+    let mut roots = VecDeque::new();
+    for worktree in worktrees {
+        let gitdir = registered_worktree_gitdir(&worktree.root)?;
+        paths.insert(gitdir.join("config.worktree"), false);
+        roots.push_back(worktree.root.clone());
+    }
+
+    let modules_root = super::super::rooted_path(&common.join("modules"));
+    let mut pointers = BTreeSet::new();
+    let mut modules = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    while let Some(root) = roots.pop_front() {
+        let root = super::super::rooted_path(&root);
+        if !visited.insert(root.clone()) {
+            continue;
+        }
+        for relative in gitlinks(&root)? {
+            let submodule = root.join(relative);
+            let pointer = submodule.join(".git");
+            pointers.insert(super::super::rooted_path(&pointer));
+            paths.insert(pointer.clone(), false);
+            match std::fs::symlink_metadata(&pointer) {
+                Err(error) => {
+                    if let io::ErrorKind::NotFound = error.kind() {
+                        continue;
+                    }
+                    return Err(format!("{} could not be read: {error}", pointer.display()));
+                }
+                Ok(metadata) if metadata.file_type().is_file() => {
+                    let text = super::super::read_capped(&pointer).map_err(|error| {
+                        format!("{} could not be read: {error}", pointer.display())
+                    })?;
+                    let gitdir = super::super::pointer_gitdir(&submodule, &text)
+                        .ok_or_else(|| format!("{} is not a Git pointer", pointer.display()))?;
+                    if !inside_modules(&modules_root, &gitdir) {
+                        return Err(format!(
+                            "{} points outside {}",
+                            pointer.display(),
+                            modules_root.display()
+                        ));
+                    }
+                    modules.insert(gitdir.clone());
+                    if submodule.is_dir() && gitdir.is_dir() {
+                        roots.push_back(submodule);
+                    }
+                }
+                Ok(_) => {
+                    return Err(format!(
+                        "{} is not a regular submodule Git pointer",
+                        pointer.display()
+                    ));
+                }
+            }
+        }
+    }
+
+    modules.extend(discover_registered_modules(&modules_root, &pointers)?);
+    for module in modules {
+        paths.insert(module.join("config"), false);
+        paths.insert(module.join("hooks"), true);
+        paths.insert(module.join("config.worktree"), false);
+    }
+    Ok(paths
+        .into_iter()
+        .map(|(path, subtree)| GitMetadataPath { path, subtree })
+        .collect())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn registered_worktree_gitdir(root: &Path) -> Result<PathBuf, String> {
+    let pointer = root.join(".git");
+    match std::fs::symlink_metadata(&pointer) {
+        Ok(metadata) if metadata.file_type().is_dir() => Ok(pointer),
+        Ok(metadata) if metadata.file_type().is_file() => {
+            let text = super::super::read_capped(&pointer)
+                .map_err(|error| format!("{} could not be read: {error}", pointer.display()))?;
+            super::super::pointer_gitdir(root, &text)
+                .ok_or_else(|| format!("{} is not a Git pointer", pointer.display()))
+        }
+        Ok(_) => Err(format!(
+            "{} is not a Git directory or pointer",
+            pointer.display()
+        )),
+        Err(error) => Err(format!("{} could not be read: {error}", pointer.display())),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn inside_modules(modules: &Path, gitdir: &Path) -> bool {
+    let modules = super::super::rooted_path(modules);
+    let gitdir = super::super::rooted_path(gitdir);
+    gitdir != modules && gitdir.starts_with(modules)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn gitlinks(worktree: &Path) -> Result<Vec<PathBuf>, String> {
+    let out = support::git::command("git")
+        .arg("-C")
+        .arg(worktree)
+        .args(["ls-files", "--stage", "-z"])
+        .output()
+        .map_err(|source| {
+            format!(
+                "the Git links in {} could not be listed: {source}",
+                worktree.display()
+            )
+        })?;
+    if !out.status.success() {
+        return Err(format!(
+            "the Git links in {} could not be listed: {}",
+            worktree.display(),
+            describe(&out.status, &out.stderr)
+        ));
+    }
+    parse_gitlinks(worktree, &out.stdout)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+pub(crate) fn parse_gitlinks(worktree: &Path, stdout: &[u8]) -> Result<Vec<PathBuf>, String> {
+    let mut links = BTreeSet::new();
+    for record in stdout
+        .split(|byte| *byte == 0)
+        .filter(|part| !part.is_empty())
+    {
+        let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
+            return Err(format!(
+                "the Git links in {} could not be parsed",
+                worktree.display()
+            ));
+        };
+        let Some(header) = record.get(..tab) else {
+            return Err(format!(
+                "the Git links in {} could not be parsed",
+                worktree.display()
+            ));
+        };
+        let Some(path_bytes) = record.get(tab.saturating_add(1)..) else {
+            return Err(format!(
+                "the Git links in {} could not be parsed",
+                worktree.display()
+            ));
+        };
+        let mut fields = header.split(|byte| *byte == b' ');
+        if fields.next() != Some(b"160000".as_slice()) {
+            continue;
+        }
+        let path = PathBuf::from(OsString::from_vec(path_bytes.to_vec()));
+        if path.as_os_str().is_empty()
+            || path.is_absolute()
+            || !path
+                .components()
+                .all(|component| matches!(component, Component::Normal(_)))
+        {
+            return Err(format!(
+                "Git listed an invalid submodule path in {}",
+                worktree.display()
+            ));
+        }
+        links.insert(path);
+    }
+    Ok(links.into_iter().collect())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn discover_registered_modules(
+    modules_root: &Path,
+    pointers: &BTreeSet<PathBuf>,
+) -> Result<BTreeSet<PathBuf>, String> {
+    let mut found = BTreeSet::new();
+    let mut pending = vec![modules_root.to_path_buf()];
+    let mut visited = BTreeSet::new();
+    while let Some(directory) = pending.pop() {
+        let directory = super::super::rooted_path(&directory);
+        if !visited.insert(directory.clone()) {
+            continue;
+        }
+        let listing = match std::fs::read_dir(&directory) {
+            Ok(listing) => listing,
+            Err(error) => {
+                if let io::ErrorKind::NotFound = error.kind() {
+                    continue;
+                }
+                return Err(format!(
+                    "{} could not be listed: {error}",
+                    directory.display()
+                ));
+            }
+        };
+        for item in listing {
+            let item = item
+                .map_err(|error| format!("{} could not be listed: {error}", directory.display()))?;
+            let kind = item
+                .file_type()
+                .map_err(|error| format!("{} could not be read: {error}", item.path().display()))?;
+            if !kind.is_dir() {
+                continue;
+            }
+            let module = item.path();
+            let head = module.join("HEAD");
+            match std::fs::symlink_metadata(&head) {
+                Err(error) => {
+                    if let io::ErrorKind::NotFound = error.kind() {
+                        pending.push(module);
+                    } else {
+                        return Err(format!("{} could not be read: {error}", head.display()));
+                    }
+                }
+                Ok(metadata) if metadata.file_type().is_file() => {
+                    let backpointer = module.join("gitdir");
+                    match std::fs::symlink_metadata(&backpointer) {
+                        Err(error) => {
+                            if let io::ErrorKind::NotFound = error.kind() {
+                                // A module without a worktree backpointer is not registered.
+                            } else {
+                                return Err(format!(
+                                    "{} could not be read: {error}",
+                                    backpointer.display()
+                                ));
+                            }
+                        }
+                        Ok(metadata) if metadata.file_type().is_file() => {
+                            let back =
+                                super::super::read_capped(&backpointer).map_err(|error| {
+                                    format!("{} could not be read: {error}", backpointer.display())
+                                })?;
+                            let back = back.lines().next().unwrap_or_default().trim();
+                            if back.is_empty() {
+                                return Err(format!("{} is empty", backpointer.display()));
+                            }
+                            if pointers.contains(&super::super::rooted_path(&module.join(back))) {
+                                found.insert(module.clone());
+                            }
+                        }
+                        Ok(_) => {
+                            return Err(format!("{} is not a regular file", backpointer.display()));
+                        }
+                    }
+                    pending.push(module.join("modules"));
+                }
+                Ok(_) => {
+                    return Err(format!("{} is not a regular file", head.display()));
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// One protected path: where it is, how the report names it relative to
@@ -243,12 +530,12 @@ pub(crate) struct Baseline {
     pub(crate) entries: Vec<Entry>,
 }
 
-/// Snapshots every protected path of `workspace`'s project: the shared
-/// `.git/config` and hooks once, and each registered worktree's `.git`
-/// pointer and workspace-local `.fiber/`. Worktree membership is captured
-/// here and never re-read while calls are active. A protected entry that
-/// cannot be read or recorded fails closed with its cause, and incomplete
-/// discovery fails the same way, so the call never runs unprotected.
+/// Snapshots every protected path of `workspace`'s project: shared
+/// `.git/config` and hooks, registered worktree pointers and `config.worktree`,
+/// registered submodule pointers and named module metadata, and `.fiber/`.
+/// Worktree membership is captured here and never re-read while calls are
+/// active. Discovery and capture failures fail closed, so the call never runs
+/// without a complete baseline.
 #[cfg(test)]
 pub(crate) fn snapshot(workspace: &Path) -> Result<Vec<Entry>, String> {
     let found = identity(workspace)?;
@@ -273,17 +560,19 @@ pub(crate) fn snapshot_with_identity(
         .find(|worktree| worktree.main)
         .map(|worktree| worktree.root.clone())
         .unwrap_or_else(|| workspace.to_path_buf());
-    let mut entries = Vec::new();
+    let git_metadata = if found.in_repository {
+        registered_git_metadata_for_worktrees(&found.path, &worktrees)?
+    } else {
+        Vec::new()
+    };
+    let mut snapshot = SnapshotBuilder::new(&main_root);
     if found.in_repository {
         let common = &found.path;
-        entries.push(snapshot_entry(
-            &common.join("config"),
-            &display(&main_root, &common.join("config")),
-        )?);
-        entries.push(snapshot_entry(
-            &common.join("hooks"),
-            &display(&main_root, &common.join("hooks")),
-        )?);
+        snapshot.record(&common.join("config"))?;
+        snapshot.record(&common.join("hooks"))?;
+    }
+    for metadata in &git_metadata {
+        snapshot.record(&metadata.path)?;
     }
     for worktree in &worktrees {
         let pointer = worktree.root.join(".git");
@@ -293,23 +582,46 @@ pub(crate) fn snapshot_with_identity(
         let is_shared_dir = pointer.is_dir()
             && canonical(&pointer).is_some_and(|resolved| Some(resolved) == canonical(&found.path));
         if !is_shared_dir {
-            entries.push(snapshot_entry(&pointer, &display(&main_root, &pointer))?);
+            snapshot.record(&pointer)?;
             if pointer.is_file() {
                 let text = super::super::read_capped(&pointer)
                     .map_err(|error| format!("cannot read {}: {error}", pointer.display()))?;
                 if let Some(gitdir) = super::super::pointer_gitdir(&worktree.root, &text) {
-                    let commondir = gitdir.join("commondir");
-                    entries.push(snapshot_entry(
-                        &commondir,
-                        &display(&main_root, &commondir),
-                    )?);
+                    snapshot.record(&gitdir.join("commondir"))?;
                 }
             }
         }
         let fiber = worktree.root.join(".fiber");
-        entries.push(snapshot_entry(&fiber, &display(&main_root, &fiber))?);
+        snapshot.record(&fiber)?;
     }
-    Ok(entries)
+    Ok(snapshot.entries)
+}
+
+#[cfg(any(target_os = "linux", test))]
+struct SnapshotBuilder<'a> {
+    entries: Vec<Entry>,
+    recorded: BTreeSet<PathBuf>,
+    root: &'a Path,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl SnapshotBuilder<'_> {
+    fn new(root: &Path) -> SnapshotBuilder<'_> {
+        SnapshotBuilder {
+            entries: Vec::new(),
+            recorded: BTreeSet::new(),
+            root,
+        }
+    }
+
+    /// Records a path once, preserving one restore operation per filesystem path.
+    fn record(&mut self, path: &Path) -> Result<(), String> {
+        if self.recorded.insert(path.to_path_buf()) {
+            self.entries
+                .push(snapshot_entry(path, &display(self.root, path))?);
+        }
+        Ok(())
+    }
 }
 
 /// The report name: relative to the project's main checkout, else absolute.

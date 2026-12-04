@@ -27,15 +27,17 @@ fn history_line(
     action: Option<&str>,
     payload: Value,
 ) -> Envelope {
-    Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: turn.map(|id| TurnId(id.to_owned())),
-        action_id: action.map(|id| ActionId(id.to_owned())),
-        seq: Some(contract::Seq(seq)),
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = turn.map(|id| TurnId(id.to_owned()));
+        test_value.action_id = action.map(|id| ActionId(id.to_owned()));
+        test_value.seq = Some(contract::Seq(seq));
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     }
 }
 
@@ -1553,13 +1555,229 @@ fn clicking_a_boundary_sends_from_the_clicked_point() {
 }
 
 #[test]
+fn repeated_empty_prompt_turns_remain_unlabeled() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let empty_message = json!({"input": [{"type": "message", "source": "driver",
+        "content": [{"type": "text", "text": ""}]}]});
+    let held = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            empty_message.clone(),
+        ),
+        history_line(
+            SESSION,
+            "turn_completed",
+            2,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(SESSION, "turn_started", 3, Some("t_2"), None, empty_message),
+        history_line(
+            SESSION,
+            "turn_completed",
+            4,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    accept(&mut app, &lines[0]["id"], held);
+    let labels = rows(&app);
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|row| row.contains("before: message"))
+            .count(),
+        2
+    );
+    assert!(
+        labels
+            .iter()
+            .all(|row| !row.contains("(1)") && !row.contains("(2)")),
+        "{labels:?}"
+    );
+}
+
+#[test]
+fn promptless_job_turn_and_repeated_prompts_have_distinct_labels() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let text = "same prompt";
+    let held = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            message_input(text),
+        ),
+        history_line(SESSION, "step_started", 2, Some("t_1"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            3,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "job_completed",
+            4,
+            None,
+            None,
+            json!({"job_id": "j_1", "status": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            5,
+            Some("t_2"),
+            None,
+            json!({"input": [{"type": "jobs", "job_ids": ["j_1"]}]}),
+        ),
+        history_line(SESSION, "step_started", 6, Some("t_2"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            7,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            8,
+            Some("t_3"),
+            None,
+            message_input(text),
+        ),
+        history_line(SESSION, "step_started", 9, Some("t_3"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            10,
+            Some("t_3"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    accept(&mut app, &lines[0]["id"], held);
+    let labels = rows(&app);
+    assert_eq!(labels.iter().filter(|row| row.contains(text)).count(), 2);
+    assert!(
+        labels.iter().any(|row| row.contains("1 job finished")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("same prompt") && row.contains("1")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("same prompt") && row.contains("2")),
+        "{labels:?}"
+    );
+}
+
+#[test]
 fn the_opened_view_snapshot() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     run_jobs(&mut app);
     let lines = open(&mut app, &clock);
-    accept(&mut app, &lines[0]["id"], calls_segment());
+    let mut held = calls_segment();
+    held.extend([
+        history_line(
+            SESSION,
+            "job_completed",
+            12,
+            None,
+            None,
+            json!({"job_id": "j_done", "status": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            13,
+            Some("t_2"),
+            None,
+            json!({"input": [{"type": "jobs", "job_ids": ["j_done"]}]}),
+        ),
+        history_line(SESSION, "step_started", 14, Some("t_2"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            15,
+            Some("t_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ]);
+    accept(&mut app, &lines[0]["id"], held);
+    goto(&mut app, &clock, 0);
     app.on_key(crate::keys::Key::Enter, clock.now());
+    let frame = app.session_view_screen(80).expect("the view is open");
+    assert!(frame.list.has_surface_selection());
+    assert_eq!(frame.list.selected(), 0);
+    let checkbox = frame
+        .rows
+        .iter()
+        .flat_map(|row| row.iter())
+        .find(|(text, _, _)| text == "[ ]")
+        .expect("summary checkbox control");
+    assert_eq!(checkbox.1, Some(crate::swapped::Spot::Cell(6, 0)));
+    assert_eq!(
+        checkbox.2,
+        crate::swapped::Ink::Bold(crate::theme::Role::Accent)
+    );
+    let action = frame
+        .rows
+        .iter()
+        .flat_map(|row| row.iter())
+        .find(|(text, _, _)| text == "Rewind")
+        .expect("Rewind button control");
+    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(7, 0)));
+    assert_eq!(
+        action.2,
+        crate::swapped::Ink::Bold(crate::theme::Role::Accent)
+    );
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · Enter open/send · Space follows Enter · Esc close"
+    );
+    assert!(rows(&app).iter().any(|row| row.contains("before: first")));
+    assert!(rows(&app).iter().any(|row| row.contains("after input")));
+    assert!(
+        rows(&app)
+            .iter()
+            .any(|row| row.contains("after step 1 · did things"))
+    );
+    assert!(rows(&app).iter().any(|row| row.contains("1 job finished")));
+    assert_eq!(
+        below(&app),
+        [
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
+            "None of it is undone.",
+            "Jobs that stop: task one, delegate work",
+        ]
+    );
     insta::assert_snapshot!("rewind_opened_80x24", shot(&app));
 }
 

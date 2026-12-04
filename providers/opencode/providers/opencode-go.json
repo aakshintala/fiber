@@ -17,12 +17,12 @@
         "input": 0,
         "output": 0
       },
-      "id": "beam-free",
+      "id": "beam-contributor",
       "input": [
         "text"
       ],
       "max_output_tokens": 131072,
-      "name": "Beam Free",
+      "name": "Beam Contributor",
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
@@ -406,6 +406,33 @@
       },
       "context_window": 1048576,
       "cost": {
+        "cache_read": 0.003,
+        "input": 0.07,
+        "output": 0.281
+      },
+      "id": "hy4-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 65536,
+      "name": "Hy4 flash",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "off",
+        "high"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
         "cache_read": 0.042,
         "input": 0.834,
         "output": 2.501
@@ -454,37 +481,6 @@
         "medium",
         "high",
         "xhigh"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 262144,
-      "cost": {
-        "cache_read": 0.19,
-        "input": 0.95,
-        "output": 4
-      },
-      "id": "kimi-k2.7-code",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 262144,
-      "name": "Kimi K2.7 Code",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
       ]
     },
     {
@@ -845,25 +841,21 @@
         "input": 1,
         "output": 2.7
       },
-      "id": "step-5-preview",
+      "id": "step-5",
       "input": [
         "text",
         "image"
       ],
       "max_output_tokens": 65536,
-      "name": "Step 5 Preview",
+      "name": "Step 5",
       "protocol": "openai-completions",
       "subscription": true,
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high"
-      ]
+      "thinking_levels": []
     }
   ],
   "models_dev": {
     "pins": {
-      "beam-free": [
+      "beam-contributor": [
         "compat",
         "subscription"
       ],
@@ -911,15 +903,15 @@
         "compat",
         "subscription"
       ],
+      "hy4-flash": [
+        "compat",
+        "subscription"
+      ],
       "hy4-preview": [
         "compat",
         "subscription"
       ],
       "iceman-contributor-free": [
-        "compat",
-        "subscription"
-      ],
-      "kimi-k2.7-code": [
         "compat",
         "subscription"
       ],
@@ -967,7 +959,7 @@
         "compat",
         "subscription"
       ],
-      "step-5-preview": [
+      "step-5": [
         "compat",
         "subscription"
       ]
