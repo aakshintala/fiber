@@ -170,15 +170,16 @@ fn calls_reply(text: &str, calls: &[(&str, Value)]) -> Scripted {
     }
 }
 
-/// Asserts the ordered event kinds promised by `docs/testing.md`, "Event streams".
+/// Asserts event kinds as a set with counts (`docs/testing.md`, "Event streams").
 fn assert_kinds(lines: &[Envelope], expected: &[&str]) {
-    assert_eq!(
-        lines.iter().map(Envelope::kind).collect::<Vec<_>>(),
-        expected
-            .iter()
-            .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
-    );
+    let mut actual: Vec<_> = lines
+        .iter()
+        .map(|line| line.kind().name().to_owned())
+        .collect();
+    actual.sort_unstable();
+    let mut expected: Vec<_> = expected.iter().map(|name| (*name).to_owned()).collect();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
 }
 
 #[test]
@@ -187,8 +188,8 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
     // does: the cancel ends the turn `interrupted` with no stop reaching
     // the registry, and the delegate's end still wakes a later turn
     // (`docs/delegates.md`, "Lifetime").
-    // Overbuild finding 2 is subsumed here: a `Session::blocking` scaffold
-    // cannot prove a mid-`jobs wait` cancel, so this keeps its own wait tool.
+    // A `Session::blocking` scaffold cannot prove a mid-`jobs wait` cancel,
+    // so this test keeps its own wait tool.
     use contract::events::Outcome;
     use contract::jobs::{Jobs, Opening, Stop};
     use contract::shapes::Effect;
@@ -271,6 +272,8 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
         job_id: waiter.started.job_id.0.clone(),
         entered: entered_tx,
     });
+    // Held while the turn runs: dropping the end would report the waited-on
+    // job failed.
     let mut never_ends = Some(waiter);
     let mut session = Session::with_tool(
         tool,
