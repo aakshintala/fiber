@@ -293,20 +293,29 @@ fn the_hash_is_framed_so_neighbouring_fields_cannot_run_together() {
 }
 
 #[test]
-fn an_unchanged_file_is_not_read_again() {
+fn an_index_hit_still_opens_the_repository_path() {
     let repo = Repo::new();
     repo.write("scripts/run.sh", "echo");
+    let outside = repo.elsewhere("elsewhere/run.sh", "echo");
+    let source = repo.root().join("scripts/run.sh");
+    set_mtime(&source, 1_000_000);
+    set_mtime(&outside, 1_000_000);
     let mut index = Index::load(&repo.home());
     let item = server(&repo, &[]);
-    let first = hash(&mut index, &item).unwrap();
+    hash(&mut index, &item).unwrap();
     index.save().unwrap();
-    // A file the person can no longer read still has its recorded hash.
-    let file = repo.root().join("scripts/run.sh");
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
-    let mut index = Index::load(&repo.home());
-    let item = server(&repo, &[]);
-    let second = hash(&mut index, &item);
-    assert_eq!(second.unwrap(), first);
+    fs::remove_file(&source).unwrap();
+    repo.link("scripts/run.sh", &outside);
+    let error = hash(&mut index, &item).unwrap_err();
+    assert!(
+        matches!(&error, Error::Pin { item, .. } if item == "db"),
+        "{error}"
+    );
+    assert_eq!(error.code(), ErrorCode::IoFailed);
+    assert!(
+        error.to_string().contains(&source.display().to_string()),
+        "{error}"
+    );
 }
 
 #[test]

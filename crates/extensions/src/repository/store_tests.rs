@@ -3,7 +3,7 @@
 
 use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -98,17 +98,21 @@ fn ready(repo: &Repo, hash: &str) -> PathBuf {
     repo.home().join("pinned").join(format!("{hash}.ready"))
 }
 
-fn approve_while_open_paused(
+type PauseChannels = (mpsc::Sender<()>, mpsc::Receiver<()>);
+type PauseArm = fn(&Path, Option<PauseChannels>);
+
+fn approve_while_paused(
     store: &Store,
     item: &RepoItem,
     hash: &str,
-    path: &std::path::Path,
+    path: &Path,
+    arm_pause: PauseArm,
     swap: impl FnOnce(),
 ) -> Result<(), Error> {
     std::thread::scope(|scope| {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
-        super::content::set_repository_open_pause(path, Some((entered_tx, release_rx)));
+        arm_pause(path, Some((entered_tx, release_rx)));
         let store = store.clone();
         let item = item.clone();
         let hash = hash.to_owned();
@@ -381,10 +385,17 @@ fn pinned_copy_is_read_from_the_hashed_descriptor() {
     let source = item.files[0].path.clone();
     let outside = repo.elsewhere("elsewhere/run.js", "run\n");
     let store = store(&repo);
-    let error = approve_while_open_paused(&store, &item, &hash, &source, || {
-        fs::remove_file(&source).unwrap();
-        repo.link("srv/run.js", &outside);
-    })
+    let error = approve_while_paused(
+        &store,
+        &item,
+        &hash,
+        &source,
+        super::content::set_repository_open_pause,
+        || {
+            fs::remove_file(&source).unwrap();
+            repo.link("srv/run.js", &outside);
+        },
+    )
     .unwrap_err();
     assert!(
         matches!(&error, Error::Pin { item, .. } if item == "db"),
@@ -404,6 +415,40 @@ fn pinned_copy_is_read_from_the_hashed_descriptor() {
     assert!(pinned_names(&repo).is_empty());
     assert!(!ready(&repo, &hash).exists());
     assert!(!approvals_dir(&repo, false).join(&hash).exists());
+}
+
+#[test]
+fn a_pinned_copy_uses_the_hashed_descriptor_after_its_path_is_replaced() {
+    let repo = Repo::new();
+    let item = server(&repo);
+    let hash = hashed(&item);
+    let source = item.files[0].path.clone();
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o600)).unwrap();
+    let outside = repo.elsewhere("elsewhere/run.js", "outside\n");
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+    let store = store(&repo);
+    approve_while_paused(
+        &store,
+        &item,
+        &hash,
+        &source,
+        super::content::set_repository_hash_pause,
+        || {
+            fs::remove_file(&source).unwrap();
+            repo.link("srv/run.js", &outside);
+        },
+    )
+    .unwrap();
+    let pinned = repo.home().join("pinned").join(&hash).join("srv/run.js");
+    assert_eq!(fs::read_to_string(&pinned).unwrap(), "run\n");
+    assert_eq!(
+        fs::metadata(&pinned).unwrap().permissions().mode() & 0o111,
+        0
+    );
+    assert_eq!(
+        store.decision(OfferedKind::McpServer, &hash),
+        Some(Decision::Approve)
+    );
 }
 
 #[test]

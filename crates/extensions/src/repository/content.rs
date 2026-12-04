@@ -14,22 +14,21 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use contract::events::OfferedKind;
 use ring::digest::{Context, SHA256};
+use rustix::fs::{FileType, Mode, OFlags, fstat, open, openat};
 use serde_json::{Map, Value, json};
 
-use super::declared::RepoItem;
+use super::declared::{PinnedFile, RepoItem};
 use super::kind_name;
 use crate::Error;
 use crate::install::io as io_error;
 
-// debt: a file opened after its path was resolved and checked inside the
-// repository can be swapped for a link to outside in the window between the
-// two, by a concurrent local writer; fixed by #5477.
 // debt: a file changed within the same modification-time tick and byte length
 // as when it was hashed is taken as unchanged; fixed when a miss is measured.
 
@@ -130,15 +129,53 @@ fn parse(value: &Value) -> BTreeMap<String, Entry> {
 
 /// The content hash of an item: see the module's description.
 pub fn hash(index: &mut Index, item: &RepoItem) -> Result<String, Error> {
-    hash_paths(
-        index,
-        &item.name,
-        item.kind,
-        item.declaration.as_ref(),
-        item.files
-            .iter()
-            .map(|f| (f.rel.as_str(), f.path.as_path())),
-    )
+    hash_and_visit(index, item, |_, _, _| Ok(()))
+}
+
+/// Opens, hashes and optionally consumes each repository file through its
+/// held descriptor. The consumer runs after hashing and receives that same
+/// descriptor.
+pub(crate) fn hash_and_visit(
+    index: &mut Index,
+    item: &RepoItem,
+    mut visit: impl FnMut(&PinnedFile, &mut File, &fs::Metadata) -> Result<(), Error>,
+) -> Result<String, Error> {
+    let root = RepositoryRoot::open(item)?;
+    let mut parts = Vec::with_capacity(item.files.len());
+    for source in &item.files {
+        let (mut file, metadata) = root.open_file(item, source)?;
+        let exec = metadata.mode() & 0o111 != 0;
+        let key = source.path.to_string_lossy().into_owned();
+        let mtime = mtime_ns(&metadata);
+        let digest = if let Some(mtime) = mtime
+            && let Some(entry) = index.entries.get(&key)
+            && entry.size == metadata.len()
+            && entry.mtime_ns == mtime
+        {
+            entry.hash
+        } else {
+            let digest = digest_file(&mut file).map_err(|e| pin_io(&item.name, &source.path, e))?;
+            let opened = file
+                .metadata()
+                .map_err(|e| pin_io(&item.name, &source.path, e))?;
+            if let Some(mtime_ns) = mtime_ns(&opened) {
+                index.entries.insert(
+                    key,
+                    Entry {
+                        size: opened.len(),
+                        mtime_ns,
+                        hash: digest,
+                    },
+                );
+                index.dirty = true;
+            }
+            digest
+        };
+        pause_after_repository_hash(&source.path);
+        visit(source, &mut file, &metadata)?;
+        parts.push((source.rel.as_str(), exec, digest));
+    }
+    Ok(item_hash(item.kind, item.declaration.as_ref(), parts))
 }
 
 /// The hash of `files`, each a path under the item's base directory and where
@@ -150,11 +187,19 @@ pub(crate) fn hash_paths<'a>(
     declaration: Option<&Value>,
     files: impl Iterator<Item = (&'a str, &'a Path)>,
 ) -> Result<String, Error> {
-    let mut parts: Vec<(&str, bool, Digest)> = Vec::new();
+    let mut parts = Vec::new();
     for (rel, path) in files {
         let (exec, digest) = file_digest(index, item, path)?;
         parts.push((rel, exec, digest));
     }
+    Ok(item_hash(kind, declaration, parts))
+}
+
+fn item_hash(
+    kind: OfferedKind,
+    declaration: Option<&Value>,
+    mut parts: Vec<(&str, bool, Digest)>,
+) -> String {
     parts.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     let mut ctx = Context::new(&SHA256);
     ctx.update(kind_name(kind).as_bytes());
@@ -171,7 +216,135 @@ pub(crate) fn hash_paths<'a>(
         ctx.update(&[u8::from(exec)]);
         ctx.update(&digest);
     }
-    Ok(support::hex(ctx.finish().as_ref()))
+    support::hex(ctx.finish().as_ref())
+}
+
+/// The open repository root held across an item's file walks.
+struct RepositoryRoot {
+    fd: OwnedFd,
+}
+
+impl RepositoryRoot {
+    fn open(item: &RepoItem) -> Result<Self, Error> {
+        if !item.root.is_absolute() {
+            return Err(invalid_path(&item.name, &item.root));
+        }
+        let mut fd: OwnedFd = open(
+            "/",
+            OFlags::RDONLY
+                .union(OFlags::DIRECTORY)
+                .union(OFlags::CLOEXEC),
+            Mode::empty(),
+        )
+        .map_err(|error| pin_errno(&item.name, &item.root, error))?;
+        for component in item.root.components() {
+            match component {
+                Component::RootDir => {}
+                Component::Normal(name) => {
+                    let next: OwnedFd = openat(
+                        &fd,
+                        name,
+                        OFlags::RDONLY
+                            .union(OFlags::DIRECTORY)
+                            .union(OFlags::NOFOLLOW)
+                            .union(OFlags::CLOEXEC),
+                        Mode::empty(),
+                    )
+                    .map_err(|error| pin_errno(&item.name, &item.root, error))?;
+                    fd = next;
+                }
+                Component::CurDir | Component::ParentDir | Component::Prefix(_) => {
+                    return Err(invalid_path(&item.name, &item.root));
+                }
+            }
+        }
+        let stat = fstat(&fd).map_err(|error| pin_errno(&item.name, &item.root, error))?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+            return Err(invalid_path(&item.name, &item.root));
+        }
+        Ok(Self { fd })
+    }
+
+    fn open_file(
+        &self,
+        item: &RepoItem,
+        source: &PinnedFile,
+    ) -> Result<(File, fs::Metadata), Error> {
+        pause_before_repository_open(&source.path);
+        let base = item
+            .base
+            .to_str()
+            .ok_or_else(|| invalid_path(&item.name, &source.path))?;
+        let mut components = Vec::new();
+        if !base.is_empty() {
+            append_components(&mut components, base)
+                .map_err(|()| invalid_path(&item.name, &source.path))?;
+        }
+        append_components(&mut components, &source.rel)
+            .map_err(|()| invalid_path(&item.name, &source.path))?;
+        if components.is_empty() {
+            return Err(invalid_path(&item.name, &source.path));
+        }
+        let mut directory = self
+            .fd
+            .try_clone()
+            .map_err(|error| pin_io(&item.name, &source.path, error))?;
+        let component_count = components.len();
+        for (index, component) in components.into_iter().enumerate() {
+            let final_component = index + 1 == component_count;
+            let mut flags = OFlags::RDONLY
+                .union(OFlags::NOFOLLOW)
+                .union(OFlags::CLOEXEC);
+            if final_component {
+                flags = flags.union(OFlags::NONBLOCK);
+            } else {
+                flags = flags.union(OFlags::DIRECTORY);
+            }
+            let next: OwnedFd = openat(&directory, component, flags, Mode::empty())
+                .map_err(|error| pin_errno(&item.name, &source.path, error))?;
+            directory = next;
+        }
+        let stat = fstat(&directory).map_err(|error| pin_errno(&item.name, &source.path, error))?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(Error::Pin {
+                item: item.name.clone(),
+                why: format!("{}: is not a regular file", source.path.display()),
+            });
+        }
+        let file = File::from(directory);
+        let metadata = file
+            .metadata()
+            .map_err(|error| pin_io(&item.name, &source.path, error))?;
+        Ok((file, metadata))
+    }
+}
+
+fn append_components<'a>(components: &mut Vec<&'a str>, path: &'a str) -> Result<(), ()> {
+    for component in path.split('/') {
+        if component.is_empty() || component == "." || component == ".." {
+            return Err(());
+        }
+        components.push(component);
+    }
+    Ok(())
+}
+
+fn invalid_path(item: &str, path: &Path) -> Error {
+    Error::Pin {
+        item: item.to_owned(),
+        why: format!("{}: invalid repository path", path.display()),
+    }
+}
+
+fn pin_errno(item: &str, path: &Path, error: rustix::io::Errno) -> Error {
+    pin_io(item, path, io::Error::from(error))
+}
+
+fn pin_io(item: &str, path: &Path, error: io::Error) -> Error {
+    Error::Pin {
+        item: item.to_owned(),
+        why: format!("{}: {error}", path.display()),
+    }
 }
 
 /// Whether any execute bit is set, and the file's own hash: from the index
@@ -288,3 +461,45 @@ pub(crate) fn pause_before_repository_open(path: &Path) {
 
 #[cfg(not(test))]
 pub(crate) fn pause_before_repository_open(_path: &Path) {}
+
+#[cfg(test)]
+type RepositoryHashPause = (
+    PathBuf,
+    std::sync::mpsc::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+#[cfg(test)]
+static REPOSITORY_HASH_PAUSES: std::sync::Mutex<Vec<RepositoryHashPause>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Pauses after hashing one open descriptor, before its bytes are consumed.
+#[cfg(test)]
+pub(crate) fn set_repository_hash_pause(
+    path: &Path,
+    pause: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
+) {
+    let mut pauses = REPOSITORY_HASH_PAUSES.lock().unwrap();
+    pauses.retain(|(armed_path, _, _)| armed_path != path);
+    if let Some((entered, release)) = pause {
+        pauses.push((path.to_owned(), entered, release));
+    }
+}
+
+#[cfg(test)]
+fn pause_after_repository_hash(path: &Path) {
+    let pause = {
+        let mut pauses = REPOSITORY_HASH_PAUSES.lock().unwrap();
+        pauses
+            .iter()
+            .position(|(armed_path, _, _)| armed_path == path)
+            .map(|at| pauses.remove(at))
+    };
+    if let Some((_, entered, release)) = pause {
+        entered.send(()).unwrap_or(());
+        release.recv().unwrap_or(());
+    }
+}
+
+#[cfg(not(test))]
+fn pause_after_repository_hash(_path: &Path) {}
