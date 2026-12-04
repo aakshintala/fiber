@@ -704,3 +704,5 @@ crates/doors/tests/attach.rs	fiber-5455	grant	2026-12-04T19:55:20Z	roundhouse-70
 crates/doors/tests/steer.rs	fiber-5455	grant	2026-12-04T19:55:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/doors/tests/connect_jig.rs	fiber-5455	grant	2026-12-04T19:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/doors/tests/watch.rs	fiber-5455	grant	2026-12-04T19:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/doors/tests/sessions.rs	fiber-5455	plan	2026-12-04T19:58:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/doors/tests/tools_rate.rs	fiber-5455	plan	2026-12-04T19:58:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
