@@ -1704,3 +1704,4 @@ crates/main/tests/delegation/ask.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundh
 crates/main/tests/delegation/ask_worktree.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part4-delegation	
 crates/main/tests/delegation/delegates.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part4-delegation	
 crates/main/tests/delegation/supervised.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part4-delegation	
+crates/loop/src/status_tests.rs	fiber-5484	plan	2026-12-04T09:08:56Z	box:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
