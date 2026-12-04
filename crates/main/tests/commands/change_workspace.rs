@@ -1211,8 +1211,21 @@ fn a_rewind_to_a_pre_move_point_reads_across_projects() {
     // Resume works on the rewind child, and the leaf deletes clean.
     hubbed.prompt("c_three", &next, "three");
     hubbed.close("c_close_next", &next, None);
-    wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
+    // A second writer may retain the lock after exit evidence. The Hub
+    // refuses deletion while that writer holds it (`docs/invocation.md`, "Deleting and pruning").
     let log = session_log_path(&setup, &next);
+    let dir = log
+        .parent()
+        .expect("the leaf log lives in its session directory")
+        .to_path_buf();
+    // `fiber_exited` only proves the exit: the delete needs the lock
+    // released after it, so the test waits for the release, not the event.
+    wait_for_lock_released(
+        setup.deadline,
+        &dir,
+        &format!("the leaf {next}'s session lock to become available"),
+    );
+    wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &next);
     assert!(
         output.status.success(),
@@ -1576,6 +1589,20 @@ fn the_old_worktree_survives_the_move_and_a_later_prune_removes_it() {
     // worktree under the unchanged shared-lock and dirty rules, while the
     // plain target workspace and the young old log stay.
     hubbed.close("c_close", &child, None);
+    // A second writer may retain the lock after exit evidence. The Hub
+    // refuses deletion while that writer holds it (`docs/invocation.md`, "Deleting and pruning").
+    let log = session_log_path(&setup, &child);
+    let dir = log
+        .parent()
+        .expect("the leaf log lives in its session directory")
+        .to_path_buf();
+    // `fiber_exited` only proves the exit: the delete needs the lock
+    // released after it, so the test waits for the release, not the event.
+    wait_for_lock_released(
+        setup.deadline,
+        &dir,
+        &format!("the leaf {child}'s session lock to become available"),
+    );
     wait_for_leaf_unheld(&mut hubbed, &child, |_| {}, || {});
     let output = delete(&setup, &layout.repo_b, &child);
     assert!(output.status.success(), "delete the leaf: {output:?}");
