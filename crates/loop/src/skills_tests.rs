@@ -457,6 +457,8 @@ fn a_clash_names_the_loser_and_the_winner_from_the_more_specific_place() {
 
 #[test]
 fn a_clash_inside_one_place_is_won_by_the_first_directory_name() {
+    // A clash names its loser and winner: `docs/system-prompt.md`, "Skills";
+    // one notice per code: `docs/errors.md`, "Registry".
     let tree = Tree::new();
     let place = tree.top().join(".agents/skills");
     let won = skill(&place, "a", "same", "first");
