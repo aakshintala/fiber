@@ -871,8 +871,6 @@ fn fake_git_hang() -> String {
 }
 
 fn bounded_result<T>(clock: &Manual, result: &mpsc::Receiver<T>, what: &str) -> T {
-    const POLL: Duration = Duration::from_millis(10);
-
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     loop {
         match result.try_recv() {
@@ -880,10 +878,20 @@ fn bounded_result<T>(clock: &Manual, result: &mpsc::Receiver<T>, what: &str) -> 
             Err(mpsc::TryRecvError::Disconnected) => panic!("{what} worker disconnected"),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        let pause = POLL.min(deadline.left());
+        let Some(until) = clock.parked().into_iter().flatten().next() else {
+            assert!(!deadline.left().is_zero(), "{what} worker did not finish");
+            std::thread::yield_now();
+            continue;
+        };
+        let poll = until.saturating_duration_since(clock.now());
+        if poll.is_zero() {
+            assert!(!deadline.left().is_zero(), "{what} worker did not finish");
+            std::thread::yield_now();
+            continue;
+        }
+        let pause = poll.min(deadline.left());
         assert!(!pause.is_zero(), "{what} worker did not finish");
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
+        match clock.try_advance_when_parked(Some(until), None, poll, pause) {
             Ok(_) | Err(Miss::NoPark) => {}
             Err(miss) => panic!("{what} worker parked unexpectedly: {miss:?}"),
         }
