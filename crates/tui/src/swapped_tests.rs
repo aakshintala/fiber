@@ -554,7 +554,7 @@ fn slash_text_uses_end_truncation_unless_the_cell_is_a_path() {
 }
 
 #[test]
-fn existing_body_layout_keeps_full_width_and_does_not_add_a_blank_row() {
+fn existing_body_layout_keeps_full_width_without_focusing_information_rows() {
     let area = Rect::new(0, 0, 8, 4);
     let mut shown = frame(0);
     shown.body_layout = crate::swapped::BodyLayout::Existing;
@@ -562,10 +562,17 @@ fn existing_body_layout_keeps_full_width_and_does_not_add_a_blank_row() {
     shown.footer.clear();
     shown.rows = vec![vec![("1234567890".to_owned(), None, Ink::Plain)]];
     let mut buf = Buffer::empty(area);
-    render(&shown, area, &mut buf, &mut Vec::new());
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
 
     assert_eq!(text(&buf, 1), "12345678");
     assert_eq!(text(&buf, 2), "");
+    assert!(!buf[(0, 1)].modifier.contains(Modifier::REVERSED));
+    assert!(
+        !targets
+            .iter()
+            .any(|target| { target.id == TargetId::View(Spot::Row(0)) })
+    );
 }
 
 #[test]

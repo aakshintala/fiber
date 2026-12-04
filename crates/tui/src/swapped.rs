@@ -711,6 +711,13 @@ pub(crate) fn draw(
     }
 }
 
+fn inline_draft(frame: &Frame) -> Option<&Inline> {
+    frame
+        .chrome
+        .as_ref()
+        .and_then(|chrome| chrome.draft.as_ref())
+}
+
 /// Notes `frame`'s text rows for the selection and paints the
 /// selection over them: each shown row's cells, the focus gutter left
 /// out, with the lines below and the field's text
@@ -767,18 +774,10 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         });
         y = y.saturating_add(1);
     }
-    let inline_row = frame
-        .chrome
-        .as_ref()
-        .and_then(|chrome| chrome.draft.as_ref())
-        .and_then(|inline| display_row_offset(&display, start, inline.row, shown));
-    if let (Some(inline), Some(shown_row)) = (
-        frame
-            .chrome
-            .as_ref()
-            .and_then(|chrome| chrome.draft.as_ref()),
-        inline_row,
-    ) {
+    let inline = inline_draft(frame);
+    let inline_row =
+        inline.and_then(|inline| display_row_offset(&display, start, inline.row, shown));
+    if let (Some(inline), Some(shown_row)) = (inline, inline_row) {
         let x = inline_x(frame, area, inline);
         let room = usize::from(area.right().saturating_sub(inset_u16).saturating_sub(x));
         noted.push(crate::app::SpanRow {
@@ -912,7 +911,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             area.width.saturating_sub(inset_width),
             1,
         );
-        let actionable = has_action(cells) || frame.body_layout == BodyLayout::Existing;
+        let actionable = has_action(cells);
         let focused_action = frame
             .rows
             .get(frame.list.selected())
@@ -976,18 +975,10 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         }
         y = y.saturating_add(1);
     }
-    let inline_row = frame
-        .chrome
-        .as_ref()
-        .and_then(|chrome| chrome.draft.as_ref())
-        .and_then(|inline| display_row_offset(&display, start, inline.row, shown));
-    if let (Some(inline), Some(shown_row)) = (
-        frame
-            .chrome
-            .as_ref()
-            .and_then(|chrome| chrome.draft.as_ref()),
-        inline_row,
-    ) {
+    let inline = inline_draft(frame);
+    let inline_row =
+        inline.and_then(|inline| display_row_offset(&display, start, inline.row, shown));
+    if let (Some(inline), Some(shown_row)) = (inline, inline_row) {
         let x = inline_x(frame, area, inline);
         field_in(
             &inline.text,

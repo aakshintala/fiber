@@ -513,8 +513,9 @@ impl KeysScreen {
                     .get(line)
                     .map(|(text, _)| text.clone())
                     .unwrap_or_else(|| " ".repeat(description.max(1)));
+                let at = rows.len();
                 rows.push(vec![
-                    (key, None, Ink::Plain),
+                    (key, Some(Spot::Row(at)), Ink::Plain),
                     (format!(" {id} "), None, Ink::Muted),
                     (description, None, Ink::Plain),
                 ]);

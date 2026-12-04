@@ -228,19 +228,20 @@ fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
         version: Some("0.0.1-nightly.20261130"),
     };
     let built = frame(&facts, List::default());
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buffer = Buffer::empty(area);
-    let mut targets = Vec::new();
-    render(&built, area, &mut buffer, &mut targets);
-    let screen = (0..area.height)
-        .map(|y| {
-            (0..area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
-                .trim_end()
-                .to_owned()
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    insta::assert_snapshot!("status_80x24", screen);
+    let screen = |area: Rect| {
+        let mut buffer = Buffer::empty(area);
+        render(&built, area, &mut buffer, &mut Vec::new());
+        (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    insta::assert_snapshot!("status_80x16", screen(Rect::new(0, 0, 80, 16)));
+    insta::assert_snapshot!("status_80x24", screen(Rect::new(0, 0, 80, 24)));
 }

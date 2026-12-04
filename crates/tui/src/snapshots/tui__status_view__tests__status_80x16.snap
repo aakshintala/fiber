@@ -1,16 +1,19 @@
 ---
 source: crates/tui/src/status_view_tests.rs
-expression: screen
+expression: "screen(Rect::new(0, 0, 80, 16))"
 ---
  Status  /status                                                     Esc returns
-session      s_aaaaaaaaaaaaaaaa · fix the parser
-workspace    /w/fiber · branch main
-model        anthropic/opus · thinking high
-credential   work
-permissions  auto
-hub          this machine
-version      0.4.0
-context      268k of 1M tokens
-spend        $1.35 billed · $0.50 subscription
-turns        3 turns · 12 calls
-clients      2
+
+  Session
+  id          s_bd5d2a11f2af8161
+  name        Fix the parser
+  workspace   ~/work/fiber · main
+  activity    8 turns · 6 calls
+
+  Model
+  model       codex/gpt-6-luna · thinking medium
+  credential  work
+  context     ▆▆▆▆▆▆▆▆▆▆  10k of 272k tokens · 4%
+  spend       <$0.01 on subscription · nothing billed
+
+  Fiber

@@ -665,8 +665,10 @@ bar filled in `accent` over `rule`, and failures use `error`. Long values stay
 on one row: swapped views cut paths in the middle and names at the end. The
 rail above still cuts paths from the left. `/skills`, `/quota` and `/usage`
 keep their existing body layouts and value truncation; `/rewind` keeps its
-existing inset and value truncation. Only rows with
-an action can take focus. The focused action uses a bold accent `› ` in a
+existing inset and value truncation. `/doctor`, `/hooks`, `/mcp`, `/settings`,
+`/keys`, `/release-notes`, `/delegates` and `/jobs` keep their existing body
+layouts pending the P2 follow-up (RULING-5197-4). Only rows with an action can
+take focus. The focused action uses a bold accent `› ` in a
 two-column gutter on the `surface` tint, without a selection bar. Views with
 no row actions have no focused row.
 
@@ -886,8 +888,7 @@ name as it filters models. "Show all" leaves both row groups as they are.
 focused until ↓ or a click puts it there, so Enter with no row focused does
 what it does with none
 listed (a query that hides every model focuses nothing). The focused row
-reads as a focused model does, with "› " in its gutter and the `surface` tint,
-without a bar.
+reads as a focused model does, with "› " in its gutter, without a bar.
 Enter, or a click on the name, installs the provider as `fiber extension
 install <name>` does, asking nothing more: choosing the row is the approval.
 While it installs the row reads " ⟳ installing" and the spinner in
@@ -977,7 +978,8 @@ install still running.
   (`docs/events.md`). The view redraws as its values change.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
-  opens and shown one plain row per line, without an added inset or gap.
+  opens and shown one plain row per line. RULING-5197-4 defers its layout to
+  P2, so the view keeps its existing full-width body without an added gap.
   It uses the same code that prints the report, so the two never differ.
   The top row reads "Doctor" bold,
   "  /doctor" dim and "Esc returns" dim, right-aligned. ↑ ↓ and
@@ -2675,7 +2677,7 @@ later release still applies.
 | `/model` | Opens the model picker. |
 | `/thinking [<level>]`, `/effort [<level>]` | Sets the thinking level for the session's model, saving `models."<model>".thinking`; the default model is unchanged. Sent while a turn runs, the choice applies when the turn ends. The notice appears when the choice is sent; if the session rejects the choice, the rejection's notice replaces it. With no level, opens the model picker on the model's chips: Enter saves the level, Ctrl+S applies it to this session only. |
 | `/credential [<label>]` | With no label, opens the credential picker ("Swapped views"): Enter switches to the chosen label and saves it as the provider's `credential`, Ctrl+S switches for this session only and saves nothing. With a label, switches to it and saves it. The label is saved under the provider the session accepted the switch on. The terminal first says the switch rebuilds the cache, with its size (`docs/model-routing.md`, "Which credential a session uses"). |
-| `/scoped-models` | Opens the model picker as a checklist over every installed model: each row starts marked from `scoped_models`. Typing filters the list as it does in the picker, Space included in the query. Enter or a click on the mark toggles the focused row's mark, and Ctrl+S, `session_only`'s key, saves the marked list as `scoped_models` instead. Esc clears the query first and closes on the next press, saving nothing. Marks survive a query change. Each row carries its mark between the gutter and the id: `[x]` marked, `[ ]` not; an unmarked mark is dim. Focus uses the shared gutter marker and surface tint, without a bar. The count row reads ` {m} of {n} marked ` unfiltered and ` {v} of {n} models · {m} marked ` filtered, with no show-all toggle and no refresh button. The row below each model is its thinking row, dim with nothing to choose. Ctrl+S saves and closes. The footer is "↑↓ move · Enter toggle · Ctrl+S save · Esc close", keys bold. Marking none saves `[]`, which means every model; a saved entry that is not installed is kept. |
+| `/scoped-models` | Opens the model picker as a checklist over every installed model: each row starts marked from `scoped_models`. Typing filters the list as it does in the picker, Space included in the query. Enter or a click on the mark toggles the focused row's mark, and Ctrl+S, `session_only`'s key, saves the marked list as `scoped_models` instead. Esc clears the query first and closes on the next press, saving nothing. Marks survive a query change. Each row carries its mark between the gutter and the id: `[x]` marked, `[ ]` not; an unmarked mark is dim. Focus uses the model picker's gutter marker, without a bar. The count row reads ` {m} of {n} marked ` unfiltered and ` {v} of {n} models · {m} marked ` filtered, with no show-all toggle and no refresh button. The row below each model is its thinking row, dim with nothing to choose. Ctrl+S saves and closes. The footer is "↑↓ move · Enter toggle · Ctrl+S save · Esc close", keys bold. Marking none saves `[]`, which means every model; a saved entry that is not installed is kept. |
 | `/tools` | Opens the tools view. |
 | `/hooks` | Opens the hooks view. |
 | `/mcp` | Opens the MCP servers view. |
