@@ -236,7 +236,7 @@ fn a_cell_with_a_spot_gets_a_target_over_its_text() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Switch { row: 0, at: 0 }))
         .unwrap_or_else(|| panic!("no switch target in {targets:?}"));
-    assert_eq!(switch.rect.x, 2);
+    assert_eq!(switch.rect.x, 4);
     assert_eq!(switch.rect.width, 3);
 }
 
@@ -328,31 +328,34 @@ fn text(buf: &Buffer, y: u16) -> String {
 }
 
 #[test]
-fn surface_selection_separates_action_controls_without_focusing_the_gap() {
+fn surface_selection_uses_only_the_two_column_gutter() {
     let area = Rect::new(0, 0, 40, 7);
     let mut shown = frame(3);
-    shown.list = List::default().gutter_surface();
+    shown.list = List::default();
     shown.list.select(1, 3, 3);
     shown.rows[1][0].1 = Some(Spot::Cell(1, 0));
-    assert_eq!(rows_height(&shown, 7), 3);
+    assert_eq!(rows_height(&shown, 7), 4);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&shown, area, &mut buf, &mut targets);
-    assert_eq!(text(&buf, 1), "    row 0");
-    assert_eq!(text(&buf, 2), "");
-    assert_eq!(text(&buf, 3), "  › row 1");
+    assert_eq!(text(&buf, 1), "  row 0");
+    assert_eq!(text(&buf, 2), "› row 1");
+    assert_eq!(text(&buf, 3), "  row 2");
+    assert_eq!(text(&buf, 5), "below");
     let row_target = targets
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Row(1)))
         .expect("the control row remains actionable");
-    assert_eq!(row_target.rect.y, 3);
+    assert_eq!(row_target.rect.y, 2);
+    assert_eq!(row_target.rect.x, 0);
 
     let mut plain = frame(3);
+    plain.list.select(1, 3, 4);
     plain.rows[1][0].1 = Some(Spot::Cell(1, 0));
     assert_eq!(rows_height(&plain, 7), 4);
     let mut plain_buf = Buffer::empty(area);
     render(&plain, area, &mut plain_buf, &mut Vec::new());
-    assert_eq!(text(&plain_buf, 2), "row 1");
+    assert_eq!(text(&plain_buf, 2), "› row 1");
 }
 
 #[test]
@@ -368,12 +371,15 @@ fn the_frame_draws_the_header_rows_below_and_footer() {
         text(&buf, 0),
         format!(" Settings  /settings{}Esc returns", " ".repeat(9))
     );
-    assert_eq!(text(&buf, 1), "row 0");
-    assert_eq!(text(&buf, 2), "row 1");
-    assert_eq!(text(&buf, 3), "row 2");
+    assert_eq!(text(&buf, 1), "  row 0");
+    assert_eq!(text(&buf, 2), "› row 1");
+    assert_eq!(text(&buf, 3), "  row 2");
     assert_eq!(text(&buf, 4), "below");
     assert_eq!(text(&buf, 5), "keys");
-    assert!(buf[(0, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
+    assert_eq!(buf[(0, 2)].bg, Role::Surface.color());
+    assert!(buf[(0, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(0, 2)].modifier.contains(Modifier::REVERSED));
     assert!(!buf[(0, 1)].modifier.contains(Modifier::REVERSED));
     let ids: Vec<TargetId> = targets.iter().map(|target| target.id).collect();
     assert_eq!(
@@ -528,14 +534,14 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
     let mut targets = Vec::new();
     render(&frame, area, &mut buf, &mut targets);
     // The heading draws bold, the plain and muted cells do not.
-    assert!(buf[(0, 1)].modifier.contains(Modifier::BOLD));
-    assert!(!buf[(0, 2)].modifier.contains(Modifier::BOLD));
-    assert!(!buf[(5, 2)].modifier.contains(Modifier::BOLD));
+    assert!(buf[(2, 1)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(6, 2)].modifier.contains(Modifier::BOLD));
     // The muted cell draws in the muted role's colour; the plain cells
     // keep the default colour.
-    assert_eq!(buf[(5, 2)].fg, Role::Muted.color());
-    assert_eq!(buf[(0, 1)].fg, ratatui::style::Color::Reset);
-    assert_eq!(buf[(0, 2)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(6, 2)].fg, Role::Muted.color());
+    assert_eq!(buf[(2, 1)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(2, 2)].fg, ratatui::style::Color::Reset);
     // Each cell with a target of its own pushes it after its row's.
     let ids: Vec<TargetId> = targets.iter().map(|target| target.id).collect();
     assert_eq!(
@@ -573,10 +579,10 @@ fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
     render(&frame, area, &mut buf, &mut targets);
     // The role cell draws its role's colour; the muted cell is faint
     // in the muted colour.
-    assert_eq!(buf[(0, 1)].fg, Role::Error.color());
-    assert_eq!(buf[(0, 2)].fg, Role::Muted.color());
-    assert!(buf[(0, 2)].modifier.contains(Modifier::DIM));
-    assert!(!buf[(0, 1)].modifier.contains(Modifier::DIM));
+    assert_eq!(buf[(2, 1)].fg, Role::Error.color());
+    assert_eq!(buf[(2, 2)].fg, Role::Muted.color());
+    assert!(buf[(2, 2)].modifier.contains(Modifier::DIM));
+    assert!(!buf[(2, 1)].modifier.contains(Modifier::DIM));
 }
 
 #[test]
@@ -595,31 +601,18 @@ fn the_footer_and_the_lines_below_draw_dim() {
     assert!(!buf[(0, 1)].modifier.contains(Modifier::DIM));
 }
 
-/// The gutter mark draws with the frame's `gutter_mark` style; a
-/// frame that leaves the default draws it plain.
+/// The shared marker is bold and accented even when a frame leaves its
+/// marker style at the default.
 #[test]
-fn the_gutter_mark_draws_with_the_frames_style() {
+fn the_gutter_mark_uses_the_accent_and_bold_style() {
     let area = Rect::new(0, 0, 40, 6);
     let mut buf = Buffer::empty(area);
     let mut shown = frame(5);
-    shown.list = List::gutter();
     shown.list.select(1, 5, rows_height(&shown, 6));
-    shown.gutter_mark = Style::new()
-        .fg(Role::Accent.color())
-        .add_modifier(Modifier::BOLD);
     render(&shown, area, &mut buf, &mut Vec::new());
     assert_eq!(text(&buf, 2), "› row 1");
     assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
     assert!(buf[(0, 2)].modifier.contains(Modifier::BOLD));
-    // The default frame keeps the mark plain.
-    let mut buf = Buffer::empty(area);
-    let mut shown = frame(5);
-    shown.list = List::gutter();
-    shown.list.select(1, 5, rows_height(&shown, 6));
-    render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 2), "› row 1");
-    assert_eq!(buf[(0, 2)].fg, Color::Reset);
-    assert!(!buf[(0, 2)].modifier.contains(Modifier::BOLD));
 }
 
 #[test]
@@ -633,10 +626,13 @@ fn a_gutter_list_marks_its_selected_row_and_draws_no_bar() {
     shown.list.select(1, 5, rows_height(&shown, 6));
     render(&shown, area, &mut buf, &mut targets);
     assert!(shown.list.is_gutter());
-    assert!(!List::default().is_gutter());
+    assert!(List::default().is_gutter());
     assert_eq!(text(&buf, 1), "  row 0");
     assert_eq!(text(&buf, 2), "› row 1");
     assert_eq!(text(&buf, 3), "  row 2");
+    assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
+    assert_eq!(buf[(0, 2)].bg, Role::Surface.color());
+    assert!(buf[(0, 2)].modifier.contains(Modifier::BOLD));
     for y in 1..4 {
         for x in 0..40 {
             assert!(
@@ -659,28 +655,21 @@ fn a_gutter_list_marks_its_selected_row_and_draws_no_bar() {
 }
 
 #[test]
-fn a_surface_gutter_tints_only_the_selected_row_without_reverse_video() {
+fn every_list_focus_uses_the_surface_tint_without_an_inset_or_bar() {
     let area = Rect::new(0, 0, 40, 6);
     let mut buf = Buffer::empty(area);
     let mut shown = frame(3);
-    shown.list = List::default().gutter_surface();
     shown.list.select(1, 3, rows_height(&shown, 6));
-    shown.gutter_mark = Style::new()
-        .fg(Role::Accent.color())
-        .add_modifier(Modifier::BOLD);
     render(&shown, area, &mut buf, &mut Vec::new());
-    assert!(shown.list.has_surface_selection());
-    assert_eq!(buf[(2, 2)].fg, Role::Accent.color());
-    assert!(buf[(2, 2)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buf[(4, 2)].bg, Role::Surface.color());
-    assert!(!buf[(4, 2)].modifier.contains(Modifier::REVERSED));
-    assert_eq!(buf[(4, 1)].bg, Color::Reset);
-
-    let mut plain = frame(3);
-    plain.list.select(1, 3, rows_height(&plain, 6));
-    let mut plain_buf = Buffer::empty(area);
-    render(&plain, area, &mut plain_buf, &mut Vec::new());
-    assert!(plain_buf[(0, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(text(&buf, 1), "  row 0");
+    assert_eq!(text(&buf, 2), "› row 1");
+    assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
+    assert_eq!(buf[(0, 2)].bg, Role::Surface.color());
+    assert!(buf[(0, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(0, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(buf[(2, 2)].bg, Role::Surface.color());
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(buf[(2, 1)].bg, Color::Reset);
 }
 
 #[test]
@@ -798,7 +787,7 @@ fn an_empty_footer_draws_nothing() {
     let mut shown = frame(1);
     shown.footer = String::new();
     render(&shown, area, &mut buf, &mut Vec::new());
-    assert_eq!(text(&buf, 1), "row 0");
+    assert_eq!(text(&buf, 1), "› row 0");
     assert_eq!(text(&buf, 2), "below");
     assert_eq!(text(&buf, 3), "");
 }
@@ -1136,11 +1125,11 @@ fn a_drag_over_a_wrapped_rebind_action_copies_it_whole() {
     );
 }
 
-/// A wrapped focused action reads barred on every display line, with
-/// the gutter mark on the first only; the next action reads plain
+/// A wrapped focused action keeps the surface tint on every display
+/// line, with the gutter mark on the first only; the next action is plain
 /// (`docs/tui.md`, "Bindings").
 #[test]
-fn the_focused_wrapped_action_reads_barred_on_every_line() {
+fn the_focused_wrapped_action_uses_surface_tint_on_every_line() {
     use crate::keyset::Keyset;
     let keys = Keyset::default();
     let screen = crate::rebind::KeysScreen::default();
@@ -1153,19 +1142,23 @@ fn the_focused_wrapped_action_reads_barred_on_every_line() {
     for line in 0..grown[0] {
         let y = u16::try_from(1 + line).expect("a row");
         for x in 0..80 {
+            assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "tint at {x},{y}");
             assert!(
-                buf[(x, y)].modifier.contains(Modifier::REVERSED),
-                "bar at {x},{y}"
+                !buf[(x, y)].modifier.contains(Modifier::REVERSED),
+                "no inverted bar at {x},{y}"
             );
         }
     }
     assert!(text(&buf, 1).starts_with("› "));
     assert!(text(&buf, 2).starts_with("  "));
+    assert_eq!(buf[(0, 1)].fg, Role::Accent.color());
+    assert!(buf[(0, 1)].modifier.contains(Modifier::BOLD));
     let rest = u16::try_from(1 + grown[0]).expect("a row");
     for x in 0..80 {
+        assert_eq!(buf[(x, rest)].bg, Color::Reset, "plain row at {x},{rest}");
         assert!(
             !buf[(x, rest)].modifier.contains(Modifier::REVERSED),
-            "no bar at {x},{rest}"
+            "no inverted bar at {x},{rest}"
         );
     }
 }

@@ -654,8 +654,9 @@ error just as it does after a local edit. The Ctrl+G sentences of `/rules`,
 `/settings` and `/skills` in the list below describe the local editor; this
 paragraph replaces them on a remote terminal.
 
-A view whose rows take Enter or a switch marks the focused row with "› " in a
-two-column gutter, as overlay choices do, without the bar.
+A view whose rows take Enter or a switch marks the focused row only with a
+bold accent-coloured "› " in a two-column gutter on the surface tint, as
+overlay choices do; no list draws an inverted bar.
 
 Every swapped view and overlay keeps the same controls, from the #4280
 design:

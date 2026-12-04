@@ -20,9 +20,8 @@ use crate::view::overlay;
 /// The columns a list with a gutter keeps before each row's text.
 pub(crate) const GUTTER: usize = 2;
 
-/// The selected row's style: reversed, so it shows on every theme and
-/// with no colour.
-const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
+/// The inline field's caret style.
+const CARET: Style = Style::new().add_modifier(Modifier::REVERSED);
 
 /// A click target in a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,8 +46,6 @@ pub(crate) enum Spot {
 
 /// How a cell draws: plain text, a provider heading, dimmed text such
 /// as a row's roles, one role's colour, or one role's colour in bold.
-/// The selected row still reverses over it, so it shows on every theme
-/// and with no colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ink {
     /// Plain text.
@@ -88,13 +85,8 @@ impl Ink {
 pub(crate) struct List {
     selected: usize,
     top: usize,
-    /// Whether the selected row is marked by a "› " gutter instead of the
-    /// selection bar.
-    gutter: bool,
-    /// Whether the selected row's gutter mark draws in the accent role.
+    /// Whether the focused row's name also draws in the accent role.
     accent: bool,
-    /// Whether the gutter is paired with a surface tint on the selected row.
-    surface: bool,
 }
 
 /// Advances a cursor through `rows`, wrapping at either end.
@@ -148,40 +140,29 @@ pub(crate) fn step_target(targets: &[usize], before: usize, down: bool) -> usize
 }
 
 impl List {
-    /// A list that marks its selected row with a "› " gutter: every row
-    /// draws two columns in, and the selected one draws the mark in them
-    /// (`docs/tui.md`, "Swapped views").
+    /// A list with the shared two-column focus gutter and surface tint.
     pub(crate) fn gutter() -> Self {
-        Self {
-            gutter: true,
-            ..Self::default()
-        }
+        Self::default()
     }
 
-    /// A gutter list whose mark draws in the accent role: the Changed
-    /// files list's focused row (`docs/tui.md`, "Swapped views"). The
-    /// focused name still draws from its own row, so other views keep
-    /// their plain marks and names.
+    /// A list whose focused name also draws in the accent role, as in the
+    /// Changed files view (`docs/tui.md`, "Swapped views").
     pub(crate) fn gutter_accent() -> Self {
         Self {
-            gutter: true,
             accent: true,
             ..Self::default()
         }
     }
 
-    /// A gutter list with a surface-tinted selected row and accent mark.
-    /// Other list styles keep their existing selection treatment.
-    pub(crate) fn gutter_surface(mut self) -> Self {
-        self.gutter = true;
-        self.accent = true;
-        self.surface = true;
+    /// Kept for callers that explicitly requested surface selection; all
+    /// lists now use the same focus treatment.
+    pub(crate) fn gutter_surface(self) -> Self {
         self
     }
 
-    /// Whether the selected row gets a surface tint instead of reverse video.
+    /// Every list uses a surface tint on its focused row.
     pub(crate) fn has_surface_selection(&self) -> bool {
-        self.surface
+        true
     }
 
     /// Whether the list marks its selection with an accent gutter.
@@ -198,9 +179,9 @@ impl List {
         self.top = self.top.min(last);
     }
 
-    /// Whether the list marks its selection with a gutter.
+    /// Every swapped list reserves the two-column focus gutter.
     pub(crate) fn is_gutter(&self) -> bool {
-        self.gutter
+        true
     }
 
     /// The list as a frame draws it with no row focused: no row is
@@ -476,9 +457,8 @@ pub(crate) struct Frame {
     pub(crate) joins: Vec<Join>,
     /// The selection and the first row shown.
     pub(crate) list: List,
-    /// How the gutter mark on the focused row draws. Views that mark
-    /// their focused row with "› " set this; the default draws it
-    /// plain, as before.
+    /// Additional style for the focused-row marker. The renderer always
+    /// adds the accent colour and bold modifier.
     pub(crate) gutter_mark: Style,
     /// Lines below the rows: what a write said, when a key applies.
     pub(crate) below: Vec<String>,
@@ -528,23 +508,10 @@ fn top_rows(frame: &Frame) -> usize {
     frame.chrome.as_ref().map_or(0, |chrome| chrome.top.len())
 }
 
-/// Whether this frame reserves one blank line before its action controls.
-fn has_control_gap(frame: &Frame) -> bool {
-    frame.list.has_surface_selection()
-        && frame.rows.iter().any(|row| {
-            row.iter()
-                .any(|(_, spot, _)| matches!(spot, Some(Spot::Cell(..))))
-        })
-}
-
 /// The rows a view of `height` shows for `frame`: the height less the
-/// header, the fixed rows, the control gap, the lines below, the field and the footer.
+/// header, the fixed rows, the lines below, the field and the footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let fixed = 2
-        + top_rows(frame)
-        + frame.below.len()
-        + usize::from(frame.field.is_some())
-        + usize::from(has_control_gap(frame));
+    let fixed = 2 + top_rows(frame) + frame.below.len() + usize::from(frame.field.is_some());
     height.saturating_sub(fixed)
 }
 
@@ -803,14 +770,9 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         return;
     }
     let width = usize::from(area.width);
-    let body_inset = if frame.list.has_surface_selection() {
-        2
-    } else {
-        0
-    };
-    let body_x = area.x.saturating_add(body_inset).min(area.right());
-    let body_right = area.right().saturating_sub(body_inset).max(body_x);
-    let body_width = body_right.saturating_sub(body_x);
+    let body_x = area.x;
+    let body_right = area.right();
+    let body_width = area.width;
     draw_top_row(
         buf,
         area,
@@ -842,7 +804,6 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         }
     }
     let body_top = y;
-    let mut control_gap_drawn = false;
     for (at, cells) in frame
         .rows
         .iter()
@@ -850,31 +811,23 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         .skip(frame.list.top())
         .take(shown)
     {
-        if !control_gap_drawn
-            && frame.list.has_surface_selection()
-            && cells
-                .iter()
-                .any(|(_, spot, _)| matches!(spot, Some(Spot::Cell(..))))
-        {
-            y = y.saturating_add(1);
-            control_gap_drawn = true;
-        }
         let line = Rect::new(body_x, y, body_width, 1);
         targets.push(Target {
             id: TargetId::View(Spot::Row(at)),
             rect: line,
         });
         let gutter = frame.list.is_gutter();
-        // The rebinding screen notes how its wrapped lines join: its
-        // focused action reads barred on every display line, with the
-        // gutter mark on the first only. Every other view keeps its
-        // shape: a plain list bars its selected row, a gutter list
-        // notes no bar.
+        // A wrapped action keeps the focus tint on every joined display
+        // line, with the gutter mark on the first only.
         let span = gutter && !frame.joins.is_empty();
         let mut x = body_x;
         if gutter {
             if at == frame.list.selected() {
-                buf.set_stringn(x, y, "› ", GUTTER, frame.gutter_mark);
+                let mark = frame
+                    .gutter_mark
+                    .fg(Role::Accent.color())
+                    .add_modifier(Modifier::BOLD);
+                buf.set_stringn(x, y, "› ", GUTTER, mark);
             }
             x = x
                 .saturating_add(crate::text::to_u16(GUTTER))
@@ -896,20 +849,10 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             }
             x = end;
         }
-        let barred = if frame.list.has_surface_selection() {
-            at == frame.list.selected()
-        } else if span {
-            focused_span(frame, at)
-        } else {
-            !gutter && at == frame.list.selected()
-        };
-        if barred {
-            let style = if frame.list.has_surface_selection() {
-                Style::new().bg(Role::Surface.color())
-            } else {
-                SELECTED
-            };
-            buf.set_style(line, style);
+        let selected = at == frame.list.selected();
+        let wrapped_action_focus = span && focused_span(frame, at);
+        if (selected || wrapped_action_focus) && frame.list.has_surface_selection() {
+            buf.set_style(line, Style::new().bg(Role::Surface.color()));
         }
         y = y.saturating_add(1);
     }
@@ -1012,7 +955,7 @@ fn field_in(text: &str, caret: usize, line: Rect, buf: &mut Buffer, prompt: &str
     if column < line.width {
         buf.set_style(
             Rect::new(line.x.saturating_add(column), line.y, 1, 1),
-            SELECTED,
+            CARET,
         );
     }
 }

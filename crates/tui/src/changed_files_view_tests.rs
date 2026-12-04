@@ -15,6 +15,7 @@ use contract::{ActionId, SCHEMA_VERSION, SessionId};
 use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 
 use super::{
     Diff, answer, diff_command, file_takes, first_hunk_line, frame, list_rows, numstat_command,
@@ -414,7 +415,7 @@ fn a_missing_file_without_a_local_root_stays_changed() {
 }
 
 #[test]
-fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
+fn the_focused_name_draws_bold_accent_with_the_shared_gutter_mark() {
     use crate::swapped::Ink;
     use crate::theme::Role;
     let card = changes(&[("src/a.rs", 4, 2), ("src/b.rs", 1, 0)]);
@@ -429,7 +430,8 @@ fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
     crate::swapped::render(&accented, area, &mut buf, &mut Vec::new());
     assert_eq!(buf[(0, 3)].symbol(), "›");
     assert_eq!(buf[(0, 3)].fg, Role::Accent.color());
-    // A plain gutter list keeps the uncoloured mark on the same row.
+    assert!(buf[(0, 3)].modifier.contains(Modifier::BOLD));
+    // The focused name may stay plain, but its marker is still shared.
     let mut plain = List::gutter();
     plain.select(2, 4, 24);
     let unaccented = frame(&card, None, None, plain, &BTreeSet::new(), None, None, 0);
@@ -437,7 +439,8 @@ fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&unaccented, area, &mut buf, &mut Vec::new());
     assert_eq!(buf[(0, 3)].symbol(), "›");
-    assert_eq!(buf[(0, 3)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(0, 3)].fg, Role::Accent.color());
+    assert!(buf[(0, 3)].modifier.contains(Modifier::BOLD));
 }
 
 #[test]
@@ -1186,8 +1189,8 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
 #[test]
 fn open_in_editor_target_right_aligns_to_the_view_width() {
     // `docs/tui.md`, "Swapped views" Changed files Hunks promises the
-    // editor target right-aligned. With a view width the gap pads the
-    // path row to that width; a fixed two-space gap leaves it short.
+    // editor target right-aligned. The row text fills the view width
+    // less the focus gutter; a fixed two-space gap leaves it short.
     // Flipping back to the fixed gap fails here.
     let changes = changes(&[("src/a.rs", 4, 2)]);
     let diff = Diff::Lines {
@@ -1205,7 +1208,7 @@ fn open_in_editor_target_right_aligns_to_the_view_width() {
         40,
     );
     let top = row(&wide, 0);
-    assert_eq!(crate::text::width(&top), 40);
+    assert_eq!(crate::text::width(&top), 40 - crate::swapped::GUTTER);
     assert!(top.starts_with("src/a.rs"));
     assert!(top.ends_with("Open in editor ›"));
     // A metrics width (0) keeps the old two-space gap.

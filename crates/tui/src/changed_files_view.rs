@@ -7,7 +7,7 @@ use contract::events::CommandResult;
 
 use crate::diff::{DiffLine, diff_lines, gutter_prefix, gutter_width, ink_spans, safe_line};
 use crate::format;
-use crate::swapped::{Chrome, Frame, Ink, List, Span, Spot};
+use crate::swapped::{Chrome, Frame, GUTTER, Ink, List, Span, Spot};
 use crate::theme::Role;
 use ratatui::style::{Modifier, Style};
 
@@ -828,12 +828,13 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
             Vec::new(),
         ),
     };
-    // Right-align the target to the view width (`issue-4592.md:75`):
-    // the gap pads the path row to the width, with at least two spaces
-    // so a zero width (a metrics call, not a draw) keeps the old gap.
+    // Right-align the target to the body width (`issue-4592.md:75`):
+    // the focus gutter sits outside the row, so reserve its two columns
+    // before padding the path and target. Keep two spaces at zero width.
     let target = "Open in editor ›";
     let gap = {
-        let gap_w = usize::from(width)
+        let body_width = usize::from(width).saturating_sub(GUTTER);
+        let gap_w = body_width
             .saturating_sub(crate::text::width(&safe_line(path)) + crate::text::width(target))
             .max(2);
         " ".repeat(gap_w)
