@@ -34,7 +34,6 @@ use super::super::host::admission::CallbackContext;
 
 /// What one pending request asks the child to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum RequestKind {
     /// One stream item: ordered behind the stream gate.
     Stream,
@@ -47,7 +46,6 @@ pub(crate) enum RequestKind {
 
 /// How one request ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Outcome {
     /// The child's answer, as the Lua function would return it.
     Answered(Answer),
@@ -61,7 +59,6 @@ pub(crate) enum Outcome {
 
 /// The child's answer to one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Answer {
     /// What the Lua function returns; any JSON value, null included.
     Value(serde_json::Value),
@@ -76,7 +73,6 @@ pub(crate) enum Answer {
 
 /// What settling a request reports: whether this settler won.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Settled {
     /// This settler completed the request; the outcome is delivered.
     Completed,
@@ -87,8 +83,11 @@ pub(crate) enum Settled {
 
 /// One pending request: its kind, its callback context, its cancel signal
 /// and its waiter.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 struct Pending {
+    #[allow(
+        dead_code,
+        reason = "request tests inspect the pending request's kind through Table::kind"
+    )]
     kind: RequestKind,
     context: CallbackContext,
     cancel: support::cancel::Token,
@@ -118,13 +117,11 @@ impl WaitCell {
 
 /// Fires one request's cancel when its dispatching caller cancels: the
 /// dispatching callback ended, so its request ends with it.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 struct Fire {
     table: std::sync::Weak<Table>,
     id: RequestId,
 }
 
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 impl support::clock::Wake for Fire {
     fn wake(&self) {
         if let Some(table) = self.table.upgrade() {
@@ -134,7 +131,6 @@ impl support::clock::Wake for Fire {
 }
 
 /// What minting one request hands back.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) struct Minted {
     /// The request's id, unique within the generation.
     pub id: RequestId,
@@ -145,7 +141,6 @@ pub(crate) struct Minted {
 }
 
 /// One generation of pending requests, with the stream gate.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 struct Inner {
     /// The current generation: minted ids resolve only here.
     generation: u64,
@@ -208,7 +203,6 @@ pub(crate) struct DelegateRoute {
 /// gate. Its lock is a leaf except for `settle_with_before_wake`: that
 /// callback may only queue one outbound line and must never block or
 /// re-enter the table.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) struct Table {
     inner: Mutex<Inner>,
     stream_gate: Condvar,
@@ -417,7 +411,10 @@ impl Table {
 
     /// Whether `id` names a live request of this generation: answered,
     /// timed out, cancelled or retired ids read stale.
-    #[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+    #[allow(
+        dead_code,
+        reason = "request tests assert whether pending ids remain live"
+    )]
     pub(crate) fn is_live(&self, id: &RequestId) -> bool {
         let inner = support::lock(&self.inner);
         inner.pending.get(id).is_some_and(|pending| !pending.done)
@@ -483,7 +480,7 @@ impl Table {
     }
 
     /// The live request's kind. A stale id names none.
-    #[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+    #[allow(dead_code, reason = "request tests assert the kind of a pending id")]
     pub(crate) fn kind(&self, id: &RequestId) -> Option<RequestKind> {
         let inner = support::lock(&self.inner);
         let pending = inner.pending.get(id)?;
@@ -547,7 +544,10 @@ impl Table {
     /// Times `id` out: completes it without firing its cancel signal — a
     /// missed hook timeout stops nothing, the hook has failed and a late
     /// reply is dropped. The first settler wins.
-    #[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+    #[allow(
+        dead_code,
+        reason = "request tests assert that timeout settles the pending id"
+    )]
     pub(crate) fn timeout(&self, id: &RequestId) -> Settled {
         self.settle(id, Outcome::TimedOut)
     }
@@ -703,7 +703,6 @@ impl Table {
 /// Stops the dispatch: cancellation and a gone or finishing owner end
 /// the callback this way, before anything mints and mid-request alike.
 /// One constructor shares the owner's clone across every stop.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn stopped(shared: &Shared) -> Error {
     Error::Stopped {
         extension: shared.owner.clone(),
@@ -714,7 +713,6 @@ fn stopped(shared: &Shared) -> Error {
 /// and a missed reply alike read as the callback's timeout, never the
 /// restart's. One constructor shares the owner's clone and the
 /// timeout's narrowing across both.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn timed_out(shared: &Shared, key: &str, timeout: Duration) -> Error {
     Error::Timeout {
         extension: shared.owner.clone(),
@@ -726,7 +724,6 @@ fn timed_out(shared: &Shared, key: &str, timeout: Duration) -> Error {
 /// Refuses the dispatch before any line leaves: what never serialized
 /// or never fit the wire cap fails here, with the caller's words. One
 /// constructor shares the owner's and callback's clones across both.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn bad_request(shared: &Shared, key: &str, why: String) -> Error {
     Error::BadReturn {
         extension: shared.owner.clone(),
@@ -741,7 +738,6 @@ fn bad_request(shared: &Shared, key: &str, why: String) -> Error {
 /// exactly once on every path, releasing the stream gate. A free function
 /// over the shared owner, so installed handlers own it beside the
 /// dispatches.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn run_request(
     shared: &Shared,
     dispatch: Dispatch,
@@ -871,7 +867,7 @@ impl Dispatch {
     /// One ordered stream item: a hook, a watcher delivery or a command.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests construct stream dispatches through the admission seam"
     )]
     pub(crate) fn stream(
         func: &FunctionRef,
@@ -896,7 +892,7 @@ impl Dispatch {
     /// One tool call: concurrent with everything.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests construct tool dispatches through the admission seam"
     )]
     pub(crate) fn tool(func: &FunctionRef, ran_by: String, args: Value, timeout: Duration) -> Self {
         Self {
@@ -916,7 +912,6 @@ impl Dispatch {
 /// The arguments the Lua function receives, as a JSON array: a function
 /// taking one value receives it alone, and an array value spreads, so a
 /// multi-argument function receives each element.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn wire_args(value: Value) -> Vec<Value> {
     match value {
         Value::Array(items) => items,

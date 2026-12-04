@@ -145,7 +145,6 @@ impl Shared {
 
 /// What one `pump_once` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Pumped {
     /// One line handled and answered.
     Handled,
@@ -317,7 +316,7 @@ impl ProcessExtension {
     /// uses this; death uses the lifecycle, which also counts the child.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests drive retirement directly through the admission seam"
     )]
     pub(crate) fn retire(&self) {
         self.shared.table.retire();
@@ -340,7 +339,7 @@ impl ProcessExtension {
     /// The runtime, resolving generation-keyed references.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests inspect the runtime behind the admission seam"
     )]
     pub(crate) fn runtime(&self) -> &Runtime {
         &self.shared.runtime
@@ -405,7 +404,7 @@ impl ProcessExtension {
     /// the reference first, so a stale generation never runs.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests exercise stream dispatch without a child transport"
     )]
     pub(crate) fn dispatch_stream(
         &self,
@@ -440,7 +439,7 @@ impl ProcessExtension {
 
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests exercise dispatch admission without a child transport"
     )]
     fn dispatch_stream_after_admission(
         &self,
@@ -509,7 +508,7 @@ impl ProcessExtension {
     /// runs.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests exercise tool dispatch without a child transport"
     )]
     pub(crate) fn dispatch_tool(
         &self,
@@ -539,7 +538,7 @@ impl ProcessExtension {
     /// guard, whichever is first.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests exercise the direct request admission path"
     )]
     fn send_request(
         &self,
@@ -709,7 +708,7 @@ impl ProcessExtension {
     /// replacing the registry before dispatch uses it.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests exercise runtime admission directly"
     )]
     fn resolve_family(&self, func: &FunctionRef) -> Result<Option<Family>, Error> {
         let family = self.family_of(func);
@@ -721,7 +720,7 @@ impl ProcessExtension {
     /// stream item, a tool or a nested function.
     #[allow(
         dead_code,
-        reason = "the admission test seam; the session dispatches through its installed runtime handlers"
+        reason = "process tests exercise family selection through the test dispatch seam"
     )]
     fn family_of(&self, func: &FunctionRef) -> Option<Family> {
         let registry = support::lock(&self.shared.registry);
@@ -781,7 +780,10 @@ impl ProcessExtension {
 }
 
 /// Which registered family a reference names.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
+#[allow(
+    dead_code,
+    reason = "process tests exercise dispatch families without a child transport"
+)]
 enum Family {
     Hook { point: String },
     Watcher { index: usize },
@@ -798,7 +800,6 @@ enum Family {
 /// timer call's timeout, only the bound that fails a wedged wait instead
 /// of hanging it: the reply, the deadline or the cancel always ends the
 /// wait first.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn hang_guard(
     clock: &dyn contract::clock::Clock,
     deadline: Option<std::time::Instant>,
@@ -812,7 +813,6 @@ pub(crate) fn hang_guard(
 /// build's schema version. Every Fiber-to-child line travels this way. A
 /// run outside a session carries reason `call` and uses the sessionless
 /// line with no session id; every other run uses the session envelope.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn envelope_line(
     shared: &Shared,
     kind: line::ProcessLineKind,
@@ -849,7 +849,6 @@ pub(crate) fn envelope_line(
 }
 
 /// Answers a driven command accepted, on the pump's thread.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn answer_on(
     shared: &Shared,
     id: &contract::CommandId,
@@ -882,7 +881,6 @@ pub(crate) fn answer_on(
 }
 
 /// Answers a driven command rejected, on the pump's thread.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) fn answer_off(
     shared: &Shared,
     id: &contract::CommandId,

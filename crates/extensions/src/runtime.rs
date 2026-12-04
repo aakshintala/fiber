@@ -123,10 +123,7 @@ impl Runtime {
     }
 
     /// The owner's current generation, when it registered one.
-    #[allow(
-        dead_code,
-        reason = "observed by tests pinning generation-keyed references"
-    )]
+    #[allow(dead_code, reason = "runtime tests pin generation-keyed references")]
     pub(crate) fn generation(&self, name: &str) -> Option<u64> {
         lock(&self.inner)
             .owners

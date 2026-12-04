@@ -620,7 +620,6 @@ fn delegate_run_arg(
 
 /// The sentence a command this Fiber does not build is rejected with,
 /// shared with the doors' `not_built`: it names the line's own command.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn not_built(command: &str) -> String {
     format!("`{command}` is not built in this Fiber yet.")
 }

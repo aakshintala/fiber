@@ -116,7 +116,6 @@ impl ProcessContext {
 /// One decoded process host or state call: the family and its arguments
 /// as native values, with the Lua half's validation already applied.
 /// Byte positions carry bytes, every other string carries text.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum HostOperation {
     /// `host.http`: the method, URL, headers and optional body bytes.
     Http {
@@ -337,7 +336,6 @@ pub(crate) enum HostOperation {
 
 /// The scope a `host.config.set` writes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum ConfigScope {
     /// The machine scope.
     Machine,
@@ -347,7 +345,6 @@ pub(crate) enum ConfigScope {
 
 /// The scope a `host.data_dir` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum DataScope {
     /// The machine directory.
     Machine,
@@ -358,7 +355,6 @@ pub(crate) enum DataScope {
 /// The services one process host or state call runs through: the decoded
 /// operation runs under `callback` in `context`, stopped by `cancel`.
 /// `None` answers nothing, `{}`; `Some` answers `{ value }`.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) trait ProcessHostServices: Send + Sync {
     /// Runs `operation`, answering its value or the code and message the
     /// Lua call raises.
@@ -378,7 +374,6 @@ pub(crate) trait ProcessHostServices: Send + Sync {
 /// the Lua half fails without one. The session installs the late-bound
 /// services (model, delegate, driver) after the child spawns, before any
 /// session dispatches to it; the mutexes hold that compaction.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) struct NativeHostServices {
     /// Emits the session-visible lines: exec, status, widget, message,
     /// log and state events.

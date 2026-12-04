@@ -544,7 +544,7 @@ impl Package {
     /// to a package without a registry is not a registration.
     #[allow(
         dead_code,
-        reason = "answered by the transport once processes register; asserted by tests"
+        reason = "unit tests exercise package registration through the package seam"
     )]
     pub(crate) fn register(
         &self,
