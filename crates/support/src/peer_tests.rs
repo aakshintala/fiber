@@ -12,11 +12,39 @@
 
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
+#[cfg(target_os = "macos")]
+use std::sync::mpsc;
+#[cfg(target_os = "macos")]
+use std::thread;
 
 use super::{
     EffectiveUid, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead, ReadError,
     path_from_cstr, within_dir,
 };
+use crate::deadline::Deadline;
+use rustix::process::Signal;
+
+#[cfg(target_os = "macos")]
+fn within<T: Send + 'static>(
+    what: &str,
+    deadline: Deadline,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(work());
+    });
+    let waited = deadline.left();
+    match deadline.recv(&finished) {
+        Ok(value) => value,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            panic!("waited {waited:?} for {what}");
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the wait for {what} ended without a result");
+        }
+    }
+}
 
 /// A scripted process tree: parents, owners and argument vectors by pid,
 /// with named unreadable pids and recorded argument-vector reads.
@@ -562,14 +590,14 @@ fn the_caller_reads_its_own_kernel_identity() {
     }
     impl Drop for ChildGuard {
         fn drop(&mut self) {
-            match fakes::kill_group(self.group, "KILL") {
-                Ok(_) | Err(_) => {}
+            match crate::group::signal(self.group, Signal::KILL) {
+                Ok(()) | Err(_) => {}
             }
             match self.child.wait() {
                 Ok(_) | Err(_) => {}
             }
             assert!(
-                !fakes::group_alive(self.group),
+                !crate::group::alive(self.group),
                 "the kernel reader test left its helper group behind"
             );
         }
@@ -593,7 +621,7 @@ fn the_caller_reads_its_own_kernel_identity() {
     assert_eq!(read.parent(child_pid).unwrap(), pid);
     assert_eq!(read.euid(child_pid).unwrap(), caller_euid);
     let wanted = [b"sleep".to_vec(), b"60".to_vec()];
-    let deadline = fakes::Deadline::after(std::time::Duration::from_secs(10));
+    let deadline = Deadline::after(std::time::Duration::from_secs(10));
     let argv = loop {
         let argv = read.argv(child_pid).unwrap_or_default();
         if argv == wanted || deadline.left().is_zero() {
@@ -1001,8 +1029,8 @@ fn walk_names_the_peer_when_the_caller_owner_is_unreadable() {
 /// reads through `sysctl`, which stays readable for another user's
 /// processes, so it is the oracle the kernel reader is checked against.
 #[cfg(target_os = "macos")]
-fn ps_identities(deadline: fakes::Deadline) -> Vec<(Pid, Pid, EffectiveUid, u32)> {
-    let output = fakes::within("ps to list processes", deadline, || {
+fn ps_identities(deadline: Deadline) -> Vec<(Pid, Pid, EffectiveUid, u32)> {
+    let output = within("ps to list processes", deadline, || {
         std::process::Command::new("ps")
             .args(["-o", "pid=,ppid=,uid=,ruid=", "-A"])
             .output()
@@ -1026,7 +1054,7 @@ fn ps_identities(deadline: fakes::Deadline) -> Vec<(Pid, Pid, EffectiveUid, u32)
 /// listing and the read is tried no further, so a short-lived daemon cannot
 /// fail the test.
 #[cfg(target_os = "macos")]
-fn ps_lists(deadline: fakes::Deadline, pid: Pid) -> bool {
+fn ps_lists(deadline: Deadline, pid: Pid) -> bool {
     ps_identities(deadline)
         .iter()
         .any(|(listed, _, _, _)| *listed == pid)
@@ -1042,7 +1070,7 @@ fn ps_lists(deadline: fakes::Deadline, pid: Pid) -> bool {
 #[test]
 fn kernel_reader_reads_a_root_owned_non_init_process() {
     let read = KernelProcessRead;
-    let deadline = fakes::Deadline::after(std::time::Duration::from_secs(10));
+    let deadline = Deadline::after(std::time::Duration::from_secs(10));
     let mut candidates: Vec<(Pid, Pid, EffectiveUid, u32)> = ps_identities(deadline)
         .into_iter()
         .filter(|(pid, _, euid, _)| *pid != Pid(1) && *euid == EffectiveUid(0))

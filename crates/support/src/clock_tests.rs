@@ -1,9 +1,9 @@
 //! Tests for [`super`]: the process clock, the clock-parked wait and the
 //! generation parker. Every wait here runs on the process clock through a
 //! test-local [`TestClock`]; every result receive goes through
-//! `fakes::Deadline::after(..).recv(..)`, and no test sleeps.
+//! `Deadline::after(..).recv(..)`, and no test sleeps.
 
-use fakes::MUST_SUCCEED_WITHIN;
+use crate::deadline::test_support::MUST_SUCCEED_WITHIN;
 use std::sync::{Arc, Condvar, Mutex, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};

@@ -12,9 +12,11 @@ locks another test holds until the child execs, so lock-release and
 extension-load tests fail there and pass under nextest. A process per test
 does not contain what the test starts: every test that starts a process, at
 any level, runs it in its own process group, and reaps the group on every
-path, including failure and timeout, with SIGKILL through the guarded helper
-in `fakes` (`fakes::process_group::kill_group`, `Watchdog`), because the
-fixtures ignore SIGTERM on purpose (`docs/testing/fakes.md`, "Fakes"). A binary-level test's
+path, including failure and timeout, with SIGKILL through a guarded helper.
+Tests outside `support` use `fakes::process_group::kill_group` and `Watchdog`;
+`support` tests use its own test-only watchdog and guarded process-group
+signal, because `support` has no workspace dependencies. The fixtures ignore
+SIGTERM on purpose (`docs/testing/fakes.md`, "Fakes"). A binary-level test's
 watchdog, started beside Fiber, kills Fiber's process group when the test
 process dies. A shell test's fixtures stop themselves (a stop file, 120 s at most) and the test signals no process.
 A filter that matches no
@@ -86,11 +88,12 @@ and files, never a machine-wide count.
 
 A temporary directory made under `$HOME` records the process that made it. The next one made beside it with the same prefix removes any whose process has exited, so a killed run's leftovers go at the next run.
 
-Every process-group signal in a test goes through the guarded helper in
-`fakes`, which refuses a group id of 1 or less: `kill(-1)` signals every
-process the user owns. Code that signals a process or group refuses an id of
-1 or less the same way, and `scripts/check` fails on a signal sent anywhere
-else. A test of that refusal passes the probe signal `0`, or
+Every process-group signal in a test goes through a helper that refuses a
+group id of 1 or less: `kill(-1)` signals every process the user owns. Tests
+outside `support` use the guarded helper in `fakes`; `support` tests use its
+local watchdog and `support::group::signal`. Code that signals a process or
+group refuses an id of 1 or less the same way, and `scripts/check` fails on a
+signal sent anywhere else. A test of that refusal passes the probe signal `0`, or
 tests the refusal as a function that signals nothing, so a mutant that removes
 the check sends nothing. Mutation testing runs in CI only, never on a
 developer machine.

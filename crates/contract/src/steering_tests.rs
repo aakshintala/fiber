@@ -12,16 +12,14 @@ use crate::SessionId;
 use crate::emit::Emit;
 use crate::events::{Event, QueuedMessage};
 use crate::shapes::{ContentPart, Origin, Sender};
-use fakes::Deadline;
+use support::deadline::Deadline;
 
 /// One hang bound for every wait: the queue takes no clock, so real time
 /// only bounds the test's own waits.
 const BOUND: Duration = Duration::from_secs(10);
 
-/// An [`Emit`] that records every event in arrival order. This crate uses
-/// contract-free `fakes` helpers and keeps its recorder local, rather than
-/// depending on `fakes-contract` for `EventLog` and introducing a dependency
-/// cycle through the contract-dependent helper package.
+/// An [`Emit`] that records every event in arrival order. Keep the recorder
+/// local so the contract tests do not depend on either fixture crate.
 #[derive(Default)]
 struct Recorded {
     events: Mutex<Vec<Event>>,

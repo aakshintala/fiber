@@ -13,8 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -22,14 +23,114 @@ use std::time::Duration;
 use super::{
     command, common_dir_above, hooked_command, is_bare, read_bounded, read_gitdir_pointer,
 };
+use crate::deadline::Deadline;
+use crate::deadline::test_support::{MUST_SUCCEED_WITHIN, TempDir, Watchdog};
+
+/// Creates the markers Git needs for a repository-path test.
+fn initialize_repo(path: &Path) {
+    let git = path.join(".git");
+    fs::create_dir_all(git.join("objects")).unwrap();
+    fs::create_dir_all(git.join("refs")).unwrap();
+    fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        git.join("config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+    )
+    .unwrap();
+}
+
+/// A temporary directory with a minimal `.git` directory.
+fn repo(prefix: &str) -> TempDir {
+    let home = TempDir::new(prefix);
+    initialize_repo(home.path());
+    home
+}
+
+/// Starts a command in its own process group, collects its output and kills
+/// any process left in the group. Both the command and cleanup are bounded.
+fn run_output(command: &mut Command, what: &str, deadline: Deadline) -> Output {
+    command.process_group(0);
+    let child = command
+        .spawn()
+        .unwrap_or_else(|error| panic!("starting {what}: {error}"));
+    let group = child.id();
+    let watchdog = Watchdog::group(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(child.wait_with_output());
+    });
+
+    let within = deadline.left();
+    let output = match deadline.recv(&finished) {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => panic!("collecting {what}: {error}"),
+        Err(_) => {
+            let _killed = crate::group::signal(group, rustix::process::Signal::KILL);
+            let reaped = Deadline::after(MUST_SUCCEED_WITHIN).recv(&finished).is_ok();
+            let empty = group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN));
+            drop(watchdog);
+            panic!("waited {within:?} for {what} (reaped: {reaped}, group empty: {empty})");
+        }
+    };
+
+    if !group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN / 2)) {
+        let _killed = crate::group::signal(group, rustix::process::Signal::KILL);
+        let empty = group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN));
+        drop(watchdog);
+        panic!("{what} left processes in its group (killed; group empty: {empty})");
+    }
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    output
+}
+
+fn group_empties(group: u32, deadline: Deadline) -> bool {
+    while crate::group::alive(group) {
+        if deadline.left().is_zero() {
+            return false;
+        }
+        thread::yield_now();
+    }
+    true
+}
+
+/// Re-runs one test with a scrubbed proxy environment and prepared stdio.
+fn rerun_prepared(
+    test: &str,
+    env: &[(&str, &str)],
+    deadline: Deadline,
+    prepare: impl FnOnce(&mut Command),
+) -> Output {
+    let exe = std::env::current_exe().expect("the test binary path is available");
+    let mut command = Command::new(exe);
+    command.args(["--exact", test, "--nocapture", "--test-threads=1"]);
+    for name in [
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        command.env_remove(name);
+    }
+    command
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    prepare(&mut command);
+    run_output(&mut command, test, deadline)
+}
 
 /// A normal repository resolves directly to its shared `.git` directory.
 #[test]
 fn git_reader_finds_plain_repository() {
-    let temp = fakes::TempDir::new("support-git-reader");
+    let temp = TempDir::new("support-git-reader");
     let repo = temp.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    fakes::git::git(&repo, &["init", "--quiet"]);
+    initialize_repo(&repo);
     let expected = std::fs::canonicalize(repo.join(".git")).unwrap();
     assert_eq!(read_gitdir_pointer(&repo), Some(expected.clone()));
     std::fs::create_dir_all(repo.join("nested")).unwrap();
@@ -41,7 +142,7 @@ fn git_reader_finds_plain_repository() {
 fn git_pointer_bound_includes_exactly_512_bytes() {
     use std::os::unix::fs::symlink;
 
-    let source = fakes::git::repo("support-git-pointer-bound");
+    let source = repo("support-git-pointer-bound");
     let real_git = source.path().join(".git");
     let storage = source.path().join("storage/.git/real");
     std::fs::create_dir_all(storage.parent().unwrap()).unwrap();
@@ -69,7 +170,7 @@ fn git_pointer_bound_includes_exactly_512_bytes() {
 /// A gitdir without `commondir` is its own common directory.
 #[test]
 fn git_reader_uses_gitdir_when_commondir_is_missing() {
-    let source = fakes::git::repo("support-git-reader-no-commondir");
+    let source = repo("support-git-reader-no-commondir");
     let fixture = source.path().join("worktree");
     let gitdir = source.path().join("registry/.git/actual");
     std::fs::create_dir_all(&fixture).unwrap();
@@ -85,19 +186,13 @@ fn git_reader_uses_gitdir_when_commondir_is_missing() {
 /// A worktree pointer resolves through `commondir` to the main repository.
 #[test]
 fn git_reader_resolves_a_worktrees_commondir() {
-    let repo = fakes::git::repo("support-git-reader-worktree");
+    let repo = repo("support-git-reader-worktree");
     let linked = repo.path().join("linked");
-    fakes::git::git(
-        repo.path(),
-        &[
-            "worktree",
-            "add",
-            "--quiet",
-            "-b",
-            "linked",
-            linked.to_str().unwrap(),
-        ],
-    );
+    let gitdir = repo.path().join(".git/worktrees/linked");
+    fs::create_dir_all(&linked).unwrap();
+    fs::create_dir_all(&gitdir).unwrap();
+    fs::write(linked.join(".git"), "gitdir: ../.git/worktrees/linked\n").unwrap();
+    fs::write(gitdir.join("commondir"), "../..\n").unwrap();
     assert_eq!(
         read_gitdir_pointer(&linked),
         Some(std::fs::canonicalize(repo.path().join(".git")).unwrap())
@@ -109,7 +204,7 @@ fn git_reader_resolves_a_worktrees_commondir() {
 fn git_reader_declines_symlinks_and_pointer_escapes() {
     use std::os::unix::fs::symlink;
 
-    let repo = fakes::git::repo("support-git-reader-unsafe");
+    let repo = repo("support-git-reader-unsafe");
     let escaped = repo.path().join("not-dot-git");
     std::fs::create_dir_all(&escaped).unwrap();
     let fixture = repo.path().join("fixture");
@@ -131,7 +226,7 @@ fn git_reader_declines_symlinks_and_pointer_escapes() {
 /// gitdir outside version control has no common directory.
 #[test]
 fn git_reader_declines_a_commondir_escape() {
-    let source = fakes::git::repo("support-git-reader-commondir-escape");
+    let source = repo("support-git-reader-commondir-escape");
     let fixture = source.path().join("worktree");
     let gitdir = source.path().join("registry/.git/actual");
     std::fs::create_dir_all(&fixture).unwrap();
@@ -151,7 +246,7 @@ fn git_reader_declines_a_commondir_escape() {
 fn git_reader_declines_a_commondir_stat_error() {
     use std::os::unix::fs::PermissionsExt;
 
-    let source = fakes::git::repo("support-git-reader-commondir-error");
+    let source = repo("support-git-reader-commondir-error");
     let fixture = source.path().join("worktree");
     let gitdir = source.path().join("registry/.git/actual");
     std::fs::create_dir_all(&fixture).unwrap();
@@ -262,13 +357,13 @@ fn stdin_is_null() {
         );
         return;
     }
-    let temp = fakes::TempDir::new("support-git-stdin");
+    let temp = TempDir::new("support-git-stdin");
     let byte = temp.path().join("byte");
     fs::write(&byte, b"x").unwrap();
-    let out = fakes::rerun_prepared(
+    let out = rerun_prepared(
         &this("stdin_is_null"),
         &[(STDIN_CHILD, "1")],
-        fakes::Deadline::after(Duration::from_secs(60)),
+        Deadline::after(Duration::from_secs(60)),
         |child| {
             let input = fs::File::open(&byte).unwrap();
             child.stdin(Stdio::from(input));
@@ -306,21 +401,21 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
         );
         return;
     }
-    let temp = fakes::TempDir::new("support-git-redirect");
+    let temp = TempDir::new("support-git-redirect");
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
-    fakes::git::git(&repo, &["init", "--quiet"]);
+    initialize_repo(&repo);
     let decoy = temp.path().join("decoy");
     fs::create_dir_all(&decoy).unwrap();
-    fakes::git::git(&decoy, &["init", "--quiet"]);
-    let out = fakes::rerun_prepared(
+    initialize_repo(&decoy);
+    let out = rerun_prepared(
         &this("a_redirected_git_dir_does_not_reach_the_command"),
         &[
             (REDIRECT_CHILD, "1"),
             (REDIRECT_REPO, repo.to_str().unwrap()),
             ("GIT_DIR", decoy.join(".git").to_str().unwrap()),
         ],
-        fakes::Deadline::after(Duration::from_secs(60)),
+        Deadline::after(Duration::from_secs(60)),
         |_| {},
     );
     assert!(
@@ -334,7 +429,7 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
 /// The bounded reader returns one byte beyond the requested bound.
 #[test]
 fn bounded_reader_returns_bound_plus_one_bytes() {
-    let temp = fakes::TempDir::new("support-bounded-reader");
+    let temp = TempDir::new("support-bounded-reader");
     let file = temp.path().join("bytes");
     fs::write(&file, b"abcde").unwrap();
 
@@ -350,7 +445,7 @@ fn bounded_reader_returns_bound_plus_one_bytes() {
 fn bare_repository_marker_matrix() {
     use std::os::unix::fs::symlink;
 
-    let temp = fakes::TempDir::new("support-bare-marker-matrix");
+    let temp = TempDir::new("support-bare-marker-matrix");
     let bare = temp.path().join("bare");
     fs::create_dir_all(bare.join("objects")).unwrap();
     fs::create_dir_all(bare.join("refs")).unwrap();
@@ -407,7 +502,7 @@ fn bare_repository_marker_matrix() {
 /// A worktree pointer cannot target a directory outside any `.git` path.
 #[test]
 fn git_reader_rejects_gitdir_outside_dot_git() {
-    let temp = fakes::TempDir::new("support-gitdir-outside-dot-git");
+    let temp = TempDir::new("support-gitdir-outside-dot-git");
     let worktree = temp.path().join("wt");
     let store = temp.path().join("store");
     fs::create_dir_all(&worktree).unwrap();
@@ -422,7 +517,7 @@ fn git_reader_rejects_gitdir_outside_dot_git() {
 fn common_dir_walk_declines_stat_error_without_looping() {
     use std::os::unix::fs::PermissionsExt;
 
-    let repo = fakes::git::repo("support-common-dir-walk-error");
+    let repo = repo("support-common-dir-walk-error");
     let start = repo.path().join("a").join("b");
     fs::create_dir_all(&start).unwrap();
     fs::write(start.join("sentinel"), "").unwrap();
@@ -440,7 +535,7 @@ fn common_dir_walk_declines_stat_error_without_looping() {
             .send(common_dir_above(&start_for_thread))
             .expect("receiver remains alive until the walk finishes or times out");
     });
-    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    let result = Deadline::after(Duration::from_secs(10)).recv(&receiver);
     fs::set_permissions(&start, fs::Permissions::from_mode(0o755)).unwrap();
 
     // The spawned walk must finish at the non-NotFound guard before the timeout.
@@ -454,7 +549,7 @@ fn common_dir_walk_declines_stat_error_without_looping() {
 fn git_builders_isolate_their_process_groups() {
     use std::os::unix::fs::PermissionsExt;
 
-    let temp = fakes::TempDir::new("support-git-process-group");
+    let temp = TempDir::new("support-git-process-group");
     let script = temp.path().join("report-groups");
     fs::write(
         &script,
@@ -489,7 +584,7 @@ fn git_builders_isolate_their_process_groups() {
 /// A nested bare repository stops the upward walk instead of spinning.
 #[test]
 fn common_dir_walk_declines_nested_bare_repository() {
-    let temp = fakes::TempDir::new("support-common-dir-nested-bare");
+    let temp = TempDir::new("support-common-dir-nested-bare");
     let outer = temp.path().join("outer");
     let bare = outer.join("bare.git");
     fs::create_dir_all(bare.join("objects")).unwrap();
@@ -503,6 +598,6 @@ fn common_dir_walk_declines_nested_bare_repository() {
             .expect("receiver remains alive until the walk finishes or times out");
     });
     // Kills the `||`-to-`&&` loop mutant: a nested bare repository must terminate with None.
-    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    let result = Deadline::after(Duration::from_secs(10)).recv(&receiver);
     assert_eq!(result.unwrap(), None);
 }
