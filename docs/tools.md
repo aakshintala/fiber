@@ -339,6 +339,8 @@ path's directory, ending in `/`.
   carries a result's images, as `image` blocks right after the `toolResult`
   in the same user message: Mistral and Qwen models on Bedrock refused an
   image inside it (`docs/model-routing.md`, "Bedrock Converse wire facts").
+  Once an image or PDF child has exited, Fiber waits at most 10 seconds for
+  its output, then kills the child's process group and fails the read.
 - A path that does not exist fails with `not_found`. When the wanted name
   differs from an entry in the same directory only by Unicode spaces, the
   failure stays `not_found` and names the lookalike instead of opening
