@@ -825,9 +825,13 @@ fn keys_on_a_failed_read_do_nothing() {
 fn the_window_maths_saturate() {
     // The list overlay's chrome is eight rows: shorter than it no body
     // row shows, at nine rows tall exactly one does.
-    assert_eq!(super::shown_body_rows(7, 80), 0);
-    assert_eq!(super::shown_body_rows(8, 80), 0);
-    assert_eq!(super::shown_body_rows(9, 80), 1);
+    let footer = super::shared_list_footer(true);
+    let shown_at = |height| {
+        super::shared_shown_body_rows(super::area_from_size(height, 80), "Log in", &footer)
+    };
+    assert_eq!(shown_at(7), 0);
+    assert_eq!(shown_at(8), 0);
+    assert_eq!(shown_at(9), 1);
     // An empty body or window starts at the top without underflowing.
     assert_eq!(super::window_start(0, 0, 0), 0);
     assert_eq!(super::window_start(0, 0, 1), 0);
@@ -3991,7 +3995,8 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     }
     let (stored, selected) = (login.top, login.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
-    let shown = super::shown_body_rows(12, 80);
+    let footer = super::shared_list_footer(true);
+    let shown = super::shared_shown_body_rows(super::area_from_size(12, 80), "Log in", &footer);
     let rows = login.body_len(80);
     let end = rows.saturating_sub(shown);
     let low = selected.saturating_add(1).saturating_sub(shown);

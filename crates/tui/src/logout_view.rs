@@ -118,8 +118,11 @@ impl Logout {
         if !matches!(*key, Key::Up | Key::Down | Key::PageUp | Key::PageDown) {
             return Act::Stay;
         }
+        let area = area_from_size(ctx.height, ctx.width);
+        let footer = shared_list_footer(false);
+        let shown = shared_shown_body_rows(area, "Log out", &footer);
         // With no body row shown both selections stay put.
-        if shown_body_rows(ctx.height, ctx.width) == 0 {
+        if shown == 0 {
             return Act::Stay;
         }
         let targets = self.target_rows();
@@ -135,9 +138,7 @@ impl Logout {
             self.selected = crate::swapped::step_target(&targets, before, true);
         } else {
             // A page is the shown body rows less one, at least one.
-            let page = shown_body_rows(ctx.height, ctx.width)
-                .saturating_sub(1)
-                .max(1);
+            let page = shown.saturating_sub(1).max(1);
             if *key == Key::PageUp {
                 let land = before.saturating_sub(page);
                 // The nearest target at or above the landing row, else
@@ -174,7 +175,9 @@ impl Logout {
         if !matches!(self.mode, Mode::Rows) {
             return Act::Stay;
         }
-        let shown = shown_body_rows(ctx.height, ctx.width);
+        let area = area_from_size(ctx.height, ctx.width);
+        let footer = shared_list_footer(false);
+        let shown = shared_shown_body_rows(area, "Log out", &footer);
         let targets = self.target_rows();
         (self.selected, self.top) = crate::swapped::wheel_targets_window(
             up,
@@ -297,13 +300,6 @@ impl Logout {
             }
         }
     }
-}
-
-/// Logout's list body rows, retaining the test module's existing helper seam.
-fn shown_body_rows(height: usize, width: usize) -> usize {
-    let area = area_from_size(height, width);
-    let footer = shared_list_footer(false);
-    shared_shown_body_rows(area, "Log out", &footer)
 }
 
 /// One plain row per wrapped line of `text`.

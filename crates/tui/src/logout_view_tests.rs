@@ -166,7 +166,8 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     }
     let (stored, selected) = (logout.top, logout.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
-    let shown = super::shown_body_rows(12, 80);
+    let footer = super::shared_list_footer(false);
+    let shown = super::shared_shown_body_rows(super::area_from_size(12, 80), "Log out", &footer);
     let rows = logout.body_len(80);
     let end = rows.saturating_sub(shown);
     let low = selected.saturating_add(1).saturating_sub(shown);
