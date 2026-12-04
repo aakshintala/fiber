@@ -16,7 +16,9 @@ use crate::configure::{Configure, Layer, SettingRow, Shown, WriteScope};
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_of};
-use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
+use crate::swapped::{
+    BodyLayout, Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height,
+};
 use crate::text;
 use crate::theme::Role;
 use crate::view::panel::{
@@ -724,7 +726,7 @@ impl Settings {
             overrides,
             tab: SettingsTab::Appearance,
             focus: None,
-            list: List::gutter(),
+            list: List::gutter_accent(),
             mode: Mode::Rows,
             page: None,
             cards: None,
@@ -992,10 +994,10 @@ impl Settings {
         // The controls keep their room: a short frame drops the
         // description, then the detail line, and keeps what was said.
         let room = height
-            .saturating_sub(3 + top.len() + MIN_BODY)
+            .saturating_sub(2 + top.len() + MIN_BODY)
             .min(details.len());
         let below = details.split_off(details.len().saturating_sub(room));
-        let body = height.saturating_sub(3 + top.len() + below.len());
+        let body = height.saturating_sub(2 + top.len() + below.len());
         let spaced = !items.is_empty() && items.len().saturating_mul(2).saturating_sub(1) <= body;
         let mut lines = Vec::new();
         let mut takes = Vec::new();
@@ -1583,7 +1585,7 @@ impl Settings {
         {
             self.tab = tab;
             self.focus = None;
-            self.list = List::gutter();
+            self.list = List::gutter_accent();
             self.said.clear();
             self.place(ctx);
         }
@@ -1593,21 +1595,6 @@ impl Settings {
     /// chosen.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
         // A click on a checklist row does what Enter does on it.
-        if self.browser.is_some() {
-            if let Spot::Row(at) = spot {
-                let children = self.browser.as_ref().map_or_else(Vec::new, |browser| {
-                    paths_and_origins::browser_children(&browser.path, browser.root.as_deref())
-                });
-                if at < children.len() {
-                    let shown = self.shown(ctx);
-                    if let Some(browser) = &mut self.browser {
-                        browser.list.select(at, children.len(), shown);
-                    }
-                    self.browser_key(&Key::Enter, ctx);
-                }
-            }
-            return Act::Stay;
-        }
         if self.cards.is_some() {
             if let Spot::Row(at) = spot {
                 let rows = self
@@ -1838,7 +1825,7 @@ impl Settings {
                     layer,
                     saved,
                     widgets: ctx.widgets.clone(),
-                    list: List::gutter(),
+                    list: List::gutter_accent(),
                 });
                 Act::Stay
             }
@@ -1856,7 +1843,7 @@ impl Settings {
                     objects: row.control == SettingControl::RepositoryExtensions,
                     origins: row.key == "hub.allowed_origins",
                     entries,
-                    list: List::gutter(),
+                    list: List::gutter_accent(),
                     field: None,
                 });
                 Act::Stay
@@ -2156,7 +2143,7 @@ impl Settings {
         current: Option<String>,
         ctx: &Ctx<'_>,
     ) {
-        let mut list = List::gutter();
+        let mut list = List::gutter_accent();
         let selected = selected(&key, current.as_deref());
         let at = names
             .iter()
@@ -2321,7 +2308,7 @@ impl Settings {
             path: start,
             root: repository.then_some(root),
             at: page.entries.get(at).map(|_| at),
-            list: List::gutter(),
+            list: List::gutter_accent(),
         });
         self.said.clear();
     }
@@ -2410,7 +2397,7 @@ impl Settings {
                 paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
             if let Some(path) = children.get(browser.list.selected()) {
                 browser.path = path.clone();
-                browser.list = List::gutter();
+                browser.list = List::gutter_accent();
             }
         } else if edit == Edit::Left
             && let Some(parent) = browser.path.parent()
@@ -2421,24 +2408,22 @@ impl Settings {
                 .is_none_or(|root| parent.starts_with(root))
         {
             browser.path = parent;
-            browser.list = List::gutter();
+            browser.list = List::gutter_accent();
         }
     }
 
     fn browser_frame(&self, browser: &Browser, width: usize, height: usize) -> Frame {
-        let width = crate::swapped::body_width(width);
         let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
         let rows: Vec<Vec<(String, Option<Spot>, Ink)>> = children
             .iter()
-            .enumerate()
-            .map(|(at, path)| {
+            .map(|path| {
                 vec![(
                     text::cut(
                         &path.file_name().unwrap_or_default().to_string_lossy(),
                         width.saturating_sub(GUTTER),
                         "…",
                     ),
-                    Some(Spot::Row(at)),
+                    None,
                     Ink::Plain,
                 )]
             })
@@ -2464,7 +2449,7 @@ impl Settings {
             height.saturating_sub(4),
         );
         Frame {
-            body_layout: crate::swapped::BodyLayout::Shared,
+            body_layout: BodyLayout::Existing,
             joins: Vec::new(),
             title: self
                 .page
@@ -3014,20 +2999,19 @@ impl Settings {
                 list,
                 ..
             } => Frame {
-                body_layout: crate::swapped::BodyLayout::Shared,
+                body_layout: BodyLayout::Existing,
                 joins: Vec::new(),
                 title: format!("Settings › {key}"),
                 command: "/settings".to_owned(),
                 rows: names
                     .iter()
-                    .enumerate()
-                    .map(|(at, name)| {
+                    .map(|name| {
                         let mark = if Some(name.as_str()) == selected(key, current.as_deref()) {
                             "  (current)"
                         } else {
                             ""
                         };
-                        vec![(format!("{name}{mark}"), Some(Spot::Row(at)), Ink::Plain)]
+                        vec![(format!("{name}{mark}"), None, Ink::Plain)]
                     })
                     .collect(),
                 list: *list,
@@ -3049,7 +3033,6 @@ impl Settings {
         suffix_width: usize,
     ) -> Frame {
         let layout = self.layout(width, height, usage);
-        let body_width = crate::swapped::body_width(width);
         let list = if layout.takes.is_empty() {
             self.list.blur()
         } else {
@@ -3066,23 +3049,14 @@ impl Settings {
             .map(|(at, line)| match line {
                 Line::Blank => Vec::new(),
                 Line::Note(note) => vec![((note).clone(), None, Ink::Muted)],
-                Line::Item(item) => {
-                    let editing_line = editing.is_some_and(|(line, _)| line == at);
-                    let mut cells = self.cells(
-                        *item,
-                        &layout,
-                        body_width,
-                        editing_line,
-                        layout.focus == Some(at),
-                        suffix_width,
-                    );
-                    if editing.is_none()
-                        && let Some(cell) = cells.first_mut()
-                    {
-                        cell.1 = Some(Spot::Row(at));
-                    }
-                    cells
-                }
+                Line::Item(item) => self.cells(
+                    *item,
+                    &layout,
+                    width,
+                    editing.is_some_and(|(line, _)| line == at),
+                    layout.focus == Some(at),
+                    suffix_width,
+                ),
             })
             .collect();
         let draft = editing.map(|(row, field)| Inline {
@@ -3103,7 +3077,7 @@ impl Settings {
             ])
         };
         Frame {
-            body_layout: crate::swapped::BodyLayout::Shared,
+            body_layout: BodyLayout::Existing,
             joins: Vec::new(),
             title: "Settings".to_owned(),
             command: "/settings".to_owned(),
@@ -3280,7 +3254,6 @@ impl Settings {
     /// The list sub-page.
     fn page_frame(&self, page: &Page, width: usize, height: usize) -> Frame {
         let editing = page.field.as_ref();
-        let width = crate::swapped::body_width(width);
         let col = page
             .entries
             .iter()
@@ -3298,7 +3271,7 @@ impl Settings {
                 }
                 let path = text::controls_to_space(&entry_path(entry));
                 if !page.objects {
-                    return vec![(path, editing.is_none().then_some(Spot::Row(at)), Ink::Plain)];
+                    return vec![(path, None, Ink::Plain)];
                 }
                 let required = entry
                     .get("required")
@@ -3307,11 +3280,7 @@ impl Settings {
                 let path = text::cut(&path, col, "…");
                 let pad = col.saturating_sub(text::width(&path)).saturating_add(GAP);
                 vec![
-                    (
-                        format!("{path}{}", " ".repeat(pad)),
-                        editing.is_none().then_some(Spot::Row(at)),
-                        Ink::Plain,
-                    ),
+                    (format!("{path}{}", " ".repeat(pad)), None, Ink::Plain),
                     (
                         if required {
                             "[x] required"
@@ -3335,11 +3304,7 @@ impl Settings {
                 Vec::new()
             }
         } else {
-            vec![(
-                "+ Add".to_owned(),
-                editing.is_none().then_some(Spot::Row(add_row)),
-                Ink::Plain,
-            )]
+            vec![("+ Add".to_owned(), None, Ink::Plain)]
         });
         let draft = editing.map(|field| Inline {
             row: field.at.unwrap_or(add_row),
@@ -3347,7 +3312,7 @@ impl Settings {
             text: field.draft.expand(),
             caret: field.draft.position(),
         });
-        let room = height.saturating_sub(3 + MIN_BODY);
+        let room = height.saturating_sub(2 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = if draft.is_some() {
             footer(&[("Enter", " save · "), ("Esc", " cancel")])
@@ -3363,10 +3328,10 @@ impl Settings {
         list.select(
             page.list.selected(),
             rows.len(),
-            height.saturating_sub(3 + below.len()),
+            height.saturating_sub(2 + below.len()),
         );
         Frame {
-            body_layout: crate::swapped::BodyLayout::Shared,
+            body_layout: BodyLayout::Existing,
             joins: Vec::new(),
             title: page.label.clone(),
             command: "/settings".to_owned(),
@@ -3391,7 +3356,6 @@ impl Settings {
     /// label with `Esc back` at its right; Esc goes back to `/settings`
     /// with the key's row focused.
     fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
-        let body_width = crate::swapped::body_width(width);
         let rows_data = card_rows(&cards.saved, &cards.widgets);
         let rows = rows_data
             .iter()
@@ -3401,7 +3365,7 @@ impl Settings {
                 if !row.known() {
                     text.push_str(" (not installed)");
                 }
-                let text = text::cut(&text, body_width.saturating_sub(GUTTER), "…");
+                let text = text::cut(&text, width.saturating_sub(GUTTER), "…");
                 // The focused row's mark draws in `accent`, bold.
                 let ink = if at == cards.list.selected() {
                     Ink::Bold(Role::Accent)
@@ -3410,20 +3374,20 @@ impl Settings {
                 } else {
                     Ink::Plain
                 };
-                vec![(text, Some(Spot::Row(at)), ink)]
+                vec![(text, None, ink)]
             })
             .collect();
-        let room = height.saturating_sub(3 + MIN_BODY);
+        let room = height.saturating_sub(2 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = footer(&[("Enter/Space", " tick · "), ("⌥↑⌥↓", " move")]);
         let mut list = cards.list;
         list.select(
             cards.list.selected(),
             rows_data.len(),
-            height.saturating_sub(3 + below.len()),
+            height.saturating_sub(2 + below.len()),
         );
         Frame {
-            body_layout: crate::swapped::BodyLayout::Shared,
+            body_layout: BodyLayout::Existing,
             joins: Vec::new(),
             title: cards_top_row(&cards.label, width),
             command: "/settings".to_owned(),

@@ -58,8 +58,8 @@ pub(crate) struct Mcp {
     servers: Vec<McpServerRow>,
     /// The driver commands in flight, by server.
     waiting: HashMap<String, Wait>,
-    /// The login URL's row-text width, after the body inset and action
-    /// gutter: the frame has no width to cut it by.
+    /// The answering view's width: the login URL is cut to fit it, as
+    /// the frame has no width to cut by.
     columns: usize,
     list: List,
     /// What the last action said, shown below the rows.
@@ -109,13 +109,7 @@ impl Mcp {
             return self.enter();
         }
         let shown = self.shown(ctx);
-        let takes = self.takes();
-        let changed = if takes.is_empty() {
-            self.list.key(key, self.len(), shown)
-        } else {
-            self.list.key_over(key, self.len(), shown, &takes)
-        };
-        if changed {
+        if self.list.key(key, self.len(), shown) {
             self.said.clear();
         }
         Act::Stay
@@ -127,7 +121,6 @@ impl Mcp {
         let shown = self.shown(ctx);
         let before = (self.list.top(), self.list.selected());
         self.list.wheel(up, self.len(), shown, 3);
-        self.list.rest_on(&self.takes(), self.len(), shown);
         if (self.list.top(), self.list.selected()) != before {
             self.said.clear();
         }
@@ -139,13 +132,9 @@ impl Mcp {
         match spot {
             Spot::Close => Act::Close,
             Spot::Row(at) => {
-                if self.takes().contains(&at) {
-                    let shown = self.shown(ctx);
-                    self.list.select(at, self.len(), shown);
-                    self.enter()
-                } else {
-                    Act::Stay
-                }
+                let shown = self.shown(ctx);
+                self.list.select(at, self.len(), shown);
+                self.enter()
             }
             Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) | Spot::Switch { .. } => Act::Stay,
         }
@@ -171,24 +160,6 @@ impl Mcp {
     }
 
     /// The rows the view shows at `ctx`'s height.
-    /// The server rows Enter can act on: unapproved rows, failed
-    /// servers and servers waiting for login.
-    fn takes(&self) -> Vec<usize> {
-        self.servers
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| {
-                !row.approved
-                    || matches!(
-                        row.state,
-                        McpServerState::Failed | McpServerState::NeedsLogin
-                    )
-            })
-            .map(|(at, _)| at)
-            .collect()
-    }
-
-    /// The rows a view of `height` shows for this frame.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
         rows_height(&self.frame(ctx.usage), ctx.height)
     }
@@ -205,13 +176,10 @@ impl Mcp {
         // hub no longer waits on is over, one way or the other.
         self.waiting
             .retain(|server, _| servers.iter().any(|row| row.name == *server));
-        // The URL sits in an actionable row, whose two-column gutter
-        // leaves the row text less than the body's full width.
-        self.columns = crate::swapped::body_width(ctx.width).saturating_sub(crate::swapped::GUTTER);
+        self.columns = ctx.width;
         self.awaiting = None;
         let shown = rows_height(&self.frame(None), ctx.height);
-        let takes = self.takes();
-        self.list.rest_on(&takes, self.len(), shown);
+        self.list.select(self.list.selected(), self.len(), shown);
     }
 
     /// The sent command's rejection: only for its id.
@@ -258,16 +226,7 @@ impl Mcp {
         let mut rows: Vec<Vec<(String, Option<Spot>, Ink)>> = self
             .servers
             .iter()
-            .enumerate()
-            .map(|(at, row)| {
-                let mut cells = self.server_cells(row);
-                if self.takes().contains(&at)
-                    && let Some((_, spot, _)) = cells.first_mut()
-                {
-                    *spot = Some(Spot::Row(at));
-                }
-                cells
-            })
+            .map(|row| self.server_cells(row))
             .collect();
         rows.push(vec![(format!("  {NOTE}"), None, Ink::Muted)]);
         let below = if self.awaiting.is_some() {
@@ -278,17 +237,13 @@ impl Mcp {
             self.said.clone()
         };
         Frame {
-            body_layout: crate::swapped::BodyLayout::Shared,
+            body_layout: crate::swapped::BodyLayout::Existing,
             joins: Vec::new(),
             chrome: None,
             title: "MCP servers".to_owned(),
             command: "/mcp".to_owned(),
             rows,
-            list: if self.takes().is_empty() {
-                self.list.blur()
-            } else {
-                self.list
-            },
+            list: self.list,
             below,
             field: None,
             footer: "↑↓ move · Enter reconnect or log in · Esc close".to_owned(),

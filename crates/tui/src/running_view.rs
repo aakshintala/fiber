@@ -63,7 +63,7 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
         )]);
     }
     Frame {
-        body_layout: crate::swapped::BodyLayout::Shared,
+        body_layout: crate::swapped::BodyLayout::Existing,
         joins: Vec::new(),
         chrome: None,
         title: "Delegates".to_owned(),
@@ -238,7 +238,7 @@ fn frame(
         )]);
     }
     Frame {
-        body_layout: crate::swapped::BodyLayout::Shared,
+        body_layout: crate::swapped::BodyLayout::Existing,
         joins: Vec::new(),
         chrome: None,
         title: title.to_owned(),

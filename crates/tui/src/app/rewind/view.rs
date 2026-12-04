@@ -330,7 +330,12 @@ pub(super) fn render(
                 } else {
                     turn.prompt.clone()
                 };
-                rows.push(vec![(format!("before: {label}"), None, Ink::Plain)]);
+                let row = rows.len();
+                rows.push(vec![(
+                    format!("before: {label}"),
+                    Some(Spot::Row(row)),
+                    Ink::Plain,
+                )]);
             }
             Vis::Bound(at, bound) => {
                 let Some(label) = turns
@@ -339,7 +344,8 @@ pub(super) fn render(
                 else {
                     continue;
                 };
-                rows.push(vec![(label, None, Ink::Plain)]);
+                let row = rows.len();
+                rows.push(vec![(label, Some(Spot::Row(row)), Ink::Plain)]);
             }
             Vis::Check => {
                 let mark = if send.summarise() { "[x]" } else { "[ ]" };

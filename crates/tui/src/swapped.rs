@@ -746,7 +746,7 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         let Some(cells) = frame.rows.get(at) else {
             continue;
         };
-        let gutter = frame.list.is_gutter() || has_action(cells);
+        let gutter = frame.list.is_gutter() || (frame.body_layout.is_shared() && has_action(cells));
         let x = area.x.saturating_add(inset_u16).saturating_add(if gutter {
             crate::text::to_u16(GUTTER)
         } else {
@@ -912,17 +912,25 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             area.width.saturating_sub(inset_width),
             1,
         );
-        let actionable = has_action(cells) || frame.body_layout == BodyLayout::ExistingInset;
+        let actionable = has_action(cells) || frame.body_layout == BodyLayout::Existing;
         let focused_action = frame
             .rows
             .get(frame.list.selected())
             .is_some_and(|selected| has_action(selected));
-        let gutter = frame.list.is_gutter() || actionable;
+        let gutter = frame.list.is_gutter() || (frame.body_layout.is_shared() && actionable);
         let selected = actionable && at == frame.list.selected();
-        let selected_span = if frame.list.has_surface_selection() {
+        let selected_span = if frame.body_layout.is_shared() {
+            if frame.list.has_surface_selection() {
+                selected
+            } else {
+                selected || (focused_action && gutter && focused_span(frame, at))
+            }
+        } else if frame.list.has_surface_selection() {
             selected
+        } else if gutter && !frame.joins.is_empty() {
+            focused_span(frame, at)
         } else {
-            selected || (focused_action && gutter && focused_span(frame, at))
+            !gutter && selected
         };
         if actionable {
             targets.push(Target {
@@ -933,13 +941,15 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         if selected_span {
             let style = if frame.list.has_surface_selection() {
                 Style::new().bg(Role::Surface.color())
-            } else {
+            } else if frame.body_layout.is_shared() {
                 SELECTED
+            } else {
+                Style::new().add_modifier(Modifier::REVERSED)
             };
             buf.set_style(line, style);
         }
         if selected && gutter {
-            buf.set_stringn(line.x, y, "› ", GUTTER, FOCUS_MARK);
+            buf.set_stringn(line.x, y, "› ", GUTTER, gutter_mark_style(frame));
         }
         let mut x = line.x.saturating_add(if gutter {
             crate::text::to_u16(GUTTER)
@@ -1093,6 +1103,20 @@ fn focused_span(frame: &Frame, at: usize) -> bool {
 /// Whether a row represents an action rather than information.
 fn has_action(cells: &[(String, Option<Spot>, Ink)]) -> bool {
     cells.iter().any(|(_, spot, _)| spot.is_some())
+}
+
+fn gutter_mark_style(frame: &Frame) -> Style {
+    if frame.body_layout.is_shared() {
+        return FOCUS_MARK;
+    }
+    let mut style = Style::new();
+    if frame.list.is_accent() {
+        style = style.fg(Role::Accent.color()).add_modifier(Modifier::BOLD);
+    }
+    if frame.list.has_surface_selection() {
+        style = style.bg(Role::Surface.color());
+    }
+    style
 }
 
 /// The content width inside the shared frame's two-column inset on each side.
@@ -1251,10 +1275,14 @@ fn legacy_cells(cells: &[(String, Option<Spot>, Ink)], width: usize) -> String {
 /// The column an inline field starts at: the row's text start (after the
 /// gutter) plus the field's own column, never past the right edge.
 fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
-    let gutter = frame
-        .rows
-        .get(inline.row)
-        .is_some_and(|cells| has_action(cells)) as usize
+    let gutter = if frame.body_layout.is_shared() {
+        frame
+            .rows
+            .get(inline.row)
+            .is_some_and(|cells| has_action(cells))
+    } else {
+        frame.list.is_gutter()
+    } as usize
         * GUTTER;
     let inset = if frame.body_layout.has_inset() {
         INSET

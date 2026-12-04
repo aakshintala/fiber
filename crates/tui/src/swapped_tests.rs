@@ -578,7 +578,7 @@ fn existing_inset_layout_preserves_rewind_focus_and_copy_geometry() {
     shown.list = List::default().gutter_surface();
     shown.below.clear();
     shown.footer.clear();
-    shown.rows = vec![vec![("row".to_owned(), None, Ink::Plain)]];
+    shown.rows = vec![vec![("row".to_owned(), Some(Spot::Row(0)), Ink::Plain)]];
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&shown, area, &mut buf, &mut targets);
@@ -593,6 +593,28 @@ fn existing_inset_layout_preserves_rewind_focus_and_copy_geometry() {
     assert_eq!(
         drag_over(&mut app, &shown, 20, 4, (4, 1), (6, 1)),
         Effect::Copy("row".to_owned())
+    );
+}
+
+#[test]
+fn existing_inset_information_rows_are_not_actions() {
+    let area = Rect::new(0, 0, 20, 4);
+    let mut shown = frame(1);
+    shown.body_layout = crate::swapped::BodyLayout::ExistingInset;
+    shown.list = List::default().gutter_surface();
+    shown.below.clear();
+    shown.footer.clear();
+    shown.rows = vec![vec![("Group".to_owned(), None, Ink::Heading)]];
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 1), "    Group");
+    assert_eq!(buf[(2, 1)].bg, Color::Reset);
+    assert!(
+        !targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Row(0)))
     );
 }
 
@@ -1328,14 +1350,14 @@ fn a_drag_over_a_wrapped_rebind_action_copies_it_whole() {
     let frame = screen.frame(&keys, 80, 24);
     let grown = crate::rebind::heights(&keys, 80);
     let start: usize = (0..7).map(|action| grown[action]).sum();
-    let top = u16::try_from(2 + start).expect("a row");
+    let top = u16::try_from(1 + start).expect("a row");
     let mut app = app();
     let effect = drag_over(
         &mut app,
         &frame,
         80,
         24,
-        (4, top),
+        (2, top),
         (79, top.saturating_add(1)),
     );
     // The two display lines join with the dropped space and no newline.
@@ -1368,14 +1390,17 @@ fn the_focused_wrapped_action_reads_barred_on_every_line() {
     let mut buf = Buffer::empty(area);
     render(&frame, area, &mut buf, &mut Vec::new());
     for line in 0..grown[0] {
-        let y = u16::try_from(2 + line).expect("a row");
-        for x in 2..78 {
-            assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "surface at {x},{y}");
+        let y = u16::try_from(1 + line).expect("a row");
+        for x in 0..80 {
+            assert!(
+                buf[(x, y)].modifier.contains(Modifier::REVERSED),
+                "bar at {x},{y}"
+            );
         }
     }
-    assert!(text(&buf, 2).starts_with("  › "));
-    assert!(text(&buf, 3).starts_with("  "));
-    let rest = u16::try_from(2 + grown[0]).expect("a row");
+    assert!(text(&buf, 1).starts_with("› "));
+    assert!(text(&buf, 2).starts_with("  "));
+    let rest = u16::try_from(1 + grown[0]).expect("a row");
     for x in 0..80 {
         assert!(
             !buf[(x, rest)].modifier.contains(Modifier::REVERSED),
