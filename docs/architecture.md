@@ -47,14 +47,14 @@ ephemeral event where it is display-only.
 | Module | Job |
 |---|---|
 | `contract` | The vocabulary every other module speaks: what an event looks like, what a command looks like, and what a tool, a provider and a hook must each be able to do, and the clock seam and the `Cancel` trait, re-exported from `support`. It contains no behaviour beyond checking that a value fits the vocabulary, and pure conversions of its own values, such as a wall time to milliseconds or to a UTC date. Parsing a command line (`CommandLine::deserialize`) and matching an answer to an interaction (`Interaction::fit`) count as checking that a value fits. |
-| `support` | Small shared mechanisms with no domain knowledge: the `Clock` and `Wake` traits, which `contract::clock` re-exports, the `Cancel` trait, which `contract::tool` re-exports, and its token, the process clock, the manual clock, the test deadline, the clock-parked wait, the process-group guard, the process ancestry reader (a socket's peer pid, and a process's parent and arguments), the poison-ignoring `lock`, the admission lock, the stoppable read, the line framing, the lowercase `hex` and the SHA-256 `sha256_hex`, and the `mint` id, the atomic file write `write_atomic`, and the scrubbed `git` command builder. |
+| `support` | Shared mechanisms with no domain knowledge: clock and cancellation seams; process clocks, deadlines and process groups; process ancestry and socket identity; locks, admission and stoppable reads; line framing and counted reads; text and pacing utilities; stable project keys; lowercase hex and SHA-256; id generation; atomic file writes; and scrubbed `git` commands. |
 | `log` | Owns the session directory. The only thing that opens `events.jsonl`, holds the lock, mints `seq` and decides fsync order. Also hands events to whoever is watching. |
 | `diag` | The diagnostics leaf: the writer behind the per-process files in `logs/`, the operation timer (`diag::timed`) every timed place goes through, and the usage, rate and allocation folds. `log` re-exports its paths, and `tui` depends on it instead of on `log`. |
 | `loop` | Runs turns and steps (`docs/loop.md`). The only thing that decides what happens next. |
 | `provider` | Talks to model APIs: wire formats, credentials, streaming. Reached only through the provider seam. |
 | `tools` | Runs the built-in tools that act on the workspace and the session: shell, file edits, search, web fetch, `ask_user`, session messaging and `tool_search`. Reached only through the tool seam. |
 | `mcp` | The MCP client: both transports, OAuth, the cached tool lists and `mcp_resources` (`docs/mcp.md`), and `fiber mcp serve`. Reached only through the tool seam. |
-| `jobs` | Background jobs and delegates: starting, watching and stopping them, the runner for delegates on another harness, and their worktrees, created by `worktree` through `doors` for Fiber or directly for other harnesses (`docs/delegates.md`). Reached only through the tool seam. |
+| `jobs` | Background jobs and delegates: starting, watching and stopping them, and the runner for delegates on another harness. The runner receives injected closures for worktree creation, worktree finishing and child launch; `main` supplies Fiber's closures, with worktree operations through `doors` (`docs/delegates.md`). Reached only through the tool seam. |
 | `net` | The TLS configuration every HTTPS call uses: the platform verifier, or on Linux, when the system store has no certificates, Mozilla's roots compiled in through ureq (`docs/dependencies.md`), and the connector that keeps each request's socket so another thread can close it ("Cancellation"), with the connect and idle limits (`docs/model-routing.md`, "When a model call fails"), and the hub client's websocket transport (`docs/invocation.md`, "What the hub speaks"). |
 | `worktree` | Creates and removes the git worktrees sessions and delegates run in, by running the `git` program (`docs/invocation.md`, "Isolation"). |
 | `extensions` | The runtime loads and hosts extension code, and wires what extensions register into the three seams; the installer installs, updates, removes and resolves extensions from a local path, git or a release; the approvals store keeps repository approvals for code a repository ships (`docs/extensions.md`, "Code a repository ships"); the model catalog holds the providers extensions register as data and the session's model chosen from them (`docs/model-routing.md`, "Naming a model"); it also runs extension test cases (`docs/extensions.md`, "Testing an extension"). |
@@ -89,17 +89,23 @@ depends only on `contract`. `diag` depends only on `contract`. `log` depends
 on `contract` and `diag`. `provider`, `tools`, `mcp`, `jobs` and
 `extensions` depend on `contract` and never on `loop`, on each other, or on
 `tui`. `extensions` also depends on `config`, for what an extension reads
-while it runs; `tools` also depends on `config`, for where a project's
-protected-path state lives in Fiber home. `extensions` also depends on
-`log`'s reading side, to replay the log to watchers at session end and to
-derive the project key. `loop`
+while it runs; `tools` also depends on `config` for protected-path state
+and reviewer notes. `extensions` depends on `log`'s reading API to replay
+session logs to watchers at session end. `support` implements stable
+project keys; `log::project_key` forwards to that helper, which extension
+package loading and `doors` worktree layout use. `loop`
 depends on `contract`, `log` and the three seams, and never on `tui`, `doors`
-or `main`. `hub` and `doors` depend on `contract` and on `log`'s reading
-side, the functions `log` exports for reading (taking the lock, deleting a
-log and opening a file by path stay in `log`), and never on `loop`, `provider`, `tools`, `mcp`, `jobs` or
-`extensions`. `tui` depends on `contract` and on `diag`, which holds the
+or `main`. `hub` and `doors` depend on `contract` and `log` for session-log reads;
+`hub` also uses `log` to open and append archive events and to hold and
+delete session logs, while `doors` uses its hold and read APIs when
+managing worktrees. `cli` uses `log` for project and session selection,
+feedback and pruning. File opening, appending, locking and deletion remain
+implemented in `log`; `hub` and `doors` never depend on `loop`, `provider`,
+`tools`, `mcp`, `jobs` or `extensions`. `tui` depends on `contract` and on `diag`, which holds the
 diagnostic writer, and never on `loop`, `provider`, `tools`, `mcp`, `jobs`,
-`extensions` or `log`. `doors` also depends on `config` and `net` for the hub client.
+`extensions` or `log`. `doors` also depends on `config` for project worktree layout, the run
+directory, and hub settings and credentials, and on `net` for remote hub
+connections.
 `cli` depends on `contract`, `log`, `config`, `doors` and
 `extensions`, and never on `loop`. `worktree` depends only on `contract`, and
 `jobs`, `doors` and `cli` may depend on it. `net` depends only on `contract`
@@ -141,8 +147,12 @@ and `TokenFiles`, credential
 files in `config` that `mcp` uses for remote servers' OAuth tokens, and `HostModel`,
 the session's model call in `main` that `extensions` uses for `host.model`, `HostDelegate`,
 the session's delegate start in `main` that `extensions` uses for `host.delegate`, and `CommandHost`,
-the shell host in `main` that `tools` uses for keeper runs, and `KeeperProbe`,
-the keeper probe in `hub` that `main` injects for the feed's keeper set and `stop_keepers`.
+the shell host in `main` that `tools` uses for keeper runs. `KeeperProbe`
+is defined in `hub` and `main` injects it for the feed's keeper set and
+`stop_keepers`. The delegate runner also receives three closures from
+`main`: `jobs::CreateWorktree` creates delegate worktrees,
+`contract::jobs::FinishWorktree` finishes them, and `jobs::Launch` builds
+the child command (`crates/main/src/delegates.rs`).
 
 1. Calls point one way. If A may call B, B may never call A. B answers, or it
    emits an event and A picks it up.
