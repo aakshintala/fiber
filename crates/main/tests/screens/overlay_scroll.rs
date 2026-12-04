@@ -13,12 +13,7 @@ use crate::support;
 
 use serde_json::json;
 use support::Setup;
-use support::pty::{Grid, Run};
-
-/// Whether any grid row holds `needle`.
-fn shows(screen: &Grid, needle: &str) -> bool {
-    screen.rows.iter().any(|row| row.contains(needle))
-}
+use support::pty::Run;
 
 /// A configured home that skips the model picker without starting a session.
 fn setup() -> Setup {
@@ -49,23 +44,35 @@ fn feedback_fallback_scrolls_to_the_last_row_with_fixed_title_and_footer() {
     run.write(&paste);
 
     run.wait_screen("feedback at the top of its body", |screen| {
-        shows(screen, "Feedback")
-            && shows(screen, "Wrote")
-            && shows(screen, "y copy link · Esc close")
-            && shows(screen, "PgUp/PgDn page")
+        screen.rows.iter().any(|row| row.contains("Feedback"))
+            && screen.rows.iter().any(|row| row.contains("Wrote"))
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("y copy link · Esc close"))
+            && screen.rows.iter().any(|row| row.contains("PgUp/PgDn page"))
             && screen
                 .rows
                 .iter()
                 .any(|row| row.contains("aaaaaaaa") && row.contains("↓"))
-            && !shows(screen, contract::feedback::ATTACH_INSTRUCTION)
+            && !screen
+                .rows
+                .iter()
+                .any(|row| row.contains(contract::feedback::ATTACH_INSTRUCTION))
     });
 
     // Page repeatedly without sleeping; each stroke is a regular TUI key.
     run.write(&b"\x1b[6~".repeat(64));
     run.wait_screen("the final feedback body row", |screen| {
-        shows(screen, "Feedback")
-            && shows(screen, contract::feedback::ATTACH_INSTRUCTION)
-            && shows(screen, "y copy link · Esc close")
+        screen.rows.iter().any(|row| row.contains("Feedback"))
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains(contract::feedback::ATTACH_INSTRUCTION))
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("y copy link · Esc close"))
             && screen
                 .rows
                 .iter()
@@ -77,7 +84,9 @@ fn feedback_fallback_scrolls_to_the_last_row_with_fixed_title_and_footer() {
 
     run.write(b"\x1b[27u");
     run.wait_screen("feedback closes with an empty draft", |screen| {
-        !shows(screen, "Feedback") && !shows(screen, "[Pasted text") && !shows(screen, "/feedback")
+        !screen.rows.iter().any(|row| row.contains("Feedback"))
+            && !screen.rows.iter().any(|row| row.contains("[Pasted text"))
+            && !screen.rows.iter().any(|row| row.contains("/feedback"))
     });
     run.write(b"/quit\r");
     run.wait_screen("the terminal is restored", |screen| {
