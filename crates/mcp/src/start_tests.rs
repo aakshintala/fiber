@@ -313,7 +313,7 @@ fn tracked_start_publishes_each_server_settlement() {
         .unwrap_or(());
     });
 
-    let wait = Deadline::after(WITHIN);
+    let wait = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     wait.recv_or_fail(&reached_ready, "ready server reaches its held spawn");
     wait.recv_or_fail(&reached_failed, "failed server reaches its held spawn");
     assert_eq!(
@@ -350,7 +350,7 @@ fn tracked_start_publishes_each_server_settlement() {
         let progress = progress.clone();
         move || progress.state("ready") == Some(StartState::Ready)
     });
-    let started = Deadline::after(WITHIN)
+    let started = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&result)
         .unwrap_or_else(|_| panic!("both starts settle within {WITHIN:?}"));
     assert_eq!(

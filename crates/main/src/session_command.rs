@@ -1463,6 +1463,18 @@ pub(crate) fn assemble_session(
             };
             let keeper = Arc::clone(&pending_tools.keeper);
             let _keeper_completions = keeper.observe(&log);
+            // Pending MCP and extension startup diagnostics stay process-scoped
+            // until the join, but socket preparation belongs to this session.
+            let socket_timing = timing.as_ref().map(|_| {
+                let socket_diag = log::diag::Diag::new(
+                    &home,
+                    log::diag::Process::Session,
+                    log::diag::Level::Debug,
+                    Arc::clone(&clock),
+                );
+                socket_diag.attach(&id);
+                socket_diag.timings()
+            });
             let session = match Session::open_with_timing(
                 &home,
                 dir.path(),
@@ -1470,7 +1482,7 @@ pub(crate) fn assemble_session(
                 Arc::clone(&clock),
                 pending_tools.early_infos.clone(),
                 event_output,
-                timing,
+                socket_timing,
             ) {
                 Ok(session) => session,
                 Err(e) => {
