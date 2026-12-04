@@ -614,15 +614,12 @@ fn mark_overflow(layout: &mut Layout, overlay: &Overlay, fixed_body: usize, top:
         .copied()
         .filter(|(at, _, _)| *at > fixed_body)
         .or_else(|| (top > 0).then_some(fallback).flatten());
+    // `layout` calls this only when the body still has scrollable overflow.
     let below = scrolling
         .last()
         .copied()
         .filter(|(at, _, _)| at.saturating_add(1) < overlay.body.len())
-        .or_else(|| {
-            (scrolling.is_empty() && overlay.body.len() > fixed_body)
-                .then_some(fallback)
-                .flatten()
-        });
+        .or_else(|| scrolling.is_empty().then_some(fallback).flatten());
     if let (Some((_, up_y, barred)), Some((_, down_y, _))) = (above, below)
         && up_y == down_y
     {

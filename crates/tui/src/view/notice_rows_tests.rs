@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::notice_row;
+use super::{notice_row, overlay_area};
 use crate::app::{App, Effect};
 use crate::format;
 use crate::keys::{Key, Mouse, MouseKind};
@@ -84,6 +84,22 @@ fn a_wide_message_fills_or_cuts_cleanly_at_the_boundary() {
 /// A row's text, spans joined.
 fn row_to_string(row: &ratatui::text::Line<'static>) -> String {
     row.spans.iter().map(|span| span.content.as_ref()).collect()
+}
+
+#[test]
+fn home_notice_area_uses_home_placement_without_a_swapped_view() {
+    let app = crate::app::testkit::home_with(100, 30, crate::app::testkit::launch());
+    assert!(app.on_home());
+    assert!(!app.swapped_view_open());
+    let area = Rect::new(0, 0, 100, 30);
+    let home = app.home_screen().expect("home is shown");
+
+    let notice_area = overlay_area(&app);
+    assert_eq!(
+        notice_area,
+        crate::view::home::notice_rows_area(&app, &home, area)
+    );
+    assert_ne!(notice_area, area);
 }
 
 #[test]

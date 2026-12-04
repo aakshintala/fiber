@@ -1708,3 +1708,86 @@ fn a_failed_directories_ask_settles_by_its_carried_id() {
     app.write_failed(&failed);
     assert!(app.closing_sessions().contains(&"s_9".to_owned()));
 }
+
+#[test]
+fn scrolling_the_picker_moves_focus_into_the_new_window() {
+    let mut app = home_with(80, 12, launch());
+    open(&mut app);
+    let picker = app
+        .home
+        .chooser
+        .picker
+        .as_mut()
+        .expect("the picker is open");
+    picker.recents = (0..10).map(|at| format!("/workspace-{at}")).collect();
+    picker.selected = 0;
+    picker.top = 0;
+    picker.typed = super::Typed::new();
+
+    app.scroll_picker(true, 1);
+
+    let picker = app
+        .home
+        .chooser
+        .picker
+        .as_ref()
+        .expect("the picker stays open");
+    assert_eq!(picker.top, 1);
+    assert_eq!(picker.selected, 1);
+}
+
+#[test]
+fn picker_focus_above_the_window_moves_the_top_to_that_row() {
+    let mut app = home_with(80, 12, launch());
+    open(&mut app);
+    let picker = app
+        .home
+        .chooser
+        .picker
+        .as_mut()
+        .expect("the picker is open");
+    picker.recents = (0..10).map(|at| format!("/workspace-{at}")).collect();
+    picker.selected = 0;
+    picker.top = 3;
+    picker.typed = super::Typed::new();
+
+    app.keep_picker_focus_visible();
+
+    assert_eq!(app.home.chooser.picker.as_ref().unwrap().top, 0);
+}
+
+/// Loads a typed picker with a `/` listing containing `names`.
+fn typed_picker_with(app: &mut App, names: &[&str]) {
+    let listing = json!({"directories": names, "path": "/"});
+    let picker = app
+        .home
+        .chooser
+        .picker
+        .as_mut()
+        .expect("the picker is open");
+    picker.recents.clear();
+    picker.typed.push('/');
+    picker.typed.answered("/", Some(&listing));
+}
+
+#[test]
+fn typed_picker_visible_rows_exclude_the_fixed_path_row() {
+    let mut app = home_with(80, 24, launch());
+    open(&mut app);
+    typed_picker_with(&mut app, &["alpha", "beta"]);
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+
+    assert_eq!(crate::view::home::picker::visible_rows(&app, area), 2);
+}
+
+#[test]
+fn typed_picker_focus_stays_on_choices_inside_its_window() {
+    let mut app = home_with(80, 24, launch());
+    open(&mut app);
+    typed_picker_with(&mut app, &["a0", "a1", "a2", "a3", "a4", "a5", "a6"]);
+
+    assert_eq!(
+        crate::view::home::picker::focus_in_window(&app, 2, 2, Some(1)),
+        Some(2)
+    );
+}

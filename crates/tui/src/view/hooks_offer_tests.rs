@@ -366,3 +366,29 @@ fn long_hook_names_scroll_while_the_choices_and_footer_stay_visible() {
     assert!(bottom.contains("Esc"), "{bottom}");
     assert!(bottom.contains("Install hooks?"), "{bottom}");
 }
+
+#[test]
+fn wrapped_choice_footer_restores_both_click_targets() {
+    let (mut app, _) = home(40, 24);
+    enter(&mut app, "hi");
+    offer(&mut app, vec!["fmt".to_owned()]);
+
+    let area = Rect::new(0, 0, 40, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab = draw(&app, area, &mut buf, &mut targets);
+    assert!(!slab.is_empty());
+
+    for choice in [
+        crate::home::HooksChoice::Install,
+        crate::home::HooksChoice::Cancel,
+    ] {
+        let id = TargetId::Home(crate::home::Spot::HooksOffer(choice));
+        let target = targets
+            .iter()
+            .find(|target| target.id == id)
+            .unwrap_or_else(|| panic!("wrapped footer restores {id:?}"));
+        assert!(!target.rect.is_empty());
+        assert_eq!(target.rect.intersection(slab), target.rect);
+    }
+}

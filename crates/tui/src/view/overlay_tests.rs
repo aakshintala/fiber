@@ -1079,6 +1079,71 @@ fn a_fixed_body_row_stays_above_the_scrolling_window() {
 }
 
 #[test]
+fn a_scrolled_fixed_only_window_marks_both_clipped_ends() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: (0..4)
+            .map(|at| Row {
+                spans: vec![Span::raw(format!("row {at}"))],
+                right: Vec::new(),
+                targets: Vec::new(),
+                barred: false,
+            })
+            .collect(),
+        footer: None,
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 80, 3);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let slab =
+        super::draw_from_fixed_body(&mut buf, area, &framed, Place::Centre, 1, 1, &mut targets);
+    let (_, placed) = super::body_rows_from_fixed_body(&framed, area, Place::Centre, 1, 1);
+
+    assert_eq!(placed.len(), 1);
+    assert!(placed[0].0 < area.bottom());
+    assert_eq!(buf[(slab.right() - 2, placed[0].0)].symbol(), "↑");
+    assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), "↓");
+}
+
+#[test]
+fn an_overflow_frame_without_visible_body_rows_keeps_its_tiny_layout() {
+    let framed = numbered_overlay(4, "Esc close");
+    let area = Rect::new(0, 0, 80, 8);
+    let (buf, _, _) = drawn_from(&framed, area, 0);
+
+    assert!(
+        !rows(&buf).join("\n").contains("Esc close"),
+        "the scroll footer gives way when no body row fits"
+    );
+}
+
+#[test]
+fn a_missing_footer_gets_no_separator_before_scroll_labels() {
+    let scrolling = hint("PgUp/PgDn page");
+    let appended = super::append_footer(None, &scrolling);
+    let text: String = appended
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+
+    assert_eq!(text, "PgUp/PgDn page");
+}
+
+#[test]
+fn overflow_markers_are_not_written_outside_the_buffer() {
+    let framed = numbered_overlay(7, "Esc close");
+    let area = Rect::new(0, 0, 80, 11);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 11));
+
+    let slab = super::draw_from(&mut buf, area, &framed, Place::Centre, 2, &mut Vec::new());
+
+    assert!(!slab.is_empty());
+}
+
+#[test]
 fn wrapped_scroll_legend_reduces_the_window_and_keeps_the_last_row_reachable() {
     let framed = numbered_overlay(7, "Esc close");
     let area = Rect::new(0, 0, 40, 11);

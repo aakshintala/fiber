@@ -567,11 +567,9 @@ impl App {
             }
             return;
         };
-        if previous != focus {
-            let down = focus > previous;
-            for _ in 0..focus.abs_diff(previous) {
-                self.move_picker(down);
-            }
+        let down = focus.cmp(&previous).is_gt();
+        for _ in 0..focus.abs_diff(previous) {
+            self.move_picker(down);
         }
     }
 
@@ -603,9 +601,8 @@ impl App {
             return;
         }
         if let Some(picker) = self.home.chooser.picker.as_mut() {
-            if focus < picker.top {
-                picker.top = focus;
-            } else if focus >= picker.top.saturating_add(visible) {
+            picker.top = picker.top.min(focus);
+            if focus >= picker.top.saturating_add(visible) {
                 picker.top = focus.saturating_add(1).saturating_sub(visible);
             }
         }
