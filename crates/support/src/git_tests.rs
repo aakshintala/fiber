@@ -52,6 +52,30 @@ fn repo(prefix: &str) -> TempDir {
     home
 }
 
+fn run_git(dir: &Path, args: &[&str]) {
+    let mut git = command("git");
+    git.args([
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "tag.gpgsign=false",
+        "-c",
+        "init.defaultBranch=main",
+    ])
+    .args(args)
+    .current_dir(dir);
+    let output = run_output(
+        &mut git,
+        "a test git command",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+}
+
 /// Starts a command in its own process group, collects its output and kills
 /// any process left in the group. Both the command and cleanup are bounded.
 fn run_output(command: &mut Command, what: &str, deadline: Deadline) -> Output {
@@ -97,16 +121,6 @@ fn kill_group(group: u32) {
     crate::group::signal(group, Signal::KILL).unwrap();
 }
 
-fn wait_group_alive(group: u32, deadline: Deadline) {
-    while !crate::group::alive(group) {
-        assert!(
-            !deadline.left().is_zero(),
-            "process group {group} did not start"
-        );
-        thread::yield_now();
-    }
-}
-
 fn group_empties(group: u32, deadline: Deadline) -> bool {
     while crate::group::alive(group) {
         if deadline.left().is_zero() {
@@ -117,26 +131,88 @@ fn group_empties(group: u32, deadline: Deadline) -> bool {
     true
 }
 
-/// Waits for a child to write a whitespace-separated line of process ids.
-fn ready_pids(stream: &UnixStream, deadline: Deadline) -> Vec<u32> {
-    let reader = stream
-        .try_clone()
-        .expect("the readiness stream can be cloned");
+#[test]
+fn matching_watchdog_kills_a_child_when_dropped() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let (pre, marker) = Watchdog::matching();
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "printf '%s\\n' $$ >&0; read -r _"])
+        .arg(&marker)
+        .stdin(Stdio::from(OwnedFd::from(child_input)))
+        .process_group(0);
+    let child = command.spawn().unwrap();
+    let group = child.id();
+    let ready = ReadyLines::new(&release);
+    assert_eq!(
+        ready.pid(Deadline::after(MUST_SUCCEED_WITHIN)),
+        group,
+        "the child is held on its stdin before the matching watchdog is dropped"
+    );
+    drop(pre);
+
     let (done, finished) = mpsc::channel();
     thread::spawn(move || {
-        let mut line = String::new();
-        let result = BufReader::new(reader).read_line(&mut line).map(|_| line);
-        let _sent = done.send(result);
+        let mut child = child;
+        let _sent = done.send(child.wait());
     });
-    let line = deadline
-        .recv_or_fail(&finished, "the child reports its process ids")
-        .expect("reading the child readiness line");
-    let pids: Vec<_> = line
-        .split_ascii_whitespace()
-        .map(|pid| pid.parse().expect("readiness contains a process id"))
-        .collect();
-    assert!(!pids.is_empty(), "the child readiness line was empty");
-    pids
+    let status = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished, "the matching watchdog kills its child group")
+        .unwrap();
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+    assert!(group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN)));
+}
+
+/// Readiness lines arrive in order: the leader first, then each child after
+/// it reaches the state its line announces.
+struct ReadyLines(mpsc::Receiver<std::io::Result<String>>);
+
+impl ReadyLines {
+    fn new(stream: &UnixStream) -> Self {
+        let reader = stream
+            .try_clone()
+            .expect("the readiness stream can be cloned");
+        let (ready, lines) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(reader);
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) => return,
+                    Ok(_) => {
+                        let _sent = ready.send(Ok(line));
+                    }
+                    Err(error) => {
+                        let _sent = ready.send(Err(error));
+                        return;
+                    }
+                }
+            }
+        });
+        Self(lines)
+    }
+
+    fn pid(&self, deadline: Deadline) -> u32 {
+        let line = deadline
+            .recv_or_fail(&self.0, "the child reports its process id")
+            .expect("reading the child readiness line");
+        line.trim()
+            .parse()
+            .expect("readiness contains a process id")
+    }
+}
+
+fn make_fifo(path: &Path) {
+    let mut command = Command::new("mkfifo");
+    command.arg(path);
+    let output = run_output(
+        &mut command,
+        "creating a child hold FIFO",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    assert!(output.status.success(), "mkfifo failed: {output:?}");
 }
 
 /// Bounds a blocking helper on a worker thread and fails at its deadline.
@@ -254,16 +330,29 @@ fn git_reader_uses_gitdir_when_commondir_is_missing() {
 /// A worktree pointer resolves through `commondir` to the main repository.
 #[test]
 fn git_reader_resolves_a_worktrees_commondir() {
-    let repo = repo("support-git-reader-worktree");
-    let linked = repo.path().join("linked");
-    let gitdir = repo.path().join(".git/worktrees/linked");
-    fs::create_dir_all(&linked).unwrap();
-    fs::create_dir_all(&gitdir).unwrap();
-    fs::write(linked.join(".git"), "gitdir: ../.git/worktrees/linked\n").unwrap();
-    fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+    let temp = TempDir::new("support-git-reader-worktree");
+    let repo = temp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    run_git(&repo, &["init", "--quiet"]);
+    run_git(
+        &repo,
+        &["commit", "--quiet", "--allow-empty", "-m", "first"],
+    );
+    let linked = temp.path().join("linked");
+    run_git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
     assert_eq!(
         read_gitdir_pointer(&linked),
-        Some(std::fs::canonicalize(repo.path().join(".git")).unwrap())
+        Some(std::fs::canonicalize(repo.join(".git")).unwrap())
     );
 }
 
@@ -474,25 +563,31 @@ fn bounded_output_result(
 fn output_returns_while_an_escaping_child_holds_stdout() {
     use std::io::Write;
 
-    let script = "perl -e 'setpgrp(0,0); sleep 600' &\noutside=$!\nprintf '%s %s\\n' \"$$\" \"$outside\" >&0\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n";
+    let temp = TempDir::new("support-git-unbounded-output-holder");
+    let hold = temp.path().join("hold");
+    make_fifo(&hold);
+    let (pre, marker) = Watchdog::matching();
+    let script = r#"exec 3<&0
+printf '%s\n' "$$" >&0
+perl -MPOSIX -e 'setpgrp(0,0); my $pid = "$$\n"; POSIX::write(3, $pid, length($pid)) or die $!; open my $hold, "<", $ARGV[0] or die $!; read($hold, my $byte, 1)' "$1" "$0" &
+read -r _
+printf 'git stdout\n'
+printf 'git stderr\n' >&2
+"#;
     let (mut release, child_input) = UnixStream::pair().unwrap();
     let mut child = Command::new("sh");
     child
         .process_group(0)
         .args(["-c", script])
+        .arg(&marker)
+        .arg(&hold)
         .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let ready = ReadyLines::new(&release);
     let (finished, result) = mpsc::channel();
     let worker = thread::spawn(move || drop(finished.send(output(&mut child))));
-    let pids = ready_pids(&release, Deadline::after(MUST_SUCCEED_WITHIN));
-    assert_eq!(
-        pids.len(),
-        2,
-        "the leader and escaping process report readiness"
-    );
-    let leader = pids[0];
-    let outside = pids[1];
+    let leader = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
     let leader_watchdog = Watchdog::group(leader);
-    wait_group_alive(outside, Deadline::after(MUST_SUCCEED_WITHIN));
+    let outside = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
     let outside_watchdog = Watchdog::group(outside);
 
     release.write_all(b"\n").unwrap();
@@ -512,6 +607,7 @@ fn output_returns_while_an_escaping_child_holds_stdout() {
     );
     outside_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
     leader_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 /// A child whose stdout is held by an escaping process must not hold the git output call.
@@ -519,13 +615,26 @@ fn output_returns_while_an_escaping_child_holds_stdout() {
 fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
     use std::io::Write;
 
-    let script = "perl -e 'setpgrp(0,0); sleep 600' &\noutside=$!\nprintf '%s %s\\n' \"$$\" \"$outside\" >&0\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n";
+    let temp = TempDir::new("support-git-output-holder");
+    let hold = temp.path().join("hold");
+    make_fifo(&hold);
+    let (pre, marker) = Watchdog::matching();
+    let script = r#"exec 3<&0
+printf '%s\n' "$$" >&0
+perl -MPOSIX -e 'setpgrp(0,0); my $pid = "$$\n"; POSIX::write(3, $pid, length($pid)) or die $!; open my $hold, "<", $ARGV[0] or die $!; read($hold, my $byte, 1)' "$1" "$0" &
+read -r _
+printf 'git stdout\n'
+printf 'git stderr\n' >&2
+"#;
     let (mut release, child_input) = UnixStream::pair().unwrap();
     let mut child = Command::new("sh");
     child
         .process_group(0)
         .args(["-c", script])
+        .arg(&marker)
+        .arg(&hold)
         .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let ready = ReadyLines::new(&release);
     let clock = Manual::with_sleep(Sleep::Waits);
     let worker_clock = Arc::clone(&clock);
     let (finished, result) = mpsc::channel();
@@ -536,16 +645,9 @@ fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
             worker_clock.as_ref(),
         )));
     });
-    let pids = ready_pids(&release, Deadline::after(MUST_SUCCEED_WITHIN));
-    assert_eq!(
-        pids.len(),
-        2,
-        "the leader and escaping process report readiness"
-    );
-    let leader = pids[0];
-    let outside = pids[1];
+    let leader = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
     let leader_watchdog = Watchdog::group(leader);
-    wait_group_alive(outside, Deadline::after(MUST_SUCCEED_WITHIN));
+    let outside = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
     let outside_watchdog = Watchdog::group(outside);
 
     release.write_all(b"\n").unwrap();
@@ -565,18 +667,31 @@ fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
     );
     outside_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
     leader_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 /// A bounded command timeout kills descendants as well as its leader.
 #[test]
 fn bounded_output_kills_the_child_group_when_the_bound_expires() {
-    let script = "sleep 600 >/dev/null 2>&1 &\ndescendant=$!\nprintf '%s %s\\n' \"$$\" \"$descendant\" >&0\nwait\n";
+    let temp = TempDir::new("support-git-output-group-cleanup");
+    let hold = temp.path().join("hold");
+    make_fifo(&hold);
+    let (pre, marker) = Watchdog::matching();
+    let script = r#"printf '%s\n' "$$" >&0
+sh -c 'read -r _ < "$1"' "$0" "$1" &
+descendant=$!
+printf '%s\n' "$descendant" >&0
+wait
+"#;
     let (release, child_input) = UnixStream::pair().unwrap();
     let mut command = Command::new("sh");
     command
         .process_group(0)
         .args(["-c", script])
+        .arg(&marker)
+        .arg(&hold)
         .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let ready = ReadyLines::new(&release);
     let clock = Manual::with_sleep(Sleep::Waits);
     let worker_clock = Arc::clone(&clock);
     let (finished, result) = mpsc::channel();
@@ -587,11 +702,9 @@ fn bounded_output_kills_the_child_group_when_the_bound_expires() {
             worker_clock.as_ref(),
         )));
     });
-    let pids = ready_pids(&release, Deadline::after(MUST_SUCCEED_WITHIN));
-    assert_eq!(pids.len(), 2, "the leader and descendant report readiness");
-    let leader = pids[0];
-    let descendant = pids[1];
+    let leader = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
     let watchdog = Watchdog::group(leader);
+    let descendant = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
     assert!(
         crate::group::pid_alive(descendant),
         "the descendant is running before timeout"
@@ -609,6 +722,7 @@ fn bounded_output_kills_the_child_group_when_the_bound_expires() {
         "the bounded timeout killed the descendant process group"
     );
     watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 /// The child re-run markers for the redirect test.

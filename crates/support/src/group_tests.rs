@@ -328,7 +328,7 @@ fn spawn_takes_no_lock_across_fork_and_exec() {
     let (child_input, release) = std::io::pipe().expect("a pipe to hold the child open");
     let mut cmd = Command::new("/bin/sh");
     cmd.arg("-c")
-        .arg("printf '%s\\n' \"$$\"; IFS= read -r _")
+        .arg("trap '' TERM; printf '%s\\n' \"$$\"; IFS= read -r _")
         .stdin(Stdio::from(child_input))
         .stdout(Stdio::from(child_output))
         .stderr(Stdio::null())

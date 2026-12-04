@@ -234,6 +234,8 @@ pub(crate) mod test_support {
         }
     }
 
+    const MATCHING_WATCHDOG_SCRIPT: &str = r#"[ -n "$FIBER_SUPPORT_WATCHDOG_PATTERN" ] || exit 2; read -r line || { out="${TMPDIR:-/tmp}/fiber-support-watchdog-$$"; pgrep -f -- "$FIBER_SUPPORT_WATCHDOG_PATTERN" > "$out" 2>/dev/null & lookup=$!; (trap 'kill -9 "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; exit 0' TERM; sleep 3 & timer=$!; wait "$timer" 2>/dev/null; kill -9 "$lookup" 2>/dev/null) & killer=$!; wait "$lookup" 2>/dev/null; kill -TERM "$killer" 2>/dev/null; wait "$killer" 2>/dev/null; wait "$lookup" 2>/dev/null; for p in $(cat "$out" 2>/dev/null); do [ "$p" -gt 1 ] || continue; kill -s KILL -- "-$p"; kill -s KILL "$p"; done; rm -f "$out"; }"#;
+
     /// Kills a test child process group if its test unwinds before reaping it.
     pub(crate) struct Watchdog {
         child: Child,
@@ -252,20 +254,48 @@ pub(crate) mod test_support {
                     "[ \"$1\" -gt 1 ] || exit 2; read -r _ || kill -s KILL -- \"-$1\"",
                     "fiber-support-test-watchdog",
                 ])
-                .arg(group.to_string())
+                .arg(group.to_string());
+            Self::spawn(command).unwrap_or_else(|error| {
+                let _killed = crate::group::signal(group, rustix::process::Signal::KILL);
+                panic!("starting process-group watchdog for {group}: {error}");
+            })
+        }
+
+        /// Kills every process carrying a unique marker on its command line
+        /// if the test unwinds before it learns the process-group id.
+        pub(crate) fn matching() -> (Self, String) {
+            const PREFIX: &str = "fiber-support-child-";
+            const PATTERN_VAR: &str = "FIBER_SUPPORT_WATCHDOG_PATTERN";
+
+            let marker = crate::mint(PREFIX);
+            let suffix = marker
+                .strip_prefix('f')
+                .expect("the marker starts with the fixed prefix");
+            let pattern = format!("[f]{suffix}");
+            let mut command = Command::new("sh");
+            command
+                .args([
+                    "-c",
+                    MATCHING_WATCHDOG_SCRIPT,
+                    "fiber-support-matching-watchdog",
+                ])
+                .env(PATTERN_VAR, pattern);
+            (
+                Self::spawn(command)
+                    .unwrap_or_else(|error| panic!("starting matching process watchdog: {error}")),
+                marker,
+            )
+        }
+
+        fn spawn(mut command: Command) -> std::io::Result<Self> {
+            command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .process_group(0);
-            let mut child = match command.spawn() {
-                Ok(child) => child,
-                Err(error) => {
-                    let _killed = crate::group::signal(group, rustix::process::Signal::KILL);
-                    panic!("starting process-group watchdog for {group}: {error}");
-                }
-            };
+            let mut child = command.spawn()?;
             let stdin = child.stdin.take().expect("watchdog stdin is piped");
-            Self { child, stdin }
+            Ok(Self { child, stdin })
         }
 
         pub(crate) fn stand_down(self, deadline: Deadline) {

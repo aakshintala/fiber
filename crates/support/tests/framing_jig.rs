@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use rustix::process::Signal;
 use support::deadline::Deadline;
@@ -22,6 +22,7 @@ use support::deadline::Deadline;
 const MUST_SUCCEED_WITHIN: Duration = Duration::from_secs(10);
 const JIG_START_WITHIN: Duration = Duration::from_secs(50);
 
+// debt: P3 support-fixture duplication, remove when #4972 adds shared integration test support.
 /// A unique temporary directory removed when the fixture is dropped.
 struct TempDir(PathBuf);
 
@@ -119,8 +120,100 @@ fn example_executable() -> PathBuf {
         .parent()
         .unwrap()
         .join("examples/framing");
+    assert_jig_fresh(&path);
     warm_up(&path);
     path
+}
+
+/// Refuses a framing jig older than any source listed in its Cargo dep-info.
+fn assert_jig_fresh(binary: &Path) {
+    let Some(stale) = stale_evidence(binary) else {
+        return;
+    };
+    panic!(
+        "stale jig binary {}: {} is not older than the binary, missing, or unreadable; rebuild the examples with `cargo build --examples`",
+        binary.display(),
+        stale.display()
+    );
+}
+
+fn stale_evidence(binary: &Path) -> Option<PathBuf> {
+    let mut dep_info_name = binary.file_name()?.to_owned();
+    dep_info_name.push(".d");
+    let dep_info = binary.with_file_name(dep_info_name);
+    let text = match std::fs::read_to_string(&dep_info) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(dep_info),
+    };
+    let dependencies = match dep_info_dependencies(&text) {
+        Some(dependencies) => dependencies,
+        None => return Some(dep_info),
+    };
+    let binary_mtime = std::fs::metadata(binary)
+        .and_then(|metadata| metadata.modified())
+        .ok()?;
+    for dependency in dependencies {
+        let dependency = PathBuf::from(dependency);
+        if dependency
+            .components()
+            .any(|component| component.as_os_str() == ".git")
+        {
+            continue;
+        }
+        let stale = match std::fs::metadata(&dependency).and_then(|metadata| metadata.modified()) {
+            Ok(modified) => modified >= binary_mtime,
+            Err(_) => true,
+        };
+        if stale {
+            return Some(dependency);
+        }
+    }
+    None
+}
+
+fn dep_info_dependencies(text: &str) -> Option<Vec<String>> {
+    let rule = text
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (target, dependencies) = rule.split_once(':')?;
+    if target.trim().is_empty() {
+        return None;
+    }
+    let dependencies = make_words(dependencies);
+    if dependencies.is_empty() {
+        return None;
+    }
+    Some(dependencies)
+}
+
+fn make_words(input: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut escaped = false;
+    for ch in input.chars() {
+        if escaped {
+            word.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch.is_whitespace() {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+        } else {
+            word.push(ch);
+        }
+    }
+    if escaped {
+        word.push('\\');
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
 }
 
 fn group_empties(group: u32, deadline: Deadline) -> bool {
@@ -251,6 +344,46 @@ fn run_case(bytes: &[u8], extra: &[&str]) -> String {
     let file: PathBuf = temp.path().join("input");
     std::fs::write(&file, bytes).unwrap();
     Jig::spawn(&file, extra).output()
+}
+
+#[test]
+fn freshness_check_refuses_stale_or_missing_inputs() {
+    let temp = TempDir::new("framing-jig-freshness");
+    let binary = temp.path().join("framing");
+    let source = temp.path().join("source.rs");
+    let dep_info = temp.path().join("framing.d");
+    std::fs::write(&binary, b"binary").unwrap();
+    assert_jig_fresh(&binary);
+    std::fs::write(&source, b"source").unwrap();
+
+    let older = SystemTime::UNIX_EPOCH + Duration::from_secs(1);
+    let newer = SystemTime::UNIX_EPOCH + Duration::from_secs(2);
+    set_modified(&binary, older);
+    set_modified(&source, newer);
+    std::fs::write(&dep_info, format!("target: {}\n", source.display())).unwrap();
+    let stale = std::panic::catch_unwind(|| assert_jig_fresh(&binary));
+    assert!(
+        stale.is_err(),
+        "a source newer than the binary refuses the jig"
+    );
+
+    let missing = temp.path().join("missing-source.rs");
+    std::fs::write(&dep_info, format!("target: {}\n", missing.display())).unwrap();
+    let absent = std::panic::catch_unwind(|| assert_jig_fresh(&binary));
+    assert!(absent.is_err(), "a missing listed source refuses the jig");
+
+    std::fs::write(&dep_info, "malformed dep-info\n").unwrap();
+    let malformed = std::panic::catch_unwind(|| assert_jig_fresh(&binary));
+    assert!(malformed.is_err(), "malformed dep-info refuses the jig");
+}
+
+fn set_modified(path: &Path, modified: SystemTime) {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(modified))
+        .unwrap();
 }
 
 fn error_after_arg(cut: usize) -> String {

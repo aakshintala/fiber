@@ -121,10 +121,8 @@ Callers that need contract-dependent helpers use the dependency key `fakes`
 as an alias for package `fakes-contract`, keeping their Rust imports unchanged.
 Product crates other than `support` and `contract` use either package only as a
 test dependency; no release binary contains either (`docs/architecture.md`,
-"The call rules"). The split removes the `contract`/`fakes` dependency cycle.
-Part 1 of [#5455](https://github.com/aakshintala/fiber/issues/5455) removes the
-`support`/`fakes` dev-dependency cycle too: `support` tests use local test-only
-utilities, and contract tests use `support::deadline::Deadline`.
+"The call rules"). `support` tests use test-only utilities from that crate.
+Contract tests use `support::deadline::Deadline`.
 
 The concrete scenarios each area needs are that area's acceptance criteria,
 written when its implementation tickets are.
