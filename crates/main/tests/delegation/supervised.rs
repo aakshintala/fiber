@@ -159,7 +159,7 @@ fn assert_supervised_order(lines: &[Value]) {
         {
             assert!(
                 resolved_index < started_index,
-                "`permission_resolved` must precede its `tool_call_started` (`docs/permissions.md` lines 730-732)"
+                "`permission_resolved` must precede its `tool_call_started` (`docs/permissions.md`, \"What the log records\")"
             );
         }
     }
@@ -178,7 +178,7 @@ fn assert_supervised_order(lines: &[Value]) {
             .expect("a streamed text part completes");
         assert!(
             delta_index < completed_index,
-            "message deltas precede their completed text (`docs/events.md`, `assistant_message_delta` and `text_completed`)"
+            "message deltas precede their completed text (`docs/events.md`, \"Actions\")"
         );
     }
 
