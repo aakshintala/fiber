@@ -1120,7 +1120,7 @@ fn begin_post_exit_drain<T>(
         let early = advance_polls_or_result(clock, done, 1);
         assert!(early.is_none(), "the child reaches its post-exit drain");
         assert!(
-            clock.await_parked(clock.now() + POLL, Deadline::after(deadline.left())),
+            clock.await_parked(clock.now() + POLL, Deadline::after(WAIT)),
             "the child wait or output drain reaches its next fake-clock park"
         );
         if !fakes::group_alive(group) {
