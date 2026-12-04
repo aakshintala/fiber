@@ -61,7 +61,10 @@ pub(crate) fn run(conn: &mut Conn, id: CommandId, args: ProposeNotesArgs) {
         .spawn(move || {
             if let Ok((args, ack)) = rx.recv() {
                 let shell = shell.as_deref();
-                let evidence = gather(&home, &dir, &workspace, args.topic, shell, &*gate.clock);
+                // The remote listing is a real process; session fake clocks can
+                // advance while polling it and expire unrelated session timers.
+                let process_clock = support::clock::System;
+                let evidence = gather(&home, &dir, &workspace, args.topic, shell, &process_clock);
                 gate.deliver(Delivery::ProposeNotes(NotesAsk { args, evidence }, ack));
             }
         });

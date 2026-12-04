@@ -13,7 +13,7 @@ use contract::clock::Clock;
 
 use super::{CONVERTER_READ_BOUND, Convert, OUTPUT_CAP, spawn as spawn_with_clock};
 use crate::Input;
-use fakes::{Deadline, MUST_SUCCEED_WITHIN, clock::FakeClock};
+use fakes::{Deadline, MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, clock::FakeClock};
 use support::clock::Sleep;
 
 /// A 1 by 1 red PNG: the scripted child's fixed output.
@@ -65,8 +65,6 @@ fn argv(script: &std::path::Path, args: &[&std::path::Path]) -> Vec<OsString> {
 }
 
 const CONVERTER_TEST_BOUND: Duration = Duration::from_millis(1);
-const CONVERTER_TEST_DEADLINE: Duration = Duration::from_secs(2);
-
 #[test]
 fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
     let dir = fakes::TempDir::new("fiber-convert-bound");
@@ -92,7 +90,7 @@ fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
         CONVERTER_TEST_BOUND,
         &clock,
     );
-    let pids = ready.wait(Deadline::after(CONVERTER_TEST_DEADLINE));
+    let pids = ready.wait(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
     let group = *pids.first().expect("the fake writes its process-group id");
     let watchdog = fakes::Watchdog::group(group);
     let due = fake_clock.origin() + CONVERTER_TEST_BOUND;
@@ -100,17 +98,17 @@ fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
         Some(due),
         None,
         CONVERTER_TEST_BOUND,
-        &Deadline::after(CONVERTER_TEST_DEADLINE),
+        &Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
     );
     assert_eq!(
-        completion(&rx, &Deadline::after(CONVERTER_TEST_DEADLINE)),
+        completion(&rx, &Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
         Err("the converter could not be read".to_owned())
     );
     assert!(
-        fakes::group_empties(group, Deadline::after(CONVERTER_TEST_DEADLINE)),
+        fakes::group_empties(group, Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
         "the timeout kills the converter's whole process group"
     );
-    watchdog.stand_down(Deadline::after(CONVERTER_TEST_DEADLINE));
+    watchdog.stand_down(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
 }
 
 #[test]

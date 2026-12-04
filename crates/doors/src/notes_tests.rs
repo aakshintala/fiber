@@ -24,8 +24,8 @@ use contract::notes::Evidence;
 use contract::provider::ToolDefinition;
 use contract::shapes::{DeclaredEffects, Effect};
 use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
-use fakes::Deadline;
 use fakes::clock::FakeClock;
+use fakes::{Deadline, WHOLE_SUBSYSTEM_WITHIN};
 use support::clock::Sleep;
 
 fn gather(
@@ -435,8 +435,6 @@ fn remote_repo(root: &Path, name: &str, remote: &str, url: &str) -> PathBuf {
 }
 
 const REMOTE_TEST_BOUND: Duration = Duration::from_millis(1);
-const REMOTE_TEST_DEADLINE: Duration = Duration::from_secs(2);
-
 fn shell_remote(script: String) -> impl Fn(&Path) -> Command {
     move |_| {
         let mut command = Command::new("/bin/sh");
@@ -468,7 +466,7 @@ fn a_hung_remote_listing_returns_no_items_at_its_bound() {
         );
         drop(done_tx.send(result));
     });
-    let pids = ready.wait(Deadline::after(REMOTE_TEST_DEADLINE));
+    let pids = ready.wait(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
     let group = *pids.first().expect("the fake lists its process group");
     let watchdog = fakes::Watchdog::group(group);
     let due = clock.origin() + REMOTE_TEST_BOUND;
@@ -476,17 +474,17 @@ fn a_hung_remote_listing_returns_no_items_at_its_bound() {
         Some(due),
         None,
         REMOTE_TEST_BOUND,
-        &Deadline::after(REMOTE_TEST_DEADLINE),
+        &Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
     );
-    let remotes = Deadline::after(REMOTE_TEST_DEADLINE)
+    let remotes = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
         .recv(&done_rx)
         .expect("the bounded remote listing answers");
     assert!(remotes.is_empty(), "a timeout gives no remote items");
     assert!(
-        fakes::group_empties(group, Deadline::after(REMOTE_TEST_DEADLINE)),
+        fakes::group_empties(group, Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
         "the timeout kills the fake's process group"
     );
-    watchdog.stand_down(Deadline::after(REMOTE_TEST_DEADLINE));
+    watchdog.stand_down(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
 }
 
 #[test]

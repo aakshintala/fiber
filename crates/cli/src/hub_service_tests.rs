@@ -23,8 +23,8 @@ use std::time::Duration;
 
 use contract::ErrorCode;
 use contract::clock::Clock;
-use fakes::Deadline;
 use fakes::clock::FakeClock;
+use fakes::{Deadline, WHOLE_SUBSYSTEM_WITHIN};
 use serde_json::{Value, json};
 use support::clock::Sleep;
 
@@ -39,7 +39,6 @@ use crate::hub_unit::{Manager, Service, name};
 
 /// One named deadline per blocking call.
 const DEADLINE: Duration = Duration::from_secs(10);
-const MANAGER_TEST_DEADLINE: Duration = Duration::from_secs(25);
 
 const UID: u32 = 501;
 
@@ -1198,7 +1197,7 @@ fn assert_manager_call_times_out(entry: &str) {
         scope.spawn(move || {
             drop(done_tx.send(super::call(&run, "/bin/sh", &args)));
         });
-        let pids = ready.wait(Deadline::after(MANAGER_TEST_DEADLINE));
+        let pids = ready.wait(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
         let group = *pids
             .first()
             .expect("the manager fake writes its process group");
@@ -1207,9 +1206,9 @@ fn assert_manager_call_times_out(entry: &str) {
             Some(due),
             None,
             MANAGER_WAIT,
-            &Deadline::after(MANAGER_TEST_DEADLINE),
+            &Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
         );
-        let error = Deadline::after(MANAGER_TEST_DEADLINE)
+        let error = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
             .recv(&done_rx)
             .unwrap_or_else(|error| panic!("{entry} manager call did not answer: {error}"))
             .unwrap_err();
@@ -1218,10 +1217,10 @@ fn assert_manager_call_times_out(entry: &str) {
             "{entry} manager call keeps the timed-out run error: {error}"
         );
         assert!(
-            fakes::group_empties(group, Deadline::after(MANAGER_TEST_DEADLINE)),
+            fakes::group_empties(group, Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
             "{entry} timeout kills the manager process group"
         );
-        watchdog.stand_down(Deadline::after(MANAGER_TEST_DEADLINE));
+        watchdog.stand_down(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
     });
 }
 
