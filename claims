@@ -774,7 +774,6 @@ crates/main/tests/delegation/ask.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundh
 crates/main/tests/delegation/ask_worktree.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part4-delegation	
 crates/main/tests/delegation/delegates.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part4-delegation	
 crates/main/tests/delegation/supervised.rs	fiber-5157	grant	2026-12-04T08:59:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part4-delegation	
-crates/loop/src/status_tests.rs	fiber-5484	plan	2026-12-04T09:08:56Z	box:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
 crates/tui/src/app/home/workspace.rs	fiber-5108	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/app/home/prompt/hooks_offer.rs	fiber-5108	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/notices.rs	fiber-5108	plan	2026-12-04T09:46:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
@@ -1126,3 +1125,6 @@ crates/main/tests/commands/change_workspace.rs:806-807	fiber-3797	plan	2026-12-0
 crates/main/tests/commands/change_workspace.rs:1214-1214	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
 crates/main/tests/commands/change_workspace.rs:1215-1216	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
 crates/main/tests/commands/change_workspace.rs:1578-1579	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
+crates/loop/src/status_tests.rs:3318-3318	fiber-5484	plan	2026-12-04T10:43:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
+crates/loop/src/status_tests.rs:3366-3367	fiber-5484	plan	2026-12-04T10:43:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
+crates/loop/src/status_tests.rs:3370-3373	fiber-5484	plan	2026-12-04T10:43:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-oracle	
