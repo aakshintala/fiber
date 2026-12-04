@@ -593,6 +593,7 @@ impl Store {
         let actual = super::content::hash_and_visit(
             &mut Index::scratch(),
             item,
+            false,
             |file, source, metadata| {
                 let to = copy.join(&file.rel);
                 if let Some(parent) = to.parent() {

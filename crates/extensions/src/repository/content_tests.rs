@@ -296,7 +296,7 @@ fn the_hash_is_framed_so_neighbouring_fields_cannot_run_together() {
 }
 
 #[test]
-fn an_index_hit_still_opens_the_repository_path() {
+fn a_symlink_replacement_does_not_use_an_index_hit() {
     let repo = Repo::new();
     repo.write("scripts/run.sh", "echo");
     let outside = repo.elsewhere("elsewhere/run.sh", "echo");
@@ -319,6 +319,38 @@ fn an_index_hit_still_opens_the_repository_path() {
         error.to_string().contains(&source.display().to_string()),
         "{error}"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_index_hit_hashes_a_file_that_becomes_unreadable() {
+    assert!(
+        !rustix::process::geteuid().is_root(),
+        "run tests as a non-root user: root bypasses file modes"
+    );
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "echo");
+    repo.executable("scripts/run.sh");
+    let item = server(&repo, &[]);
+    let file = repo.root().join("scripts/run.sh");
+    let mut index = Index::load(&repo.home());
+    let executable_hash = hash(&mut index, &item).unwrap();
+    index.save().unwrap();
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o0)).unwrap();
+    let mut index = Index::load(&repo.home());
+    let unreadable_hash = hash(&mut index, &item).unwrap();
+
+    assert_eq!(
+        unreadable_hash,
+        expected(
+            r#"{"entry":{"args":[],"command":"scripts/run.sh"},"name":"db"}"#,
+            "scripts/run.sh",
+            false,
+            "echo",
+        )
+    );
+    assert_ne!(unreadable_hash, executable_hash);
 }
 
 #[test]

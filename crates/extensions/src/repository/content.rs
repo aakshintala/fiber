@@ -29,9 +29,6 @@ use super::kind_name;
 use crate::Error;
 use crate::install::io as io_error;
 
-// debt: a file changed within the same modification-time tick and byte length
-// as when it was hashed is taken as unchanged; fixed when a miss is measured.
-
 /// How much of a file is read at a time.
 pub(super) const CHUNK: usize = 64 * 1024;
 
@@ -129,30 +126,36 @@ fn parse(value: &Value) -> BTreeMap<String, Entry> {
 
 /// The content hash of an item: see the module's description.
 pub fn hash(index: &mut Index, item: &RepoItem) -> Result<String, Error> {
-    hash_and_visit(index, item, |_, _, _| Ok(()))
+    hash_and_visit(index, item, true, |_, _, _| Ok(()))
 }
 
-/// Opens, hashes and optionally consumes each repository file through its
-/// held descriptor. The consumer runs after hashing and receives that same
-/// descriptor.
+/// Hashes each repository file and optionally consumes it through its held
+/// descriptor. Hash-only calls may use a matching no-follow stat to skip the
+/// open; consumers receive the descriptor used for hashing.
 pub(crate) fn hash_and_visit(
     index: &mut Index,
     item: &RepoItem,
+    allow_index_shortcut: bool,
     mut visit: impl FnMut(&PinnedFile, &mut File, &fs::Metadata) -> Result<(), Error>,
 ) -> Result<String, Error> {
     let root = RepositoryRoot::open(item)?;
     let mut parts = Vec::with_capacity(item.files.len());
     for source in &item.files {
+        let key = source.path.to_string_lossy().into_owned();
+        if allow_index_shortcut
+            && let Ok(metadata) = fs::symlink_metadata(&source.path)
+            && metadata.file_type().is_file()
+            && let Some(digest) = cached_digest(index, &key, &metadata)
+        {
+            let exec = metadata.mode() & 0o111 != 0;
+            pause_after_repository_hash(&source.path);
+            parts.push((source.rel.as_str(), exec, digest));
+            continue;
+        }
         let (mut file, metadata) = root.open_file(item, source)?;
         let exec = metadata.mode() & 0o111 != 0;
-        let key = source.path.to_string_lossy().into_owned();
-        let mtime = mtime_ns(&metadata);
-        let digest = if let Some(mtime) = mtime
-            && let Some(entry) = index.entries.get(&key)
-            && entry.size == metadata.len()
-            && entry.mtime_ns == mtime
-        {
-            entry.hash
+        let digest = if let Some(digest) = cached_digest(index, &key, &metadata) {
+            digest
         } else {
             let digest = digest_file(&mut file).map_err(|e| pin_io(&item.name, &source.path, e))?;
             let opened = file
@@ -377,6 +380,12 @@ fn file_digest(index: &mut Index, item: &str, path: &Path) -> Result<(bool, Dige
         index.dirty = true;
     }
     Ok((exec, digest))
+}
+
+fn cached_digest(index: &Index, key: &str, metadata: &fs::Metadata) -> Option<Digest> {
+    let mtime_ns = mtime_ns(metadata)?;
+    let entry = index.entries.get(key)?;
+    (entry.size == metadata.len() && entry.mtime_ns == mtime_ns).then_some(entry.hash)
 }
 
 /// Nanoseconds since the epoch; none before it, or past what a `u64` holds,
