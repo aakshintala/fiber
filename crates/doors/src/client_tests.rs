@@ -1833,10 +1833,9 @@ mod refusal_tests {
             ..Default::default()
         });
         let attribution = attribute_peer(Ok(PEER), &read, Some(BOUNDARY));
-        assert_eq!(
-            attribution,
-            local(PEER, &[]),
-            "a missed hub boundary keeps ordinary caller attribution empty"
+        assert!(
+            matches!(attribution, Attribution::Incomplete { .. }),
+            "a missed hub boundary makes caller attribution incomplete"
         );
         let refused = refuse_with_walk(
             &attribution,
