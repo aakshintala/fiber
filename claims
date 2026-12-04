@@ -1055,7 +1055,6 @@ docs/errors.md:458-459	fiber-5116	plan	2026-12-04T02:32:10Z	roundhouse-7010-plus
 docs/system-prompt.md:316-317	fiber-5116	plan	2026-12-04T02:32:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/system-prompt.md:325-326	fiber-5116	plan	2026-12-04T02:32:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
 docs/tui.md:1892-1893	fiber-5116	plan	2026-12-04T02:32:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	
-crates/worktree/src/project_tests.rs	fiber-5461	grant	2026-12-04T02:43:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
 crates/fakes/src/temp_dir.rs:7-8	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
 crates/fakes/src/temp_dir.rs:428-429	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
 crates/fakes/src/temp_dir.rs:434-434	fiber-5457	plan	2026-12-04T02:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-test-only-unsafe	
@@ -1222,3 +1221,8 @@ crates/contract/src/steering_tests.rs:443-465	fiber-5453	plan	2026-12-04T03:09:1
 crates/loop/src/inbox/session_message_tests.rs:1887-1893	fiber-5453	plan	2026-12-04T03:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
 crates/loop/src/inbox/session_message_tests.rs:1903-1904	fiber-5453	plan	2026-12-04T03:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
 crates/loop/src/inbox/session_message_tests.rs:1906-1906	fiber-5453	plan	2026-12-04T03:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5453-steering-is-staged	
+crates/worktree/src/project_tests.rs:26-28	fiber-5461	plan	2026-12-04T03:17:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
+crates/worktree/src/project_tests.rs:34-37	fiber-5461	plan	2026-12-04T03:17:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
+crates/worktree/src/project_tests.rs:96-96	fiber-5461	plan	2026-12-04T03:17:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
+crates/worktree/src/project_tests.rs:186-186	fiber-5461	plan	2026-12-04T03:17:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
+crates/worktree/src/project_tests.rs:418-419	fiber-5461	plan	2026-12-04T03:17:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5461-project-tests-rerun-bounds	
