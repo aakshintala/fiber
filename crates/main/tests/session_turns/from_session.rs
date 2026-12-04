@@ -128,6 +128,20 @@ try:
     answer = send({"id": "c_foreign_hub_prompt", "session_id": target,
                    "command": "prompt",
                    "args": {"content": [{"type": "text", "text": "from another hub"}]}})
+    session = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    session.connect(os.path.join(home, "run", target))
+    session_file = session.makefile("r")
+    session_file.readline()
+    session.sendall((json.dumps({"id": "c_nested_session_sub", "command": "subscribe",
+                                 "args": {"level": "full"}}) + "\n").encode())
+    while True:
+        value = json.loads(session_file.readline())
+        if value.get("payload", {}).get("command_id") == "c_nested_session_sub":
+            break
+    session.sendall((json.dumps({"id": "c_nested_close", "command": "close"}) + "\n").encode())
+    while session_file.readline():
+        pass
+    session.close()
     print(json.dumps(answer), flush=True)
 finally:
     if s is not None:
