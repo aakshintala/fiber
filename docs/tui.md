@@ -844,7 +844,9 @@ On a screen too short for every row, the list scrolls in the rows left
 between the count row and the footer, and it always shows at least one
 model with its provider's heading: the session's model when the picker
 opens, the focused model after ↓ or a click. Where even that does not fit,
-the list keeps it and the footer goes first.
+the list keeps it and the footer goes first. A list with no model to keep
+keeps one provider heading with its left-out count row the same way: the
+footer goes first.
 
 After the model sections and their left-out count rows, the choosing picker
 lists each installed provider with provider data but no credential, one row
@@ -1473,6 +1475,11 @@ When the hub cannot be reached, a banner replaces the working line:
 draft stay. After reconnecting, the terminal sends `sessions` once and drops
 every live row its answer does not list, unless a feed line for that row
 arrived after `sessions` was sent.
+
+A request the terminal waits on before it draws again, such as reading or
+writing settings, rules or sign-in rows, gets 10 seconds. With no answer by
+then it fails as a lost connection, and a late answer is discarded by its id,
+so a stalled hub can't freeze the screen or input.
 
 ## The conversation
 
@@ -3051,7 +3058,8 @@ inside its view.
   inside an entry. When it doesn't fit on one row even at the widest the
   overlay may be, it wraps onto further rows, each aligned left with the
   body. It breaks only at a " · ", which is dropped at the break, and fills
-  each row before starting the next. **Not built yet: see #4689.**
+  each row before starting the next. An entry wider than the row gets a row
+  of its own, cut to fit.
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄

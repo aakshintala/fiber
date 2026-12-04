@@ -113,25 +113,23 @@ fn a_cancel_landing_between_steps_sends_no_request() {
     // The cancelled turn never sent its second request.
     assert_eq!(session.requests().len(), 1);
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     assert_eq!(
         lines
@@ -199,30 +197,30 @@ fn a_running_call_completes_cancelled_and_a_denied_call_behind_it_does_too() {
     // The tool saw the cancel: it waited on the signal itself.
     assert!(slow.cancelled.lock().unwrap().contains(&true));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+            ],
+            &[
+                "tool_call_delta",
+                "tool_call_completed",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 2);
@@ -282,25 +280,23 @@ fn a_call_returning_an_error_after_cancel_keeps_failed() {
     });
     gate.check("brittle");
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
@@ -339,29 +335,26 @@ fn a_pending_approval_is_denied_by_cancel_and_later_calls_never_start() {
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     answered.join().unwrap();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "permission_resolved",
+            ],
+            &["tool_call_completed", "tool_call_completed"],
+            support::ENDED,
+        ],
     );
     let requested: Vec<&contract::Envelope> = lines
         .iter()
@@ -434,26 +427,24 @@ fn a_cancelled_review_completes_cancelled() {
         assert_eq!(turn.join().unwrap(), Some(TurnOutcome::Interrupted));
     });
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "usage_recorded",
+                "permission_resolved",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     // The review keeps its resolved line, decided by the cancel.
     let resolved: Vec<&contract::Envelope> = lines
@@ -503,29 +494,26 @@ fn an_approved_call_cancelled_while_a_later_call_waits_never_starts() {
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     answered.join().unwrap();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "permission_resolved",
+            ],
+            &["tool_call_completed", "tool_call_completed"],
+            support::ENDED,
+        ],
     );
     // The approved call never started: no `tool_call_started`, and neither
     // tool ran.
@@ -598,26 +586,24 @@ fn a_reply_queued_ahead_of_the_cancel_wake_is_rejected() {
     assert_eq!(code, ErrorCode::StaleRequest);
     assert_eq!(message, "That request is no longer pending.");
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     // The approval resolved deny by cancel, the call never ran, and the
     // turn ends interrupted.
@@ -642,23 +628,14 @@ fn a_cancel_after_the_last_reply_interrupts_the_turn() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert_eq!(session.requests().len(), 1);
     assert_eq!(lines.last().unwrap().payload["outcome"], "interrupted");
@@ -736,34 +713,27 @@ fn a_stale_cancel_wake_does_not_end_a_later_approval() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     answered.join().unwrap();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     // The person's reply still decided: allowed by the person, and the
     // call ran.
@@ -808,27 +778,25 @@ fn kept_steering_starts_the_next_turn_without_waiting() {
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     answered.join().unwrap();
     let first = session.lines();
-    assert_eq!(
-        kinds(&first),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "steering_queue",
-            "permission_resolved",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &first,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "steering_queue",
+                "permission_resolved",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     // The kept steer starts the next turn at once, with nothing new sent:
     // the inbox is empty, so waiting on it would hang the turn instead.
@@ -899,26 +867,24 @@ fn a_reply_after_turn_completed_is_stale_and_logs_nothing() {
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     answered.join().unwrap();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     let request_id = Deadline::after(DEADLINE)
         .recv(&request_rx)
@@ -986,27 +952,25 @@ fn a_kept_steer_with_a_clean_inbox_starts_the_next_turn_without_blocking() {
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     answered.join().unwrap();
     let first = session.lines();
-    assert_eq!(
-        kinds(&first),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "steering_queue",
-            "permission_resolved",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &first,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_requested",
+                "steering_queue",
+                "permission_resolved",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     // The inbox is empty with its sender alive, so a `wait_for_turn` that
     // blocked would hang: `Session::turn` fails at `DEADLINE` instead.
@@ -1346,29 +1310,26 @@ fn a_cancel_after_one_result_is_written_keeps_it_and_cancels_the_running_call() 
     });
     gate.check("held");
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+            ],
+            &["tool_call_completed", "tool_call_completed"],
+            support::ENDED,
+        ],
     );
     // The written result stays completed with its own text; the running
     // call ends cancelled, carrying its tool's content too.
@@ -1437,31 +1398,31 @@ fn a_result_held_behind_a_running_call_completes_cancelled_with_its_content() {
     gate.check("held");
     quick_gate.check("quick");
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_delta",
-            "tool_call_completed",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+            ],
+            &[
+                "tool_call_delta",
+                "tool_call_delta",
+                "tool_call_completed",
+                "tool_call_completed",
+            ],
+            support::ENDED,
+        ],
     );
     // Both calls ran, both were cancelled, and each keeps its tool's
     // own content: even the call that had already returned.
@@ -1514,28 +1475,25 @@ fn a_cancel_as_the_next_request_is_made_keeps_the_written_result() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Interrupted));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            &["assistant_message_started", "usage_recorded"],
+            support::ENDED,
+        ],
     );
     // The step's only result was written before the cancel, so it stays
     // completed with its own text: one completion, nothing cancelled.

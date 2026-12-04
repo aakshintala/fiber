@@ -1829,6 +1829,25 @@ pub(crate) const REPLY: &[&str] = &[
     "assistant_message_completed",
 ];
 
+/// The event kinds of a reply calling two tools, with streamed fragments.
+pub(crate) const TWO_CALLS_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "tool_call_arguments_delta",
+    "tool_call_arguments_delta",
+    "tool_call_requested",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+/// The event kinds of both tool calls' runs, in request order.
+pub(crate) const TWO_CALLS_RUNS: &[&str] = &[
+    "tool_call_started",
+    "tool_call_started",
+    "tool_call_completed",
+    "tool_call_completed",
+];
+
 /// The event kinds closing a turn.
 pub(crate) const ENDED: &[&str] = &["turn_completed"];
 

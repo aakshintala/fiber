@@ -18,10 +18,6 @@ use super::validate;
 
 /// What one registration call answers on the wire: accepted with its
 /// result, rejected with the refusal's sentence, or failing the package.
-#[allow(
-    dead_code,
-    reason = "answered by the transport once processes register; asserted by tests"
-)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum RegisterOutcome {
     /// The registration stands; the `call` answers `command_accepted`
@@ -60,10 +56,6 @@ pub(crate) struct ToolEntry {
 }
 
 /// One command a `fiber.command` call registered.
-#[allow(
-    dead_code,
-    reason = "timeouts are enforced when the command runs; asserted by tests"
-)]
 #[derive(Debug, Clone)]
 pub(crate) struct CommandEntry {
     /// Its description, as the session lists it.
@@ -75,7 +67,6 @@ pub(crate) struct CommandEntry {
 }
 
 /// One provider a `fiber.provider` call registered.
-#[allow(dead_code, reason = "read by provider dispatch; asserted by tests")]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProviderEntry {
     /// Each function's timeout, by function name.
@@ -85,23 +76,26 @@ pub(crate) struct ProviderEntry {
 }
 
 /// One harness a `fiber.harness` call registered.
-#[allow(dead_code, reason = "read by harness consumption; asserted by tests")]
 #[derive(Debug, Clone)]
 pub(crate) struct HarnessEntry {
     /// The timeout every harness function runs under.
     pub(crate) timeout: Duration,
     /// The harness's data, carried for the delegate runner.
+    #[allow(
+        dead_code,
+        reason = "registry tests inspect harness data without a production consumer"
+    )]
     pub(crate) data: BTreeMap<String, Value>,
     /// Each function's `run` behind the runtime, by function name.
+    #[allow(
+        dead_code,
+        reason = "registry tests inspect harness callbacks without a production consumer"
+    )]
     pub(crate) runs: BTreeMap<String, FunctionRef>,
 }
 
 /// A process extension's validated registrations: declarations beside the
 /// references that run them.
-#[allow(
-    dead_code,
-    reason = "filled by the transport once processes register; views asserted by tests"
-)]
 pub(crate) struct Registry {
     /// The extension that registers, as `extensions_loaded` carries it.
     owner: String,
@@ -113,6 +107,10 @@ pub(crate) struct Registry {
     /// The manifest's declared providers.
     manifest_providers: Vec<String>,
     /// The manifest's declared replacements.
+    #[allow(
+        dead_code,
+        reason = "the process registry has no production reader for manifest replacements"
+    )]
     manifest_replaces: Vec<String>,
     /// Each tool by name, in registration order.
     tools: BTreeMap<String, ToolEntry>,
@@ -141,10 +139,6 @@ pub(crate) struct Registry {
     failure: Option<(ErrorCode, String)>,
 }
 
-#[allow(
-    dead_code,
-    reason = "the register pathway and its views: the transport answers through it; asserted by tests"
-)]
 impl Registry {
     /// An empty registry for `owner` on `runtime`, constrained by
     /// `manifest`: its `commands` key, providers and replacements. The
@@ -180,6 +174,10 @@ impl Registry {
     }
 
     /// The extension this registry collects.
+    #[allow(
+        dead_code,
+        reason = "registry tests assert which extension owns the collected calls"
+    )]
     pub(crate) fn owner(&self) -> &str {
         &self.owner
     }

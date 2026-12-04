@@ -1268,10 +1268,9 @@ fn other_deliveries_are_admitted_while_a_call_waits() {
                 "interaction_requested",
                 "interaction_resolved",
                 "tool_call_completed",
-                "step_started",
-                "steering_queue",
-                "steering_applied",
             ],
+            support::STEP,
+            &["steering_queue", "steering_applied"],
             &DONE[1..],
         ],
     );

@@ -13,28 +13,261 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use super::{
-    OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
-    output, output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+    OutputFiles, command, common_dir_above, create_output_file_at, hooked_command, is_bare, output,
+    output_bounded, read_bounded, read_gitdir_pointer, read_limited,
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
+use crate::deadline::Deadline;
+use crate::test_support::{MUST_SUCCEED_WITHIN, TempDir, Watchdog, group_empties};
+use rustix::process::Signal;
+
+/// Creates the markers Git needs for a repository-path test.
+fn initialize_repo(path: &Path) {
+    let git = path.join(".git");
+    fs::create_dir_all(git.join("objects")).unwrap();
+    fs::create_dir_all(git.join("refs")).unwrap();
+    fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        git.join("config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+    )
+    .unwrap();
+}
+
+/// A temporary directory with a minimal `.git` directory.
+fn repo(prefix: &str) -> TempDir {
+    let home = TempDir::new(prefix);
+    initialize_repo(home.path());
+    home
+}
+
+fn run_git(dir: &Path, args: &[&str]) {
+    let mut git = command("git");
+    git.args([
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "tag.gpgsign=false",
+        "-c",
+        "init.defaultBranch=main",
+    ])
+    .args(args)
+    .current_dir(dir);
+    let output = run_output(
+        &mut git,
+        "a test git command",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+}
+
+/// Starts a command in its own process group, collects its output and kills
+/// any process left in the group. Both the command and cleanup are bounded.
+fn run_output(command: &mut Command, what: &str, deadline: Deadline) -> Output {
+    command.process_group(0);
+    let child = command
+        .spawn()
+        .unwrap_or_else(|error| panic!("starting {what}: {error}"));
+    let group = child.id();
+    let watchdog = Watchdog::group(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(child.wait_with_output());
+    });
+
+    let within = deadline.left();
+    let output = match deadline.recv(&finished) {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => panic!("collecting {what}: {error}"),
+        Err(_) => {
+            let _killed = crate::group::signal(group, Signal::KILL);
+            let reaped = Deadline::after(MUST_SUCCEED_WITHIN).recv(&finished).is_ok();
+            let empty = group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN));
+            drop(watchdog);
+            panic!("waited {within:?} for {what} (reaped: {reaped}, group empty: {empty})");
+        }
+    };
+
+    if !group_empties(
+        group,
+        Deadline::after(MUST_SUCCEED_WITHIN / 2), // ruling: #5455
+    ) {
+        let _killed = crate::group::signal(group, Signal::KILL);
+        let empty = group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN));
+        drop(watchdog);
+        panic!("{what} left processes in its group (killed; group empty: {empty})");
+    }
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    output
+}
+
+fn kill_group(group: u32) {
+    assert!(
+        crate::group::alive(group),
+        "process group {group} is alive before its kill"
+    );
+    crate::group::signal(group, Signal::KILL).unwrap();
+}
+
+#[test]
+fn matching_watchdog_kills_a_child_when_dropped() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let (pre, marker) = Watchdog::matching();
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "printf '%s\\n' $$ >&0; read -r _"])
+        .arg(&marker)
+        .stdin(Stdio::from(OwnedFd::from(child_input)))
+        .process_group(0);
+    let child = command.spawn().unwrap();
+    let group = child.id();
+    let ready = ReadyLines::new(&release);
+    assert_eq!(
+        ready.pid(Deadline::after(MUST_SUCCEED_WITHIN)),
+        group,
+        "the child is held on its stdin before the matching watchdog is dropped"
+    );
+    drop(pre);
+
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let mut child = child;
+        let _sent = done.send(child.wait());
+    });
+    let status = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&finished, "the matching watchdog kills its child group")
+        .unwrap();
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()));
+    assert!(group_empties(group, Deadline::after(MUST_SUCCEED_WITHIN)));
+}
+
+/// Readiness lines arrive in order: the leader first, then each child after
+/// it reaches the state its line announces.
+struct ReadyLines(mpsc::Receiver<std::io::Result<String>>);
+
+impl ReadyLines {
+    fn new(stream: &UnixStream) -> Self {
+        let reader = stream
+            .try_clone()
+            .expect("the readiness stream can be cloned");
+        let (ready, lines) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(reader);
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) => return,
+                    Ok(_) => {
+                        let _sent = ready.send(Ok(line));
+                    }
+                    Err(error) => {
+                        let _sent = ready.send(Err(error));
+                        return;
+                    }
+                }
+            }
+        });
+        Self(lines)
+    }
+
+    fn pid(&self, deadline: Deadline) -> u32 {
+        let line = deadline
+            .recv_or_fail(&self.0, "the child reports its process id")
+            .expect("reading the child readiness line");
+        line.trim()
+            .parse()
+            .expect("readiness contains a process id")
+    }
+}
+
+fn make_fifo(path: &Path) {
+    let mut command = Command::new("mkfifo");
+    command.arg(path);
+    let output = run_output(
+        &mut command,
+        "creating a child hold FIFO",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    assert!(output.status.success(), "mkfifo failed: {output:?}");
+}
+
+/// Bounds a blocking helper on a worker thread and fails at its deadline.
+fn within<T: Send + 'static>(
+    what: &str,
+    deadline: Deadline,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(work());
+    });
+    let waited = deadline.left();
+    match deadline.recv(&finished) {
+        Ok(value) => value,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            panic!("waited {waited:?} for {what}");
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the wait for {what} ended without a result");
+        }
+    }
+}
+
+/// Re-runs one test with a scrubbed proxy environment and prepared stdio.
+fn rerun_prepared(
+    test: &str,
+    env: &[(&str, &str)],
+    deadline: Deadline,
+    prepare: impl FnOnce(&mut Command),
+) -> Output {
+    let exe = std::env::current_exe().expect("the test binary path is available");
+    let mut command = Command::new(exe);
+    command.args(["--exact", test, "--nocapture", "--test-threads=1"]);
+    for name in [
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        command.env_remove(name);
+    }
+    command
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    prepare(&mut command);
+    run_output(&mut command, test, deadline)
+}
 
 /// A normal repository resolves directly to its shared `.git` directory.
 #[test]
 fn git_reader_finds_plain_repository() {
-    let temp = fakes::TempDir::new("support-git-reader");
+    let temp = TempDir::new("support-git-reader");
     let repo = temp.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    fakes::git::git(&repo, &["init", "--quiet"]);
+    initialize_repo(&repo);
     let expected = std::fs::canonicalize(repo.join(".git")).unwrap();
     assert_eq!(read_gitdir_pointer(&repo), Some(expected.clone()));
     std::fs::create_dir_all(repo.join("nested")).unwrap();
@@ -46,7 +279,7 @@ fn git_reader_finds_plain_repository() {
 fn git_pointer_bound_includes_exactly_512_bytes() {
     use std::os::unix::fs::symlink;
 
-    let source = fakes::git::repo("support-git-pointer-bound");
+    let source = repo("support-git-pointer-bound");
     let real_git = source.path().join(".git");
     let storage = source.path().join("storage/.git/real");
     std::fs::create_dir_all(storage.parent().unwrap()).unwrap();
@@ -74,7 +307,7 @@ fn git_pointer_bound_includes_exactly_512_bytes() {
 /// A gitdir without `commondir` is its own common directory.
 #[test]
 fn git_reader_uses_gitdir_when_commondir_is_missing() {
-    let source = fakes::git::repo("support-git-reader-no-commondir");
+    let source = repo("support-git-reader-no-commondir");
     let fixture = source.path().join("worktree");
     let gitdir = source.path().join("registry/.git/actual");
     std::fs::create_dir_all(&fixture).unwrap();
@@ -90,10 +323,17 @@ fn git_reader_uses_gitdir_when_commondir_is_missing() {
 /// A worktree pointer resolves through `commondir` to the main repository.
 #[test]
 fn git_reader_resolves_a_worktrees_commondir() {
-    let repo = fakes::git::repo("support-git-reader-worktree");
-    let linked = repo.path().join("linked");
-    fakes::git::git(
-        repo.path(),
+    let temp = TempDir::new("support-git-reader-worktree");
+    let repo = temp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    run_git(&repo, &["init", "--quiet"]);
+    run_git(
+        &repo,
+        &["commit", "--quiet", "--allow-empty", "-m", "first"],
+    );
+    let linked = temp.path().join("linked");
+    run_git(
+        &repo,
         &[
             "worktree",
             "add",
@@ -105,7 +345,7 @@ fn git_reader_resolves_a_worktrees_commondir() {
     );
     assert_eq!(
         read_gitdir_pointer(&linked),
-        Some(std::fs::canonicalize(repo.path().join(".git")).unwrap())
+        Some(std::fs::canonicalize(repo.join(".git")).unwrap())
     );
 }
 
@@ -114,7 +354,7 @@ fn git_reader_resolves_a_worktrees_commondir() {
 fn git_reader_declines_symlinks_and_pointer_escapes() {
     use std::os::unix::fs::symlink;
 
-    let repo = fakes::git::repo("support-git-reader-unsafe");
+    let repo = repo("support-git-reader-unsafe");
     let escaped = repo.path().join("not-dot-git");
     std::fs::create_dir_all(&escaped).unwrap();
     let fixture = repo.path().join("fixture");
@@ -136,7 +376,7 @@ fn git_reader_declines_symlinks_and_pointer_escapes() {
 /// gitdir outside version control has no common directory.
 #[test]
 fn git_reader_declines_a_commondir_escape() {
-    let source = fakes::git::repo("support-git-reader-commondir-escape");
+    let source = repo("support-git-reader-commondir-escape");
     let fixture = source.path().join("worktree");
     let gitdir = source.path().join("registry/.git/actual");
     std::fs::create_dir_all(&fixture).unwrap();
@@ -156,7 +396,7 @@ fn git_reader_declines_a_commondir_escape() {
 fn git_reader_declines_a_commondir_stat_error() {
     use std::os::unix::fs::PermissionsExt;
 
-    let source = fakes::git::repo("support-git-reader-commondir-error");
+    let source = repo("support-git-reader-commondir-error");
     let fixture = source.path().join("worktree");
     let gitdir = source.path().join("registry/.git/actual");
     std::fs::create_dir_all(&fixture).unwrap();
@@ -267,13 +507,13 @@ fn stdin_is_null() {
         );
         return;
     }
-    let temp = fakes::TempDir::new("support-git-stdin");
+    let temp = TempDir::new("support-git-stdin");
     let byte = temp.path().join("byte");
     fs::write(&byte, b"x").unwrap();
-    let out = fakes::rerun_prepared(
+    let out = rerun_prepared(
         &this("stdin_is_null"),
         &[(STDIN_CHILD, "1")],
-        fakes::Deadline::after(Duration::from_secs(60)),
+        Deadline::after(Duration::from_secs(60)), // ruling: #5455
         |child| {
             let input = fs::File::open(&byte).unwrap();
             child.stdin(Stdio::from(input));
@@ -291,21 +531,32 @@ fn stdin_is_null() {
 fn bounded_output_result(
     clock: &Manual,
     result: &mpsc::Receiver<std::io::Result<std::process::Output>>,
+    bound: Duration,
+    mut first_poll: bool,
 ) -> std::io::Result<std::process::Output> {
-    const POLL: Duration = Duration::from_millis(10);
+    const FIRST_POLL: Duration = Duration::from_millis(1);
+    const LATER_POLL: Duration = Duration::from_millis(10);
 
-    let deadline = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     loop {
         match result.try_recv() {
             Ok(output) => return output,
             Err(mpsc::TryRecvError::Disconnected) => panic!("bounded-output worker disconnected"),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        let pause = POLL.min(deadline.left());
+        let elapsed = clock.now().saturating_duration_since(clock.origin());
+        let interval = if first_poll { FIRST_POLL } else { LATER_POLL };
+        let poll = interval.min(bound.saturating_sub(elapsed));
+        if poll.is_zero() {
+            thread::yield_now();
+            continue;
+        }
+        let pause = poll.min(deadline.left());
         assert!(!pause.is_zero(), "bounded-output worker did not finish");
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
-            Ok(_) | Err(Miss::NoPark) => {}
+        let expected = clock.now() + poll;
+        match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
+            Ok(_) => first_poll = false,
+            Err(Miss::NoPark) => {}
             Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
         }
     }
@@ -316,49 +567,51 @@ fn bounded_output_result(
 fn output_returns_while_an_escaping_child_holds_stdout() {
     use std::io::Write;
 
-    let temp = fakes::TempDir::new("support-git-unbounded-output-holder");
-    let ready = fakes::children::Ready::new(temp.path());
-    let ready_path = fakes::shell_quote(ready.path());
-    let script = format!(
-        "echo $$ > {ready_path}\nperl -e 'setpgrp(0,0); open my $f, \">>\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' {ready_path} &\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n"
-    );
-    let (release, child_input) = UnixStream::pair().unwrap();
+    let temp = TempDir::new("support-git-unbounded-output-holder");
+    let hold = temp.path().join("hold");
+    make_fifo(&hold);
+    let (pre, marker) = Watchdog::matching();
+    let script = r#"exec 3<&0
+printf '%s\n' "$$" >&0
+perl -MPOSIX -e 'setpgrp(0,0); my $pid = "$$\n"; POSIX::write(3, $pid, length($pid)) or die $!; open my $hold, "<", $ARGV[0] or die $!; read($hold, my $byte, 1)' "$1" "$0" &
+read -r _
+printf 'git stdout\n'
+printf 'git stderr\n' >&2
+"#;
+    let (mut release, child_input) = UnixStream::pair().unwrap();
     let mut child = Command::new("sh");
     child
         .process_group(0)
-        .args(["-c", script.as_str()])
+        .args(["-c", script])
+        .arg(&marker)
+        .arg(&hold)
         .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let ready = ReadyLines::new(&release);
     let (finished, result) = mpsc::channel();
     let worker = thread::spawn(move || drop(finished.send(output(&mut child))));
-    let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
-    let leader_watchdog = fakes::Watchdog::group(leader);
-    let outside = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
-    let outside_watchdog = fakes::Watchdog::group(outside);
+    let leader = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
+    let leader_watchdog = Watchdog::group(leader);
+    let outside = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
+    let outside_watchdog = Watchdog::group(outside);
 
-    let mut release = release;
     release.write_all(b"\n").unwrap();
-    let output = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    let output = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&result, "git output while an outside process holds stdout")
         .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"git stdout\n");
     assert_eq!(output.stderr, b"git stderr\n");
-    assert!(fakes::kill_group(outside, "KILL").unwrap());
-    assert!(fakes::group_empties(
-        outside,
-        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-    ));
-    assert!(fakes::group_empties(
-        leader,
-        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-    ));
-    fakes::within(
+    kill_group(outside);
+    assert!(group_empties(outside, Deadline::after(MUST_SUCCEED_WITHIN)));
+    assert!(group_empties(leader, Deadline::after(MUST_SUCCEED_WITHIN)));
+    within(
         "the git output worker",
-        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        Deadline::after(MUST_SUCCEED_WITHIN),
         move || worker.join().unwrap(),
     );
-    outside_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
-    leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    outside_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    leader_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 /// A child whose stdout is held by an escaping process must not hold the git output call.
@@ -366,74 +619,143 @@ fn output_returns_while_an_escaping_child_holds_stdout() {
 fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
     use std::io::Write;
 
-    let temp = fakes::TempDir::new("support-git-output-holder");
-    let ready = fakes::children::Ready::new(temp.path());
-    let ready_path = fakes::shell_quote(ready.path());
-    let script = format!(
-        "echo $$ > {ready_path}\nperl -e 'setpgrp(0,0); open my $f, \">>\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' {ready_path} &\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n"
-    );
-    let (release, child_input) = UnixStream::pair().unwrap();
+    let temp = TempDir::new("support-git-output-holder");
+    let hold = temp.path().join("hold");
+    make_fifo(&hold);
+    let (pre, marker) = Watchdog::matching();
+    let script = r#"exec 3<&0
+printf '%s\n' "$$" >&0
+perl -MPOSIX -e 'setpgrp(0,0); my $pid = "$$\n"; POSIX::write(3, $pid, length($pid)) or die $!; open my $hold, "<", $ARGV[0] or die $!; read($hold, my $byte, 1)' "$1" "$0" &
+read -r _
+printf 'git stdout\n'
+printf 'git stderr\n' >&2
+"#;
+    let (mut release, child_input) = UnixStream::pair().unwrap();
     let mut child = Command::new("sh");
     child
         .process_group(0)
-        .args(["-c", script.as_str()])
+        .args(["-c", script])
+        .arg(&marker)
+        .arg(&hold)
         .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let ready = ReadyLines::new(&release);
     let clock = Manual::with_sleep(Sleep::Waits);
     let worker_clock = Arc::clone(&clock);
     let (finished, result) = mpsc::channel();
     let worker = thread::spawn(move || {
         drop(finished.send(output_bounded(
             &mut child,
-            fakes::MUST_SUCCEED_WITHIN,
+            MUST_SUCCEED_WITHIN,
             worker_clock.as_ref(),
         )));
     });
-    let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
-    let leader_watchdog = fakes::Watchdog::group(leader);
-    let outside = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
-    let outside_watchdog = fakes::Watchdog::group(outside);
+    let leader = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
+    let leader_watchdog = Watchdog::group(leader);
+    let outside = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
+    let outside_watchdog = Watchdog::group(outside);
 
-    let mut release = release;
     release.write_all(b"\n").unwrap();
-    let output = bounded_output_result(&clock, &result).unwrap();
+    let output = bounded_output_result(&clock, &result, MUST_SUCCEED_WITHIN, true).unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"git stdout\n");
     assert_eq!(output.stderr, b"git stderr\n");
-    assert!(fakes::kill_group(outside, "KILL").unwrap());
-    assert!(fakes::group_empties(
-        outside,
-        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-    ));
-    assert!(fakes::group_empties(
-        leader,
-        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-    ));
-    fakes::within(
+    kill_group(outside);
+    assert!(group_empties(outside, Deadline::after(MUST_SUCCEED_WITHIN)));
+    assert!(group_empties(leader, Deadline::after(MUST_SUCCEED_WITHIN)));
+    within(
         "the git output worker",
-        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        Deadline::after(MUST_SUCCEED_WITHIN),
         move || {
             worker.join().unwrap();
         },
     );
-    outside_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
-    leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    outside_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    leader_watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+/// After finding the leader still running, a bounded command waits one millisecond
+/// before checking again.
+#[test]
+fn bounded_output_uses_a_short_first_poll() {
+    use std::io::Write;
+
+    const EXPECTED_FIRST_POLL: Duration = Duration::from_millis(1);
+
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let expected = clock.now() + EXPECTED_FIRST_POLL;
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut command = Command::new("sh");
+    command
+        .args([
+            "-c",
+            "read -r _; printf 'git stdout\\n'; printf 'git stderr\\n' >&2",
+        ])
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let worker_clock = Arc::clone(&clock);
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        drop(finished.send(output_bounded(
+            &mut command,
+            MUST_SUCCEED_WITHIN,
+            worker_clock.as_ref(),
+        )));
+    });
+
+    // Wait margin (bound - event time, ms):
+    // | Park arrival | First poll | Margin |
+    // | ---: | ---: | ---: |
+    // | 10,000 | 1 | 9,999 |
+    let first_poll = clock.await_parked(expected, Deadline::after(MUST_SUCCEED_WITHIN));
+    let parked = clock.parked().into_iter().flatten().next();
+    let mut release = release;
+    release.write_all(b"\n").unwrap();
+    if let Some(until) = parked {
+        let advance = until.saturating_duration_since(clock.now());
+        clock.advance_when_parked(
+            Some(until),
+            None,
+            advance,
+            &Deadline::after(MUST_SUCCEED_WITHIN),
+        );
+    }
+    let output = bounded_output_result(&clock, &result, MUST_SUCCEED_WITHIN, false).unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"git stdout\n");
+    assert_eq!(output.stderr, b"git stderr\n");
+    within(
+        "the bounded-output worker",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+    assert!(
+        first_poll,
+        "the bounded command slept for a full 10 ms quantum"
+    );
 }
 
 /// A bounded command timeout kills descendants as well as its leader.
 #[test]
 fn bounded_output_kills_the_child_group_when_the_bound_expires() {
-    let temp = fakes::TempDir::new("support-git-output-group-cleanup");
-    let ready = fakes::children::Ready::new(temp.path());
-    let ready_path = fakes::shell_quote(ready.path());
-    let script = format!(
-        r#"sleep 600 >/dev/null 2>&1 &
-printf '%s %s\n' $$ $! > {ready_path}
+    let temp = TempDir::new("support-git-output-group-cleanup");
+    let hold = temp.path().join("hold");
+    make_fifo(&hold);
+    let (pre, marker) = Watchdog::matching();
+    let script = r#"printf '%s\n' "$$" >&0
+sh -c 'read -r _ < "$1"' "$0" "$1" &
+descendant=$!
+printf '%s\n' "$descendant" >&0
 wait
-"#
-    );
-    let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
+"#;
+    let (release, child_input) = UnixStream::pair().unwrap();
     let mut command = Command::new("sh");
-    command.process_group(0).args(["-c", script.as_str()]);
+    command
+        .process_group(0)
+        .args(["-c", script])
+        .arg(&marker)
+        .arg(&hold)
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let ready = ReadyLines::new(&release);
     let clock = Manual::with_sleep(Sleep::Waits);
     let worker_clock = Arc::clone(&clock);
     let (finished, result) = mpsc::channel();
@@ -444,29 +766,28 @@ wait
             worker_clock.as_ref(),
         )));
     });
-    let pids = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
-    assert_eq!(pids.len(), 2, "the leader and descendant report readiness");
-    let leader = pids[0];
-    let descendant = pids[1];
-    let watchdog = fakes::Watchdog::group(leader);
+    let leader = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
+    let watchdog = Watchdog::group(leader);
+    let descendant = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
     assert!(
-        fakes::pid_alive(descendant),
+        crate::group::pid_alive(descendant),
         "the descendant is running before timeout"
     );
 
-    let error = bounded_output_result(&clock, &result).expect_err("the command outlives its bound");
+    let error = bounded_output_result(&clock, &result, Duration::from_secs(2), true)
+        .expect_err("the command outlives its bound");
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    fakes::within(
+    within(
         "the bounded-output worker",
-        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        Deadline::after(MUST_SUCCEED_WITHIN),
         move || worker.join().unwrap(),
     );
     assert!(
-        fakes::group_empties(leader, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        group_empties(leader, Deadline::after(MUST_SUCCEED_WITHIN)),
         "the bounded timeout killed the descendant process group"
     );
-    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
-    pre.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 /// The child re-run markers for the redirect test.
@@ -493,21 +814,21 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
         );
         return;
     }
-    let temp = fakes::TempDir::new("support-git-redirect");
+    let temp = TempDir::new("support-git-redirect");
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
-    fakes::git::git(&repo, &["init", "--quiet"]);
+    initialize_repo(&repo);
     let decoy = temp.path().join("decoy");
     fs::create_dir_all(&decoy).unwrap();
-    fakes::git::git(&decoy, &["init", "--quiet"]);
-    let out = fakes::rerun_prepared(
+    initialize_repo(&decoy);
+    let out = rerun_prepared(
         &this("a_redirected_git_dir_does_not_reach_the_command"),
         &[
             (REDIRECT_CHILD, "1"),
             (REDIRECT_REPO, repo.to_str().unwrap()),
             ("GIT_DIR", decoy.join(".git").to_str().unwrap()),
         ],
-        fakes::Deadline::after(Duration::from_secs(60)),
+        Deadline::after(Duration::from_secs(60)), // ruling: #5455
         |_| {},
     );
     assert!(
@@ -521,7 +842,7 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
 /// The bounded reader returns one byte beyond the requested bound.
 #[test]
 fn bounded_reader_returns_bound_plus_one_bytes() {
-    let temp = fakes::TempDir::new("support-bounded-reader");
+    let temp = TempDir::new("support-bounded-reader");
     let file = temp.path().join("bytes");
     fs::write(&file, b"abcde").unwrap();
 
@@ -535,7 +856,7 @@ fn bounded_reader_returns_bound_plus_one_bytes() {
 /// Output capture reads no more than the file size recorded at collection.
 #[test]
 fn output_reader_stops_at_its_byte_limit() {
-    let temp = fakes::TempDir::new("support-git-output-limit");
+    let temp = TempDir::new("support-git-output-limit");
     let file = temp.path().join("bytes");
     fs::write(&file, b"abcde").unwrap();
 
@@ -545,26 +866,28 @@ fn output_reader_stops_at_its_byte_limit() {
 
 /// A collision retries, while other create errors return without another candidate.
 #[test]
-fn output_directory_retries_only_name_collisions() {
-    let temp = fakes::TempDir::new("support-git-output-directory");
+fn output_file_retries_only_name_collisions() {
+    let temp = TempDir::new("support-git-output-file");
     let collision = temp.path().join("collision");
     let available = temp.path().join("available");
-    fs::create_dir(&collision).unwrap();
+    fs::write(&collision, b"collision").unwrap();
 
     let mut candidates = [collision.clone(), available.clone()].into_iter();
     let mut attempts = 0;
-    let created = create_output_directory(|| {
+    let (created, file) = create_output_file_at(|| {
         attempts += 1;
         candidates.next().unwrap_or_else(|| available.clone())
     })
     .unwrap();
     assert_eq!(created, available);
     assert_eq!(attempts, 2);
+    drop(file);
+    fs::remove_file(created).unwrap();
 
     let blocker = temp.path().join("not-a-directory");
     fs::write(&blocker, b"file").unwrap();
     let mut attempts = 0;
-    let error = create_output_directory(|| {
+    let error = create_output_file_at(|| {
         attempts += 1;
         blocker.join("child")
     })
@@ -573,15 +896,15 @@ fn output_directory_retries_only_name_collisions() {
     assert_eq!(attempts, 1);
 }
 
-/// A run of colliding directory names stops at the fixed attempt limit.
+/// A run of colliding output-file names stops at the fixed attempt limit.
 #[test]
-fn output_directory_stops_after_32_collisions() {
-    let temp = fakes::TempDir::new("support-git-output-collisions");
+fn output_file_stops_after_32_collisions() {
+    let temp = TempDir::new("support-git-output-file-collisions");
     let collision = temp.path().join("collision");
-    fs::create_dir(&collision).unwrap();
+    fs::write(&collision, b"collision").unwrap();
     let mut attempts = 0;
 
-    let error = create_output_directory(|| {
+    let error = create_output_file_at(|| {
         attempts += 1;
         collision.clone()
     })
@@ -590,19 +913,23 @@ fn output_directory_stops_after_32_collisions() {
     assert_eq!(attempts, 32);
 }
 
-/// Dropping output files removes the private directory that holds them.
+/// Output files use the temp directory directly and are removed on drop.
 #[test]
-fn output_files_remove_their_private_directory_on_drop() {
+fn output_files_do_not_create_a_private_directory() {
     let (files, stdout, stderr) = OutputFiles::create().unwrap();
-    let directory = files.directory.clone();
-    assert!(directory.is_dir());
-    assert!(files.stdout.is_file());
-    assert!(files.stderr.is_file());
+    let temp_dir = std::env::temp_dir();
+    let stdout_path = files.stdout.clone();
+    let stderr_path = files.stderr.clone();
+    assert_eq!(stdout_path.parent(), Some(temp_dir.as_path()));
+    assert_eq!(stderr_path.parent(), Some(temp_dir.as_path()));
+    assert!(stdout_path.is_file());
+    assert!(stderr_path.is_file());
 
     drop(stdout);
     drop(stderr);
     drop(files);
-    assert!(!directory.exists());
+    assert!(!stdout_path.exists());
+    assert!(!stderr_path.exists());
 }
 
 /// Bare-repository detection requires every marker and accepts dangling symlinks.
@@ -610,7 +937,7 @@ fn output_files_remove_their_private_directory_on_drop() {
 fn bare_repository_marker_matrix() {
     use std::os::unix::fs::symlink;
 
-    let temp = fakes::TempDir::new("support-bare-marker-matrix");
+    let temp = TempDir::new("support-bare-marker-matrix");
     let bare = temp.path().join("bare");
     fs::create_dir_all(bare.join("objects")).unwrap();
     fs::create_dir_all(bare.join("refs")).unwrap();
@@ -667,7 +994,7 @@ fn bare_repository_marker_matrix() {
 /// A worktree pointer cannot target a directory outside any `.git` path.
 #[test]
 fn git_reader_rejects_gitdir_outside_dot_git() {
-    let temp = fakes::TempDir::new("support-gitdir-outside-dot-git");
+    let temp = TempDir::new("support-gitdir-outside-dot-git");
     let worktree = temp.path().join("wt");
     let store = temp.path().join("store");
     fs::create_dir_all(&worktree).unwrap();
@@ -682,7 +1009,7 @@ fn git_reader_rejects_gitdir_outside_dot_git() {
 fn common_dir_walk_declines_stat_error_without_looping() {
     use std::os::unix::fs::PermissionsExt;
 
-    let repo = fakes::git::repo("support-common-dir-walk-error");
+    let repo = repo("support-common-dir-walk-error");
     let start = repo.path().join("a").join("b");
     fs::create_dir_all(&start).unwrap();
     fs::write(start.join("sentinel"), "").unwrap();
@@ -700,7 +1027,7 @@ fn common_dir_walk_declines_stat_error_without_looping() {
             .send(common_dir_above(&start_for_thread))
             .expect("receiver remains alive until the walk finishes or times out");
     });
-    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    let result = Deadline::after(Duration::from_secs(10)).recv(&receiver);
     fs::set_permissions(&start, fs::Permissions::from_mode(0o755)).unwrap();
 
     // The spawned walk must finish at the non-NotFound guard before the timeout.
@@ -714,7 +1041,7 @@ fn common_dir_walk_declines_stat_error_without_looping() {
 fn git_builders_isolate_their_process_groups() {
     use std::os::unix::fs::PermissionsExt;
 
-    let temp = fakes::TempDir::new("support-git-process-group");
+    let temp = TempDir::new("support-git-process-group");
     let script = temp.path().join("report-groups");
     fs::write(
         &script,
@@ -749,7 +1076,7 @@ fn git_builders_isolate_their_process_groups() {
 /// A nested bare repository stops the upward walk instead of spinning.
 #[test]
 fn common_dir_walk_declines_nested_bare_repository() {
-    let temp = fakes::TempDir::new("support-common-dir-nested-bare");
+    let temp = TempDir::new("support-common-dir-nested-bare");
     let outer = temp.path().join("outer");
     let bare = outer.join("bare.git");
     fs::create_dir_all(bare.join("objects")).unwrap();
@@ -763,6 +1090,6 @@ fn common_dir_walk_declines_nested_bare_repository() {
             .expect("receiver remains alive until the walk finishes or times out");
     });
     // Kills the `||`-to-`&&` loop mutant: a nested bare repository must terminate with None.
-    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    let result = Deadline::after(Duration::from_secs(10)).recv(&receiver);
     assert_eq!(result.unwrap(), None);
 }

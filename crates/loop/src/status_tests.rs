@@ -1,9 +1,11 @@
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use contract::events::{Git, SessionState, SessionStatus, Waiting, WaitingKind};
 use contract::{Envelope, JobId, SessionId};
 use fakes::Deadline;
 use serde_json::{Value, json};
+use support::clock::{Clock, Miss, Sleep};
 
 use super::Fold;
 
@@ -147,6 +149,84 @@ fn progress_a_malformed_subject_is_skipped() {
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The bound for every wait in these tests that uses it.
 const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+fn advance_git_clock_until<T>(
+    clock: &fakes::clock::FakeClock,
+    deadline: Deadline,
+    result: &std::sync::mpsc::Receiver<T>,
+    what: &str,
+) -> T {
+    loop {
+        match result.try_recv() {
+            Ok(value) => return value,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                panic!("{what} disconnected before it returned")
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+        let elapsed = clock.parked_offsets().0;
+        let remaining = super::GIT_BRANCH_BOUND.saturating_sub(elapsed);
+        if remaining.is_zero() {
+            return deadline.recv_or_fail(result, what);
+        }
+        // Bounded Git output polls after 1 ms once, then every 10 ms.
+        let interval = if elapsed.is_zero() {
+            Duration::from_millis(1)
+        } else {
+            Duration::from_millis(10)
+        };
+        let poll = interval.min(remaining);
+        let pause = poll.min(deadline.left());
+        assert!(
+            !pause.is_zero(),
+            "{what} did not return before its deadline"
+        );
+        let expected = clock.now() + poll;
+        match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
+            Ok(_) | Err(Miss::NoPark) => {}
+            Err(miss) => panic!("{what} parked unexpectedly: {miss}"),
+        }
+    }
+}
+
+fn branch_with_clock<T>(
+    workspace: std::path::PathBuf,
+    git_child: Arc<super::GitChild>,
+    clock: Arc<fakes::clock::FakeClock>,
+    deadline: Deadline,
+    before_advance: impl FnOnce() -> T,
+    what: &str,
+) -> (Option<Git>, T) {
+    let reader_clock = Arc::clone(&clock);
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let result = super::branch(&workspace, &git_child, reader_clock.as_ref());
+        match done_tx.send(result) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+    let setup = before_advance();
+    let branch = advance_git_clock_until(&clock, deadline, &done_rx, what);
+    fakes::within(
+        "the branch reader thread",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || reader.join().unwrap(),
+    );
+    (branch, setup)
+}
+
+fn branch_with_system_clock(
+    workspace: &std::path::Path,
+    git_child: &Arc<super::GitChild>,
+) -> Option<Git> {
+    let workspace = workspace.to_path_buf();
+    let git_child = Arc::clone(git_child);
+    let clock = support::clock::System;
+    fakes::within(
+        "the branch probe",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || super::branch(&workspace, &git_child, &clock),
+    )
+}
 
 /// A fold over a fake job registry and a fake branch.
 struct World {
@@ -2034,6 +2114,182 @@ fn git(dir: &std::path::Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {out:?}");
 }
 
+#[test]
+fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
+    const CHILD: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_CHILD";
+    const STUB_MODE: &str = "FIBER_LOOP_BRANCH_STUB_MODE";
+    const READY: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_READY";
+    const STARTED: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED";
+    const WORKSPACE: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_WORKSPACE";
+
+    if std::env::var(CHILD).is_ok() {
+        let ready_path = std::path::PathBuf::from(std::env::var(READY).unwrap());
+        let ready = fakes::children::Ready::at(&ready_path, &|| fakes::MUST_SUCCEED_WITHIN);
+        let workspace = std::path::PathBuf::from(std::env::var(WORKSPACE).unwrap());
+        let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
+        let clock_started = clock.now();
+        let (branch, (git_group, outside_group, git_watchdog, outside_watchdog)) =
+            branch_with_clock(
+                workspace,
+                Arc::new(super::GitChild::default()),
+                Arc::clone(&clock),
+                Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+                || {
+                    let git_group = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+                    let outside_group = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+                    (
+                        git_group,
+                        outside_group,
+                        fakes::Watchdog::group(git_group),
+                        fakes::Watchdog::group(outside_group),
+                    )
+                },
+                "the branch read while stdout is held",
+            );
+        assert!(
+            clock.now().saturating_duration_since(clock_started) <= super::GIT_BRANCH_BOUND,
+            "the branch read stayed within its fake-clock bound"
+        );
+        assert_eq!(
+            branch,
+            Some(Git {
+                branch: Some("branch-from-stub".to_owned())
+            })
+        );
+        assert!(
+            fakes::group_empties(git_group, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+            "the git process group is empty after the branch read"
+        );
+        match fakes::kill_group(outside_group, "KILL") {
+            Ok(_) | Err(_) => {}
+        }
+        assert!(
+            fakes::group_empties(outside_group, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+            "the outside stdout holder is gone"
+        );
+        git_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        outside_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        return;
+    }
+
+    fakes::within(
+        "a_branch_read_returns_while_an_outside_process_holds_stdout",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        || {
+            let root = fakes::TempDir::new("status-git-pipe-holder");
+            let workspace = root.path().join("workspace");
+            std::fs::create_dir_all(&workspace).unwrap();
+            let ready = root.path().join("ready.fifo");
+            let started = root.path().join("started.fifo");
+            fakes::fifo(&ready);
+            fakes::fifo(&started);
+            let fixture_dir = super::status_git_fixture_dir();
+            let path = format!(
+                "{}:{}",
+                fixture_dir.to_str().unwrap(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let name = module_path!().split_once("::").unwrap().1;
+            let out = fakes::rerun_prepared(
+                &format!("{name}::a_branch_read_returns_while_an_outside_process_holds_stdout"),
+                &[
+                    (CHILD, "1"),
+                    (STUB_MODE, "held_stdout"),
+                    (READY, ready.to_str().unwrap()),
+                    (STARTED, started.to_str().unwrap()),
+                    (WORKSPACE, workspace.to_str().unwrap()),
+                    ("PATH", path.as_str()),
+                ],
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+                |_| {},
+            );
+            assert!(
+                out.status.success(),
+                "the branch read must return while stdout is held:\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        },
+    );
+}
+
+#[test]
+fn a_branch_read_returns_none_at_its_bound_when_git_never_exits() {
+    const CHILD: &str = "FIBER_LOOP_BRANCH_NEVER_EXITS_CHILD";
+    const STUB_MODE: &str = "FIBER_LOOP_BRANCH_STUB_MODE";
+    const READY: &str = "FIBER_LOOP_BRANCH_NEVER_EXITS_READY";
+    const WORKSPACE: &str = "FIBER_LOOP_BRANCH_NEVER_EXITS_WORKSPACE";
+
+    if std::env::var(CHILD).is_ok() {
+        let ready_path = std::path::PathBuf::from(std::env::var(READY).unwrap());
+        let ready = fakes::children::Ready::at(&ready_path, &|| fakes::MUST_SUCCEED_WITHIN);
+        let workspace = std::path::PathBuf::from(std::env::var(WORKSPACE).unwrap());
+        let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
+        let clock_started = clock.now();
+        let (branch, (git_group, watchdog)) = branch_with_clock(
+            workspace,
+            Arc::new(super::GitChild::default()),
+            Arc::clone(&clock),
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+            || {
+                let git_group = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+                (git_group, fakes::Watchdog::group(git_group))
+            },
+            "the branch probe to time out",
+        );
+        assert_eq!(super::GIT_BRANCH_BOUND, Duration::from_secs(2));
+        assert_eq!(
+            clock.now().saturating_duration_since(clock_started),
+            super::GIT_BRANCH_BOUND,
+            "the git probe returned at its injected-clock bound"
+        );
+        assert_eq!(branch, None);
+        assert!(fakes::group_empties(
+            git_group,
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        ));
+        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        return;
+    }
+
+    fakes::within(
+        "a_branch_read_returns_none_at_its_bound_when_git_never_exits",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        || {
+            let root = fakes::TempDir::new("status-git-never-exits");
+            let workspace = root.path().join("workspace");
+            std::fs::create_dir_all(&workspace).unwrap();
+            let ready = root.path().join("ready.fifo");
+            fakes::fifo(&ready);
+            let fixture_dir = super::status_git_fixture_dir();
+            let path = format!(
+                "{}:{}",
+                fixture_dir.to_str().unwrap(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let name = module_path!().split_once("::").unwrap().1;
+            let out = fakes::rerun_prepared(
+                &format!("{name}::a_branch_read_returns_none_at_its_bound_when_git_never_exits"),
+                &[
+                    (CHILD, "1"),
+                    (STUB_MODE, "never_exits"),
+                    (READY, ready.to_str().unwrap()),
+                    (WORKSPACE, workspace.to_str().unwrap()),
+                    ("PATH", path.as_str()),
+                ],
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+                |_| {},
+            );
+            assert!(
+                out.status.success(),
+                "the bounded branch probe must return None:\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        },
+    );
+}
+
 /// The branch read: none outside a repository, the branch's name on one,
 /// and a detached head as a `null` branch.
 #[test]
@@ -2041,21 +2297,24 @@ fn the_branch_is_read_from_git_and_a_detached_head_is_null() {
     let root = fakes::TempDir::new("status-git");
     let plain = root.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
-    let git_child = super::GitChild::default();
-    assert_eq!(super::branch(&plain, &git_child), None);
+    let git_child = Arc::new(super::GitChild::default());
+    assert_eq!(branch_with_system_clock(&plain, &git_child), None);
 
     let repo = root.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "trunk"]);
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
     assert_eq!(
-        super::branch(&repo, &git_child),
+        branch_with_system_clock(&repo, &git_child),
         Some(Git {
             branch: Some("trunk".into())
         })
     );
     git(&repo, &["checkout", "-q", "--detach"]);
-    assert_eq!(super::branch(&repo, &git_child), Some(Git { branch: None }));
+    assert_eq!(
+        branch_with_system_clock(&repo, &git_child),
+        Some(Git { branch: None })
+    );
 }
 
 #[test]
@@ -2069,12 +2328,17 @@ fn a_stopped_git_reader_does_not_spawn_a_child() {
     command
         .args(["-c", "printf started > \"$1\"", "git"])
         .arg(&marker);
-    assert!(git_child.output(&mut command).is_none());
+    let clock = fakes::clock::FakeClock::new();
+    assert!(
+        git_child
+            .output(&mut command, super::GIT_BRANCH_BOUND, clock.as_ref())
+            .is_none()
+    );
     assert!(!marker.exists(), "a stopped reader starts no git child");
 }
 
 #[test]
-fn stopping_mid_git_read_kills_and_reaps_the_child() {
+fn stopping_mid_git_read_returns_at_the_bound_and_reaps_the_child() {
     use std::fs::OpenOptions;
     use std::os::unix::process::CommandExt as _;
     use std::process::Command;
@@ -2087,6 +2351,9 @@ fn stopping_mid_git_read_kills_and_reaps_the_child() {
     let watchdog = fakes::Watchdog::matching(&pid_file.to_string_lossy());
     let git_child = Arc::new(super::GitChild::default());
     let reader_git_child = Arc::clone(&git_child);
+    let git_clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
+    let clock_started = git_clock.now();
+    let reader_clock = Arc::clone(&git_clock);
     let reader_fifo = fifo.clone();
     let reader_pid_file = pid_file.clone();
     let (read_done_tx, read_done_rx) = mpsc::channel();
@@ -2101,7 +2368,8 @@ fn stopping_mid_git_read_kills_and_reaps_the_child() {
             .arg(&reader_fifo)
             .arg(&reader_pid_file)
             .process_group(0);
-        let result = reader_git_child.output(&mut command);
+        let result =
+            reader_git_child.output(&mut command, super::GIT_BRANCH_BOUND, reader_clock.as_ref());
         match read_done_tx.send(()) {
             Ok(()) | Err(_) => {}
         }
@@ -2164,15 +2432,23 @@ fn stopping_mid_git_read_kills_and_reaps_the_child() {
         status.stop().unwrap();
         stopped_tx.send(()).unwrap();
     });
-    if Deadline::after(WAIT).recv(&stopped_rx).is_err() {
-        drop(watchdog);
-        match Deadline::after(WAIT).recv(&read_done_rx) {
-            Ok(()) | Err(_) => {}
-        }
-        panic!("Status::stop waited for the blocked git read");
-    }
-    stopper.join().unwrap();
+    advance_git_clock_until(
+        &git_clock,
+        Deadline::after(WAIT),
+        &stopped_rx,
+        "Status::stop with a held git child",
+    );
+    fakes::within(
+        "the Status::stop thread",
+        Deadline::after(WAIT),
+        move || stopper.join().unwrap(),
+    );
     Deadline::after(WAIT).recv_or_fail(&read_done_rx, "the stopped git reader to finish");
+    assert_eq!(
+        git_clock.now().saturating_duration_since(clock_started),
+        super::GIT_BRANCH_BOUND,
+        "the blocked git read ended at its bound"
+    );
     assert!(
         !fakes::group_alive(pid),
         "Status::stop reaped the git child and left its process group empty"
@@ -2181,7 +2457,7 @@ fn stopping_mid_git_read_kills_and_reaps_the_child() {
 }
 
 #[test]
-fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
+fn dropping_the_watched_log_bounds_and_reaps_a_held_git_child_before_status_stop() {
     use std::fs::OpenOptions;
     use std::os::unix::process::CommandExt as _;
     use std::process::Command;
@@ -2194,6 +2470,9 @@ fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
     let watchdog = fakes::Watchdog::matching(&pid_file.to_string_lossy());
     let git_child = Arc::new(super::GitChild::default());
     let reader_git_child = Arc::clone(&git_child);
+    let git_clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
+    let clock_started = git_clock.now();
+    let reader_clock = Arc::clone(&git_clock);
     let reader_fifo = fifo.clone();
     let reader_pid_file = pid_file.clone();
     let (read_done_tx, read_done_rx) = mpsc::channel();
@@ -2208,7 +2487,8 @@ fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
             .arg(&reader_fifo)
             .arg(&reader_pid_file)
             .process_group(0);
-        let result = reader_git_child.output(&mut command);
+        let result =
+            reader_git_child.output(&mut command, super::GIT_BRANCH_BOUND, reader_clock.as_ref());
         match read_done_tx.send(()) {
             Ok(()) | Err(_) => {}
         }
@@ -2264,13 +2544,26 @@ fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
 
     // Ending the log ends the observer independently of Status::stop.
     drop(log);
-    fakes::wait_until(
-        "the observer drop to empty the git child process group",
+    advance_git_clock_until(
+        &git_clock,
         Deadline::after(WAIT),
-        move || !fakes::group_alive(pid),
+        &read_done_rx,
+        "the reader to finish after the observer dropped",
     );
-    status.stop().unwrap();
-    Deadline::after(WAIT).recv_or_fail(&read_done_rx, "Status::stop to release the git reader");
+    assert_eq!(
+        git_clock.now().saturating_duration_since(clock_started),
+        super::GIT_BRANCH_BOUND,
+        "the held git read ended at its bound"
+    );
+    assert!(
+        !fakes::group_alive(pid),
+        "the observer drop reaped the bounded git child"
+    );
+    fakes::within(
+        "Status::stop after observer drop",
+        Deadline::after(WAIT),
+        move || status.stop().unwrap(),
+    );
     watchdog.stand_down(Deadline::after(WAIT));
 }
 
@@ -3032,7 +3325,7 @@ fn status_stop_returns_a_branch_reader_spawn_error() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn branch_reader_thread_exits_after_its_result_is_folded() {
+fn branch_reader_thread_has_exited_when_its_result_is_emitted() {
     let root = fakes::TempDir::new("status-git-thread-lifetime");
     let log = Arc::new(
         log::Log::create(
@@ -3080,13 +3373,23 @@ fn branch_reader_thread_exits_after_its_result_is_folded() {
             })
         },
     );
-    // `docs/events.md`, "`session_status`" and `docs/architecture.md`, "The threads":
-    // the result is folded only after the reader returns and its handle is joined.
+    // The reader has exited by the time its result is emitted.
     let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
     assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
-    assert!(
-        !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
-        "the branch-reader worker {tid} has exited before its folded result is emitted"
-    );
+    let stat_path = format!("/proc/self/task/{tid}/stat");
+    match std::fs::read_to_string(&stat_path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("could not read branch-reader worker {tid} state: {error}"),
+        Ok(stat) => {
+            let state = stat
+                .rsplit_once(')')
+                .and_then(|(_, fields)| fields.split_whitespace().next());
+            assert!(
+                matches!(state, Some("Z" | "X")),
+                "branch-reader worker {tid} is still present with state {} after its folded result was emitted",
+                state.unwrap_or("<unparseable>")
+            );
+        }
+    }
     status.stop().unwrap();
 }

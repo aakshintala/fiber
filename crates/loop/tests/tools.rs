@@ -184,40 +184,35 @@ fn bad_arguments_fail_invalid_arguments_and_never_start() {
             ("get_weather", pair_array.clone()),
         ],
     );
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "tool_call_requested",
+                "tool_call_requested",
+            ][..],
+            &[
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+                "tool_call_completed",
+                "tool_call_completed",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
     assert!(tool.ran().is_empty());
@@ -601,32 +596,25 @@ fn required_nullable_arguments_are_absent_and_replayed_as_written() {
         }));
         let tool = Arc::new(tool);
         let (session, lines) = turn(vec![tool.clone()], &[("get_weather", written.clone())]);
-        assert_eq!(
-            kinds(&lines),
-            [
-                "session_started",
-                "preamble_built",
-                "opening_message",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "tool_call_arguments_delta",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "tool_call_started",
-                "tool_call_completed",
-                "step_started",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed"
-            ]
-            .map(EventKind::from_name)
+        support::assert_kinds(
+            &lines,
+            &[
+                support::OPENING,
+                support::STEP,
+                &[
+                    "assistant_message_started",
+                    "assistant_message_delta",
+                    "tool_call_arguments_delta",
+                    "tool_call_requested",
+                    "usage_recorded",
+                    "assistant_message_completed",
+                    "tool_call_started",
+                    "tool_call_completed",
+                ][..],
+                support::STEP,
+                support::REPLY,
+                support::ENDED,
+            ],
         );
         let requested = lines
             .iter()
@@ -1838,26 +1826,24 @@ fn a_hosted_calls_start_keeps_the_registered_tools_always_reviewed() {
     session.inbox.send(delivery("search")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "tool_call_requested",
-            "tool_call_started",
-            "tool_call_completed",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "assistant_message_delta",
+                "tool_call_requested",
+                "tool_call_started",
+                "tool_call_completed",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED,
+        ],
     );
     let started = lines
         .iter()
@@ -1886,44 +1872,39 @@ fn known_hosts_hosted_search_surfaces_hosts_before_network_calls_are_judged() {
     session.inbox.send(delivery("search")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed"
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_started",
+                "tool_call_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+            ][..],
+            &["tool_call_completed"][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert_eq!(
         completed(&lines)[0].payload["hosts_surfaced"],

@@ -301,35 +301,28 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
     answered.join().unwrap();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "usage_recorded",
+                "permission_requested",
+                "permission_resolved",
+                "tool_call_started",
+            ][..],
+            &["tool_call_completed"][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let review = &lines[11];
     assert_eq!(review.kind(), EventKind::UsageRecorded);
@@ -437,23 +430,26 @@ fn a_delegate_s_unnamed_call_copied_into_its_parent_is_counted_once() {
     let all = log::read(&parent.dir).unwrap();
     // The complete ordered event kinds: the two copies land in the drain,
     // before the turn's own lines (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "usage_recorded",
-            "usage_recorded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &all,
+        &[
+            &[
+                "session_started",
+                "usage_recorded",
+                "usage_recorded",
+                "preamble_built",
+                "opening_message",
+                "turn_started",
+            ][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED,
+            &["fiber_exited"][..],
+        ],
     );
     let exited = all.last().unwrap();
     // The parent's call and the delegate's, each once.

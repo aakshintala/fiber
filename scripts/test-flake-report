@@ -1232,7 +1232,7 @@ printf 'main::probe a\td1\n' >"$collate_failed_leg/flaky/flaky-tests-ubuntu-24.0
 echo false >"$collate_failed_leg/flaky/collection-complete-ubuntu-24.04-arm.txt"
 : >"$collate_failed_leg/flaky/flaky-tests-macos-26.txt"
 echo true >"$collate_failed_leg/flaky/collection-complete-macos-26.txt"
-code=$(run_collate_status "$collate_failed_leg" TEST_SELECTED=true)
+code=$(run_collate_status "$collate_failed_leg" TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-failed-leg "$code" 0
 expect_flakes "$collate_failed_leg" 'has_flakes=true'
 expect_summary "$collate_failed_leg/out" "the ubuntu-24.04-arm collection is incomplete: partial report"
@@ -1244,7 +1244,7 @@ mkdir -p "$collate_no_report_leg/flaky"
 printf 'main::probe a\td1\n' >"$collate_no_report_leg/flaky/flaky-tests-ubuntu-24.04-arm.txt"
 echo true >"$collate_no_report_leg/flaky/collection-complete-ubuntu-24.04-arm.txt"
 echo true >"$collate_no_report_leg/flaky/collection-complete-macos-26.txt"
-code=$(run_collate_status "$collate_no_report_leg" TEST_SELECTED=true)
+code=$(run_collate_status "$collate_no_report_leg" TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-no-report-leg "$code" 0
 expect_flakes "$collate_no_report_leg" 'has_flakes=true'
 expect_summary "$collate_no_report_leg/out" "the flaky-tests-macos-26 list is missing: partial report"
@@ -1258,7 +1258,7 @@ echo true >"$collate_absent_writer/flaky/collection-complete-ubuntu-24.04-arm.tx
 printf '%s\n' '{"action": "file-new", "title": "Flaky tests: main::probe"}' >"$collate_absent_writer/decisions.jsonl"
 code=$(classify_case "$collate_absent_writer" push "" "" "")
 expect_exit collate-absent-writer-classify "$code" 0
-code=$(run_collate_status "$collate_absent_writer" TEST_SELECTED=true)
+code=$(run_collate_status "$collate_absent_writer" TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-absent-writer-collate "$code" 0
 expect_summary "$collate_absent_writer/out" "the flaky-tests-macos-26 list is missing: partial report"
 code=$(run_step "$collate_absent_writer" push "" "$empty_open" "" decisions.jsonl)
@@ -1269,14 +1269,25 @@ expect_write "$collate_absent_writer" 0 "$(printf 'create Flaky tests: main::pro
 # no list was ever uploaded, and none is expected.
 collate_linux_only_empty=$tmp/collate-linux-only-empty
 mkdir -p "$collate_linux_only_empty/flaky"
-code=$(run_collate_status "$collate_linux_only_empty" LINUX_SELECTED=true TEST_SELECTED=false)
+code=$(run_collate_status "$collate_linux_only_empty" LINUX_SELECTED=true TEST_SELECTED=false TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-linux-only-empty "$code" 0
 expect_flakes "$collate_linux_only_empty" 'has_flakes=false'
+# A selected macOS-only pull-request leg has no Linux arm64 artifact to
+# expect or report as missing.
+collate_macos_only_no_arm=$tmp/collate-macos-only-no-arm
+mkdir -p "$collate_macos_only_no_arm/flaky"
+: >"$collate_macos_only_no_arm/flaky/flaky-tests-macos-26.txt"
+echo true >"$collate_macos_only_no_arm/flaky/collection-complete-macos-26.txt"
+code=$(run_collate_status "$collate_macos_only_no_arm" TEST_SELECTED=true TEST_RUNNERS="macos-26")
+expect_exit collate-macos-only-no-arm "$code" 0
+expect_flakes "$collate_macos_only_no_arm" 'has_flakes=false'
+expect_summary "$collate_macos_only_no_arm/out" "No test passed after a retry in this run."
+! grep -Fq 'ubuntu-24.04-arm' "$collate_macos_only_no_arm/out/summary" || fail "collate-macos-only-no-arm: a macOS-only pull request must not report a missing Linux arm64 list"
 # Both runner lists absent with the matrix selected is no report at
 # all: the collate fails closed with the missing-list sentence.
 collate_both_absent=$tmp/collate-both-absent
 mkdir -p "$collate_both_absent/flaky"
-code=$(run_collate_status "$collate_both_absent" TEST_SELECTED=true)
+code=$(run_collate_status "$collate_both_absent" TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 [ "$code" -ne 0 ] || fail "collate-both-absent: the collate step must fail with no lists"
 expect_summary "$collate_both_absent/out" "the flaky-tests-ubuntu-24.04-arm list is missing: no report"
 # Existing-but-empty lists with false markers are the parser-error
@@ -1288,7 +1299,7 @@ mkdir -p "$collate_both_empty_false/flaky"
 echo false >"$collate_both_empty_false/flaky/collection-complete-ubuntu-24.04-arm.txt"
 : >"$collate_both_empty_false/flaky/flaky-tests-macos-26.txt"
 echo false >"$collate_both_empty_false/flaky/collection-complete-macos-26.txt"
-code=$(run_collate_status "$collate_both_empty_false" TEST_SELECTED=true)
+code=$(run_collate_status "$collate_both_empty_false" TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 [ "$code" -ne 0 ] || fail "collate-both-empty-false: the collate step must fail on the parser-error placeholder"
 expect_summary "$collate_both_empty_false/out" "the ubuntu-24.04-arm collection is incomplete: no report"
 # A readable arm list keeps a Linux flake run reportable even when the
@@ -1300,7 +1311,7 @@ printf 'main::probe a\td1\n' >"$collate_linux_flakes_no_list/flaky/flaky-tests-u
 echo true >"$collate_linux_flakes_no_list/flaky/collection-complete-ubuntu-24.04-arm.txt"
 : >"$collate_linux_flakes_no_list/flaky/flaky-tests-macos-26.txt"
 echo true >"$collate_linux_flakes_no_list/flaky/collection-complete-macos-26.txt"
-code=$(run_collate_status "$collate_linux_flakes_no_list" LINUX_SELECTED=true LINUX_FLAKES=true TEST_SELECTED=true)
+code=$(run_collate_status "$collate_linux_flakes_no_list" LINUX_SELECTED=true LINUX_FLAKES=true TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-linux-flakes-no-list "$code" 0
 expect_flakes "$collate_linux_flakes_no_list" 'has_flakes=true'
 expect_summary "$collate_linux_flakes_no_list/out" "the flaky-tests-ubuntu-24.04 list is missing: partial report"
@@ -1312,7 +1323,7 @@ mkdir -p "$collate_placeholder_plus_readable/flaky"
 echo false >"$collate_placeholder_plus_readable/flaky/collection-complete-ubuntu-24.04-arm.txt"
 printf 'main::probe a\td1\n' >"$collate_placeholder_plus_readable/flaky/flaky-tests-macos-26.txt"
 echo true >"$collate_placeholder_plus_readable/flaky/collection-complete-macos-26.txt"
-code=$(run_collate_status "$collate_placeholder_plus_readable" TEST_SELECTED=true)
+code=$(run_collate_status "$collate_placeholder_plus_readable" TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-placeholder-plus-readable "$code" 0
 expect_flakes "$collate_placeholder_plus_readable" 'has_flakes=true'
 expect_summary "$collate_placeholder_plus_readable/out" "the ubuntu-24.04-arm collection is incomplete: partial report"
@@ -1324,7 +1335,7 @@ printf 'main::probe a\td1\n' >"$collate_linux_incomplete_no_list/flaky/flaky-tes
 echo true >"$collate_linux_incomplete_no_list/flaky/collection-complete-ubuntu-24.04-arm.txt"
 : >"$collate_linux_incomplete_no_list/flaky/flaky-tests-macos-26.txt"
 echo true >"$collate_linux_incomplete_no_list/flaky/collection-complete-macos-26.txt"
-code=$(run_collate_status "$collate_linux_incomplete_no_list" LINUX_SELECTED=true LINUX_COMPLETE=false TEST_SELECTED=true)
+code=$(run_collate_status "$collate_linux_incomplete_no_list" LINUX_SELECTED=true LINUX_COMPLETE=false TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-linux-incomplete-no-list "$code" 0
 expect_flakes "$collate_linux_incomplete_no_list" 'has_flakes=true'
 expect_summary "$collate_linux_incomplete_no_list/out" "the flaky-tests-ubuntu-24.04 list is missing: partial report"

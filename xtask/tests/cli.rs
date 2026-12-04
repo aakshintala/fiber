@@ -379,7 +379,7 @@ fn plan_prints_the_jobs_and_shards() {
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        "jobs={\"arm64_static_pie\":false,\"bug_red\":true,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
+        "jobs={\"arm64_static_pie\":false,\"bug_red\":true,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\ntest_runners=[\"ubuntu-24.04-arm\",\"macos-26\"]\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
     );
     let bad = [
         "plan",

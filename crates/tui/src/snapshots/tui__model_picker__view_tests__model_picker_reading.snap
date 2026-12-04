@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/model_picker_view_tests.rs
+assertion_line: 238
 expression: "screen(&app, 80, 24)"
 ---
   Models  /model                                                     Esc returns
@@ -9,10 +10,10 @@ expression: "screen(&app, 80, 24)"
    0 models                                                      ⟳ refresh all
    Reading the model lists…
 
-   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh · Esc
+   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh
+   Esc close
 
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-
 ⋮
 ⋮
 ⋮

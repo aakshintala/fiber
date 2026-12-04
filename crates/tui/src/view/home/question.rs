@@ -50,6 +50,22 @@ fn split_question(question: &str) -> (&str, DeleteFooter) {
     }
 }
 
+/// The legend row drawn by a delete question.
+pub(super) fn delete_footer(question: &str) -> overlay::Row {
+    match split_question(question).1 {
+        DeleteFooter::Delete => overlay::legend(&[("Enter", "delete"), ("Esc", "keep")]),
+        DeleteFooter::DeleteAll => overlay::legend(&[("Enter", "delete all"), ("Esc", "keep")]),
+    }
+}
+
+/// The delete frame's body capacity after reserving the legend's real rows.
+// debt: two copies of the capacity formula, share the helper once view/overlay.rs is writable.
+fn delete_capacity(area: Rect, footer: &overlay::Row) -> usize {
+    overlay::question_capacity(area.height).saturating_sub(usize::from(
+        overlay::footer::height(footer, area.width).saturating_sub(1),
+    ))
+}
+
 /// One delete frame body row: its `spans`, with no right end, no
 /// targets and no bar.
 fn question_row(spans: Vec<Span<'static>>) -> overlay::Row {
@@ -192,9 +208,10 @@ pub(crate) fn max_question_scroll(_app: &App, screen: &HomeScreen, area: Rect) -
     if screen.question_import {
         return 0;
     }
+    let footer = delete_footer(question);
     question_rows(question, area)
         .len()
-        .saturating_sub(overlay::question_capacity(area.height))
+        .saturating_sub(delete_capacity(area, &footer))
 }
 
 /// Draws the delete question over `area`: the frame centred with its
@@ -241,7 +258,8 @@ fn draw_delete_frame(
     pinned: bool,
 ) -> Rect {
     let mut rows = question_rows(question, area);
-    let capacity = overlay::question_capacity(area.height);
+    let footer = delete_footer(question);
+    let capacity = delete_capacity(area, &footer);
     let warning = pinned.then(|| rows.pop()).flatten();
     let window = capacity.saturating_sub(usize::from(pinned));
     let max = rows.len().saturating_sub(window);
@@ -265,16 +283,11 @@ fn draw_delete_frame(
         body.push(warning);
         joins.push(join);
     }
-    let (_, footer) = split_question(question);
-    let legend = match footer {
-        DeleteFooter::Delete => overlay::legend(&[("Enter", "delete"), ("Esc", "keep")]),
-        DeleteFooter::DeleteAll => overlay::legend(&[("Enter", "delete all"), ("Esc", "keep")]),
-    };
     let framed = overlay::Overlay {
         title: Some(("Delete session".to_owned(), Some(Span::raw("✕")))),
         close: Some(TargetId::Home(Spot::Keep)),
         body,
-        footer: Some(legend),
+        footer: Some(footer),
         prefer: 71,
     };
     let before = targets.len();

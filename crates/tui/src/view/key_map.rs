@@ -222,7 +222,8 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     let inner = overlay::inner(area.width);
     let cols = keymap::columns(&visible, keys, inner);
     let grown = keymap::heights(&visible, keys, &cols);
-    let chrome = keymap::chrome(usize::from(area.height), inner);
+    let footer = keymap::footer();
+    let chrome = keymap::chrome(usize::from(area.height), inner, &footer);
     // The columns wrap and the body shortens after the last key
     // settled the scroll: settle again from this layout, so the
     // focused binding stays whole instead of vanishing below the
@@ -288,9 +289,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
         title: Some(("Key map".to_owned(), Some(Span::raw("✕")))),
         close: Some(TargetId::CloseOverlay),
         body,
-        footer: chrome
-            .footer
-            .then(|| overlay::legend(&[("↑↓", "move"), ("←→", "tabs"), ("Esc", "close")])),
+        footer: chrome.footer.then_some(footer),
         prefer: u16::MAX,
     };
     let slab = overlay::draw(buf, area, &framed, Place::Dock, targets);

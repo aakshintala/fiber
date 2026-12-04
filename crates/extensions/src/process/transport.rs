@@ -33,23 +33,19 @@ use support::group::{self, Listing};
 /// How many outbound lines wait for the writer thread. A full queue means
 /// the child stopped reading while calls keep coming: the child counts as
 /// gone, as an MCP server's does.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 const WRITER_QUEUE: usize = 64;
 
 /// How much of the child's stderr is kept, the tail: a flood cannot grow
 /// memory without bound, and the end of the log names the failure.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) const STDERR_TAIL: usize = 64 * 1024;
 
 /// How many received bytes may wait for the owner before the child counts
 /// as flooding: backpressure when the owner stops draining, bounding the
 /// queue the reader posts to without blocking the reader.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 const MAX_QUEUED_BYTES: usize = 16 << 20;
 
 /// The limits a test injects; production uses the defaults above.
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) struct Limits {
     /// The most bytes one line may hold before its line feed.
     pub max_line: usize,
@@ -72,7 +68,6 @@ impl Default for Limits {
 /// One line the reader posts, or how the reader ended. The reader posts
 /// exactly one terminal `Closed`.
 #[derive(Debug)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum Incoming {
     /// One complete line, without its line-feed bytes.
     Line(Vec<u8>),
@@ -82,7 +77,6 @@ pub(crate) enum Incoming {
 
 /// How the reader ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum CloseReason {
     /// End of input with nothing unread.
     Eof,
@@ -99,7 +93,6 @@ pub(crate) enum CloseReason {
 
 /// What `send` refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum SendError {
     /// The line does not fit under the cap: it is answered `too_large` in
     /// place of the result, never queued.
@@ -113,7 +106,6 @@ pub(crate) enum SendError {
 /// ignored, as on the sibling child-pipe transports: without an id no
 /// answer can name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum ParsedLine {
     /// A `call`: a registration, a `host` call or a `state` call.
     Call {
@@ -191,7 +183,6 @@ pub(crate) enum ParsedLine {
 
 /// A callback reply's answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) enum ReplyAnswer {
     /// What the Lua function returns; any JSON value, null included.
     Value(serde_json::Value),
@@ -206,13 +197,11 @@ pub(crate) enum ReplyAnswer {
 
 /// The sentence a line that reads as no command is rejected with,
 /// shared with the doors: it names the line's shape, never its bytes.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) const MALFORMED: &str =
     "A command is one JSON object per line, with a string `id` and `command`.";
 
 /// The sentence a command whose arguments do not fit is rejected with,
 /// shared with the doors.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) const UNFIT: &str = "The arguments do not fit this command.";
 
 mod parse;
@@ -221,12 +210,10 @@ pub(crate) use parse::parse_line;
 /// Ends a blocked pipe read on demand: closing the wake pipe's write end
 /// makes its read end ready on every later poll. The pipe is never read
 /// from and never written to.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 struct PipeStop {
     wake: Mutex<Option<io::PipeWriter>>,
 }
 
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 impl PipeStop {
     fn pipe() -> io::Result<(io::PipeReader, Self)> {
         let (read, write) = io::pipe()?;
@@ -248,7 +235,6 @@ impl PipeStop {
 /// flood bound, a read failure or the stop, posting each line and exactly
 /// one terminal `Closed`. A partial line at end of input posts before the
 /// `Eof`, so a child that exits without a final line feed loses nothing.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn read_loop(
     stdout: ChildStdout,
     max_line: usize,
@@ -352,7 +338,6 @@ fn read_loop(
 }
 
 /// Strips trailing carriage returns, so a CRLF line reads as its text.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn strip_trailing_cr(line: &mut Vec<u8>) {
     while line.last().is_some_and(|byte| *byte == b'\r') {
         line.pop();
@@ -362,7 +347,6 @@ fn strip_trailing_cr(line: &mut Vec<u8>) {
 /// Writes queued lines to the child's stdin in queue order, then closes
 /// it, so the child sees end of input. A write that never finishes blocks
 /// only this thread: killing the child fails it, and the thread ends.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn write_loop(mut stdin: ChildStdin, rx: mpsc::Receiver<Vec<u8>>) {
     for mut line in rx {
         line.push(b'\n');
@@ -374,7 +358,6 @@ fn write_loop(mut stdin: ChildStdin, rx: mpsc::Receiver<Vec<u8>>) {
 
 /// Keeps the tail of the child's stderr, so a child that logs cannot block
 /// and a flood cannot grow memory without bound.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 fn stderr_loop(mut stderr: ChildStderr, tail: Arc<Mutex<Vec<u8>>>, woken: io::PipeReader) {
     let mut chunk = [0_u8; 8 * 1024];
     loop {
@@ -411,11 +394,14 @@ fn stderr_loop(mut stderr: ChildStderr, tail: Arc<Mutex<Vec<u8>>>, woken: io::Pi
 
 /// One process extension's pipes: its child in its own listed group, one
 /// ordered writer, one line reader and one stderr drain.
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 pub(crate) struct Transport {
     writer: Mutex<Option<mpsc::SyncSender<Vec<u8>>>>,
     incoming: Mutex<mpsc::Receiver<Incoming>>,
     queued: Arc<AtomicUsize>,
+    #[allow(
+        dead_code,
+        reason = "the stderr tail is retained for the process tests' failure assertions"
+    )]
     stderr: Arc<Mutex<Vec<u8>>>,
     pgid: u32,
     child: Mutex<Option<Child>>,
@@ -436,10 +422,13 @@ pub(crate) struct Transport {
     stopped: std::sync::atomic::AtomicBool,
 }
 
-#[allow(dead_code, reason = "asserted by tests; the process seam exercises it")]
 impl Transport {
     /// Starts `program` with `args` in `cwd` and wires its pipes, with the
     /// default limits. The child runs in its own listed process group.
+    #[allow(
+        dead_code,
+        reason = "transport tests use the default-limit spawn helper"
+    )]
     pub(crate) fn spawn(program: &Path, args: &[String], cwd: &Path) -> io::Result<Self> {
         Self::spawn_with(program, args, cwd, Limits::default())
     }
@@ -534,6 +523,10 @@ impl Transport {
     }
 
     /// The child's process group id.
+    #[allow(
+        dead_code,
+        reason = "process tests inspect the child's group for cleanup assertions"
+    )]
     pub(crate) fn pgid(&self) -> u32 {
         self.pgid
     }
@@ -553,6 +546,10 @@ impl Transport {
     /// `poll_exit` or `wait_exit`, so observing death never consumes the
     /// status a later reap reports. Sticky: a reap takes the child
     /// handle, so the latch keeps the death observable afterwards.
+    #[allow(
+        dead_code,
+        reason = "process tests observe child exit without reaping it"
+    )]
     pub(crate) fn exited(&self) -> bool {
         if self.exited.load(Ordering::Relaxed) {
             return true;
@@ -602,6 +599,10 @@ impl Transport {
     }
 
     /// The child's stderr so far, oldest first, capped at the tail.
+    #[allow(
+        dead_code,
+        reason = "process tests inspect child stderr after a failure"
+    )]
     pub(crate) fn take_stderr(&self) -> Vec<u8> {
         support::lock(&self.stderr).clone()
     }
@@ -623,6 +624,10 @@ impl Transport {
     }
 
     /// Whether the child's group still holds a process.
+    #[allow(
+        dead_code,
+        reason = "process tests assert that shutdown empties the child's group"
+    )]
     pub(crate) fn group_alive(&self) -> bool {
         group::alive(self.pgid)
     }

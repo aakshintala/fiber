@@ -673,8 +673,8 @@ fn a_tool_call_in_the_note_reply_never_runs_and_does_not_stop_the_note() {
                 "assistant_message_completed",
                 "tool_call_completed",
                 "compaction_completed",
-                "opening_message",
             ],
+            &["opening_message"],
             REPLY,
             ENDED,
         ],
@@ -1043,8 +1043,8 @@ fn a_notes_reasoning_is_not_part_of_the_note() {
                 "usage_recorded",
                 "assistant_message_completed",
                 "compaction_completed",
-                "opening_message",
             ],
+            &["opening_message"],
             REPLY,
             ENDED,
         ],
@@ -1895,21 +1895,6 @@ const FAILED_NOTE: &[&str] = &[
     "assistant_message_completed",
     "compaction_completed",
 ];
-/// A reply that calls two tools, with their runs.
-const TWO_CALLS: &[&str] = &[
-    "assistant_message_started",
-    "assistant_message_delta",
-    "tool_call_arguments_delta",
-    "tool_call_arguments_delta",
-    "tool_call_requested",
-    "tool_call_requested",
-    "usage_recorded",
-    "assistant_message_completed",
-    "tool_call_started",
-    "tool_call_started",
-    "tool_call_completed",
-    "tool_call_completed",
-];
 const MOVED: &str = "Fiber: this result was moved out of your context. Its full text is at ";
 /// What the `long` tool returns, and the first four bytes of it its bound
 /// keeps.
@@ -1959,7 +1944,15 @@ fn a_provider_overflow_moves_the_last_steps_results_and_compacts() {
     assert_kinds(
         &lines,
         &[
-            OPENING, STEP, TWO_CALLS, STEP, REJECTED, COMPACTED, REPLY, ENDED,
+            OPENING,
+            STEP,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
+            STEP,
+            REJECTED,
+            COMPACTED,
+            REPLY,
+            ENDED,
         ],
     );
 
@@ -2053,7 +2046,8 @@ fn a_retried_note_request_counts_its_own_attempts() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             &[
@@ -2062,15 +2056,9 @@ fn a_retried_note_request_counts_its_own_attempts() {
                 "usage_recorded",
                 "assistant_message_completed",
                 "retry_scheduled",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "compaction_completed",
-                "opening_message",
             ],
+            support::REPLY,
+            &["compaction_completed", "opening_message"],
             REPLY,
             ENDED,
         ],
@@ -2095,7 +2083,16 @@ fn a_note_request_rejected_for_size_fails_the_turn_context_overflow() {
     let (outcome, lines) = run(&mut session, "hi");
     assert_kinds(
         &lines,
-        &[OPENING, STEP, TWO_CALLS, STEP, REJECTED, FAILED_NOTE, ENDED],
+        &[
+            OPENING,
+            STEP,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
+            STEP,
+            REJECTED,
+            FAILED_NOTE,
+            ENDED,
+        ],
     );
 
     assert_eq!(outcome, Some(TurnOutcome::Failed));
@@ -2117,7 +2114,18 @@ fn a_provider_overflow_with_automatic_compaction_off_fails_the_turn() {
             .retry(no_wait());
 
     let (outcome, lines) = run(&mut session, "hi");
-    assert_kinds(&lines, &[OPENING, STEP, TWO_CALLS, STEP, REJECTED, ENDED]);
+    assert_kinds(
+        &lines,
+        &[
+            OPENING,
+            STEP,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
+            STEP,
+            REJECTED,
+            ENDED,
+        ],
+    );
 
     assert_eq!(outcome, Some(TurnOutcome::Failed));
     assert_eq!(error_of(lines.last().unwrap()), "context_overflow");
@@ -2570,7 +2578,15 @@ fn the_live_conversation_after_an_overflow_compaction_is_what_a_rebuild_renders(
     assert_kinds(
         &lines,
         &[
-            OPENING, STEP, TWO_CALLS, STEP, REJECTED, COMPACTED, REPLY, ENDED,
+            OPENING,
+            STEP,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
+            STEP,
+            REJECTED,
+            COMPACTED,
+            REPLY,
+            ENDED,
         ],
     );
 
@@ -2600,7 +2616,16 @@ fn a_failed_overflow_compaction_leaves_what_a_rebuild_renders_as_before() {
     let (_, lines) = run(&mut session, "hi");
     assert_kinds(
         &lines,
-        &[OPENING, STEP, TWO_CALLS, STEP, REJECTED, FAILED_NOTE, ENDED],
+        &[
+            OPENING,
+            STEP,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
+            STEP,
+            REJECTED,
+            FAILED_NOTE,
+            ENDED,
+        ],
     );
 
     // The conversation the overflowing request held, the results unmoved.
@@ -2626,7 +2651,8 @@ fn a_result_carried_past_a_tool_compaction_keeps_its_artifact_for_an_overflow() 
         &[
             OPENING,
             STEP,
-            TWO_CALLS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             &["compaction_completed", "opening_message"],
             STEP,
             REJECTED,
@@ -3280,7 +3306,16 @@ fn a_blocking_session_start_failure_at_an_overflow_compaction_fails_context_over
     assert_eq!(outcome, Some(TurnOutcome::Failed));
     assert_kinds(
         &lines,
-        &[OPENING, STEP, TWO_CALLS, STEP, REJECTED, FAILED_CTX, ENDED],
+        &[
+            OPENING,
+            STEP,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
+            STEP,
+            REJECTED,
+            FAILED_CTX,
+            ENDED,
+        ],
     );
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done.len(), 1);

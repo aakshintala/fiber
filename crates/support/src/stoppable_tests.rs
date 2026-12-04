@@ -1,18 +1,18 @@
 //! Tests for [`super`]: the stoppable read ends a reader whose peer stays
 //! open and writes nothing, with a bounded join. Every blocking read runs
 //! on a thread and its result is received through
-//! `fakes::Deadline::after(..).recv(..)`, and no test sleeps. No
+//! `Deadline::after(..).recv(..)`, and no test sleeps. No
 //! case calls `shutdown`, which proves the end does not depend on its
 //! wakeup: each passes with `shutdown` removed from the stop path.
 
-use fakes::MUST_SUCCEED_WITHIN;
+use crate::test_support::MUST_SUCCEED_WITHIN;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use fakes::Deadline;
+use crate::deadline::Deadline;
 
 /// A blocked read is still blocked after this: long enough that a read that
 /// would answer at once has answered, short enough to keep the suite fast.

@@ -682,7 +682,8 @@ fn an_overflow_compaction_hands_the_hook_the_moved_results() {
         &[
             OPENING,
             STEP,
-            TWO_CALLS,
+            support::TWO_CALLS_REPLY,
+            support::TWO_CALLS_RUNS,
             STEP,
             REJECTED,
             HOOK_COMPACTED,
@@ -728,22 +729,6 @@ fn an_overflow_compaction_hands_the_hook_the_moved_results() {
     assert_no_stored_attempt(&lines);
 }
 
-/// A reply calling both tools, with its streamed fragments, and the calls'
-/// runs.
-const TWO_CALLS: &[&str] = &[
-    "assistant_message_started",
-    "assistant_message_delta",
-    "tool_call_arguments_delta",
-    "tool_call_arguments_delta",
-    "tool_call_requested",
-    "tool_call_requested",
-    "usage_recorded",
-    "assistant_message_completed",
-    "tool_call_started",
-    "tool_call_started",
-    "tool_call_completed",
-    "tool_call_completed",
-];
 /// A model call the provider rejected for size.
 const REJECTED: &[&str] = &[
     "assistant_message_started",

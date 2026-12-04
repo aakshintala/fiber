@@ -643,19 +643,19 @@ impl Harness {
 /// continuation says "Done.": `middle` stands in for the decision and
 /// completion lines.
 fn kinds_with(middle: &[&'static str]) -> Vec<EventKind> {
-    let mut kinds = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
+    let mut kinds = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+        ][..],
+    ]
+    .concat();
     kinds.extend(middle.iter().copied());
     kinds.extend(
         [
@@ -783,33 +783,26 @@ fn two_searches_in_one_step_render_at_their_own_positions() {
     let lines = harness.lines();
     assert_kinds(
         &lines,
-        &[&[
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+            ][..],
+            &["tool_call_completed", "tool_call_completed"][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 2);
@@ -868,28 +861,25 @@ fn a_compaction_after_a_search_leaves_no_search_result_for_the_next_request() {
     let lines = harness.lines();
     assert_kinds(
         &lines,
-        &[&[
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "compaction_completed",
-            "opening_message",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            &["turn_started"][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+                "compaction_completed",
+                "opening_message",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     // Four requests: each turn's own request and its continuation. The
     // restart carries the note but no search result: the earlier loaded
@@ -952,35 +942,31 @@ fn bad_search_arguments_fail_before_the_call_starts() {
     // Two schema failures complete without starting; the third call runs.
     assert_kinds(
         &lines,
-        &[&[
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            &[
+                "tool_call_started",
+                "tool_call_completed",
+                "tool_call_completed",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 3);
@@ -1164,35 +1150,31 @@ fn a_compaction_carries_a_same_step_search_past_the_note() {
     let lines = harness.lines();
     assert_kinds(
         &lines,
-        &[&[
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "compaction_completed",
-            "opening_message",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+            ][..],
+            &[
+                "tool_call_completed",
+                "tool_call_completed",
+                "compaction_completed",
+                "opening_message",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 2);
@@ -1473,26 +1455,22 @@ fn a_resumed_session_renders_only_names_it_still_defers() {
     let lines = harness.lines();
     assert_kinds(
         &lines,
-        &[&[
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            &["preamble_built", "turn_started"][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert_eq!(deferred_names(&lines), ["a"]);
     assert_eq!(declared_names(&lines), ["a", "tool_search"]);
@@ -1852,26 +1830,23 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
     });
     assert_kinds(
         &b_lines,
-        &[&[
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            &["turn_started"][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
 
     let b_requests = b_scripted.requests();
@@ -1992,19 +1967,12 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
     let a_lines = harness.lines();
     assert_kinds(
         &a_lines,
-        &[&[
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            &["model_changed", "preamble_built", "turn_started"][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert_eq!(deferred_names(&a_lines), Vec::<String>::new());
     assert_eq!(declared_names(&a_lines), ["a"]);
@@ -2241,19 +2209,12 @@ fn a_switch_off_and_back_renders_each_way() {
     let lines = harness.lines();
     assert_kinds(
         &lines,
-        &[&[
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            &["model_changed", "preamble_built", "turn_started"][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert_eq!(deferred_names(&lines), Vec::<String>::new());
     assert_eq!(declared_names(&lines), ["a"]);
@@ -2277,19 +2238,12 @@ fn a_switch_off_and_back_renders_each_way() {
     let lines = harness.lines();
     assert_kinds(
         &lines,
-        &[&[
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]],
+        &[
+            &["model_changed", "preamble_built", "turn_started"][..],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     assert_eq!(deferred_names(&lines), ["a"]);
     assert_eq!(declared_names(&lines), ["a", "tool_search"]);
@@ -2350,22 +2304,21 @@ fn a_cancelled_search_loads_nothing_and_renders_the_cancel_line() {
     let lines = harness.lines();
     assert_kinds(
         &lines,
-        &[&[
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]],
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::ENDED,
+        ],
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);

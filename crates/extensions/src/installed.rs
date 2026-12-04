@@ -41,7 +41,10 @@ pub(crate) const LOCK_TRIES: u32 = 50;
 /// The file lock over `extensions/.lock`. A plan keeps one across approval.
 pub(crate) struct Lock {
     /// Kept so dropping the lock releases it.
-    #[allow(dead_code, reason = "dropping the file releases the advisory lock")]
+    #[allow(
+        dead_code,
+        reason = "the file descriptor owns the advisory lock for the guard's lifetime"
+    )]
     file: File,
 }
 
