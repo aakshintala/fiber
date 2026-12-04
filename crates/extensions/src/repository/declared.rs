@@ -58,8 +58,6 @@ pub struct RepoItem {
     pub(crate) named: BTreeMap<String, Named>,
     /// The canonical repository root.
     pub(crate) root: PathBuf,
-    /// The item's base under the repository root; empty for repository items.
-    pub(crate) base: PathBuf,
     /// An extension's package directory, resolved.
     pub(crate) dir: PathBuf,
 }
@@ -79,7 +77,6 @@ impl std::fmt::Debug for RepoItem {
             .field("outside", &self.outside.len())
             .field("named", &self.named.len())
             .field("root", &self.root)
-            .field("base", &self.base)
             .field("dir", &self.dir)
             .finish()
     }
@@ -224,7 +221,6 @@ fn extension(root: &Path, ext: &RepositoryExtension, clock: &dyn Clock) -> Resul
         outside,
         named: BTreeMap::new(),
         root: root.to_owned(),
-        base: PathBuf::from(base),
         dir,
     })
 }
@@ -274,7 +270,6 @@ fn entry_item(
         outside,
         named,
         root: root.to_owned(),
-        base: PathBuf::new(),
         dir: PathBuf::new(),
     })
 }

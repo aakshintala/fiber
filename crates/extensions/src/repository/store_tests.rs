@@ -98,38 +98,50 @@ fn ready(repo: &Repo, hash: &str) -> PathBuf {
     repo.home().join("pinned").join(format!("{hash}.ready"))
 }
 
-type PauseChannels = (mpsc::Sender<()>, mpsc::Receiver<()>);
-type PauseArm = fn(&Path, Option<PauseChannels>);
-
 fn approve_while_paused(
     store: &Store,
     item: &RepoItem,
     hash: &str,
     path: &Path,
-    arm_pause: PauseArm,
+    arm_pause: fn(&Path, Option<super::content::PauseChannels>),
     swap: impl FnOnce(),
 ) -> Result<(), Error> {
-    std::thread::scope(|scope| {
-        let (entered_tx, entered_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel();
-        arm_pause(path, Some((entered_tx, release_rx)));
-        let store = store.clone();
-        let item = item.clone();
-        let hash = hash.to_owned();
-        let (done_tx, done_rx) = mpsc::channel();
-        scope.spawn(move || {
-            let _sent = done_tx.send(store.approve(&item, &hash));
-        });
-        let wait = fakes::MUST_SUCCEED_WITHIN;
-        Deadline::after(wait)
-            .recv(&entered_rx)
-            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository file open"));
-        swap();
-        release_tx.send(()).unwrap();
-        Deadline::after(wait)
-            .recv(&done_rx)
-            .unwrap_or_else(|_| panic!("waited {wait:?} for repository approval"))
-    })
+    let store = store.clone();
+    let item = item.clone();
+    let hash = hash.to_owned();
+    super::content::run_while_repository_paused(
+        path,
+        arm_pause,
+        move || store.approve(&item, &hash),
+        swap,
+    )
+}
+
+#[test]
+fn an_inside_package_link_hashes_and_approves_its_target_bytes() {
+    let linked = Repo::new();
+    extension(&linked, &json!({}));
+    linked.write("target.lua", "-- target bytes\n");
+    linked.link("pkg/alias.lua", &linked.root().join("target.lua"));
+    let item = linked.item(OfferedKind::Extension, "fiber.test/p");
+    let hash = hashed(&item);
+
+    let regular = Repo::new();
+    extension(&regular, &json!({}));
+    regular.write("pkg/alias.lua", "-- target bytes\n");
+    let expected = hashed(&regular.item(OfferedKind::Extension, "fiber.test/p"));
+    assert_eq!(hash, expected);
+
+    store(&linked).approve(&item, &hash).unwrap();
+    let copy = linked.home().join("pinned").join(&hash);
+    assert_eq!(
+        fs::read_to_string(copy.join("alias.lua")).unwrap(),
+        "-- target bytes\n"
+    );
+    assert_eq!(
+        store(&linked).decision(OfferedKind::Extension, &hash),
+        Some(Decision::Approve)
+    );
 }
 
 #[test]

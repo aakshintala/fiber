@@ -271,16 +271,20 @@ impl RepositoryRoot {
         source: &PinnedFile,
     ) -> Result<(File, fs::Metadata), Error> {
         pause_before_repository_open(&source.path);
-        let base = item
-            .base
-            .to_str()
-            .ok_or_else(|| invalid_path(&item.name, &source.path))?;
-        let mut components = Vec::new();
-        if !base.is_empty() {
-            append_components(&mut components, base)
-                .map_err(|()| invalid_path(&item.name, &source.path))?;
-        }
-        append_components(&mut components, &source.rel)
+        let relative = source
+            .path
+            .strip_prefix(&item.root)
+            .map_err(|_| invalid_path(&item.name, &source.path))?;
+        let components = relative
+            .components()
+            .map(|component| match component {
+                Component::Normal(name) => Ok(name),
+                Component::CurDir
+                | Component::ParentDir
+                | Component::RootDir
+                | Component::Prefix(_) => Err(()),
+            })
+            .collect::<Result<Vec<_>, _>>()
             .map_err(|()| invalid_path(&item.name, &source.path))?;
         if components.is_empty() {
             return Err(invalid_path(&item.name, &source.path));
@@ -317,16 +321,6 @@ impl RepositoryRoot {
             .map_err(|error| pin_io(&item.name, &source.path, error))?;
         Ok((file, metadata))
     }
-}
-
-fn append_components<'a>(components: &mut Vec<&'a str>, path: &'a str) -> Result<(), ()> {
-    for component in path.split('/') {
-        if component.is_empty() || component == "." || component == ".." {
-            return Err(());
-        }
-        components.push(component);
-    }
-    Ok(())
 }
 
 fn invalid_path(item: &str, path: &Path) -> Error {
@@ -421,85 +415,104 @@ fn from_hex(text: &str) -> Option<Digest> {
 }
 
 #[cfg(test)]
-type RepositoryOpenPause = (
-    PathBuf,
-    std::sync::mpsc::Sender<()>,
-    std::sync::mpsc::Receiver<()>,
-);
+pub(crate) type PauseChannels = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
 #[cfg(test)]
-static REPOSITORY_OPEN_PAUSES: std::sync::Mutex<Vec<RepositoryOpenPause>> =
-    std::sync::Mutex::new(Vec::new());
+type PauseRegistry = std::sync::Mutex<Vec<ArmedPause>>;
 
-/// Pauses before opening one repository file; the path keeps tests isolated.
 #[cfg(test)]
-pub(crate) fn set_repository_open_pause(
-    path: &Path,
-    pause: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
-) {
-    let mut pauses = REPOSITORY_OPEN_PAUSES.lock().unwrap();
-    pauses.retain(|(armed_path, _, _)| armed_path != path);
-    if let Some((entered, release)) = pause {
-        pauses.push((path.to_owned(), entered, release));
+struct ArmedPause {
+    path: PathBuf,
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+#[cfg(test)]
+impl ArmedPause {
+    fn set(pauses: &'static PauseRegistry, path: &Path, pause: Option<PauseChannels>) {
+        let mut pauses = pauses.lock().unwrap();
+        pauses.retain(|armed| armed.path != path);
+        if let Some((entered, release)) = pause {
+            pauses.push(Self {
+                path: path.to_owned(),
+                entered,
+                release,
+            });
+        }
+    }
+
+    fn fire(pauses: &'static PauseRegistry, path: &Path) {
+        let pause = {
+            let mut pauses = pauses.lock().unwrap();
+            pauses
+                .iter()
+                .position(|armed| armed.path == path)
+                .map(|at| pauses.remove(at))
+        };
+        if let Some(pause) = pause {
+            pause.entered.send(()).unwrap_or(());
+            pause.release.recv().unwrap_or(());
+        }
     }
 }
 
 #[cfg(test)]
+static REPOSITORY_OPEN_PAUSES: PauseRegistry = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+static REPOSITORY_HASH_PAUSES: PauseRegistry = std::sync::Mutex::new(Vec::new());
+
+/// Pauses before opening one repository file; the path keeps tests isolated.
+#[cfg(test)]
+pub(crate) fn set_repository_open_pause(path: &Path, pause: Option<PauseChannels>) {
+    ArmedPause::set(&REPOSITORY_OPEN_PAUSES, path, pause);
+}
+
+#[cfg(test)]
 fn pause_before_repository_open(path: &Path) {
-    let pause = {
-        let mut pauses = REPOSITORY_OPEN_PAUSES.lock().unwrap();
-        pauses
-            .iter()
-            .position(|(armed_path, _, _)| armed_path == path)
-            .map(|at| pauses.remove(at))
-    };
-    if let Some((_, entered, release)) = pause {
-        entered.send(()).unwrap_or(());
-        release.recv().unwrap_or(());
-    }
+    ArmedPause::fire(&REPOSITORY_OPEN_PAUSES, path);
 }
 
 #[cfg(not(test))]
 fn pause_before_repository_open(_path: &Path) {}
 
-#[cfg(test)]
-type RepositoryHashPause = (
-    PathBuf,
-    std::sync::mpsc::Sender<()>,
-    std::sync::mpsc::Receiver<()>,
-);
-
-#[cfg(test)]
-static REPOSITORY_HASH_PAUSES: std::sync::Mutex<Vec<RepositoryHashPause>> =
-    std::sync::Mutex::new(Vec::new());
-
 /// Pauses after hashing one open descriptor, before its bytes are consumed.
 #[cfg(test)]
-pub(crate) fn set_repository_hash_pause(
-    path: &Path,
-    pause: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
-) {
-    let mut pauses = REPOSITORY_HASH_PAUSES.lock().unwrap();
-    pauses.retain(|(armed_path, _, _)| armed_path != path);
-    if let Some((entered, release)) = pause {
-        pauses.push((path.to_owned(), entered, release));
-    }
+pub(crate) fn set_repository_hash_pause(path: &Path, pause: Option<PauseChannels>) {
+    ArmedPause::set(&REPOSITORY_HASH_PAUSES, path, pause);
 }
 
 #[cfg(test)]
 fn pause_after_repository_hash(path: &Path) {
-    let pause = {
-        let mut pauses = REPOSITORY_HASH_PAUSES.lock().unwrap();
-        pauses
-            .iter()
-            .position(|(armed_path, _, _)| armed_path == path)
-            .map(|at| pauses.remove(at))
-    };
-    if let Some((_, entered, release)) = pause {
-        entered.send(()).unwrap_or(());
-        release.recv().unwrap_or(());
-    }
+    ArmedPause::fire(&REPOSITORY_HASH_PAUSES, path);
 }
 
 #[cfg(not(test))]
 fn pause_after_repository_hash(_path: &Path) {}
+
+#[cfg(test)]
+pub(crate) fn run_while_repository_paused<T: Send>(
+    path: &Path,
+    arm_pause: fn(&Path, Option<PauseChannels>),
+    operation: impl FnOnce() -> T + Send,
+    swap: impl FnOnce(),
+) -> T {
+    std::thread::scope(|scope| {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        arm_pause(path, Some((entered_tx, release_rx)));
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let _sent = done_tx.send(operation());
+        });
+        let wait = fakes::MUST_SUCCEED_WITHIN;
+        fakes::Deadline::after(wait)
+            .recv(&entered_rx)
+            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository file open"));
+        swap();
+        release_tx.send(()).unwrap();
+        fakes::Deadline::after(wait)
+            .recv(&done_rx)
+            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository operation"))
+    })
+}

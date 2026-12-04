@@ -3,12 +3,10 @@
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::mpsc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use contract::ErrorCode;
 use contract::events::OfferedKind;
-use fakes::Deadline;
 use serde_json::{Value, json};
 
 use super::content::hash_paths;
@@ -43,28 +41,13 @@ fn hash_while_open_paused(
     path: &Path,
     swap: impl FnOnce(),
 ) -> Result<String, Error> {
-    std::thread::scope(|scope| {
-        let (entered_tx, entered_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel();
-        super::content::set_repository_open_pause(path, Some((entered_tx, release_rx)));
-        let item = item.clone();
-        let (done_tx, done_rx) = mpsc::channel();
-        scope.spawn(move || {
-            done_tx
-                .send(hash(&mut Index::scratch(), &item))
-                .map(|_| ())
-                .unwrap_or(());
-        });
-        let wait = fakes::MUST_SUCCEED_WITHIN;
-        Deadline::after(wait)
-            .recv(&entered_rx)
-            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository file open"));
-        swap();
-        release_tx.send(()).unwrap();
-        Deadline::after(wait)
-            .recv(&done_rx)
-            .unwrap_or_else(|_| panic!("waited {wait:?} for the repository hash"))
-    })
+    let item = item.clone();
+    super::content::run_while_repository_paused(
+        path,
+        super::content::set_repository_open_pause,
+        move || hash(&mut Index::scratch(), &item),
+        swap,
+    )
 }
 
 #[test]
@@ -113,6 +96,26 @@ fn swapped_parent_for_outside_symlink_is_refused() {
         error.to_string().contains(&path.display().to_string()),
         "{error}"
     );
+}
+
+#[test]
+fn a_file_path_outside_the_repository_root_is_refused() {
+    let repo = Repo::new();
+    repo.write("scripts/run.sh", "inside\n");
+    let outside = repo.elsewhere("elsewhere/run.sh", "outside\n");
+
+    let mut item = server(&repo, &[]);
+    item.files[0].path = repo.root().join("../elsewhere/run.sh");
+    assert!(matches!(
+        hash(&mut Index::scratch(), &item),
+        Err(Error::Pin { item, .. }) if item == "db"
+    ));
+
+    item.files[0].path = outside;
+    assert!(matches!(
+        hash(&mut Index::scratch(), &item),
+        Err(Error::Pin { item, .. }) if item == "db"
+    ));
 }
 
 #[test]
