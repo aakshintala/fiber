@@ -1893,12 +1893,11 @@ fn a_running_rewrite_stages_its_verdict_on_the_shared_queue_entry() {
     impl Emit for Discard {
         fn emit(&self, _event: &contract::events::Event) {}
     }
-    let taken = looped
-        .steering
-        .take_staged(&Discard)
-        .into_iter()
-        .next()
-        .expect("take_staged claims the session entry");
+    let taken = looped.steering.take_staged(&Discard);
+    // `docs/loop.md`, "One step": each waiting steering message joins as
+    // its own input, and this test admits one.
+    assert_eq!(taken.len(), 1, "one staged session entry was admitted");
+    let taken = taken.into_iter().next().expect("the staged session entry");
     assert_eq!(
         taken
             .staged
