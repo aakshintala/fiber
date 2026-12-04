@@ -27,10 +27,10 @@ pub(crate) struct Identity {
 /// Resolves the identity of `workspace` with one `git rev-parse`, through
 /// the scrubbed git command, so the caller's environment cannot redirect
 /// the discovery. Outside a repository the workspace itself is the
-/// identity. A `.git` pointer whose target is missing, or that Git reports
-/// as pointing to no valid repository, also uses the workspace identity.
-/// Other Git failures with a reachable `.git` entry remain errors, so broken
-/// metadata cannot silently omit protected paths.
+/// identity. A `.git` entry that does not point to a git directory with a
+/// `HEAD` entry also uses the workspace identity. Other Git failures with a
+/// repository marker remain errors, so broken metadata cannot silently omit
+/// protected paths.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     let mut command = support::git::command("git");
     command.arg("-C").arg(workspace).args([
@@ -54,14 +54,11 @@ pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     }
 }
 
-/// The workspace itself when no `.git` entry is reachable, a gitfile target
-/// is unusable, or Git says that gitfile points to no valid repository;
-/// other failures with a Git entry remain errors.
+/// The workspace itself when no usable repository marker is reachable;
+/// other Git failures beside a `.git` directory with a `HEAD` entry remain
+/// errors.
 fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
-    if has_git_entry(workspace)
-        && !is_invalid_gitfile_error(cause)
-        && !has_missing_gitfile_target(workspace)
-    {
+    if has_git_identity_marker(workspace) {
         return Err(format!(
             "the project identity of {} could not be read: {cause}",
             workspace.display()
@@ -75,29 +72,29 @@ fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
     })
 }
 
-/// Whether Git says a gitfile points to no valid repository.
-fn is_invalid_gitfile_error(cause: &str) -> bool {
-    cause.starts_with("fatal: gitfile does not point to a valid repository")
-}
-
-/// Whether the nearest `.git` entry is a gitfile whose target cannot exist
-/// as a git directory. Git versions differ in how they report this case.
-fn has_missing_gitfile_target(workspace: &Path) -> bool {
+/// Whether the nearest `.git` entry points to a directory with a `HEAD`
+/// entry. Metadata errors count as a marker, so unreadable Git state still
+/// fails closed rather than becoming a workspace identity.
+fn has_git_identity_marker(workspace: &Path) -> bool {
     let base = workspace
         .canonicalize()
         .unwrap_or_else(|_| workspace.to_path_buf());
     for ancestor in base.ancestors() {
-        let pointer = ancestor.join(".git");
-        let metadata = match std::fs::symlink_metadata(&pointer) {
+        let dot_git = ancestor.join(".git");
+        let metadata = match std::fs::symlink_metadata(&dot_git) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return false,
+            Err(_) => return true,
         };
-        if !metadata.file_type().is_file() {
-            return false;
+        if metadata.file_type().is_dir() {
+            return has_git_head(&dot_git);
         }
-        let Ok(text) = std::fs::read_to_string(pointer) else {
-            return false;
+        if !metadata.file_type().is_file() {
+            return true;
+        }
+        let text = match std::fs::read_to_string(&dot_git) {
+            Ok(text) => text,
+            Err(_) => return true,
         };
         let Some(declared) = text
             .strip_prefix("gitdir: ")
@@ -113,23 +110,25 @@ fn has_missing_gitfile_target(workspace: &Path) -> bool {
         } else {
             ancestor.join(declared)
         };
-        return match std::fs::metadata(target) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
-            Ok(metadata) => !metadata.is_dir(),
-            Err(_) => false,
-        };
+        return has_git_head(&target);
     }
     false
 }
 
-/// Whether `workspace` or any ancestor holds a `.git` entry: with one,
-/// errors other than an invalid gitfile mean discovery is incomplete.
-fn has_git_entry(workspace: &Path) -> bool {
-    let base = workspace
-        .canonicalize()
-        .unwrap_or_else(|_| workspace.to_path_buf());
-    base.ancestors()
-        .any(|ancestor| ancestor.join(".git").symlink_metadata().is_ok())
+/// Whether `gitdir/HEAD` exists, treating access errors as an incomplete
+/// identity lookup.
+fn has_git_head(gitdir: &Path) -> bool {
+    match std::fs::metadata(gitdir) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(_) => return false,
+    }
+    match std::fs::symlink_metadata(gitdir.join("HEAD")) {
+        Ok(_) => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
 }
 
 /// Why a git lookup failed: git's own diagnostic when it printed one, else
