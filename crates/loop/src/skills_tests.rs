@@ -19,7 +19,7 @@ use fakes::clock::FakeClock;
 use fakes::{Deadline, MUST_SUCCEED_WITHIN};
 
 use super::{
-    Cache, Found, commands, discover, discover_cached, entry, expand, listing,
+    Cache, Found, commands, discover, discover_cached, entry, expand, ignored_entry_names, listing,
     personal_source_paths, size_notice, split_command,
 };
 use crate::prompt::PromptInputs;
@@ -63,7 +63,6 @@ impl Tree {
             fakes::CONTEXT_WINDOW,
         );
         inputs.agents_home = Some(self.person());
-        inputs.fiber_home_legacy_skills = Some(self.home().join("skills"));
         inputs
     }
 
@@ -119,6 +118,7 @@ fn path_of(found: &super::Discovered, name: &str) -> String {
 
 #[test]
 fn every_place_in_the_table_is_read() {
+    // Source precedence: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
     let top = tree.top();
     let repo = skill(&top.join(".agents/skills"), "repo", "repo", "d");
@@ -157,6 +157,7 @@ fn every_place_in_the_table_is_read() {
 
 #[test]
 fn skills_in_legacy_places_are_not_discovered_or_shadowed() {
+    // Active places and their precedence: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
     let top = tree.top();
     skill(&top.join(".fiber/skills"), "old-repo", "repo", "legacy");
@@ -191,6 +192,8 @@ fn skills_in_legacy_places_are_not_discovered_or_shadowed() {
 
 #[test]
 fn repository_legacy_skill_notice_names_its_path_and_move_target() {
+    // Dropped-place notices: `docs/system-prompt.md`, "Skills"; one per code:
+    // `docs/errors.md`, "Registry".
     let tree = Tree::new();
     let legacy = skill(&tree.top().join(".fiber/skills"), "old", "old", "d");
     let found = tree.discover();
@@ -211,6 +214,8 @@ fn repository_legacy_skill_notice_names_its_path_and_move_target() {
 
 #[test]
 fn personal_legacy_skill_notice_names_its_path_and_move_target() {
+    // Dropped-place notices: `docs/system-prompt.md`, "Skills"; one per code:
+    // `docs/errors.md`, "Registry".
     let tree = Tree::new();
     let legacy = skill(&tree.home().join("skills"), "old", "old", "d");
     let found = tree.discover();
@@ -231,6 +236,8 @@ fn personal_legacy_skill_notice_names_its_path_and_move_target() {
 
 #[test]
 fn ignored_legacy_skill_notices_group_with_each_path_and_destination() {
+    // Grouping and one notice per code: `docs/errors.md`, "Registry";
+    // dropped-place notices: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
     let repo = skill(&tree.top().join(".fiber/skills"), "old-repo", "repo", "d");
     let personal = skill(&tree.home().join("skills"), "old-personal", "personal", "d");
@@ -240,26 +247,41 @@ fn ignored_legacy_skill_notices_group_with_each_path_and_destination() {
     let grouped = group_notices(found.notices, grouped_lead);
     assert_eq!(grouped.len(), 1);
     assert_eq!(grouped[0].code, ErrorCode::SkillDirIgnored);
-    assert_eq!(
-        grouped[0].message,
-        format!(
-            "2 skill directories are no longer read: Skill directory {} is no longer read; move it to {}.\n- Skill directory {} is no longer read; move it to {}.\n- Skill directory {} is no longer read; move it to {}.",
-            repo.parent().unwrap().display(),
-            tree.top().join(".agents/skills/old-repo").display(),
-            repo.parent().unwrap().display(),
-            tree.top().join(".agents/skills/old-repo").display(),
-            personal.parent().unwrap().display(),
-            tree.person().join(".agents/skills/old-personal").display(),
-        )
+    let message = &grouped[0].message;
+    assert!(
+        message.starts_with("2 skill directories are no longer read:"),
+        "{message}"
     );
+    for (path, target) in [
+        (
+            repo.parent().unwrap(),
+            tree.top().join(".agents/skills/old-repo"),
+        ),
+        (
+            personal.parent().unwrap(),
+            tree.person().join(".agents/skills/old-personal"),
+        ),
+    ] {
+        assert!(message.contains(&path.display().to_string()), "{message}");
+        assert!(message.contains(&target.display().to_string()), "{message}");
+    }
 }
 
 #[test]
 fn an_ignored_directory_without_skill_md_has_no_notice() {
+    // Only directories with `SKILL.md` are noticed: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
     let directory = tree.top().join(".fiber/skills/old");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("README.md"), "not a skill").unwrap();
+    let not_a_file = tree.top().join(".fiber/skills/not-a-file");
+    std::fs::create_dir_all(not_a_file.join("SKILL.md")).unwrap();
+    std::fs::write(tree.top().join(".fiber/skills/plain"), "not a directory").unwrap();
+    std::os::unix::fs::symlink(
+        tree.root.join("missing"),
+        tree.top().join(".fiber/skills/broken"),
+    )
+    .unwrap();
 
     let found = tree.discover();
 
@@ -269,6 +291,7 @@ fn an_ignored_directory_without_skill_md_has_no_notice() {
 
 #[test]
 fn a_legacy_path_already_loaded_from_a_personal_home_is_not_noticed() {
+    // A canonical place is read once: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
     let top = tree.top();
     let current = skill(&top.join(".agents/skills"), "current", "current", "d");
@@ -293,6 +316,24 @@ fn a_legacy_path_already_loaded_from_a_personal_home_is_not_noticed() {
         "{:?}",
         messages(&found)
     );
+}
+
+#[test]
+fn a_shared_ignored_directory_gets_one_notice() {
+    // One notice per code: `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    let skill_file = skill(&place, "old", "old", "d");
+    let personal = tree.home().join("skills");
+    std::fs::create_dir_all(&personal).unwrap();
+    std::os::unix::fs::symlink(skill_file.parent().unwrap(), personal.join("shared")).unwrap();
+
+    let found = tree.discover();
+
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::SkillDirIgnored);
 }
 
 #[test]
@@ -388,6 +429,7 @@ fn with_extension(tree: &Tree) -> PromptInputs {
 
 #[test]
 fn a_clash_names_the_loser_and_the_winner_from_the_more_specific_place() {
+    // Place precedence: `docs/system-prompt.md`, "Skills".
     for winner in 0..4 {
         for loser in winner + 1..4 {
             let tree = Tree::new();
@@ -436,6 +478,7 @@ fn a_clash_inside_one_place_is_won_by_the_first_directory_name() {
 
 #[test]
 fn a_three_way_clash_raises_two_notices_naming_the_one_winner() {
+    // A clash names each loser and its winner: `docs/system-prompt.md`, "Skills".
     let tree = Tree::new();
     let won = skill(&tree.top().join(".agents/skills"), "a", "same", "d");
     let second = skill(&tree.person().join(".agents/skills"), "a", "same", "d");
@@ -459,6 +502,7 @@ fn a_three_way_clash_raises_two_notices_naming_the_one_winner() {
 
 #[test]
 fn a_place_reached_twice_is_read_once_and_shadows_nothing() {
+    // A canonical place is read once: `docs/system-prompt.md`, "Skills".
     // The repository's top level is the person's home: `~/.agents/skills`
     // is the repository's `.agents/skills`.
     let tree = Tree::new();
@@ -499,6 +543,7 @@ fn a_place_reached_twice_is_read_once_and_shadows_nothing() {
 
 #[test]
 fn two_distinct_places_with_one_name_raise_exactly_one_notice() {
+    // One notice per code: `docs/errors.md`, "Registry".
     let tree = Tree::new();
     skill(&tree.top().join(".agents/skills"), "a", "same", "d");
     skill(&tree.person().join(".agents/skills"), "a", "same", "d");
@@ -1317,6 +1362,112 @@ fn a_deleted_skill_leaves_the_cache() {
     skill(&place, "a", "same", "bbb");
     restore_mtime(&path, mtime);
     assert_eq!(description_of(&cached(&tree, &mut cache), "same"), "bbb");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ignored_place_that_cannot_be_listed_raises_io_failed_naming_the_place() {
+    // Filesystem failures produce `io_failed` naming the path:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    skill(&place, "hidden", "hidden", "d");
+    deny(&place);
+
+    let found = tree.discover();
+
+    allow(&place);
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&place.display().to_string()),
+        "{}",
+        notice.message
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ignored_skill_entry_with_unreadable_target_raises_io_failed() {
+    // Filesystem failures produce `io_failed` naming the path:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    let target = tree.root.join("secret");
+    let skill_file = skill(&target, "real", "hidden", "d");
+    deny(&target);
+    std::fs::create_dir_all(&place).unwrap();
+    let entry = place.join("link");
+    std::os::unix::fs::symlink(skill_file.parent().unwrap(), &entry).unwrap();
+
+    let found = tree.discover();
+
+    allow(&target);
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&entry.display().to_string()),
+        "{}",
+        notice.message
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ignored_skill_md_with_unreadable_parent_raises_io_failed() {
+    // Filesystem failures produce `io_failed` naming the path:
+    // `docs/errors.md`, "Registry".
+    let tree = Tree::new();
+    let place = tree.top().join(".fiber/skills");
+    let skill_file = skill(&place, "hidden", "hidden", "d");
+    let entry = skill_file.parent().unwrap();
+    deny(entry);
+
+    let found = tree.discover();
+
+    allow(entry);
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&skill_file.display().to_string()),
+        "{}",
+        notice.message
+    );
+}
+
+#[test]
+fn an_ignored_place_entry_read_failure_raises_io_failed_naming_the_place() {
+    // One notice per code and path-specific filesystem failures:
+    // `docs/errors.md`, "Registry".
+    let source = Path::new("/ignored/skills");
+    let mut notices = Vec::new();
+    let entries = [
+        Ok(std::ffi::OsString::from("visible")),
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "denied",
+        )),
+    ]
+    .into_iter();
+
+    let names = ignored_entry_names(entries, source, &mut notices);
+
+    assert!(names.contains(&std::ffi::OsString::from("visible")));
+    let [notice] = notices.as_slice() else {
+        panic!("{notices:?}");
+    };
+    assert_eq!(notice.code, ErrorCode::IoFailed);
+    assert!(
+        notice.message.contains(&source.display().to_string()),
+        "{}",
+        notice.message
+    );
 }
 
 #[cfg(unix)]

@@ -323,10 +323,10 @@ the tree below it, so the cost does not grow with the repository.
 `~/.agents/skills/` is the directory pi reads, so skills shared with pi and
 Claude Code need no copy.
 
-Fiber no longer reads `.fiber/skills/` or `skills/` in Fiber home. A directory
-with `SKILL.md` left in either place raises a `skill_dir_ignored` notice naming
-its path and where to move it. Several such directories are grouped into one
-notice. The notice appears once in each session while the directory remains.
+Fiber raises a `skill_dir_ignored` notice for a directory with `SKILL.md`
+under `.fiber/skills/` or `skills/` in Fiber home. The notice names its path
+and destination. Fiber groups several such directories into one notice and
+raises it once per session while they remain.
 
 When two skills share a name, the more specific source wins: the repository,
 then personal, then an extension, then built-in. One `skill_shadowed` notice

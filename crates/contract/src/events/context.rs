@@ -385,9 +385,9 @@ pub struct SkillListed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillSource {
-    /// The repository's `.fiber/skills/` or `.agents/skills/`.
+    /// The repository's `.agents/skills/`.
     Repository,
-    /// Fiber home's `skills/` or `~/.agents/skills/`.
+    /// The person's `~/.agents/skills/`.
     Personal,
     /// An installed extension.
     Extension,

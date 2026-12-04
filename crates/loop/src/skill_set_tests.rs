@@ -63,7 +63,6 @@ impl Tree {
             fakes::CONTEXT_WINDOW,
         );
         inputs.agents_home = Some(self.person());
-        inputs.fiber_home_legacy_skills = Some(self.home().join("skills"));
         inputs
     }
 
@@ -368,6 +367,8 @@ fn removed_names(changed: &Option<contract::events::SkillsChanged>) -> Vec<&str>
 
 #[test]
 fn opening_notice_is_not_repeated_at_turn_start_while_the_legacy_directory_remains() {
+    // One notice per session and code: `docs/system-prompt.md`, "Skills";
+    // `docs/errors.md`, "Registry".
     let tree = Tree::new();
     let legacy = skill(&tree.home().join("skills"), "old", "old", "d");
     let set = tree.set();
@@ -396,6 +397,8 @@ fn opening_notice_is_not_repeated_at_turn_start_while_the_legacy_directory_remai
 
 #[test]
 fn a_fresh_session_notices_the_legacy_directory_again() {
+    // One notice per session and code: `docs/system-prompt.md`, "Skills";
+    // `docs/errors.md`, "Registry".
     let tree = Tree::new();
     skill(&tree.top().join(".fiber/skills"), "old", "old", "d");
     let first = tree.set();

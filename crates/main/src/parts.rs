@@ -790,7 +790,6 @@ fn parts_inner(
         context_window,
     );
     prompt.time_zone = jiff::tz::TimeZone::system();
-    prompt.fiber_home_legacy_skills = Some(config::legacy_skills_dir(&home));
     prompt.system = patch.system;
     prompt.append = patch.append;
     prompt.agents_home = agents_home;

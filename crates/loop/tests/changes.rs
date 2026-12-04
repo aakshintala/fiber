@@ -290,7 +290,8 @@ fn two_new_shadowed_skills_group_at_the_next_turn_start() {
     // notice naming both, before `skills_changed` (`docs/errors.md`,
     // "Registry": one per code; `docs/system-prompt.md`, "Added and
     // removed skills": the turn-start check raises `skill_shadowed`
-    // naming both paths). The workspace differs from both homes.
+    // naming both paths: `docs/system-prompt.md`, "Skills". The workspace
+    // differs from both homes.
     let mut session = Resumed::new(vec![Scripted::text("One."), Scripted::text("Two.")]);
     let agents_home = session.root.path().join("person");
     std::fs::create_dir_all(&agents_home).unwrap();

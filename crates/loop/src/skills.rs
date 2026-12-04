@@ -341,8 +341,8 @@ fn read_place(
     found
 }
 
-/// Notices for skills left in the two locations discovery no longer reads.
-/// An entry already loaded from a remaining Repository or Personal place is
+/// Notices for skill directories under `.fiber/skills/` and Fiber home's
+/// `skills/`. An entry already loaded from a Repository or Personal place is
 /// not a move: its canonical directory is the same skill.
 fn ignored_skill_notices(inputs: &PromptInputs, top: &Path, loaded: &[PathBuf]) -> Vec<Notice> {
     let personal_target = inputs
@@ -350,27 +350,47 @@ fn ignored_skill_notices(inputs: &PromptInputs, top: &Path, loaded: &[PathBuf]) 
         .as_ref()
         .map(|home| home.join(".agents/skills"))
         .unwrap_or_else(|| PathBuf::from("~/.agents/skills"));
-    let mut places = vec![(top.join(".fiber/skills"), top.join(".agents/skills"))];
-    if let Some(source) = &inputs.fiber_home_legacy_skills {
-        places.push((source.clone(), personal_target));
-    }
+    let places = [
+        (top.join(".fiber/skills"), top.join(".agents/skills")),
+        (inputs.home.join("skills"), personal_target),
+    ];
     let mut noticed = Vec::new();
     let mut canonical_dirs = Vec::new();
     for (source, target) in places {
-        let Ok(entries) = std::fs::read_dir(&source) else {
-            continue;
+        let entries = match std::fs::read_dir(&source) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                noticed.push(io_failed(&source, &error));
+                continue;
+            }
         };
-        let mut names: Vec<_> = entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.file_name())
-            .collect();
+        let mut names = ignored_entry_names(
+            entries.map(|entry| entry.map(|entry| entry.file_name())),
+            &source,
+            &mut noticed,
+        );
         names.sort();
         for name in names {
             let entry = source.join(&name);
-            if !std::fs::metadata(&entry).is_ok_and(|meta| meta.is_dir())
-                || !std::fs::metadata(entry.join("SKILL.md")).is_ok_and(|meta| meta.is_file())
-            {
-                continue;
+            match std::fs::metadata(&entry) {
+                Ok(meta) if meta.is_dir() => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    noticed.push(io_failed(&entry, &error));
+                    continue;
+                }
+            }
+            let skill_file = entry.join("SKILL.md");
+            match std::fs::metadata(&skill_file) {
+                Ok(meta) if meta.is_file() => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => {
+                    noticed.push(io_failed(&skill_file, &error));
+                    continue;
+                }
             }
             let resolved = canonical(&entry);
             if loaded.contains(&resolved) || canonical_dirs.contains(&resolved) {
@@ -389,6 +409,21 @@ fn ignored_skill_notices(inputs: &PromptInputs, top: &Path, loaded: &[PathBuf]) 
         }
     }
     noticed
+}
+
+fn ignored_entry_names(
+    entries: impl Iterator<Item = std::io::Result<std::ffi::OsString>>,
+    source: &Path,
+    notices: &mut Vec<Notice>,
+) -> Vec<std::ffi::OsString> {
+    let mut names = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(name) => names.push(name),
+            Err(error) => notices.push(io_failed(source, &error)),
+        }
+    }
+    names
 }
 
 fn io_failed(path: &Path, error: &std::io::Error) -> Notice {
