@@ -1024,3 +1024,4 @@ crates/extensions/src/repository/content_tests.rs	fiber-5477	grant	2026-12-04T11
 crates/extensions/src/repository/store_tests.rs	fiber-5477	grant	2026-12-04T11:48:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/main/src/session_command_tests.rs	fiber-5489	grant	2026-12-04T11:48:12Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5489-macos-short-fiber-home	
 .github/workflows/ci.yml	fiber-5427	grant	2026-12-04T11:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5427-macos-cross-version-bounds	
+research/overalls/README.md	fiber-3882	grant	2026-12-04T11:53:02Z	docs/3882-overalls-post-launch:/srv/lanes/fiber-worktrees/docs/3882-overalls-post-launch	
