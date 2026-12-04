@@ -6,11 +6,11 @@
 //! from every site, once, in order.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread::{Builder, JoinHandle};
+use std::time::Duration;
 
 use contract::emit::Emit;
 use contract::events::{
@@ -36,6 +36,9 @@ const STOP: &str = "status_stop";
 /// The control line that wakes the observer when a branch read finishes.
 const GIT: &str = "status_git";
 
+/// The maximum time the workspace branch probe gets to exit.
+const GIT_BRANCH_BOUND: Duration = Duration::from_secs(2);
+
 /// A classified subject, kept only on this watcher's queue.
 const SUBJECT: &str = "status_subject";
 
@@ -59,8 +62,8 @@ pub(crate) type Running = Box<dyn Fn() -> Vec<JobId> + Send>;
 /// Reads the workspace's branch: `None` outside a git repository.
 type Branch = Box<dyn Fn() -> Option<Git> + Send + Sync>;
 
-/// Owns the in-flight `git` child so session shutdown can kill it while its
-/// stdout reader is blocked.
+/// Prevents branch probes from starting after shutdown and discards results
+/// from probes that finish after shutdown.
 #[derive(Default)]
 struct GitChild {
     state: Mutex<GitChildState>,
@@ -69,7 +72,6 @@ struct GitChild {
 #[derive(Default)]
 struct GitChildState {
     stopped: bool,
-    child: Option<Child>,
 }
 
 struct GitOutput {
@@ -78,59 +80,41 @@ struct GitOutput {
 }
 
 impl GitChild {
-    fn output(&self, command: &mut Command) -> Option<GitOutput> {
-        command.stdout(Stdio::piped()).stderr(Stdio::null());
-        let mut state = self
+    fn output(
+        &self,
+        command: &mut Command,
+        bound: Duration,
+        clock: &dyn support::clock::Clock,
+    ) -> Option<GitOutput> {
+        {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.stopped {
+                return None;
+            }
+        }
+        let output = support::git::output_bounded(command, bound, clock).ok()?;
+        let state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.stopped {
             return None;
         }
-        let mut child = command.spawn().ok()?;
-        let Some(mut stdout) = child.stdout.take() else {
-            stop_child(&mut child);
-            return None;
-        };
-        state.child = Some(child);
-        drop(state);
-
-        let mut stdout_bytes = Vec::new();
-        let stdout = stdout.read_to_end(&mut stdout_bytes).map(|_| stdout_bytes);
-
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let status = state.child.as_mut()?.wait().ok()?;
-        drop(state.child.take()?);
         Some(GitOutput {
-            status,
-            stdout: stdout.ok()?,
+            status: output.status,
+            stdout: output.stdout,
         })
     }
 
     fn stop(&self) {
-        let child = {
-            let mut state = self
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.stopped = true;
-            state.child.take()
-        };
-        if let Some(mut child) = child {
-            stop_child(&mut child);
-        }
-    }
-}
-
-fn stop_child(child: &mut Child) {
-    match child.kill() {
-        Ok(()) | Err(_) => {}
-    }
-    match child.wait() {
-        Ok(_) | Err(_) => {}
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.stopped = true;
     }
 }
 
@@ -1043,6 +1027,7 @@ pub(crate) fn spawn(looped: &Loop) -> Option<Status> {
     let project = project_of(looped.log.dir());
     let git_child = Arc::new(GitChild::default());
     let reader_git_child = Arc::clone(&git_child);
+    let clock = support::clock::System;
     let weak = Arc::downgrade(&looped.log);
     let mut fold = Fold::new(
         project,
@@ -1050,7 +1035,7 @@ pub(crate) fn spawn(looped: &Loop) -> Option<Status> {
         looped.model.reference.clone(),
         Some(looped.prompt.context_window),
         Box::new(move || jobs.as_ref().map(|jobs| jobs.running()).unwrap_or_default()),
-        Box::new(move || branch(&workspace, &reader_git_child)),
+        Box::new(move || branch(&workspace, &reader_git_child, &clock)),
         Box::new(move || clients_of(&weak)),
     );
     fold.git_child = git_child;
@@ -1385,13 +1370,17 @@ pub(crate) fn clients_of(log: &Weak<Log>) -> u32 {
 
 /// The workspace's branch: `HEAD` is a detached head, and a failed or
 /// absent `git`, or a directory outside a repository, is no repository.
-fn branch(workspace: &PathBuf, git_child: &GitChild) -> Option<Git> {
+fn branch(
+    workspace: &PathBuf,
+    git_child: &GitChild,
+    clock: &dyn support::clock::Clock,
+) -> Option<Git> {
     let mut command = support::git::command("git");
     command
         .arg("-C")
         .arg(workspace)
         .args(["rev-parse", "--abbrev-ref", "HEAD"]);
-    let out = git_child.output(&mut command)?;
+    let out = git_child.output(&mut command, GIT_BRANCH_BOUND, clock)?;
     if !out.status.success() {
         return None;
     }
