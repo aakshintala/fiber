@@ -1720,3 +1720,4 @@ docs/tui.md	fiber-5433	grant	2026-12-04T10:14:51Z	roundhouse-7010-plus-1:/srv/la
 crates/main/tests/commands/change_workspace.rs:1214-1214	fiber-3797	plan	2026-12-04T10:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
 crates/main/tests/commands/change_workspace.rs:1215-1216	fiber-3797	plan	2026-12-04T10:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
 crates/main/tests/commands/change_workspace.rs:1578-1579	fiber-3797	plan	2026-12-04T10:16:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
+crates/main/tests/support/mod.rs	fiber-5157	plan	2026-12-04T10:17:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part4-delegation	
