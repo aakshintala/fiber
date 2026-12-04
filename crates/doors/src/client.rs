@@ -1028,16 +1028,16 @@ pub(crate) enum Attribution {
         /// nearest first.
         session_process_pids: Vec<support::peer::Pid>,
     },
-    /// A local connection whose peer credential or walk could not be
-    /// read, failing closed.
+    /// A local connection whose process attribution is incomplete because
+    /// its peer credential or bounded walk failed, or its boundary was missed.
     Incomplete {
         /// The kernel-reported peer pid, when the credential read held.
         peer_pid: Option<support::peer::Pid>,
-        /// The unreadable pid, when the walk failed; `None` when the peer
-        /// credential itself could not be read.
+        /// The unreadable pid, when process metadata could not be read;
+        /// `None` when the credential failed or a requested boundary was missed.
         pid: Option<support::peer::Pid>,
-        /// The peer-credential read's error text, when the credential
-        /// itself could not be read; the refusal names it.
+        /// The credential error or missed-boundary detail when no unreadable
+        /// pid names the failure; the refusal names it.
         peer_error: Option<String>,
     },
 }
@@ -1171,6 +1171,12 @@ pub(crate) fn attribute_peer(
     stop_pid: Option<support::peer::Pid>,
 ) -> Attribution {
     match peer {
+        // The peer credentials can identify the boundary itself; do not walk
+        // above the receiving hub and inherit an outer session's ownership.
+        Ok(peer_pid) if stop_pid == Some(peer_pid) => Attribution::Local {
+            peer_pid,
+            session_process_pids: Vec::new(),
+        },
         Err(error) => Attribution::Incomplete {
             peer_pid: None,
             pid: None,
@@ -1183,10 +1189,25 @@ pub(crate) fn attribute_peer(
             contract::session_process::is_session_process,
             contract::session_process::is_keeper_process,
         ) {
-            Ok(walk) => Attribution::Local {
-                peer_pid,
-                session_process_pids: walk.matched_pids,
-            },
+            Ok(walk) => {
+                // A bounded walk that reaches PID 1 without its stop process
+                // has no boundary-scoped attribution; keep refusals fail-closed.
+                if let Some(boundary) = stop_pid.filter(|_| walk.parent_pid.is_none()) {
+                    Attribution::Incomplete {
+                        peer_pid: Some(peer_pid),
+                        pid: None,
+                        peer_error: Some(format!(
+                            "the receiving hub process `{}` was not reached",
+                            boundary.0
+                        )),
+                    }
+                } else {
+                    Attribution::Local {
+                        peer_pid,
+                        session_process_pids: walk.matched_pids,
+                    }
+                }
+            }
             Err(incomplete) => Attribution::Incomplete {
                 peer_pid: Some(peer_pid),
                 pid: Some(incomplete.pid),
