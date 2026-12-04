@@ -62,6 +62,7 @@ impl Tree {
             clock,
             fakes::CONTEXT_WINDOW,
         );
+        inputs.fiber_home_skills = Some(self.home().join("skills"));
         inputs.agents_home = Some(self.person());
         inputs
     }
@@ -342,6 +343,26 @@ fn no_place_means_no_skills_and_no_notice() {
     let found = tree.discover();
     assert!(found.skills.is_empty());
     assert!(found.notices.is_empty());
+}
+
+#[test]
+fn fiber_home_skills_are_not_checked_when_the_input_is_absent() {
+    let tree = Tree::new();
+    skill(&tree.home().join("skills"), "old", "old", "d");
+    let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
+    let mut inputs = PromptInputs::new(
+        tree.home(),
+        "/bin/sh".into(),
+        tree.root.join("events.jsonl").display().to_string(),
+        clock,
+        fakes::CONTEXT_WINDOW,
+    );
+    inputs.agents_home = Some(tree.person());
+
+    let found = discover(&inputs, &tree.top());
+
+    assert!(found.skills.is_empty());
+    assert!(found.notices.is_empty(), "{:?}", messages(&found));
 }
 
 #[test]

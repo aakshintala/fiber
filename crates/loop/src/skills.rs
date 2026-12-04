@@ -350,10 +350,10 @@ fn ignored_skill_notices(inputs: &PromptInputs, top: &Path, loaded: &[PathBuf]) 
         .as_ref()
         .map(|home| home.join(".agents/skills"))
         .unwrap_or_else(|| PathBuf::from("~/.agents/skills"));
-    let places = [
-        (top.join(".fiber/skills"), top.join(".agents/skills")),
-        (inputs.home.join("skills"), personal_target),
-    ];
+    let mut places = vec![(top.join(".fiber/skills"), top.join(".agents/skills"))];
+    if let Some(fiber_home_skills) = &inputs.fiber_home_skills {
+        places.push((fiber_home_skills.clone(), personal_target));
+    }
     let mut noticed = Vec::new();
     let mut canonical_dirs = Vec::new();
     for (source, target) in places {

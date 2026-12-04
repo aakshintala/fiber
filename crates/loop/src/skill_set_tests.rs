@@ -62,6 +62,7 @@ impl Tree {
             clock,
             fakes::CONTEXT_WINDOW,
         );
+        inputs.fiber_home_skills = Some(self.home().join("skills"));
         inputs.agents_home = Some(self.person());
         inputs
     }
