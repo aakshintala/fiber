@@ -268,10 +268,9 @@ pub(crate) fn plan(
         ("lint", !pr || code),
         // The backstop on `main` compiles the whole workspace on every push.
         // Linux x86_64 runs the selected tests on every event; `test` runs
-        // the other platforms on the backstop alone.
+        // the other platforms on the backstop and its macOS leg on selected
+        // pull requests (`docs/ci.md`).
         ("test_linux", test),
-        // Only the backstop runs it now: a pull request runs the Linux leg
-        // alone (`docs/ci.md`).
         ("test", !pr && test),
         ("mutants", shards > 0),
         ("bug_red", pr && code && bug),
@@ -350,7 +349,8 @@ pub(crate) fn budget_breach_section(body: &str) -> bool {
 }
 
 /// Add the pull-request-only macOS selections from the head paths and their
-/// current contents, while leaving release-path selection separate.
+/// current contents. `test` follows the `clippy_macos` content predicate on
+/// pull requests; non-pull-request selection stays unchanged.
 pub(crate) fn plan_with_changed_paths(
     mut plan: Plan,
     pull_request: bool,
@@ -359,6 +359,11 @@ pub(crate) fn plan_with_changed_paths(
     let clippy_macos = pull_request && changed_paths.iter().any(|entry| {
         matches!(&entry.state, PathState::Present(Some(contents)) if contents.windows(b"target_os".len()).any(|window| window == b"target_os"))
     });
+    if pull_request {
+        plan.jobs
+            .entry("test")
+            .and_modify(|selected| *selected |= clippy_macos);
+    }
     let scripts_self_test_macos = pull_request
         && changed_paths.iter().any(|entry| {
             entry.path.starts_with("scripts/") && matches!(entry.state, PathState::Present(_))

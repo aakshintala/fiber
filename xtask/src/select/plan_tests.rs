@@ -230,16 +230,38 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
 #[test]
 fn macos_jobs_follow_pull_request_paths_and_contents() {
     let cases = [
-        (vec![changed("src/lib.rs", Some("plain"))], false, false),
-        (vec![changed("src/lib.rs", Some("target_os"))], true, false),
-        (vec![changed("scripts/test-x", Some("plain"))], false, true),
-        (vec![changed("scripts", Some("plain"))], false, false),
+        (
+            vec![changed("src/lib.rs", Some("plain"))],
+            false,
+            false,
+            false,
+        ),
+        (
+            vec![changed("src/lib.rs", Some("target_os"))],
+            true,
+            false,
+            true,
+        ),
+        (
+            vec![changed("src/lib.rs", Some("target_o"))],
+            false,
+            false,
+            false,
+        ),
+        (
+            vec![changed("scripts/test-x", Some("plain"))],
+            false,
+            true,
+            false,
+        ),
+        (vec![changed("scripts", Some("plain"))], false, false, false),
         (
             vec![changed("scripts-extra/test-x", Some("plain"))],
             false,
             false,
+            false,
         ),
-        (vec![changed("old.rs", None)], false, false),
+        (vec![changed("old.rs", None)], false, false, false),
         (
             vec![ChangedPath {
                 path: "src/lib.rs".into(),
@@ -247,9 +269,10 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             }],
             false,
             false,
+            false,
         ),
     ];
-    for (paths, clippy, scripts) in cases {
+    for (paths, clippy, scripts, test) in cases {
         let plan = plan_with_changed_paths(
             plan(
                 "docs",
@@ -268,7 +291,28 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
         );
         assert_eq!(plan.jobs["clippy_macos"], clippy);
         assert_eq!(plan.jobs["scripts_self_test_macos"], scripts);
+        assert_eq!(plan.jobs["test"], test);
     }
+
+    let mut already_selected = plan(
+        "crates",
+        &strings(&["support"]),
+        "pull_request",
+        false,
+        false,
+        MutantPlanInput {
+            labels: Vec::new(),
+            count: 0,
+            reuse: None,
+        },
+    );
+    already_selected.jobs.insert("test", true);
+    let already_selected = plan_with_changed_paths(
+        already_selected,
+        true,
+        &[changed("src/lib.rs", Some("plain"))],
+    );
+    assert!(already_selected.jobs["test"]);
 }
 
 #[test]
@@ -336,6 +380,7 @@ fn macos_jobs_are_off_for_non_pull_request_events() {
         );
         assert!(!plan.jobs["clippy_macos"]);
         assert!(!plan.jobs["scripts_self_test_macos"]);
+        assert!(plan.jobs["test"]);
     }
 }
 
