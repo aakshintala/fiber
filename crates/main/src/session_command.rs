@@ -1132,46 +1132,46 @@ pub(crate) fn assemble_session(
         Seed::Resume {
             log,
             mut folded,
-            handover: Some(handover),
-        } if !handover.running().is_empty() => {
-            let handed = match crate::keeper_restore::take(
-                &keeper,
-                &jobs,
-                &dir,
-                handover,
-                &clock,
-                folded.as_mut(),
-            ) {
-                Ok(handed) => Some(handed),
-                Err(error) => {
-                    session_servers.servers.stop();
-                    return Err(failed(
-                        ErrorCode::IoFailed,
-                        format!("The jobs the keeper held could not be taken back: {error}."),
-                    ));
+            mut handover,
+        } => {
+            let handed = match handover.take() {
+                Some(handover) if !handover.running().is_empty() => {
+                    match crate::keeper_restore::take(
+                        &keeper,
+                        &jobs,
+                        &dir,
+                        handover,
+                        &clock,
+                        folded.as_mut(),
+                    ) {
+                        Ok(handed) => Some(handed),
+                        Err(error) => {
+                            session_servers.servers.stop();
+                            return Err(failed(
+                                ErrorCode::IoFailed,
+                                format!(
+                                    "The jobs the keeper held could not be taken back: {error}."
+                                ),
+                            ));
+                        }
+                    }
                 }
+                Some(handover) => {
+                    // A keeper with nothing left to hand over has released the log and exits.
+                    drop(handover);
+                    None
+                }
+                None => None,
             };
             (
                 Seed::Resume {
                     log,
                     folded,
-                    handover: None,
+                    handover,
                 },
                 handed,
             )
         }
-        Seed::Resume {
-            log,
-            folded,
-            handover,
-        } => (
-            Seed::Resume {
-                log,
-                folded,
-                handover,
-            },
-            None,
-        ),
         Seed::Fresh(fresh) => (Seed::Fresh(fresh), None),
     };
     session.repository_code(Arc::clone(&offer) as Arc<dyn contract::repository::RepositoryCode>);

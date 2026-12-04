@@ -1103,6 +1103,16 @@ fn a_resume_with_an_empty_handover_starts_without_restoring() {
         "the empty handover restores no job: {after_resume:?}"
     );
 
+    let fake_outcome = setup.deadline.recv_or_fail(
+        &finished,
+        "the fake keeper to see EOF after an empty handover",
+    );
+    assert!(
+        fake_outcome.is_ok(),
+        "fake keeper outcome: {fake_outcome:?}"
+    );
+    assert!(fake_keeper.join().is_ok(), "fake keeper thread joins");
+
     let serving = Serving {
         child: Some(child),
         group,
@@ -1120,14 +1130,6 @@ fn a_resume_with_an_empty_handover_starts_without_restoring() {
             .is_ok(),
         "the relay finishes"
     );
-    let fake_outcome = setup
-        .deadline
-        .recv_or_fail(&finished, "the fake keeper to finish");
-    assert!(
-        fake_outcome.is_ok(),
-        "fake keeper outcome: {fake_outcome:?}"
-    );
-    assert!(fake_keeper.join().is_ok(), "fake keeper thread joins");
     let counts = relay.shared.counts.lock().unwrap();
     assert_eq!(
         (
