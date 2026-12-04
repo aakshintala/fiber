@@ -1862,3 +1862,6 @@ crates/main/src/switch/quota_tests.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roun
 crates/extensions/src/providers.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
 crates/extensions/src/lua/hub.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
 crates/loop/src/inbox.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+xtask/src/models_dev_table.rs	fiber-5466	grant	2026-12-04T04:58:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
+xtask/tests/models-dev.json	fiber-5466	grant	2026-12-04T04:58:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
+providers/opencode/providers/opencode-go.json	fiber-5466	grant	2026-12-04T04:58:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5466-glm-5-4-thinking-row	
