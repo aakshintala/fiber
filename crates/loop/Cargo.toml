@@ -22,6 +22,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 fakes = { package = "fakes-contract", path = "../fakes-contract" }
+jobs = { path = "../jobs" }
 proptest.workspace = true
 
 # The jigs (`docs/testing.md`, "Jigs").
