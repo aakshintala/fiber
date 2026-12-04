@@ -22,10 +22,10 @@ use contract::tool::Tool as _;
 use fakes::Deadline;
 use fakes::{Recorder, Watchdog, within};
 
+use self::test_rig::{DEADLINE, Rig, child_group, rig};
 use super::DelegateSpawn;
 use super::models::Resolve;
 use super::run::{Fresh, Launch, Launched, Start, mint_session_id};
-use super::test_rig::{DEADLINE, Rig, child_group, rig};
 use crate::registry::Registry;
 
 /// Receives the stopped delegate's notice and asserts it ended cancelled.
@@ -647,6 +647,11 @@ fn a_good_call_returns_its_receipt_with_started_records() {
     // before any assertion that could fail and strand it.
     let _watchdog = child_group(&rig);
     assert!(output.error.is_none());
+    assert_eq!(
+        *rig.host_actions.lock().unwrap(),
+        ["start", "adopt"],
+        "the host start precedes the adoption",
+    );
     // The call records its start; the runner reports the end later, so
     // the answer carries exactly the two start records.
     let [
@@ -692,6 +697,24 @@ fn text_of(part: &contract::shapes::ContentPart) -> String {
 }
 
 #[test]
+fn adopt_failure_stops_the_hosted_child_and_reports_after_exit() {
+    let rig = rig();
+    rig.fail_adopt.store(true, Ordering::SeqCst);
+    let output = tool(&rig).run(
+        &arguments("fiber:fake/m"),
+        &fakes::CancelToken::new(),
+        &Recorder::default(),
+    );
+    assert!(output.error.is_none());
+    assert_cancelled_notice(&rig);
+    assert_eq!(
+        *rig.host_actions.lock().unwrap(),
+        ["start", "adopt", "stop", "exit"],
+        "failed adoption stops and drains through the hosted exit",
+    );
+}
+
+#[test]
 fn a_spawn_error_fails_io_failed_with_no_job() {
     let rig = rig();
     let failing: Launch = Arc::new(|_: &Launched| Command::new("/nonexistent/fiber-test-binary"));
@@ -710,6 +733,7 @@ fn a_spawn_error_fails_io_failed_with_no_job() {
         "the model sees why: {text}"
     );
     assert!(output.jobs.is_empty());
+    assert_eq!(*rig.host_actions.lock().unwrap(), ["start"]);
     assert_eq!(rig.registry.list_text(), "No jobs.\n");
     assert!(
         rig.inbox.try_recv().is_err(),
@@ -1584,4 +1608,163 @@ fn a_closed_start_at_the_cap_is_refused_closed_not_full() {
         "the listed ten stay"
     );
     assert_eq!(rig.launch_count.load(Ordering::SeqCst), 0);
+}
+
+/// The rig the delegate tool tests share: a registry on a fake clock
+/// with an inbox tap and a sessions dir, and a launcher that records
+/// its `Launched` and starts a `sleep` child the test finds through its
+/// pidfile, with a refusing watch. `point_calls` counts the point reads
+/// and `seen_actions` records the calling actions: the fork tests'
+/// counters, which the spawn tests leave alone.
+#[cfg(test)]
+pub(crate) mod test_rig {
+    use std::process::Command;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use contract::inbox::Delivery;
+    use fakes::clock::FakeClock;
+    use fakes::{Deadline, Recorder, TempDir, Watchdog, within};
+
+    use super::super::run::{Launch, Launched, Watch};
+    use crate::registry::Registry;
+    use contract::jobs::Jobs as _;
+
+    /// How long a test waits on the wall clock before it fails.
+    pub(crate) const DEADLINE: Duration = fakes::MUST_SUCCEED_WITHIN;
+
+    pub(crate) struct Rig {
+        pub _dir: TempDir,
+        pub registry: Arc<Registry>,
+        pub clock: Arc<FakeClock>,
+        pub inbox: mpsc::Receiver<Delivery>,
+        pub sessions: std::path::PathBuf,
+        pub launched: mpsc::Receiver<Launched>,
+        pub launch_count: Arc<AtomicUsize>,
+        pub point_calls: Arc<AtomicUsize>,
+        pub seen_actions: Arc<std::sync::Mutex<Vec<Option<contract::ActionId>>>>,
+        pub launch: Launch,
+        pub watch: Watch,
+        pub host_actions: Arc<std::sync::Mutex<Vec<&'static str>>>,
+        pub fail_adopt: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Rig {
+        pub(crate) fn wiring(&self) -> super::super::DelegateWiring {
+            let sessions = self.sessions.clone();
+            super::super::DelegateWiring {
+                host: test_host(Arc::clone(&self.host_actions), Arc::clone(&self.fail_adopt)),
+                depth: 0,
+                registry: Arc::clone(&self.registry),
+                parent: contract::SessionId("s_parent".into()),
+                workspace: self.sessions.parent().unwrap().to_path_buf(),
+                inherited: Arc::new(Vec::new),
+                sandbox: Arc::new(|| Ok(Vec::new())),
+                events_for: Arc::new(move |_, id| sessions.join(&id.0).join("events.jsonl")),
+                clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
+                bound: Duration::from_secs(5),
+                cap: 1024,
+                launch: Arc::clone(&self.launch),
+                watch: Arc::clone(&self.watch),
+                create: crate::support::no_creation(),
+                finish: crate::support::clean_finish(),
+            }
+        }
+    }
+
+    pub(crate) fn test_host(
+        actions: Arc<std::sync::Mutex<Vec<&'static str>>>,
+        fail_adopt: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Arc<dyn contract::keeper::CommandHost> {
+        Arc::new(
+            fakes::CommandHost::new()
+                .with_actions(actions)
+                .with_fail_adopt(fail_adopt)
+                .with_piped_stdin(),
+        )
+    }
+
+    pub(crate) fn rig() -> Rig {
+        let dir = TempDir::new("fiber-delegate");
+        let clock = FakeClock::new();
+        let artifacts = dir.path().join("artifacts");
+        std::fs::create_dir(&artifacts).unwrap();
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir(&sessions).unwrap();
+        let registry = Registry::new(
+            artifacts,
+            Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
+            Arc::new(Recorder::default()),
+        );
+        let (inbox_tx, inbox_rx) = mpsc::channel();
+        registry.deliver_to(inbox_tx);
+        let (launched_tx, launched_rx) = mpsc::channel();
+        let launch_count = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&launch_count);
+        let pid = dir.path().join("child.pid");
+        let launch: Launch = Arc::new(move |launched: &Launched| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let _sent = launched_tx.send(Launched {
+                depth: launched.depth,
+                session_id: launched.session_id.clone(),
+                job_id: launched.job_id.clone(),
+                parent: launched.parent.clone(),
+                prompt: launched.prompt.clone(),
+                workspace: launched.workspace.clone(),
+                added: launched.added.clone(),
+                sandbox: launched.sandbox.clone(),
+                worktree: launched.worktree.clone(),
+                start: launched.start.clone(),
+            });
+            let mut command = Command::new("sh");
+            command.args([
+                "-c",
+                &format!("echo $$ > '{}'; exec sleep 60", pid.display()),
+            ]);
+            command
+        });
+        let watch: Watch = Arc::new(|_, _, _| Err(std::io::Error::other("refused")));
+        Rig {
+            _dir: dir,
+            registry,
+            clock,
+            inbox: inbox_rx,
+            sessions,
+            launched: launched_rx,
+            launch_count,
+            point_calls: Arc::new(AtomicUsize::new(0)),
+            seen_actions: Arc::new(std::sync::Mutex::new(Vec::new())),
+            launch,
+            watch,
+            host_actions: Arc::new(std::sync::Mutex::new(Vec::new())),
+            fail_adopt: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
+
+    /// The `sleep` the rig's launcher started, read from its pidfile:
+    /// armed as its watchdog so a failing test leaves no child behind.
+    #[track_caller]
+    pub(crate) fn child_group(rig: &Rig) -> Watchdog {
+        let pid = rig._dir.path().join("child.pid");
+        let pid: u32 = within(
+            "the child writes its pid",
+            Deadline::after(DEADLINE),
+            move || {
+                loop {
+                    let Ok(text) = std::fs::read_to_string(&pid) else {
+                        std::thread::yield_now();
+                        continue;
+                    };
+                    let Ok(pid) = text.trim().parse() else {
+                        std::thread::yield_now();
+                        continue;
+                    };
+                    return pid;
+                }
+            },
+        );
+        Watchdog::group(pid)
+    }
 }

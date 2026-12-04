@@ -114,13 +114,27 @@ One archive per target, each with a checksum file beside it:
 | Linux x86_64 | `fiber-x86_64-unknown-linux-musl.tar.gz` |
 | Linux arm64 | `fiber-aarch64-unknown-linux-musl.tar.gz` |
 
-Each archive holds the `fiber` binary and `THIRD-PARTY-NOTICES`, the notices
-file `docs/dependencies.md` requires. The template is the root `about.hbs`
-and the licence config is the root `about.toml`. Each checksum file is named
-after its archive with `.sha256` added. Each checksum file holds the
-archive's SHA-256 as 64 hex digits, optionally followed by whitespace and
-the archive's name, as `sha256sum` writes it. The release also carries
-`install.sh`.
+Each archive holds both the `fiber` and `fiber-keeper` binaries and
+`THIRD-PARTY-NOTICES`, the notices file `docs/dependencies.md` requires. Both
+binaries are shipped stripped. `Cargo.toml` sets `strip = "symbols"` in
+`[profile.release]`, so `scripts/release-size` measures their shipped sizes.
+Both Linux musl release binaries are position-independent executables (PIE),
+so address-space layout randomisation remains enabled. For arm64, the build
+uses `musl-gcc` with `-C link-self-contained=no` and `-static-pie`, so the
+system musl toolchain supplies `rcrt1.o`, the self-relocating start file a
+static PIE needs. The target linker and flags are in `.cargo/config.toml`,
+shared by release, nightly and the arm64 CI check. The binaries are statically
+linked against musl, so one file runs on any Linux distribution, including
+Alpine and ones with an older glibc. Panic reports still contain the message,
+thread name and backtrace described in `docs/code-quality.md`, "What a panic
+leaves", but stripping removes symbol names from backtrace frames, which
+carry addresses without function names. The binaries are installed beside
+each other; the running `fiber` resolves its keeper from that directory. The
+template is the root `about.hbs` and the licence config is the root
+`about.toml`. Each checksum file is named after its archive with `.sha256`
+added. Each checksum file holds the archive's SHA-256 as 64 hex digits,
+optionally followed by whitespace and the archive's name, as `sha256sum`
+writes it. The release also carries `install.sh`.
 
 The release also carries `fiber-docs.tar.gz` and its checksum file: the
 repository's `docs/` tree at the release tag, without the documents about
@@ -147,19 +161,18 @@ always fetches the newest.
 
 Each target is built on its own GitHub runner, never cross-compiled.
 
-The Linux binaries are statically linked against musl, so one file runs on any
-Linux distribution, including Alpine and ones with an older glibc. Their
-memory allocator is musl's, since Fiber uses the system allocator
-(`docs/dependencies.md`). CI's release-profile job builds the Linux x86_64
-musl target, so the budgets in `docs/performance.md` measure the binary that
-ships.
+The Linux binaries use musl's allocator, since Fiber uses the system allocator
+(`docs/dependencies.md`). Their static-linking guarantee is described in
+"What a release publishes" above. CI's release-profile job builds the Linux
+x86_64 musl target, so the budgets in `docs/performance.md` measure the binary
+that ships.
 
 ## Signing
 
-The macOS binary is signed with the owner's Developer ID Application
-certificate, with the hardened runtime and a secure timestamp, then notarised:
-the release workflow uploads it to Apple's notary service and waits for the
-automated scan to pass. A bare binary cannot carry the notarisation ticket
+Both macOS binaries are signed with the owner's Developer ID Application
+certificate, with the hardened runtime and a secure timestamp. The release
+workflow uploads a zip containing both to Apple's notary service and waits
+for the automated scan to pass. A bare binary cannot carry the notarisation ticket
 inside it, so when a copy downloaded through a browser first runs, Gatekeeper
 checks the ticket online. A copy fetched by `curl`, `install.sh` or
 `fiber update` is never checked by Gatekeeper.
@@ -188,8 +201,9 @@ curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install
    not released
 2. downloads the archive and its checksum file
 3. checks the SHA-256 before moving anything into place
-4. extracts the binary next to its destination and renames it into place, so a
-   failed install never leaves half a binary
+4. extracts and validates both binaries beside their destination, then
+   renames `fiber-keeper` first and `fiber` last. The pair is not an atomic
+   filesystem operation.
 5. installs to the directory the person picks, offered as
    `$FIBER_INSTALL_DIR`, or `~/.local/bin` if that is unset. A directory
    already on `PATH` needs no change. Otherwise, for `zsh`, `bash` or
@@ -292,8 +306,13 @@ that point changes nothing. In a terminal, `fiber update` shows the version
 change and the extension summary `docs/extensions.md` describes, and asks once
 before step 4. Without a terminal it goes ahead.
 
-If the running version is already the newest, only the extensions are
-updated, and the docs are installed if `docs/` is missing from Fiber home. `fiber update` never installs an older version.
+If the running version is already the newest, the extensions are updated,
+and the docs are installed if `docs/` is missing from Fiber home. Fiber
+installs or replaces `fiber-keeper` whenever the release archive carries
+one. `fiber update` never installs an older version.
+
+`fiber update` also installs or replaces `fiber-keeper` whenever the release
+archive carries one.
 
 The binary it replaces is the one that is running. If Fiber cannot write to
 that binary's directory, such as `/usr/local/bin` owned by root, it stops with

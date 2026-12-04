@@ -31,7 +31,7 @@ ln -s "$PWD/scripts/test-class-data-gh" "$tmp/bin/gh"
 PATH="$tmp/bin:$PATH"
 
 # Usage errors exit 2: no arguments, one argument, two arguments, and
-# five arguments (the usage takes three or four).
+# six arguments (usage takes three to five).
 rc=0
 scripts/class-data >/dev/null 2>"$err" || rc=$?
 [ "$rc" -eq 2 ] || fail "no arguments exited $rc, want 2"
@@ -42,8 +42,8 @@ rc=0
 scripts/class-data fast "$row" >/dev/null 2>"$err" || rc=$?
 [ "$rc" -eq 2 ] || fail "two arguments exited $rc, want 2"
 rc=0
-scripts/class-data fast "$row" "10 MiB" "$fixture" extra >/dev/null 2>"$err" || rc=$?
-[ "$rc" -eq 2 ] || fail "five arguments exited $rc, want 2"
+scripts/class-data fast "$row" "10 MiB" "$fixture" extra extra >/dev/null 2>"$err" || rc=$?
+[ "$rc" -eq 2 ] || fail "six arguments exited $rc, want 2"
 
 # An unknown class exits 2, and so does an unknown row with either
 # fixture: the attaching row is gone, so both row arms fail the row

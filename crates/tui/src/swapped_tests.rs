@@ -328,6 +328,34 @@ fn text(buf: &Buffer, y: u16) -> String {
 }
 
 #[test]
+fn surface_selection_separates_action_controls_without_focusing_the_gap() {
+    let area = Rect::new(0, 0, 40, 7);
+    let mut shown = frame(3);
+    shown.list = List::default().gutter_surface();
+    shown.list.select(1, 3, 3);
+    shown.rows[1][0].1 = Some(Spot::Cell(1, 0));
+    assert_eq!(rows_height(&shown, 7), 3);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&shown, area, &mut buf, &mut targets);
+    assert_eq!(text(&buf, 1), "    row 0");
+    assert_eq!(text(&buf, 2), "");
+    assert_eq!(text(&buf, 3), "  › row 1");
+    let row_target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Row(1)))
+        .expect("the control row remains actionable");
+    assert_eq!(row_target.rect.y, 3);
+
+    let mut plain = frame(3);
+    plain.rows[1][0].1 = Some(Spot::Cell(1, 0));
+    assert_eq!(rows_height(&plain, 7), 4);
+    let mut plain_buf = Buffer::empty(area);
+    render(&plain, area, &mut plain_buf, &mut Vec::new());
+    assert_eq!(text(&plain_buf, 2), "row 1");
+}
+
+#[test]
 fn the_frame_draws_the_header_rows_below_and_footer() {
     let area = Rect::new(0, 0, 40, 6);
     let mut buf = Buffer::empty(area);
@@ -628,6 +656,31 @@ fn a_gutter_list_marks_its_selected_row_and_draws_no_bar() {
         .find(|target| target.id == TargetId::View(Spot::Row(1)))
         .expect("a row target");
     assert_eq!((row.rect.x, row.rect.width), (0, 40));
+}
+
+#[test]
+fn a_surface_gutter_tints_only_the_selected_row_without_reverse_video() {
+    let area = Rect::new(0, 0, 40, 6);
+    let mut buf = Buffer::empty(area);
+    let mut shown = frame(3);
+    shown.list = List::default().gutter_surface();
+    shown.list.select(1, 3, rows_height(&shown, 6));
+    shown.gutter_mark = Style::new()
+        .fg(Role::Accent.color())
+        .add_modifier(Modifier::BOLD);
+    render(&shown, area, &mut buf, &mut Vec::new());
+    assert!(shown.list.has_surface_selection());
+    assert_eq!(buf[(2, 2)].fg, Role::Accent.color());
+    assert!(buf[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(4, 2)].bg, Role::Surface.color());
+    assert!(!buf[(4, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(buf[(4, 1)].bg, Color::Reset);
+
+    let mut plain = frame(3);
+    plain.list.select(1, 3, rows_height(&plain, 6));
+    let mut plain_buf = Buffer::empty(area);
+    render(&plain, area, &mut plain_buf, &mut Vec::new());
+    assert!(plain_buf[(0, 2)].modifier.contains(Modifier::REVERSED));
 }
 
 #[test]

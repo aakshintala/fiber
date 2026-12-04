@@ -587,7 +587,9 @@ pub(crate) fn login(
         && (io.providers.get(&name).is_some()
             || io.providers.secrets().any(|secret| secret == name))
     {
-        return Err(CliError::DeviceNeedsBrowserProvider);
+        return Err(CliError::DeviceNeedsBrowserProvider {
+            name: name.to_owned(),
+        });
     }
     let home = io.home;
     let providers = io.providers;

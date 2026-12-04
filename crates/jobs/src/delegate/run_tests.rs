@@ -43,7 +43,7 @@ use crate::delegate::outcome::Termination;
 use crate::registry::Registry;
 use crate::support::{exited, usage};
 use crate::timing_tests::{Step, try_step};
-use support::clock::Parker;
+use support::clock::{Miss, Parker};
 
 /// The stop bound the tests run with, on the fake clock.
 const BOUND: Duration = Duration::from_secs(5);
@@ -344,6 +344,74 @@ impl Rig {
 
     /// Builds the runner, spawns, records and drives it. `on_usage` is
     /// the watcher's tap; `None` keeps the existing unwired behavior.
+    fn start_hosted_with(
+        &self,
+        after: Option<u64>,
+        watch: Watch,
+    ) -> (
+        mpsc::SyncSender<contract::keeper::HostEvent>,
+        mpsc::Receiver<()>,
+    ) {
+        let (runner, stop) = Runner::new(
+            self.job.clone(),
+            SessionId("s_child".into()),
+            self.events.clone(),
+            Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
+            BOUND,
+            1024,
+            watch,
+            after,
+            None,
+            None,
+            None,
+        );
+        let stop = Arc::new(Mutex::new(Some(stop)));
+        let stop_for_registry = Arc::clone(&stop);
+        let (_started, finish) = self.registry.open_started(
+            self.job.clone(),
+            "delegate_spawn".into(),
+            "hosted fixture".into(),
+            self.events.to_string_lossy().into_owned(),
+            contract::jobs::Stop(Box::new(move || {
+                if let Some(stop) = stop_for_registry.lock().unwrap().take() {
+                    (stop.0)();
+                }
+            })),
+            crate::support::identity(),
+            crate::support::delegate_started("s_child"),
+        );
+        let host = crate::delegate::tests::test_rig::test_host(
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        runner.set_hosted(host, "c_hosted_fixture".into(), 0);
+        let (events_tx, events_rx) = mpsc::sync_channel(4);
+        let (done_tx, done_rx) = mpsc::channel();
+        let started = Arc::clone(&self.runner_started);
+        thread::spawn(move || {
+            started.store(true, Ordering::Relaxed);
+            runner.drive_host(events_rx, finish);
+            let _sent = done_tx.send(());
+        });
+        (events_tx, done_rx)
+    }
+
+    fn start_hosted(
+        &self,
+        after: Option<u64>,
+    ) -> (
+        mpsc::SyncSender<contract::keeper::HostEvent>,
+        mpsc::Receiver<()>,
+    ) {
+        let script = Arc::clone(&self.script);
+        let watch: Watch = Arc::new(
+            move |id: &SessionId, after: Option<u64>, on_line: &mut dyn FnMut(&Envelope)| {
+                script.watch(id, after, on_line)
+            },
+        );
+        self.start_hosted_with(after, watch)
+    }
+
     fn start_timeout(
         &self,
         shell: &str,
@@ -414,6 +482,116 @@ impl Rig {
             let _sent = done.send(());
         });
         (waited, park)
+    }
+}
+
+fn pause_after_host_retry_baseline(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    super::AFTER_HOST_RETRY_BASELINE.lock().unwrap().push((
+        job_id.clone(),
+        Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }),
+    ));
+    (reached_rx, release_tx)
+}
+
+fn pause_after_child_reap() -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let previous = super::AFTER_CHILD_REAP
+        .lock()
+        .unwrap()
+        .replace(Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }));
+    assert!(previous.is_none(), "one child-reap pause per test");
+    (reached_rx, release_tx)
+}
+
+fn pause_before_host_watch_decision(job_id: &JobId) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    super::BEFORE_HOST_WATCH_DECISION.lock().unwrap().push((
+        job_id.clone(),
+        Box::new(move || {
+            let _sent = reached_tx.send(());
+            let _released = release_rx.recv();
+        }),
+    ));
+    (reached_rx, release_tx)
+}
+
+#[track_caller]
+fn host_poll(rig: &Rig, until: Instant) {
+    assert!(
+        rig.clock
+            .await_parked(until, Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the hosted runner reaches its poll at {until:?}; now={:?}, parked={:?}",
+        rig.clock.now(),
+        rig.clock.parked()
+    );
+}
+
+fn advance_host_poll(rig: &Rig, until: Instant) {
+    rig.clock.advance_when_parked(
+        Some(until),
+        None,
+        until.duration_since(rig.clock.now()),
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+}
+
+fn advance_next_host_park(rig: &Rig, done: &mpsc::Receiver<()>) -> bool {
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
+    loop {
+        match done.try_recv() {
+            Ok(()) => return true,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                panic!("hosted runner exits without panicking")
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if let Some(until) = park_ahead(&rig.clock) {
+            let now = rig.clock.now();
+            let pause = deadline.left().min(Duration::from_millis(50));
+            if rig
+                .clock
+                .try_advance_when_parked(Some(until), None, until.duration_since(now), pause)
+                .is_ok()
+            {
+                return false;
+            }
+        }
+        assert!(
+            deadline.left() > Duration::ZERO,
+            "the hosted runner reaches a park to observe its exit"
+        );
+        thread::yield_now();
+    }
+}
+
+fn finish_hosted(
+    rig: &Rig,
+    events: mpsc::SyncSender<contract::keeper::HostEvent>,
+    done: mpsc::Receiver<()>,
+) {
+    events
+        .send(contract::keeper::HostEvent::Exit(contract::keeper::Exit {
+            code: Some(0),
+            signal: None,
+            timed_out: false,
+            output_cap: false,
+            output_write_failure: None,
+        }))
+        .unwrap();
+    if !advance_next_host_park(rig, &done) {
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&done)
+            .expect("hosted runner reports and exits");
     }
 }
 
@@ -1740,6 +1918,289 @@ fn the_last_stdout_verdict_wins() {
 }
 
 #[test]
+fn hosted_disconnect_before_exit_reports_indeterminate() {
+    let rig = rig(Vec::new());
+    let watch: Watch = Arc::new(
+        |_: &SessionId, _: Option<u64>, _: &mut dyn FnMut(&Envelope)| {
+            Err(io::Error::other("no delegate socket"))
+        },
+    );
+    let (runner, _stop) = Runner::new(
+        rig.job.clone(),
+        SessionId("s_child".into()),
+        rig.events.clone(),
+        Arc::clone(&rig.clock) as Arc<dyn contract::clock::Clock>,
+        BOUND,
+        1024,
+        watch,
+        None,
+        None,
+        None,
+        None,
+    );
+    let (_started, finish) = rig.registry.open_started(
+        rig.job.clone(),
+        "delegate_spawn".into(),
+        "fixture".into(),
+        rig.events.to_string_lossy().into_owned(),
+        contract::jobs::Stop(Box::new(|| {})),
+        crate::support::identity(),
+        crate::support::delegate_started("s_child"),
+    );
+    let (tx, events) = mpsc::sync_channel(1);
+    drop(tx);
+    let host = crate::delegate::tests::test_rig::test_host(
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
+    runner.set_hosted(host, "c_disconnected".into(), 0);
+    runner.drive_host(events, finish);
+    let Delivery::Job(notice) = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&rig.inbox)
+        .unwrap()
+    else {
+        panic!("the disconnected host reports a job end");
+    };
+    assert_eq!(notice.completed.status, Outcome::Failed);
+    assert_eq!(
+        notice.completed.error.as_ref().unwrap().code,
+        ErrorCode::Indeterminate
+    );
+}
+
+#[test]
+fn hosted_watch_folds_only_events_after_the_last_sequence() {
+    let rig = rig(Vec::new());
+    let stale = fiber_exited_line(8, "stale delegate result");
+    let newer = envelope(9, "turn_completed", serde_json::json!({}));
+    let script = Arc::clone(&rig.script);
+    let (delivered_tx, delivered_rx) = mpsc::channel();
+    let (after_tx, after_rx) = mpsc::channel();
+    let watch: Watch = Arc::new(move |_, after, on_line| {
+        let _sent = after_tx.send(after);
+        script.emit(&stale, on_line);
+        script.emit(&newer, on_line);
+        let _sent = delivered_tx.send(());
+        Ok(Watched::Exited)
+    });
+    let (events, done) = rig.start_hosted_with(Some(8), watch);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&delivered_rx)
+        .expect("the hosted watch delivers the stale and newer events");
+
+    let first_poll = rig.clock.now() + POLL;
+    host_poll(&rig, first_poll);
+    let mut stdout_line = json_line(10, "current stdout result").into_bytes();
+    stdout_line.push(b'\n');
+    events
+        .send(contract::keeper::HostEvent::Output {
+            stream: contract::keeper::Stream::Out,
+            bytes: stdout_line,
+        })
+        .unwrap();
+    advance_host_poll(&rig, first_poll);
+    finish_hosted(&rig, events, done);
+
+    let Delivery::Job(notice) = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&rig.inbox)
+        .expect("the hosted report arrives")
+    else {
+        panic!("the hosted runner reports a job end");
+    };
+    assert_eq!(
+        notice
+            .delegate
+            .as_ref()
+            .map(|delegate| delegate.text.as_str()),
+        Some("current stdout result"),
+        "the stale fiber_exited at the boundary cannot replace the current result: {:?}",
+        notice.delegate
+    );
+    assert_eq!(
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&after_rx)
+            .expect("the watch receives the prior sequence"),
+        Some(8)
+    );
+}
+
+#[test]
+fn hosted_watch_does_not_start_a_second_watch_while_one_is_outstanding() {
+    let (first_release, first_gate) = mpsc::channel();
+    let (second_release, second_gate) = mpsc::channel();
+    let rig = rig(vec![
+        WatchReply::Block(first_gate),
+        WatchReply::Block(second_gate),
+    ]);
+    let (events, done) = rig.start_hosted(None);
+    wait_calls(&rig, 1);
+    let first_poll = rig.clock.now() + POLL;
+    host_poll(&rig, first_poll);
+    advance_host_poll(&rig, first_poll);
+    let second_poll = rig.clock.now() + POLL;
+    host_poll(&rig, second_poll);
+    let calls_while_outstanding = rig.script.calls().len();
+
+    let _released = first_release.send(());
+    let _released = second_release.send(());
+    finish_hosted(&rig, events, done);
+    assert_eq!(
+        calls_while_outstanding, 1,
+        "the outstanding watcher prevents a second socket read"
+    );
+}
+
+#[test]
+fn hosted_watch_does_not_retry_after_exit_seen() {
+    let rig = rig(vec![WatchReply::Exited(vec![fiber_exited_line(
+        1, "finished",
+    )])]);
+    let (events, done) = rig.start_hosted(None);
+    wait_calls(&rig, 1);
+    wait_folded(&rig, 1);
+    let first_poll = rig.clock.now() + POLL;
+    host_poll(&rig, first_poll);
+    advance_host_poll(&rig, first_poll);
+    let second_poll = rig.clock.now() + POLL;
+    host_poll(&rig, second_poll);
+    let calls_after_exit = rig.script.calls().len();
+
+    finish_hosted(&rig, events, done);
+    assert_eq!(
+        calls_after_exit, 1,
+        "an observed fiber_exited prevents every later watch launch"
+    );
+}
+
+#[test]
+fn hosted_retry_backoff_doubles_after_each_refusal() {
+    let (first_release, first_gate) = mpsc::channel();
+    let (second_release, second_gate) = mpsc::channel();
+    let (third_release, third_gate) = mpsc::channel();
+    let rig = rig(vec![
+        WatchReply::Block(first_gate),
+        WatchReply::Block(second_gate),
+        WatchReply::Block(third_gate),
+    ]);
+    let (events, done) = rig.start_hosted(None);
+    let started_at = rig.clock.now();
+    wait_calls(&rig, 1);
+
+    let first_poll = started_at + POLL;
+    host_poll(&rig, first_poll);
+    let (first_retry, release_first_retry) = pause_before_host_watch_decision(&rig.job);
+    let _released = first_release.send(());
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&first_retry)
+        .expect("the first refusal schedules its retry");
+    let _released = release_first_retry.send(());
+
+    // The first refusal schedules 50 ms. The next watch runs at that
+    // boundary; its refusal must schedule 100 ms more, not 25 ms.
+    let first_deadline = started_at + super::START_BACKOFF;
+    advance_host_poll(&rig, first_deadline);
+    wait_calls(&rig, 2);
+    let (second_retry, release_second_retry) = pause_before_host_watch_decision(&rig.job);
+    let _released = second_release.send(());
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&second_retry)
+        .expect("the second refusal schedules its backoff");
+    let _released = release_second_retry.send(());
+
+    let second_deadline = started_at + super::START_BACKOFF * 3;
+    let advance_to_second_boundary = rig.clock.try_advance_when_parked(
+        Some(second_deadline),
+        None,
+        Duration::from_millis(50),
+        MUST_SUCCEED_WITHIN,
+    );
+    let (retry_park, calls_before_second_deadline) = match advance_to_second_boundary {
+        Ok(_) => (second_deadline, rig.script.calls().len()),
+        Err(Miss::Mismatch {
+            watched: (_, Some(actual)),
+            ..
+        }) => {
+            rig.clock.advance_when_parked(
+                Some(actual),
+                None,
+                actual.duration_since(rig.clock.now()),
+                &Deadline::after(MUST_SUCCEED_WITHIN),
+            );
+            wait_calls(&rig, 3);
+            (actual, rig.script.calls().len())
+        }
+        Err(Miss::NoPark | Miss::Mismatch { .. }) => {
+            panic!("the second retry reaches a deadline-bearing park")
+        }
+    };
+
+    let _released = third_release.send(());
+    finish_hosted(&rig, events, done);
+    assert_eq!(retry_park, second_deadline);
+    assert_eq!(
+        calls_before_second_deadline, 2,
+        "the doubled retry deadline is still in the future at 100 ms"
+    );
+}
+
+#[test]
+fn hosted_retry_comparison_launches_after_the_deadline() {
+    let rig = rig(vec![WatchReply::Closed(Vec::new())]);
+    let (decision_reached, decision_release) = pause_after_host_retry_baseline(&rig.job);
+    let (events, done) = rig.start_hosted(None);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&decision_reached)
+        .expect("the initial launch decision is reached");
+    let _released = decision_release.send(());
+    let retry_deadline = rig.clock.now() + super::START_BACKOFF;
+    assert!(
+        rig.clock
+            .await_parked(retry_deadline, Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the hosted runner parks until its retry deadline"
+    );
+    rig.clock.advance_when_parked(
+        Some(retry_deadline),
+        None,
+        Duration::from_nanos(1),
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    let launched = rig.script.await_calls(1, MUST_SUCCEED_WITHIN);
+    finish_hosted(&rig, events, done);
+    assert!(
+        launched,
+        "a watch starts once the retry deadline is strictly in the past"
+    );
+}
+
+#[test]
+fn hosted_stdout_accepts_the_line_cap_but_rejects_one_more_byte() {
+    let valid = json_line(1, "At the cap.");
+    let cap = support::framing::MAX_LINE;
+    let mut exact = valid.as_bytes().to_vec();
+    exact.resize(cap, b' ');
+    exact.push(b'\n');
+    let mut latest = None;
+    super::feed_host_stdout(&mut Vec::new(), &exact, &mut latest);
+    assert_eq!(
+        latest
+            .as_ref()
+            .map(|exit| exit.final_message.as_ref().map(|m| m.text.as_str())),
+        Some(Some("At the cap.")),
+        "a valid exit at the cap is accepted"
+    );
+
+    let mut over = valid.into_bytes();
+    over.resize(cap + 1, b' ');
+    over.push(b'\n');
+    let mut latest = None;
+    super::feed_host_stdout(&mut Vec::new(), &over, &mut latest);
+    assert!(
+        latest.is_none(),
+        "a valid exit one byte over the cap is ignored"
+    );
+}
+
+#[test]
 fn a_malformed_stdout_line_ends_indeterminate() {
     // Garbage on stdout is no verdict at all: the job ends without a
     // result, and keeps the process's own exit code.
@@ -2700,6 +3161,75 @@ fn a_stop_before_the_cap_keeps_cancelled() {
     let notice = reported(&rig);
     assert_eq!(notice.completed.status, Outcome::Cancelled);
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_group_kill_after_reap_does_not_change_the_leaders_status() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions};
+
+    let dir = TempDir::new("fiber-delegate-group-kill-after-reap");
+    let pidfile = dir.path().join("pid");
+    let ready = dir.path().join("ready");
+    let block_fifo = fifo(dir.path(), "block");
+    let shell = format!(
+        "trap 'exit 0' TERM; echo $$ > '{}'; echo ready > '{}'; read _ < '{}'",
+        pidfile.display(),
+        ready.display(),
+        block_fifo.display()
+    );
+    let rig = rig(vec![]);
+    let (reaped, release) = pause_after_child_reap();
+    let done = rig.start(&shell, BOUND, 1024);
+    let pgid = pid_in_file(&pidfile);
+    let watchdog = Watchdog::group(pgid);
+    wait_ready(&ready);
+
+    let mut member_command = Command::new("sh");
+    member_command
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(i32::try_from(pgid).unwrap());
+    let mut member = member_command.spawn().unwrap();
+    let member_id = Pid::from_raw(i32::try_from(member.id()).unwrap()).unwrap();
+    let (member_exited, exited) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let result = rustix::process::waitid(
+            WaitId::Pid(member_id),
+            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+        );
+        let _sent = member_exited.send(result.map(|_| ()));
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&exited)
+        .expect("the group member exits without being reaped")
+        .expect("waitid observes the member exit");
+
+    assert_eq!(rig.registry.stop_delegates(), 1);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&reaped)
+        .expect("runner reaped its leader");
+    assert!(
+        support::group::alive(pgid),
+        "unreaped member keeps the group present"
+    );
+    release.send(()).unwrap();
+    let notice = reported(&rig);
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(0)
+    );
+    assert!(member.wait().unwrap().success());
+    wait_retired(&rig.clock, pgid);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&done)
+        .expect("runner returns");
+    watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 #[test]

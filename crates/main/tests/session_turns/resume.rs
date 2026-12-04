@@ -40,7 +40,11 @@ impl Setup {
         let root = fakes::TempDir::new("fa");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs a provider `fake` with `models` on `openai-responses` at the
@@ -78,7 +82,7 @@ impl Setup {
             .args(args)
             .current_dir(self.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -1297,7 +1301,7 @@ fn start(setup: &Setup, args: &[&str]) -> Running {
         .args(args)
         .current_dir(setup.workspace())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.root.path())
         .env("FIBER_HOME", setup.home())

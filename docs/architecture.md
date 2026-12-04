@@ -79,9 +79,11 @@ extension talks to `contract`, not to `loop`.
 
 ## The call rules
 
+The following call rules describe workspace dependencies only.
+
 `support` depends on nothing in the workspace, and every crate may depend on
 it; the rules below leave it out because it holds no domain knowledge.
-`contract` depends on nothing and everything but `picture` depends on it.
+`contract` depends only on `support`. Every crate except `picture`, `support`, `fakes`, `bench` and `xtask` depends on it.
 `picture` depends on nothing in the workspace. `config`
 depends only on `contract`. `diag` depends only on `contract`. `log` depends
 on `contract` and `diag`. `provider`, `tools`, `mcp`, `jobs` and
@@ -166,8 +168,8 @@ comment. The rationale is
 [Module boundaries are crate boundaries](adr/0002-module-boundaries-are-crate-boundaries.md);
 the measurements are on
 [issue #7](https://github.com/aakshintala/fiber/issues/7#issuecomment-5756970986).
-This is why `contract` depends on nothing: a cycle between crates is a
-build failure, so the module holding the shared types has to sit at the
+This is why `contract`'s only normal workspace dependency is `support`: a cycle between
+crates is a build failure, so the module holding the shared types has to sit at the
 bottom.
 
 Manifests enforce the call rules and rule 1. Rules 3, 4 and 5 name what code
@@ -266,6 +268,7 @@ Fiber uses blocking threads and no async runtime.
 | signals | the process's SIGTERM, SIGINT and SIGHUP, and end of file on a delegate's lifeline; it starts a shutdown (`docs/invocation.md`, "Shutdown") | the process |
 | accept | the session's socket: it accepts each connection and starts that client's two threads | the session |
 | status | `session_status`: it folds the log as it is written into the session's status line (`docs/events.md`) | the session |
+| status-git | one branch read for `session_status.git`, handing its result to the status thread | only while a read is in flight; the status thread joins it before folding its result |
 | printer | the session's stdout, as a watcher: the `fiber ask` run's output, and the hub's drain of a hub-started session | the session |
 | one per blocking wait | one wait and nothing else: a command's exit, a web fetch's deadline, one Lua host call's HTTP request, a background refresh, a switch's credential read, the shutdown bound | the wait |
 | late-cost | Pending cost lookups: a call recorded without the vendor's own figure gets one lookup 30 seconds later on the session's clock (`docs/model-routing.md`, "Cost"). The thread calls `cost()` and hands any figure back; only the loop writes it | the session, from the first deferred lookup until the loop stops; an in-flight lookup may finish after the loop stops |
@@ -274,12 +277,16 @@ A client is a reader and a writer on the session's socket, and every client
 is the same code. `fiber ask`'s stdout is not a client: it only receives, so
 it is a watcher, and `ask` spends its stdin on the prompt.
 
-A session process runs one session. Its keeper, when it has one, runs in a
-session of its own and is the parent of that session's shell jobs' process
-groups. The session holds the keeper's stdin as its lifeline. Delegates stay
-children of the session. A Fiber delegate's stdin is a lifeline the session
-holds and never writes to; end of file on it starts a shutdown
-(`docs/delegates.md`).
+A session process runs one session. When it starts a shell job or delegate,
+it starts the separate `fiber-keeper` executable installed beside `fiber`.
+Both binary roots live in the `main` crate and share the existing
+`keeper_child::run` implementation. The session resolves the sibling next to
+its own executable, passes the session ID, and holds the keeper's stdin as
+its lifeline. The keeper is the parent of that session's shell jobs'
+process groups and of its delegates (`docs/tools.md`, "The keeper"). A Fiber
+delegate's stdin is a socketpair lifeline the keeper creates and holds, and
+never writes to; end of file on it starts a shutdown (`docs/delegates.md`,
+"Lifetime").
 
 An image child is a short-lived process, one per image: `fiber` run again
 with an internal command, not a door (`docs/invocation.md`, "Processes").

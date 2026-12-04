@@ -233,12 +233,16 @@ pub(crate) fn run_with(
     };
     // `App::new` maps an empty launch directory to no workspace, so a
     // remote home carries none.
-    let mut app = App::new(
-        launch
-            .location
-            .workspace()
-            .map(std::path::Path::to_path_buf),
-    );
+    let workspace = launch
+        .location
+        .workspace()
+        .map(std::path::Path::to_path_buf);
+    let home = crate::files::Roots::new(
+        workspace.clone().unwrap_or_default(),
+        std::env::var_os("HOME"),
+    )
+    .home;
+    let mut app = App::new_with_home(workspace, home);
     app.set_zone(jiff::tz::TimeZone::system());
     let mut launch = launch;
     let (look, notice) = Look::new(std::mem::take(&mut launch.theme), &|name| {
@@ -304,7 +308,9 @@ pub(crate) fn run_with(
     app.set_home(launch);
     // The first-run import offer resolves once, through the same seam
     // the views read: no receipts means the home foot asks.
-    let pending = app.configure_seam().import_pending();
+    let pending = app
+        .configure_seam()
+        .is_some_and(|seam| seam.import_pending());
     app.set_import_offer(pending);
     app.set_launch_overrides(launch_overrides);
     if first_run_at_start {

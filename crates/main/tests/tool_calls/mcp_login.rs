@@ -115,7 +115,7 @@ impl Setup {
             .args(args)
             .current_dir(self.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", empty_path)
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())

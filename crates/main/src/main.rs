@@ -22,7 +22,6 @@ mod delegates;
 mod dynamic_complete;
 mod hub_command;
 mod keeper;
-mod keeper_child;
 mod keeper_restore;
 mod late_emit;
 mod launch;
@@ -41,6 +40,7 @@ mod reviewer_evidence;
 mod rewind;
 mod session_command;
 mod session_extensions;
+mod session_id;
 mod settings;
 mod shutdown;
 mod startup;
@@ -48,6 +48,7 @@ mod startup_log;
 mod switch;
 mod theme_setting;
 mod tui_extensions;
+mod workspace_match;
 
 #[cfg(test)]
 #[path = "command_reference_tests.rs"]
@@ -439,7 +440,6 @@ fn run() -> i32 {
         }
         // The hidden search subcommands hold no feature logic: they only
         // call into `tools` (`docs/architecture.md`, "The call rules").
-        cli::Invocation::Run(Some(cli::Commands::Keeper { id }), _) => keeper_child::run(id, clock),
         cli::Invocation::Run(Some(cli::Commands::Grep { args }), _) => tools::grep_main(args),
         cli::Invocation::Run(Some(cli::Commands::Find { args }), _) => tools::find_main(args),
         // The image child holds no feature logic either: `picture` is the

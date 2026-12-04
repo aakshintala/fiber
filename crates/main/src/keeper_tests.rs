@@ -7,8 +7,9 @@
 )]
 
 use super::*;
-use contract::keeper::{HostStdin, KeptJob, Stream};
+use contract::keeper::{HostStdin, KeptJob, LIFELINE_QUERY, Stream};
 use fakes::clock::FakeClock;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use support::peer::Pid;
 
@@ -27,6 +28,49 @@ fn spec(id: &str) -> Spawn {
         output_cap: 100,
         sandbox: None,
     }
+}
+
+#[test]
+fn session_spawns_the_keeper_beside_fiber() {
+    let root = fakes::TempDir::new("fiber-keeper-sibling");
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let fiber = root.path().join("fiber");
+    let keeper = root.path().join("fiber-keeper");
+    std::fs::write(
+        &keeper,
+        "#!/bin/sh\nprintf '%s' \"$0\" > \"$FIBER_HOME/keeper-path\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&keeper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let host = Host::session(
+        fiber,
+        home.clone(),
+        SessionId("s_0123456789abcdef".to_owned()),
+        FakeClock::new(),
+    );
+    let (_, result, _) = start(&host, "sibling");
+    assert!(deadline().recv_or_fail(&result, "keeper launch").is_err());
+    assert_eq!(
+        std::fs::read_to_string(home.join("keeper-path")).unwrap(),
+        keeper.to_string_lossy()
+    );
+}
+
+#[test]
+fn a_missing_keeper_binary_is_named_in_the_start_error() {
+    let root = fakes::TempDir::new("fiber-keeper-missing");
+    let host = Host::session(
+        root.path().join("fiber"),
+        root.path().join("home"),
+        SessionId("s_0123456789abcdef".to_owned()),
+        FakeClock::new(),
+    );
+    let (_, result, _) = start(&host, "missing");
+    let failure = deadline()
+        .recv_or_fail(&result, "missing keeper launch")
+        .unwrap_err();
+    assert!(failure.io.contains("fiber-keeper"), "{failure:?}");
 }
 type Fixture = (
     Arc<Host>,
@@ -128,7 +172,59 @@ fn reply(peer: &mut UnixStream, value: serde_json::Value) {
     peer.write_all(b"\n").unwrap();
 }
 fn started(peer: &mut UnixStream, id: &str) {
-    reply(peer, serde_json::json!({"started":{"id":id,"pgid":4242}}));
+    reply(
+        peer,
+        serde_json::json!({"started":{"id":id,"pgid":4242,"start_time":1}}),
+    );
+}
+
+#[test]
+fn lifeline_writer_sends_the_fixed_query_from_socketpair_stdin() {
+    const CHILD_MODE: &str = "FIBER_TEST_LIFELINE_WRITER_CHILD";
+    if std::env::var_os(CHILD_MODE).is_some() {
+        super::lifeline_writer()
+            .expect("stdin is the keeper-owned socketpair endpoint")
+            .write_all(LIFELINE_QUERY)
+            .expect("write the fixed query through stdin");
+        return;
+    }
+
+    use std::os::unix::process::CommandExt as _;
+    let (mut peer, child_stdin) = UnixStream::pair().expect("socketpair");
+    peer.set_read_timeout(Some(contract::keeper::LIFELINE_QUERY_BOUND))
+        .expect("bound the query read");
+    let mut child = Command::new(std::env::current_exe().expect("test executable"))
+        .args([
+            "--exact",
+            "keeper::tests::lifeline_writer_sends_the_fixed_query_from_socketpair_stdin",
+            "--nocapture",
+        ])
+        .env(CHILD_MODE, "1")
+        .stdin(Stdio::from(std::os::fd::OwnedFd::from(child_stdin)))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .expect("start the isolated test process with socketpair stdin");
+    let mut query = [0; LIFELINE_QUERY.len()];
+    if let Err(error) = peer.read_exact(&mut query) {
+        let _killed = child.kill();
+        let _reaped = child.wait();
+        panic!("the child writes its lifeline query through stdin: {error}");
+    }
+    assert_eq!(query, *LIFELINE_QUERY);
+    let deadline = deadline();
+    loop {
+        if let Some(status) = child.try_wait().expect("check helper process") {
+            assert!(status.success(), "the helper process succeeds: {status}");
+            break;
+        }
+        assert!(
+            deadline.left() > Duration::ZERO,
+            "the isolated lifeline helper exits"
+        );
+        thread::yield_now();
+    }
 }
 
 #[test]
@@ -594,6 +690,24 @@ fn ready_sends_adopted_once_and_waits_for_the_acknowledgement() {
         .expect("parks again");
     reply(&mut peer, serde_json::json!({"adopt_done": true}));
     assert!(deadline().recv(&result).unwrap().is_ok());
+}
+
+#[test]
+fn dead_retained_handover_is_filtered_before_peer_lookup() {
+    let (host, _clock, _peers, _peer, _attached) =
+        attached_host(vec![kept("call_0", "j_one")], b"");
+    let retained = lock(&host.retained);
+    assert_eq!(retained.len(), 1, "the handover remains retained");
+    let client = Arc::clone(&retained[0]);
+    drop(retained);
+
+    client.dead.store(true, Ordering::Release);
+    assert!(host.handover_peers().is_empty());
+    assert_eq!(
+        lock(&host.retained).len(),
+        1,
+        "dead flag, not removal, filters it"
+    );
 }
 
 #[test]

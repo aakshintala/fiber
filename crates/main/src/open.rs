@@ -2,7 +2,7 @@
 //! (`docs/invocation.md`, "Commands and flags").
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
@@ -260,6 +260,13 @@ pub(crate) fn notice_lines(notices: &[contract::events::Notice]) -> Vec<String> 
         .collect()
 }
 
+/// The timestamp one session sorts by: its last line's timestamp, else its
+/// opening timestamp, paired with the id.
+fn session_ts(sessions: &Path, id: SessionId) -> Option<(u64, SessionId)> {
+    let dir = log::SessionDir::new(sessions, &id);
+    log::activity_ts(dir.path()).map(|ts| (ts, id))
+}
+
 /// The session `continue` opens in `sessions`: the most recent one, or a
 /// usage error naming `fiber` when there is none.
 fn select_latest_project(
@@ -267,9 +274,12 @@ fn select_latest_project(
     project: &Path,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Failure> {
-    let latest = log::most_recent_in(&log::candidate_sessions_dirs(home, project), in_project);
+    let [legacy, keyed] = log::candidate_sessions_dirs(home, project);
+    let latest = log::most_recent(&legacy, in_project).and_then(|id| session_ts(&legacy, id));
+    let keyed_latest = log::most_recent(&keyed, &|_| true).and_then(|id| session_ts(&keyed, id));
+    let latest = latest.into_iter().chain(keyed_latest).max();
     match latest {
-        Some(id) => Ok(id),
+        Some((_, id)) => Ok(id),
         None => Err(doors::failure(
             contract::ErrorCode::Usage,
             "No session in this project to continue; run `fiber` to start one. Run `fiber --help` for usage.",
@@ -277,20 +287,41 @@ fn select_latest_project(
     }
 }
 
-/// Resolves a selector in the running identity's legacy and hashed
+/// Resolves a selector in the running identity's legacy and keyed
 /// directories, in that order, without scanning unrelated projects.
-fn resolve_project_sessions(
+pub(crate) fn resolve_project_sessions(
     home: &Path,
     project: &Path,
     selector: &str,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Failure> {
-    log::resolve_in(
-        &log::candidate_sessions_dirs(home, project),
-        selector,
-        in_project,
-    )
-    .map_err(|error| crate::failed(error.code(), error))
+    let [legacy, keyed] = log::candidate_sessions_dirs(home, project);
+    let mut names = BTreeSet::new();
+    for result in [
+        log::resolve(&legacy, selector, in_project),
+        log::resolve(&keyed, selector, &|_| true),
+    ] {
+        match result {
+            Ok(id) => {
+                names.insert(id.0);
+            }
+            Err(log::Error::Ambiguous { matches, .. }) => names.extend(matches),
+            Err(_) => {}
+        }
+    }
+    if names.contains(selector) {
+        return Ok(SessionId(selector.to_owned()));
+    }
+    let names: Vec<String> = names.into_iter().collect();
+    let error = match names.as_slice() {
+        [id] => return Ok(SessionId(id.clone())),
+        [] => log::Error::NotFound(legacy),
+        _ => log::Error::Ambiguous {
+            selector: selector.to_owned(),
+            matches: names,
+        },
+    };
+    Err(crate::failed(error.code(), error))
 }
 
 /// The project test `resolve` and `most_recent` take for `project`, and
@@ -306,7 +337,10 @@ pub(crate) fn in_project<'a>(
         if let Some(accepted) = seen.borrow().get(workspace) {
             return *accepted;
         }
-        let accepted = identity(Path::new(workspace)) == project;
+        let path = Path::new(workspace);
+        let accepted = path
+            .ancestors()
+            .any(|ancestor| identity(ancestor) == project);
         seen.borrow_mut().insert(workspace.to_owned(), accepted);
         accepted
     }

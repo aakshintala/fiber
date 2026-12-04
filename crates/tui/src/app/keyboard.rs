@@ -130,6 +130,13 @@ impl Keyboard {
         }
         Some(Effect::None)
     }
+
+    /// Selects the clicked key-map tab, if its overlay is still open.
+    pub(super) fn select_keymap_tab(&mut self, at: usize) {
+        if let Some(map) = self.keymap.as_mut() {
+            map.set_tab(at);
+        }
+    }
 }
 
 impl App {
@@ -489,10 +496,10 @@ impl App {
         if edits.is_empty() {
             return Effect::None;
         }
-        let saved = self
-            .configure_seam()
-            .save_keys(&edits)
-            .map_err(|error| error.message);
+        let saved = match self.configure_seam() {
+            Some(seam) => seam.save_keys(&edits).map_err(|error| error.message),
+            None => Err(super::config_views::UNAVAILABLE.to_owned()),
+        };
         match saved {
             Ok(()) => {
                 self.keyboard.keys = next;

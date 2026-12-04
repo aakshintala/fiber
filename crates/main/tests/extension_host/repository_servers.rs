@@ -22,7 +22,8 @@ use std::thread;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{
-    Deadline, HubProc, KillGroup, Run, function_call, hello, is_status, spawn_watched, stream,
+    COUNT_DOC, Deadline, HubProc, KillGroup, Run, function_call, hello, is_status, spawn_watched,
+    stream,
 };
 
 /// The stdout kinds of one `fiber ask` text turn, as a set with counts:
@@ -98,10 +99,6 @@ const ASK_TOOL_TURN: [&str; 23] = [
     "turn_completed",
     "fiber_exited",
 ];
-
-/// The verbatim count rule the multiset calls cite
-/// (`docs/testing.md`, "Event streams").
-const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#;
 
 /// A temporary root holding Fiber home and the workspace, removed on drop.
 struct Setup {
@@ -235,7 +232,7 @@ impl Setup {
             .args(["approve", "--yes"])
             .current_dir(workspace)
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -269,7 +266,7 @@ impl Setup {
             .args(args)
             .current_dir(dir)
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", home)
@@ -639,7 +636,7 @@ fn spawn_session(setup: &Setup, id: &str, extra: &[&str]) -> (HubProc, mpsc::Rec
         .args(&args)
         .current_dir(&workspace)
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.root.path())
         .env("FIBER_HOME", home)
@@ -664,8 +661,8 @@ fn spawn_session(setup: &Setup, id: &str, extra: &[&str]) -> (HubProc, mpsc::Rec
     });
     (
         HubProc {
-            child,
-            watchdog,
+            child: Some(child),
+            watchdog: Some(watchdog),
             group,
             deadline: setup.deadline,
         },

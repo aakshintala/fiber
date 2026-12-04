@@ -265,11 +265,16 @@ final message, any questions, usage totals and worktree state. Their keys are
   session command ([ADR 0009](adr/0009-each-session-is-one-process.md)). Its
   parent is an ordinary client over its socket and drives it only through the
   driver commands and events, so no delegate has a path a supervisor lacks.
-- A Fiber delegate's stdin is a lifeline. The keeper holds it open and never
-  writes to it. End of file on it means the keeper is gone, however it died,
-  and the delegate shuts down within the bound (`docs/invocation.md`,
-  "Shutdown"). A dropped socket connection is only a client leaving: the
-  parent reconnects and the delegate carries on.
+- A Fiber delegate's stdin is a Unix socketpair lifeline created by the
+  keeper. The keeper holds its peer open and sends no delegate input on it.
+  It answers only the fixed lifeline query, and only while its session-control
+  connection is live; the reply carries the keeper's pid or `none`. The
+  delegate accepts the pid only from a valid bounded reply and only while
+  `getppid()` still matches. A timed-out or malformed reply grants no parent
+  exception. End of file or a read error means the keeper is gone and
+  takes the existing SIGHUP shutdown path (`docs/invocation.md`, "Shutdown").
+  A dropped socket connection is only a client leaving: the parent reconnects
+  and the delegate carries on.
 - After `fiber_exited`, the runner starts no further watch.
 - A Fiber delegate starts its own MCP servers and process extensions, as
   every session does (`docs/mcp.md`, "Where servers run"). It never raises a
@@ -285,12 +290,20 @@ final message, any questions, usage totals and worktree state. Their keys are
   shutdown stops it (`docs/tools.md`, "The keeper"). A delegate on another
   harness carries on the same way, and the keeper records its end by the
   rule in `docs/tools.md`, "The keeper".
-- A resumed parent connects to each delegate still running, as after a
-  dropped connection. For each delegate that ended while it was gone, it
-  writes the `delegate_finished` from the delegate's own log when it
-  delivers the result, and it reads each delegate's log for the
-  `usage_recorded` lines it is missing.
-- Before writing orphan completions, the resumed parent reads its session log. It matches the job's current `job_started` (the latest start for that job) against the delegate log's `fiber_started` count. Only when those counts match and that run has a `fiber_exited` does the parent settle the job from it: its exit code, outcome, final message and, for an isolated delegate, its worktree, as a live finish would. A missing matching start or exit leaves the job orphaned. The settled result is written on the resumed run's first step, after hooks are installed; shell jobs are unchanged.
+- A resumed parent reconnects to each delegate still running, as after a
+  dropped connection. For each parent-log `delegate_started` without a matching
+  `delegate_finished`, it reads the delegate's own log and matches the parent's
+  current `job_started` count against the delegate's `fiber_started` count. It
+  settles the result only when those counts match and that run has a
+  `fiber_exited`. It reads the delegate log for missing `usage_recorded` lines.
+- If the keeper already wrote `job_completed`, the resumed parent stages only
+  the missing `delegate_finished` after it. Otherwise, it settles the job from
+  the delegate's exit code and outcome, final message and isolated-worktree
+  state, with `delegate_finished` immediately before `job_completed`. The
+  resumed run writes these results on its first step, after hooks are installed.
+  A second resume sees the finish and writes no duplicate.
+  A missing matching start or exit leaves an unsettled job orphaned. Shell jobs
+  and unfinished delegate runs are unchanged.
 - A crash of any kind in a delegate, in Rust or in Lua's C code, ends that
   delegate `failed` and nothing else.
 

@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+[target.aarch64-unknown-linux-musl]
+linker = "scripts/musl-static-pie-cc"
+rustflags = ["-C", "link-self-contained=no", "-C", "link-arg=-static-pie"]

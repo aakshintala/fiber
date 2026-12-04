@@ -379,7 +379,7 @@ fn plan_prints_the_jobs_and_shards() {
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        "jobs={\"bug_red\":true,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
+        "jobs={\"arm64_static_pie\":false,\"bug_red\":true,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
     );
     let bad = [
         "plan",
@@ -547,7 +547,10 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
     let (code, out) = xtask(&dir, &args, &[("GITHUB_STEP_SUMMARY", summary_path)], "");
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("budget_breach=true\n"), "{out}");
-    assert!(out.contains("jobs={\"bug_red\":false"), "{out}");
+    assert!(
+        out.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":false"),
+        "{out}"
+    );
     assert!(out.contains("\"scripts_self_test_macos\":true"), "{out}");
     assert!(out.contains("\"mutants\":true"), "{out}");
     // `docs/ci.md`, "On every pull request that changes code": CI plans one
@@ -567,7 +570,10 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
     );
     assert_eq!(code, 0, "{ordinary}");
     assert!(!ordinary.contains("budget_breach="), "{ordinary}");
-    assert!(ordinary.contains("jobs={\"bug_red\":true"), "{ordinary}");
+    assert!(
+        ordinary.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":true"),
+        "{ordinary}"
+    );
     assert_eq!(std::fs::read_to_string(&summary).unwrap(), "");
 
     std::fs::write(&summary, "").unwrap();
@@ -577,7 +583,7 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
     assert_eq!(code, 0, "{non_bug_out}");
     assert!(!non_bug_out.contains("budget_breach="), "{non_bug_out}");
     assert!(
-        non_bug_out.contains("jobs={\"bug_red\":false"),
+        non_bug_out.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":false"),
         "{non_bug_out}"
     );
     assert!(non_bug_out.contains("\"mutants\":true"), "{non_bug_out}");
@@ -600,7 +606,10 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
         push_out.contains("\"scripts_self_test_macos\":false"),
         "{push_out}"
     );
-    assert!(!push_out.contains("jobs={\"bug_red\":true"), "{push_out}");
+    assert!(
+        !push_out.contains("jobs={\"arm64_static_pie\":false,\"bug_red\":true"),
+        "{push_out}"
+    );
     assert_eq!(std::fs::read_to_string(&summary).unwrap(), "");
 }
 
@@ -2281,6 +2290,21 @@ fn crate_edges_cli_filters_dev_build_and_nonmember_edges_but_keeps_target_normal
     assert_eq!(
         edges,
         ["crate-edges: b → a: docs/architecture.md, \"The call rules\", has no sentence for b"]
+    );
+}
+
+#[test]
+fn crate_edges_cli_rejects_a_changed_architecture_quote() {
+    let dir = crate_edges_workspace();
+    dir.write(
+        "docs/architecture.md",
+        "## The call rules\n`support` depends on nothing.\n",
+    );
+    let (code, out) = xtask(&dir, &["crate-edges"], &[], "");
+    assert_ne!(code, 0, "{out}");
+    assert!(
+        out.contains("table quote not in docs/architecture.md"),
+        "{out}"
     );
 }
 

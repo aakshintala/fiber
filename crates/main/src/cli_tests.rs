@@ -16,21 +16,12 @@ use super::{
 };
 
 #[test]
-fn keeper_is_hidden_and_requires_a_minted_session_id() {
-    assert!(
-        matches!(parse_from(["fiber", "keeper", "--id", "s_0123456789abcdef"]),
-        Invocation::Run(Some(Commands::Keeper { id }), _) if id == "s_0123456789abcdef")
-    );
+fn keeper_is_not_a_fiber_subcommand() {
     assert!(matches!(
-        parse_from(["fiber", "keeper", "--id", "../bad"]),
+        parse_from(["fiber", "keeper", "--id", "s_0123456789abcdef"]),
         Invocation::Usage { .. }
     ));
-    assert!(
-        command()
-            .find_subcommand("keeper")
-            .expect("keeper")
-            .is_hide_set()
-    );
+    assert!(command().find_subcommand("keeper").is_none());
 }
 
 #[test]
@@ -3940,7 +3931,10 @@ fn doc_synopses_are_the_commands_section() {
     let synopses = doc_synopses();
     // One synopsis per row of `docs/invocation.md`, "Commands and flags".
     assert_eq!(synopses.len(), 48);
-    assert_eq!(synopses[0], "fiber [--model <model>] [-c <key>=<value>]...");
+    assert_eq!(
+        synopses[0],
+        "fiber [--hub <name>] [--model <model>] [-c <key>=<value>]..."
+    );
     assert_eq!(
         synopses[1],
         "ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]"
@@ -4487,6 +4481,18 @@ fn session_argv_round_trips_repeated_added_roots() {
 /// Synopses of built commands whose doc row names a flag the parser does
 /// not build yet; the build ticket (#3782) removes the entry.
 const UNBUILT_SYNOPSES: [&str; 0] = [];
+
+#[test]
+fn bare_fiber_menu_synopsis_includes_hub_option() {
+    let rendered = menu();
+    let synopses = menu_synopses(&rendered);
+    assert!(
+        synopses
+            .iter()
+            .any(|synopsis| synopsis.starts_with("fiber ") && synopsis.contains("--hub <name>")),
+        "{synopses:?}"
+    );
+}
 
 /// The Command column of `docs/invocation.md` is the synopsis, so the
 /// help menu holds each built command's row word for word. Rows the

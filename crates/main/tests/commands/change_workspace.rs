@@ -784,7 +784,15 @@ fn two_successive_target_requests_keep_a_stable_prefix() {
     let (old, _sub) = hubbed.start_in("c_start", "c_sub", &layout.repo_a, "one");
     let child = hubbed.move_to("c_mv", &old, &layout.repo_b);
     until_child_started(hubbed.client(), &child);
-    hubbed.prompt("c_two", &child, "two");
+    hubbed.client().send(&prompt("c_two", &child, "two"));
+    let ack = until(hubbed.client(), "the prompt acknowledgement", |line| {
+        line["payload"].get("command_id").and_then(Value::as_str) == Some("c_two")
+    });
+    let answer = ack.last().unwrap();
+    assert_eq!(answer["kind"], "command_accepted", "{ack:?}");
+    until(hubbed.client(), "the c_two turn_completed", |line| {
+        line["kind"] == "turn_completed" && line["session_id"] == child
+    });
     hubbed.prompt("c_three", &child, "three");
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
@@ -1206,7 +1214,14 @@ fn a_rewind_to_a_pre_move_point_reads_across_projects() {
     wait_for_leaf_unheld(&mut hubbed, &next, |_| {}, || {});
     let log = session_log_path(&setup, &next);
     let output = delete(&setup, &layout.repo_b, &next);
-    assert!(output.status.success(), "delete the leaf: {output:?}");
+    assert!(
+        output.status.success(),
+        "delete the leaf: {output:?}\nlock label: {:?}\nlast log line: {:?}",
+        log.parent().and_then(log::lock_label),
+        fs::read_to_string(&log)
+            .ok()
+            .and_then(|text| text.lines().last().map(str::to_owned))
+    );
     assert!(!log.exists(), "the leaf's log is gone");
     hubbed.finish();
 }

@@ -148,7 +148,7 @@ fn spawn_ask(setup: &Setup, args: &[&str]) -> Ask {
         .args(args)
         .current_dir(setup.workspace())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.home().parent().unwrap())
         .env("FIBER_HOME", setup.home())
@@ -949,13 +949,15 @@ fn session_message_to_itself_is_delivered() {
     // queued message joins the turn at its next step boundary
     // (`docs/architecture.md`, "One inbox").
     let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen_self = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (seen_self_tx, seen_self_rx) = std::sync::mpsc::channel();
     let server = fakes::ProviderServer::start_responding({
         let asked = Arc::clone(&asked);
-        let seen_self = Arc::clone(&seen_self);
         move |request: &fakes::Request| {
             if String::from_utf8_lossy(&request.body).contains("to myself") {
-                seen_self.store(true, std::sync::atomic::Ordering::SeqCst);
+                assert!(
+                    seen_self_tx.send(()).is_ok(),
+                    "the test awaits the self-message marker"
+                );
                 return hello();
             }
             if asked.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -1028,9 +1030,9 @@ fn session_message_to_itself_is_delivered() {
         server.await_requests(2, setup.deadline),
         "the message starts a turn"
     );
-    assert!(
-        seen_self.load(std::sync::atomic::Ordering::SeqCst),
-        "the self-message reaches the model's next request"
+    setup.deadline.recv_or_fail(
+        &seen_self_rx,
+        "the self-message reaches the model's next request",
     );
     finish(hub, client, guard, &[&session], &[&sub]);
 }
@@ -1070,12 +1072,14 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
     let hold = setup.workspace().join("delegate.hold.fifo");
     fakes::fifo(&hold);
     let hold_arg = hold.to_string_lossy().into_owned();
-    let marked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen_mark = Arc::clone(&marked);
+    let (marked_tx, marked_rx) = std::sync::mpsc::channel();
     let server_child = fakes::ProviderServer::start_responding(move |request: &fakes::Request| {
         let text = String::from_utf8_lossy(&request.body);
         if text.contains(MARK) {
-            seen_mark.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert!(
+                marked_tx.send(()).is_ok(),
+                "the test awaits the delegate marker"
+            );
             return text_reply("d-two-done");
         }
         stream(&[function_call(
@@ -1182,9 +1186,9 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
         server_child.await_requests(2, setup.deadline),
         "the delegate_message steers the delegate"
     );
-    assert!(
-        marked.load(std::sync::atomic::Ordering::SeqCst),
-        "the steered message reaches the delegate's next model call"
+    setup.deadline.recv_or_fail(
+        &marked_rx,
+        "the steered message reaches the delegate's next model call",
     );
     // `now` stops the delegate as a stop does; a graceful close waits out
     // the delegate's far idle exit. The guard reaps the delegate, which
@@ -1195,6 +1199,173 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
     let closed = recv_answer(&client, "c_close_parent", "the close acknowledgement");
     assert_eq!(closed["kind"], "command_accepted", "{closed}");
     until_after(&client, &sub, "the parent exited", |line| {
+        line["kind"] == "fiber_exited" && line["session_id"] == parent
+    });
+    drop(client);
+    hub.lock().unwrap().take().unwrap().kill_and_wait();
+    guard.wait_gone();
+}
+
+/// The parent session's `delegate_message` reaches its keeper-parented
+/// delegate, while a shell the session starts is refused `steer` to that
+/// same delegate. The child stays held across both paths so both observe a
+/// live delegate; this exercises the direct process-tree refusal, not a
+/// post-resume hub path.
+#[test]
+fn session_delegate_message_reaches_keeper_child_while_shell_steer_is_refused() {
+    const MARK: &str = "keeper-child-message-marker-4a62";
+    let setup = Setup::new();
+    let server_parent = fakes::ProviderServer::start_responding(|request: &fakes::Request| {
+        let text = String::from_utf8_lossy(&request.body);
+        if !text.contains(r#""name":"delegate_spawn""#) {
+            return text_reply("allow");
+        }
+        if text.contains("now-message") && !text.contains("call_keeper_child_message") {
+            let job = job_id_of(&text);
+            return stream(&[function_call(
+                "call_keeper_child_message",
+                "delegate_message",
+                &json!({"id": job, "message": MARK}),
+            )]);
+        }
+        if text.contains("Started delegate") {
+            return hello();
+        }
+        stream(&[spawn_call("fiber:pb/m")])
+    })
+    .unwrap();
+    let hold = setup.workspace().join("keeper-child-message.fifo");
+    fakes::fifo(&hold);
+    let hold_arg = hold.to_string_lossy().into_owned();
+    let (marked_tx, marked_rx) = mpsc::channel();
+    let server_child = fakes::ProviderServer::start_responding(move |request: &fakes::Request| {
+        let text = String::from_utf8_lossy(&request.body);
+        if text.contains(MARK) {
+            let _sent = marked_tx.send(());
+            return text_reply("message delivered");
+        }
+        stream(&[function_call(
+            "call_hold_keeper_child",
+            "shell",
+            &json!({"command": format!("read line < '{hold_arg}'")}),
+        )])
+    })
+    .unwrap();
+    install_model(&setup, "pa", &server_parent);
+    install_model(&setup, "pb", &server_child);
+    configure_delegates(&setup);
+    let probe = write_probe(&setup);
+    let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
+    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
+    let (client, _) = connect_hub(&setup, &hub);
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let parent = start_session(&client, &workspace, "run it");
+    let parent_sub = subscribe(&client, &parent);
+    let started = until(&client, "the keeper-parented delegate started", |line| {
+        line["kind"] == "delegate_started" && line["session_id"] == parent
+    });
+    let delegate = started.last().expect("the event arrived")["payload"]["delegate_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(delegate, parent);
+    until(&client, "the parent session's first turn to end", |line| {
+        line["kind"] == "turn_completed" && line["session_id"] == parent
+    });
+    assert!(
+        server_child.await_requests(1, setup.deadline),
+        "the keeper-parented delegate is running"
+    );
+    let hold_open = hold.clone();
+    let held = support::bounded(setup.deadline, "the delegate shell to hold", move || {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&hold_open)
+            .expect("the delegate shell opened the fifo")
+    });
+
+    let answer = probe_answer_to(
+        &client,
+        &parent,
+        &delegate,
+        &probe,
+        &hub_socket,
+        &json!({
+            "id": "c_keeper_child_shell_steer",
+            "session_id": delegate,
+            "command": "steer",
+            "args": {"content": [{"type": "text", "text": "from the session shell"}]},
+        }),
+    );
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert!(
+        answer["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(&delegate),
+        "the shell's steer is refused for its delegate target"
+    );
+
+    client.send(
+        &json!({
+            "id": "c_keeper_child_prompt",
+            "session_id": parent,
+            "command": "prompt",
+            "args": {"content": [{"type": "text", "text": "now-message please"}]},
+        })
+        .to_string(),
+    );
+    let prompted = recv_answer(
+        &client,
+        "c_keeper_child_prompt",
+        "the prompt acknowledgement",
+    );
+    assert_eq!(prompted["kind"], "command_accepted", "{prompted}");
+    let requested = until(&client, "the delegate_message call", |line| {
+        line["kind"] == "tool_call_requested"
+            && line["session_id"] == parent
+            && line["payload"]["name"] == "delegate_message"
+    });
+    let action = requested.last().expect("the call arrived")["action_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let done = until(&client, "the delegate_message completion", |line| {
+        line["kind"] == "tool_call_completed" && line["action_id"] == action
+    });
+    assert_eq!(
+        done.last().expect("the completion arrived")["payload"]["status"],
+        "completed"
+    );
+    assert_eq!(
+        server_child.requests().len(),
+        1,
+        "the delegate remains held through both commands"
+    );
+
+    support::bounded(setup.deadline, "the delegate shell to release", move || {
+        std::io::Write::write_all(&mut &held, b"go\n").unwrap();
+    });
+    assert!(
+        server_child.await_requests(2, setup.deadline),
+        "delegate_message reaches the keeper-parented delegate"
+    );
+    setup.deadline.recv_or_fail(
+        &marked_rx,
+        "the delegate_message reaches the delegate's next model call",
+    );
+    client.send(
+        &json!({"id": "c_close_keeper_child_parent", "session_id": parent, "command": "close", "args": {"now": true}}).to_string(),
+    );
+    let closed = recv_answer(
+        &client,
+        "c_close_keeper_child_parent",
+        "the close acknowledgement",
+    );
+    assert_eq!(closed["kind"], "command_accepted", "{closed}");
+    until_after(&client, &parent_sub, "the parent exited", |line| {
         line["kind"] == "fiber_exited" && line["session_id"] == parent
     });
     drop(client);
@@ -1235,12 +1406,14 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
     let hold = setup.workspace().join("grandchild.hold.fifo");
     fakes::fifo(&hold);
     let hold_arg = hold.to_string_lossy().into_owned();
-    let marked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen_mark = Arc::clone(&marked);
+    let (marked_tx, marked_rx) = std::sync::mpsc::channel();
     let server_g = fakes::ProviderServer::start_responding(move |request: &fakes::Request| {
         let text = String::from_utf8_lossy(&request.body);
         if text.contains(G_MARK) {
-            seen_mark.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert!(
+                marked_tx.send(()).is_ok(),
+                "the test awaits the grandchild marker"
+            );
             return text_reply("g-two-done");
         }
         stream(&[function_call(
@@ -1388,9 +1561,9 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
         server_g.await_requests(2, setup.deadline),
         "the nested delegate_message steers the grandchild"
     );
-    assert!(
-        marked.load(std::sync::atomic::Ordering::SeqCst),
-        "the steered message reaches the grandchild's next model call"
+    setup.deadline.recv_or_fail(
+        &marked_rx,
+        "the steered message reaches the grandchild's next model call",
     );
     let done = until(&client, "the nested delegate_message completed", |line| {
         line["kind"] == "tool_call_completed" && line["action_id"] == action
@@ -1976,4 +2149,162 @@ fn root_ancestor_prompt_to_another_session_is_accepted() {
     );
     assert_eq!(answer["kind"], "command_accepted", "{answer}");
     finish(hub, client, guard, &[&session], &[&sub]);
+}
+
+/// A session shell that is the ask's direct kernel parent cannot steer it.
+#[test]
+fn shell_that_is_its_asks_parent_is_refused_from_session() {
+    const PROBE: &str = r#"import json, os, socket, sys, threading
+fifo_path = sys.argv[1]
+run_dir = sys.argv[2]
+fifo = open(fifo_path)
+ask_id = None
+for line in fifo:
+    try:
+        value = json.loads(line)
+    except Exception:
+        continue
+    if isinstance(value, dict) and value.get("session_id"):
+        ask_id = value["session_id"]
+        break
+print(json.dumps({"ask_session": ask_id}), flush=True)
+threading.Thread(target=lambda: [line for line in fifo], daemon=True).start()
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect(os.path.join(run_dir, ask_id))
+f = s.makefile("r")
+def wait_for(cid):
+    while True:
+        value = json.loads(f.readline())
+        if value.get("payload", {}).get("command_id") == cid:
+            return value
+sub = {"id": "c_fifo_sub", "command": "subscribe", "args": {"level": "full"}}
+s.sendall((json.dumps(sub) + "\n").encode())
+wait_for("c_fifo_sub")
+steer = {"id": "c_fifo_steer", "command": "steer", "args": {"content": [{"type": "text", "text": "from the shell"}]}}
+s.sendall((json.dumps(steer) + "\n").encode())
+print(json.dumps(wait_for("c_fifo_steer")), flush=True)
+"#;
+    let setup = Setup::new();
+    let fiber = env!("CARGO_BIN_EXE_fiber");
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n{}",
+            json!({"decision": "allow", "tool": "shell", "prefix": fiber}),
+            json!({"decision": "allow", "tool": "shell", "prefix": "python3"}),
+        ),
+    )
+    .unwrap();
+    let ask_output = setup.workspace().join("ask-output.fifo");
+    let ready = setup.workspace().join("ask-ready.fifo");
+    let hold = setup.workspace().join("ask-hold.fifo");
+    fakes::fifo(&ask_output);
+    fakes::fifo(&ready);
+    fakes::fifo(&hold);
+    let ready_arg = ready.to_string_lossy().into_owned();
+    let hold_arg = hold.to_string_lossy().into_owned();
+    let held = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let server = fakes::ProviderServer::start_responding({
+        let held = Arc::clone(&held);
+        move |request: &fakes::Request| {
+            let text = String::from_utf8_lossy(&request.body);
+            if text.contains("hold-the-ask")
+                && !held.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                stream(&[function_call(
+                    "call_hold",
+                    "shell",
+                    &json!({"command": format!("python3 -c \"open('{ready_arg}','w').write('ready'); open('{hold_arg}').read()\"")}),
+                )])
+            } else {
+                hello()
+            }
+        }
+    })
+    .unwrap();
+    setup.provider(&server);
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let probe_path = setup.workspace().join("probe_fifo_session.py");
+    fs::write(&probe_path, PROBE).unwrap();
+    let probe = probe_path.to_string_lossy().into_owned();
+    let run_dir = setup.home().join("run").to_string_lossy().into_owned();
+    let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
+    let (client, _) = connect_hub(&setup, &hub);
+    let parent = start_session(&client, &workspace, "hello");
+    let parent_sub = subscribe(&client, &parent);
+    let output_arg = ask_output.to_string_lossy().into_owned();
+    let shell_id = "c_shell_ask_parent";
+    let command = format!(
+        "{fiber} ask --model fake/m 'hold-the-ask run it in {workspace}' > {output_arg} 2>&1 & exec python3 {probe} {output_arg} {run_dir}"
+    );
+    client.send(
+        &json!({
+            "id": shell_id,
+            "session_id": parent,
+            "command": "shell",
+            "args": {"command": command, "send": false},
+        })
+        .to_string(),
+    );
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the ask reaches its provider while the shell is its parent"
+    );
+    let ready_path = ready.clone();
+    let started = support::bounded(
+        setup.deadline.within(fakes::MUST_SUCCEED_WITHIN),
+        "the ask to hold",
+        move || fs::read_to_string(ready_path).unwrap_or_default(),
+    );
+    assert!(started.contains("ready"), "the ask is held before steering");
+    let shell_lines = until(&client, "the shell probe's steer refusal", |line| {
+        line["kind"] == "shell_command_delta"
+            && line["payload"]["text"].as_str().is_some_and(|text| {
+                text.lines().any(|line| {
+                    serde_json::from_str::<Value>(line.trim())
+                        .ok()
+                        .is_some_and(|value| value["payload"]["command_id"] == "c_fifo_steer")
+                })
+            })
+    });
+    let mut ask_id = None;
+    let mut answer = None;
+    for text in shell_lines.iter().filter_map(|line| {
+        (line["kind"] == "shell_command_delta")
+            .then(|| line["payload"]["text"].as_str())
+            .flatten()
+    }) {
+        for line in text
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('{'))
+        {
+            let value: Value = serde_json::from_str(line).unwrap_or(Value::Null);
+            if value.get("ask_session").is_some() {
+                ask_id = value["ask_session"].as_str().map(str::to_owned);
+            }
+            if value["payload"]["command_id"] == "c_fifo_steer" {
+                answer = Some(value);
+            }
+        }
+    }
+    let ask_id = ask_id.expect("the probe reports the ask session");
+    let answer = answer.expect("the probe prints the steer answer");
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+
+    let hold_release = hold.clone();
+    support::bounded(setup.deadline, "the ask shell to release", move || {
+        fs::write(hold_release, "go\n").unwrap();
+    });
+    let ask_sub = subscribe(&client, &ask_id);
+    close_all(&client, &[&ask_id], &[&ask_sub]);
+    let ack = recv_answer(
+        &client,
+        shell_id,
+        "the shell acknowledgement after ask close",
+    );
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    finish(hub, client, guard, &[&parent], &[&parent_sub]);
 }

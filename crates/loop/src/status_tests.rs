@@ -145,6 +145,8 @@ fn progress_a_malformed_subject_is_skipped() {
 
 /// The longest a wait in these tests lasts before it fails.
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+/// The bound for every wait in these tests that uses it.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A fold over a fake job registry and a fake branch.
 struct World {
@@ -203,11 +205,25 @@ impl World {
     fn feed(&mut self, kind: &str, action: Option<&str>, payload: &Value) -> bool {
         self.ts += 1;
         let line = envelope(kind, self.ts, None, action, Some(self.ts), payload);
-        self.fold.observe(&line)
+        let mut changed = self.fold.observe(&line);
+        if kind == "turn_started" && self.fold.live {
+            changed |= self.refresh_git();
+        }
+        changed
     }
 
     fn live(&mut self) {
         self.fold.go_live();
+        self.refresh_git();
+    }
+
+    fn refresh_git(&mut self) -> bool {
+        let git = (self
+            .fold
+            .read_git
+            .as_ref()
+            .expect("the test fold keeps its branch reader"))();
+        self.fold.git(git)
     }
 
     fn status(&self) -> SessionStatus {
@@ -229,6 +245,9 @@ impl World {
             &prompt(text),
         );
         self.fold.observe(&line);
+        if self.fold.live {
+            self.refresh_git();
+        }
     }
 
     fn call(&mut self, action: &str, tool: &str) {
@@ -1638,7 +1657,7 @@ fn session_statuses_with_a_held_clients_read(counts: &[u32]) -> Vec<Value> {
     status.signal();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -1838,7 +1857,7 @@ fn a_dropped_clients_line_is_read_at_the_next_durable_line() {
     release.send(()).unwrap();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -1968,7 +1987,7 @@ fn a_lagging_observer_folds_every_written_line_before_it_stops() {
 
     status.signal();
     release.send(()).unwrap();
-    status.join();
+    status.join().unwrap();
 
     // The log keeps the latest status it was handed.
     let last = log.latest("session_status").expect("a session_status");
@@ -2022,20 +2041,237 @@ fn the_branch_is_read_from_git_and_a_detached_head_is_null() {
     let root = fakes::TempDir::new("status-git");
     let plain = root.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
-    assert_eq!(super::branch(&plain), None);
+    let git_child = super::GitChild::default();
+    assert_eq!(super::branch(&plain, &git_child), None);
 
     let repo = root.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "trunk"]);
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
     assert_eq!(
-        super::branch(&repo),
+        super::branch(&repo, &git_child),
         Some(Git {
             branch: Some("trunk".into())
         })
     );
     git(&repo, &["checkout", "-q", "--detach"]);
-    assert_eq!(super::branch(&repo), Some(Git { branch: None }));
+    assert_eq!(super::branch(&repo, &git_child), Some(Git { branch: None }));
+}
+
+#[test]
+fn a_stopped_git_reader_does_not_spawn_a_child() {
+    let root = fakes::TempDir::new("status-git-stopped");
+    let marker = root.path().join("started");
+    let git_child = super::GitChild::default();
+    git_child.stop();
+
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .args(["-c", "printf started > \"$1\"", "git"])
+        .arg(&marker);
+    assert!(git_child.output(&mut command).is_none());
+    assert!(!marker.exists(), "a stopped reader starts no git child");
+}
+
+#[test]
+fn stopping_mid_git_read_kills_and_reaps_the_child() {
+    use std::fs::OpenOptions;
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
+    use std::sync::mpsc;
+
+    let root = fakes::TempDir::new("status-git-stop-mid-read");
+    let fifo = root.path().join("held");
+    let pid_file = root.path().join("pid");
+    fakes::fifo(&fifo);
+    let watchdog = fakes::Watchdog::matching(&pid_file.to_string_lossy());
+    let git_child = Arc::new(super::GitChild::default());
+    let reader_git_child = Arc::clone(&git_child);
+    let reader_fifo = fifo.clone();
+    let reader_pid_file = pid_file.clone();
+    let (read_done_tx, read_done_rx) = mpsc::channel();
+    let branch = Box::new(move || {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "exec 3< \"$1\"; printf '%s\\n' \"$$\" > \"$2\"; read -r _ <&3; printf 'trunk\\n'",
+                "git",
+            ])
+            .arg(&reader_fifo)
+            .arg(&reader_pid_file)
+            .process_group(0);
+        let result = reader_git_child.output(&mut command);
+        match read_done_tx.send(()) {
+            Ok(()) | Err(_) => {}
+        }
+        let output = result?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(Git {
+            branch: Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        })
+    });
+    let root_path = root.path();
+    let log = Arc::new(
+        log::Log::create(
+            root_path,
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let mut fold = Fold::new(
+        "-w".to_owned(),
+        root.path().to_string_lossy().into_owned(),
+        "fake/m".to_owned(),
+        None,
+        Box::new(Vec::new),
+        branch,
+        Box::new(|| 0),
+    );
+    fold.git_child = Arc::clone(&git_child);
+    let status = super::start(&log, fold).expect("an observer");
+
+    let (writer_tx, writer_rx) = mpsc::channel();
+    let writer_fifo = fifo.clone();
+    let opener = std::thread::spawn(move || {
+        let writer = OpenOptions::new().write(true).open(writer_fifo).unwrap();
+        writer_tx.send(writer).unwrap();
+    });
+    let _writer = Deadline::after(WAIT).recv_or_fail(&writer_rx, "the held git read");
+    opener.join().unwrap();
+    let pid_file_for_wait = pid_file.clone();
+    fakes::wait_until(
+        "the git child to reach its held read",
+        Deadline::after(WAIT),
+        move || {
+            std::fs::read_to_string(&pid_file_for_wait)
+                .ok()
+                .and_then(|pid| pid.trim().parse::<u32>().ok())
+                .is_some()
+        },
+    );
+    let pid = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<u32>()
+        .unwrap();
+
+    let (stopped_tx, stopped_rx) = mpsc::channel();
+    let stopper = std::thread::spawn(move || {
+        status.stop().unwrap();
+        stopped_tx.send(()).unwrap();
+    });
+    if Deadline::after(WAIT).recv(&stopped_rx).is_err() {
+        drop(watchdog);
+        match Deadline::after(WAIT).recv(&read_done_rx) {
+            Ok(()) | Err(_) => {}
+        }
+        panic!("Status::stop waited for the blocked git read");
+    }
+    stopper.join().unwrap();
+    Deadline::after(WAIT).recv_or_fail(&read_done_rx, "the stopped git reader to finish");
+    assert!(
+        !fakes::group_alive(pid),
+        "Status::stop reaped the git child and left its process group empty"
+    );
+    watchdog.stand_down(Deadline::after(WAIT));
+}
+
+#[test]
+fn dropping_the_watched_log_kills_a_held_git_child_before_status_stop() {
+    use std::fs::OpenOptions;
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
+    use std::sync::mpsc;
+
+    let root = fakes::TempDir::new("status-git-observer-drop");
+    let fifo = root.path().join("held");
+    let pid_file = root.path().join("pid");
+    fakes::fifo(&fifo);
+    let watchdog = fakes::Watchdog::matching(&pid_file.to_string_lossy());
+    let git_child = Arc::new(super::GitChild::default());
+    let reader_git_child = Arc::clone(&git_child);
+    let reader_fifo = fifo.clone();
+    let reader_pid_file = pid_file.clone();
+    let (read_done_tx, read_done_rx) = mpsc::channel();
+    let branch = Box::new(move || {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "exec 3< \"$1\"; printf '%s\\n' \"$$\" > \"$2\"; read -r _ <&3; printf 'trunk\\n'",
+                "git",
+            ])
+            .arg(&reader_fifo)
+            .arg(&reader_pid_file)
+            .process_group(0);
+        let result = reader_git_child.output(&mut command);
+        match read_done_tx.send(()) {
+            Ok(()) | Err(_) => {}
+        }
+        let output = result?;
+        output.status.success().then(|| Git {
+            branch: Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        })
+    });
+    let log = Arc::new(
+        log::Log::create(
+            root.path(),
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let mut fold = Fold::new(
+        "-w".to_owned(),
+        root.path().to_string_lossy().into_owned(),
+        "fake/m".to_owned(),
+        None,
+        Box::new(Vec::new),
+        branch,
+        Box::new(|| 0),
+    );
+    fold.git_child = Arc::clone(&git_child);
+    let status = super::start(&log, fold).expect("an observer");
+
+    let (writer_tx, writer_rx) = mpsc::channel();
+    let writer_fifo = fifo.clone();
+    let opener = std::thread::spawn(move || {
+        let writer = OpenOptions::new().write(true).open(writer_fifo).unwrap();
+        writer_tx.send(writer).unwrap();
+    });
+    let _writer = Deadline::after(WAIT).recv_or_fail(&writer_rx, "the held git read");
+    opener.join().unwrap();
+    let pid_file_for_wait = pid_file.clone();
+    fakes::wait_until(
+        "the git child to reach its held read",
+        Deadline::after(WAIT),
+        move || {
+            std::fs::read_to_string(&pid_file_for_wait)
+                .ok()
+                .and_then(|pid| pid.trim().parse::<u32>().ok())
+                .is_some()
+        },
+    );
+    let pid = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<u32>()
+        .unwrap();
+
+    // Ending the log ends the observer independently of Status::stop.
+    drop(log);
+    fakes::wait_until(
+        "the observer drop to empty the git child process group",
+        Deadline::after(WAIT),
+        move || !fakes::group_alive(pid),
+    );
+    status.stop().unwrap();
+    Deadline::after(WAIT).recv_or_fail(&read_done_rx, "Status::stop to release the git reader");
+    watchdog.stand_down(Deadline::after(WAIT));
 }
 
 /// `Status::stop` returns only after the observer thread ended, having
@@ -2113,7 +2349,7 @@ fn stop_returns_after_the_observer_folded_what_was_written() {
     // the observer owns a sender, so `stop` returning means it was dropped.
     let (done_tx, done) = std::sync::mpsc::channel::<Result<(), std::sync::mpsc::TryRecvError>>();
     let _stopper = std::thread::spawn(move || {
-        status.stop();
+        status.stop().unwrap();
         done_tx.send(exit_rx.try_recv()).unwrap();
     });
     release.send(()).unwrap();
@@ -2273,7 +2509,7 @@ fn closing_returns_once_the_observer_has_ended() {
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         status.signal();
-        status.join();
+        status.join().unwrap();
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -2417,7 +2653,7 @@ fn close_ack_waits_for_the_queued_closing_publication() {
         .expect("closing returns after the observer publishes closing");
     let latest = log.latest("session_status").expect("a session_status");
     assert_eq!(latest.payload["closing"].as_bool(), Some(true));
-    status.stop();
+    status.stop().unwrap();
 }
 
 #[test]
@@ -2436,9 +2672,9 @@ fn finished_turns_forget_their_tool_names() {
     }
 }
 
-/// An unknown kind that is none of the four control lines leaves the
+/// An unknown kind that is none of the control lines leaves the
 /// observer not live: with the `LIVE` guard forced true it would go live
-/// and read the jobs, the branch and the count.
+/// and read the jobs and count.
 #[test]
 fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
     use contract::events::EventKind;
@@ -2463,13 +2699,20 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
             *c.lock().unwrap()
         }),
     );
-    let (_tx, rx) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<()>>();
+    let (_request_tx, requests_rx) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<()>>();
+    let (git_result_tx, git_results) = std::sync::mpsc::channel::<Option<Git>>();
     let mut observer = super::Observer {
         fold,
         log: std::sync::Weak::new(),
         live: false,
         last: None,
-        requests: rx,
+        requests: requests_rx,
+        git_results,
+        git_result_tx,
+        git_injector: dead_injector(),
+        git_spawn_error_tx: std::sync::mpsc::channel().0,
+        read_git: Arc::from(Box::new(|| None) as super::Branch),
+        git_read: super::GitRead::Idle,
     };
     let line = envelope("future_kind", 1001, None, None, Some(1001), &json!({}));
     assert!(matches!(line.kind(), EventKind::Unknown(_)));
@@ -2491,4 +2734,359 @@ fn an_unknown_line_that_is_no_control_line_leaves_the_observer_not_live() {
     assert!(observer.fold.live);
     assert_eq!(*reads.lock().unwrap(), 1);
     assert_eq!(observer.fold.status().jobs, 1);
+}
+
+fn dead_injector() -> log::Injector {
+    let root = fakes::TempDir::new("status-observer-fixture");
+    let log = log::Log::create(
+        root.path(),
+        SessionId("s_fixture".into()),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    let watcher = log.watch();
+    let injector = watcher.injector();
+    drop(watcher);
+    injector
+}
+
+fn observer_with_git_reader() -> super::Observer {
+    let fold = Fold::new(
+        "-w".to_owned(),
+        "/w".to_owned(),
+        "fake/m".to_owned(),
+        None,
+        Box::new(Vec::new),
+        Box::new(|| None),
+        Box::new(|| 0),
+    );
+    let (_request_tx, requests) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<()>>();
+    let (git_result_tx, git_results) = std::sync::mpsc::channel::<Option<Git>>();
+    super::Observer {
+        fold,
+        log: std::sync::Weak::new(),
+        live: false,
+        last: None,
+        requests,
+        git_results,
+        git_result_tx,
+        git_injector: dead_injector(),
+        git_spawn_error_tx: std::sync::mpsc::channel().0,
+        read_git: Arc::from(Box::new(|| None) as super::Branch),
+        git_read: super::GitRead::Idle,
+    }
+}
+
+#[test]
+fn a_historical_turn_started_line_does_not_request_a_git_refresh_before_live() {
+    // `docs/events.md`, "`session_status`": the initial git field is absent until the first branch read completes.
+    // `docs/architecture.md`, "The threads": status-git lives only while a read is in flight.
+    let mut observer = observer_with_git_reader();
+    let historical = envelope(
+        "turn_started",
+        1001,
+        Some("t_1"),
+        None,
+        Some(1),
+        &prompt("historical prompt"),
+    );
+
+    assert!(matches!(observer.line(&historical), super::Flow::Go));
+    assert!(!observer.live, "the observer has not reached LIVE");
+    assert!(matches!(observer.git_read, super::GitRead::Idle));
+}
+
+#[test]
+fn a_live_non_turn_started_line_does_not_request_a_git_refresh() {
+    // `docs/events.md`, "`session_status`": the initial git field is absent until the first branch read completes.
+    // `docs/architecture.md`, "The threads": status-git lives only while a read is in flight.
+    let mut observer = observer_with_git_reader();
+    let live = envelope("status_live", 1001, None, None, None, &json!({}));
+
+    assert!(matches!(observer.line(&live), super::Flow::Gone));
+    assert!(observer.live, "LIVE made the observer live");
+    assert!(
+        matches!(observer.git_read, super::GitRead::Reading { .. }),
+        "LIVE requests an initial refresh"
+    );
+
+    let unrelated = envelope("step_started", 1002, Some("t_1"), None, Some(1), &json!({}));
+    let _ = observer.line(&unrelated);
+    assert!(
+        matches!(
+            observer.git_read,
+            super::GitRead::Reading {
+                refresh_pending: false,
+                ..
+            }
+        ),
+        "unrelated lines do not refresh git"
+    );
+}
+
+/// Runs an observer with the selected branch read held until the test releases it.
+fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
+    use contract::events::{Event, InputItem, TurnCompleted, TurnOutcome, TurnStarted};
+    use contract::shapes::{ContentPart, Origin, Sender};
+    use contract::{CommandId, TurnId};
+    use std::sync::mpsc;
+
+    let root = fakes::TempDir::new("status-slow-git");
+    let log = Arc::new(
+        log::Log::create(
+            root.path(),
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let mut seen = log.watch();
+    let (held_tx, held_rx) = mpsc::channel::<()>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let calls = Arc::new(Mutex::new(0u32));
+    let calls_for_branch = Arc::clone(&calls);
+    let release_for_branch = Arc::clone(&release_rx);
+    let branch = Box::new(move || {
+        let call = {
+            let mut calls = calls_for_branch.lock().unwrap();
+            *calls += 1;
+            *calls
+        };
+        if call == held_read {
+            held_tx.send(()).unwrap();
+            match release_for_branch.lock().unwrap().recv() {
+                Ok(()) | Err(_) => {}
+            }
+        }
+        let branch = match (held_read, call) {
+            (1, 1) => "at-start",
+            (2, 1) => "before-turn",
+            _ => "after-turn",
+        };
+        Some(Git {
+            branch: Some(branch.to_owned()),
+        })
+    });
+    let status = super::start(
+        &log,
+        Fold::new(
+            "-w".to_owned(),
+            "/w".to_owned(),
+            "fake/m".to_owned(),
+            None,
+            Box::new(Vec::new),
+            branch,
+            Box::new(|| 0),
+        ),
+    )
+    .expect("an observer");
+
+    let turn = Some(TurnId("t_1".into()));
+    let append_start = || {
+        log.append(
+            &Event::TurnStarted(TurnStarted {
+                input: vec![InputItem::Message {
+                    content: vec![ContentPart::Text { text: "go".into() }],
+                    sender: Sender {
+                        origin: Origin::Driver,
+                        command_id: Some(CommandId("c_1".into())),
+                    },
+                    changed_by: None,
+                }],
+            }),
+            turn.clone(),
+            None,
+        )
+        .unwrap();
+    };
+    let append_completed = || {
+        log.append(
+            &Event::TurnCompleted(TurnCompleted {
+                outcome: TurnOutcome::Completed,
+                error: None,
+                questions: None,
+            }),
+            turn.clone(),
+            None,
+        )
+        .unwrap();
+    };
+    let mut statuses = Vec::new();
+    let request_precedes_hold = held_read == 2;
+    if request_precedes_hold {
+        append_start();
+    }
+    let held = Deadline::after(WAIT).recv(&held_rx).is_ok();
+    if !request_precedes_hold {
+        append_start();
+    }
+    append_completed();
+    let (streaming, idle) = wait_for_streaming_and_idle(&mut seen, &mut statuses);
+    let initial_git_absent = statuses.iter().all(|status| status.get("git").is_none());
+    match release_tx.send(()) {
+        Ok(()) | Err(_) => {}
+    }
+    let expected_branch = if held_read == 1 {
+        "at-start"
+    } else {
+        "after-turn"
+    };
+    let branch = wait_for_status(&mut seen, &mut statuses, |status| {
+        status["git"]["branch"] == expected_branch
+    });
+
+    // The reader is released before the observer is joined or a wait result is asserted.
+    status.stop().unwrap();
+    (held, streaming && idle, branch, initial_git_absent)
+}
+
+/// Receives session statuses through the watcher's one remaining deadline.
+fn wait_for_status(
+    seen: &mut log::Watcher,
+    statuses: &mut Vec<Value>,
+    matches: impl Fn(&Value) -> bool,
+) -> bool {
+    let deadline = Deadline::after(WAIT);
+    loop {
+        match seen.recv_timeout(deadline.left()) {
+            Some(Ok(Some(line))) if line.kind() == contract::events::EventKind::SessionStatus => {
+                let status = Value::Object(line.payload);
+                let found = matches(&status);
+                statuses.push(status);
+                if found {
+                    return true;
+                }
+            }
+            Some(Ok(Some(_))) => {}
+            Some(Ok(None)) | Some(Err(_)) | None => return false,
+        }
+    }
+}
+
+/// Waits for both status states under one wall-clock deadline.
+fn wait_for_streaming_and_idle(seen: &mut log::Watcher, statuses: &mut Vec<Value>) -> (bool, bool) {
+    let mut streaming = false;
+    let mut idle = false;
+    let deadline = Deadline::after(WAIT);
+    while !(streaming && idle) {
+        match seen.recv_timeout(deadline.left()) {
+            Some(Ok(Some(line))) if line.kind() == contract::events::EventKind::SessionStatus => {
+                let status = Value::Object(line.payload);
+                streaming |= status["state"] == "streaming";
+                idle |= status["state"] == "idle";
+                statuses.push(status);
+            }
+            Some(Ok(Some(_))) => {}
+            Some(Ok(None)) | Some(Err(_)) | None => break,
+        }
+    }
+    (streaming, idle)
+}
+
+#[test]
+fn a_slow_git_read_does_not_block_status_lines() {
+    // `docs/events.md`, "`session_status`" promises that a slow or stalled
+    // branch read never delays a status line. It also says the initial `git`
+    // field is absent until the first branch read completes.
+    for (held_read, position) in [(1, "initial"), (2, "per-turn")] {
+        let (held, flowing, branch, initial_git_absent) = slow_git_read_statuses(held_read);
+        assert!(held, "the {position} branch read reached its pause point");
+        assert!(
+            flowing,
+            "streaming and idle status lines arrived while the {position} read was held"
+        );
+        if held_read == 1 {
+            assert!(
+                initial_git_absent,
+                "status lines omit git while the initial branch read is held"
+            );
+        }
+        assert!(
+            branch,
+            "the {position} branch result appeared after release"
+        );
+    }
+}
+
+#[test]
+fn status_stop_returns_a_branch_reader_spawn_error() {
+    let (error_tx, error_rx) = std::sync::mpsc::channel();
+    error_tx
+        .send(std::io::Error::other("spawn failure"))
+        .unwrap();
+    let (closing, _closing_rx) = std::sync::mpsc::channel();
+    let status = super::Status {
+        injector: dead_injector(),
+        closing,
+        git_child: Arc::new(super::GitChild::default()),
+        thread: std::thread::spawn(|| {}),
+        git_spawn_error_rx: error_rx,
+    };
+
+    assert!(matches!(
+        status.stop(),
+        Err(crate::Error::StatusGitSpawn(message)) if message.contains("spawn failure")
+    ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn branch_reader_thread_exits_after_its_result_is_folded() {
+    let root = fakes::TempDir::new("status-git-thread-lifetime");
+    let log = Arc::new(
+        log::Log::create(
+            root.path(),
+            SessionId("s_1".into()),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+    let worker_tid = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let read_worker_tid = Arc::clone(&worker_tid);
+    let status = super::start(
+        &log,
+        Fold::new(
+            "-w".to_owned(),
+            "/w".to_owned(),
+            "fake/m".to_owned(),
+            None,
+            Box::new(Vec::new),
+            Box::new(move || {
+                let tid = std::fs::read_link("/proc/thread-self")
+                    .expect("read worker thread id")
+                    .file_name()
+                    .expect("thread id component")
+                    .to_string_lossy()
+                    .parse::<u32>()
+                    .expect("numeric thread id");
+                read_worker_tid.store(tid, std::sync::atomic::Ordering::SeqCst);
+                Some(Git {
+                    branch: Some("trunk".into()),
+                })
+            }),
+            Box::new(|| 0),
+        ),
+    )
+    .expect("an observer");
+
+    let status_log = Arc::clone(&log);
+    fakes::wait_until(
+        "the branch result to be folded",
+        Deadline::after(DEADLINE),
+        move || {
+            status_log.latest("session_status").is_some_and(|line| {
+                line.payload.get("git").and_then(|git| git.get("branch")) == Some(&json!("trunk"))
+            })
+        },
+    );
+    // `docs/events.md`, "`session_status`" and `docs/architecture.md`, "The threads":
+    // the result is folded only after the reader returns and its handle is joined.
+    let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
+    assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
+    assert!(
+        !std::path::Path::new(&format!("/proc/self/task/{tid}")).exists(),
+        "the branch-reader worker {tid} has exited before its folded result is emitted"
+    );
+    status.stop().unwrap();
 }

@@ -1106,7 +1106,7 @@ fn list_session_tree(root: u32) -> Result<Vec<String>, String> {
             "etime=", "-o", "command=",
         ])
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default());
     let text = run_listing(
         &mut command,

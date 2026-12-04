@@ -384,6 +384,10 @@ impl App {
                 self.close_search();
                 return;
             }
+            if surface == Surface::Feedback {
+                self.close_feedback_overlay();
+                return;
+            }
             if surface == Surface::Results {
                 if !self.notices.close() {
                     self.close_results();
@@ -427,6 +431,7 @@ impl App {
             | TargetId::Panel(_)
             | TargetId::Rail(_)
             | TargetId::Form(_)
+            | TargetId::KeymapTab(_)
             | TargetId::Item(_)
             | TargetId::View(_) => None,
         }

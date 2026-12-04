@@ -21,10 +21,10 @@ A filter that matches no
 tests fails: nextest exits 4 with "no tests to run", where `cargo test` prints
 "0 passed" and exits 0. `--test` takes a test target's name, such as `inline_images`, not a file path. To run one file, pass `-E 'binary(=<target>)'`. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)` via `cargo xtask threads`. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`.
 
-`scripts/check` exports `FIBER_CHECK_RUN` for the run, and `scripts/leak-scan`
-fails the run when a process still carries it after the tests, listing each
-leak's PID, command, and nextest test identity (`NEXTEST_BINARY_ID` and
-`NEXTEST_TEST_NAME`). A process without either identity value is reported as
+The full `scripts/check` run exports `FIBER_CHECK_RUN`, and
+`scripts/leak-scan` fails that run when a process still carries it after the
+tests, listing each leak's PID, command, and nextest test identity
+(`NEXTEST_BINARY_ID` and `NEXTEST_TEST_NAME`). A process without either identity value is reported as
 `test: unknown (not in env)`. The scan only reports: reaping stays the test's job,
 above. A process carrying the nonce whose executable is a shared build-cache
 server the toolchain starts (today only `sccache`) is listed in a warning and
@@ -32,16 +32,18 @@ does not fail the run, since such a server outlives the run by design; a new
 name joins the list in `scripts/leak-scan` only through a pull request that
 cites the process.
 A test that clears a child's environment puts `FIBER_CHECK_RUN`
-back (`fakes::check_run`) and the available nextest identity variables
-(`fakes::nextest_identity`), so `fiber` and the processes it starts carry
-the nonce. The exception is the case processes of `fiber extension test`,
+back, along with the available nextest identity variables, by using
+`fakes::child_env()`, so `fiber` and the processes it starts carry the
+nonce. The exception is the case processes of `fiber extension test`,
 which Fiber starts with a cleared environment. A shell-tool command gets
 the nonce through the session's environment: `fiber ask` passes its
 caller's, and a hub a test starts gets no `SHELL`, so it uses its
 inherited environment (`docs/invocation.md`, "A session's environment").
-When the selection includes `main`, `scripts/test-leak-probe` leaks a
+When the full run's selection includes `main`, `scripts/test-leak-probe` leaks a
 process through the shell tool under `fiber ask`, with its own nonce, and
 requires the scan to name its PID.
+Rules mode (`scripts/check --rules-by-path`) runs neither the leak scan nor
+the leak probe.
 On macOS `ps` withholds the environment of some processes, such as
 `sh` and `sleep`, so the nonce scan cannot name them. After it the scan
 reads the user's processes reparented to init that started after
@@ -52,8 +54,24 @@ run, without changing the exit status. Neither case sends a signal. An
 orphan that is neither is still invisible on macOS: it is caught by the
 test's own cleanup above, not the scan.
 
+The Linux cross-version stop test needs `FIBER_OLDER_BIN`, an absolute path to
+an executable built from Part 1. An unset, invalid, non-executable path, or a
+path to the current binary (including a hard link), fails the test rather
+than skipping it. The test never builds or fetches another version. CI
+provides the pinned binary through a cache. To build it locally from the
+repository root:
+
+```sh
+git worktree add --detach target/older-source ad0aa27eff8521eed48565b298ad7d1db611fdf9
+FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path target/older-source/Cargo.toml --target-dir "$PWD/target/older-build" -p main --bin fiber
+git worktree remove target/older-source
+export FIBER_OLDER_BIN="$PWD/target/older-build/debug/fiber"
+```
+
 Run the suite from a shell outside any Fiber session. Inside one, such as
-through a session's shell tool, a test that starts `fiber` and sends a
+through a session's shell tool, a test that starts `fiber session` through
+the shared session-spawn test helper is refused before it starts a child,
+with the helper's ancestor diagnostic. A test that starts `fiber` and sends a
 session `prompt` is refused with `from_session`, because the test's client
 and the session it starts both descend from that session's process
 (`docs/permissions.md`, "Sessions on the sockets"). The refusal says nothing
@@ -138,6 +156,12 @@ failure on a push run, files as usual. A flake issue closes when the cause its t
 rerunning. A failure on a
 commit that does not contain the fix (`git merge-base --is-ancestor <fix> <commit>` is false) neither
 reopens the closed issue nor counts against the fix.
+A flake issue also closes when its file has gone quiet: no sighting, in CI
+or a local gate, for 14 days and for at least 500 runs of the `CI`
+workflow since the last one, both counted from that sighting's date. Both
+bounds must hold, so a stretch with little CI doesn't count as quiet. Triage closes
+it as not planned, without a fix commit, so any later failure reopens it
+under the rule below.
 
 A test file has one flake issue for its whole life. When no issue with its title
 is open, the report looks for a closed one. A failure on a commit that
@@ -169,6 +193,10 @@ nextest cannot check the load between its own attempts. Each run first prints
 its `cargo xtask threads` line, and a run counts only when the load it reports
 is at least the CPU count; an unloaded run is inconclusive and reruns, and a
 failure under any load is a failure. The pull request says how the load was made.
+A pull request that only adds failure context to a flaky file's tests, such as
+a log tail in a panic message, is not that pull request: it closes nothing, names
+no cause, changes no wait, timeout, retry, fixture or test step, and so needs no
+30 runs.
 
 Crate-level and cross-crate tests never retry: they are deterministic, so a
 failure there is signal.

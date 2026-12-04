@@ -204,18 +204,20 @@ fn attached() -> App {
 
 /// A `notice` line for `session`.
 fn notice(session: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::Notice,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"code": "extension_failed", "message": message})
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::Notice;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"code": "extension_failed", "message": message})
             .as_object()
             .cloned()
-            .unwrap_or_default(),
+            .unwrap_or_default();
+        test_value
     })
 }
 
@@ -254,21 +256,23 @@ fn hub_refused(id: &str, code: Option<&str>, message: &str) -> Line {
 
 /// A session `command_rejected` for `id` on `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::CommandRejected,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: [
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::CommandRejected;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = [
             ("command_id".to_owned(), serde_json::json!(id)),
             ("code".to_owned(), serde_json::json!(code)),
             ("message".to_owned(), serde_json::json!(message)),
         ]
         .into_iter()
-        .collect(),
+        .collect();
+        test_value
     })
 }
 
@@ -579,7 +583,7 @@ fn overlay_entries_covers_the_cap_edges_and_the_emptied_list() {
 }
 
 /// Every event code the kind table names.
-const EVENTS: [ErrorCode; 28] = [
+const EVENTS: [ErrorCode; 30] = [
     ErrorCode::CacheRebuild,
     ErrorCode::Closing,
     ErrorCode::CommandConflict,
@@ -587,6 +591,7 @@ const EVENTS: [ErrorCode; 28] = [
     ErrorCode::ConfigKeyIgnored,
     ErrorCode::CredentialFailed,
     ErrorCode::CredentialMissing,
+    ErrorCode::ExtensionAbandoned,
     ErrorCode::ExtensionFailed,
     ErrorCode::ExtensionIncompatible,
     ErrorCode::ExtensionShadowed,
@@ -599,6 +604,7 @@ const EVENTS: [ErrorCode; 28] = [
     ErrorCode::ModelUnconfigured,
     ErrorCode::NoModel,
     ErrorCode::RepositoryCodeSkipped,
+    ErrorCode::ReviewerPromptDropped,
     ErrorCode::ReviewerSelectionFailed,
     ErrorCode::SessionHeld,
     ErrorCode::SessionNotFound,

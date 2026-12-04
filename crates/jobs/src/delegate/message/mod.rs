@@ -539,6 +539,7 @@ impl DelegateMessage {
             | ErrorCode::CredentialMissing
             | ErrorCode::DelegateSession
             | ErrorCode::DepthExceeded
+            | ErrorCode::ExtensionAbandoned
             | ErrorCode::ExtensionFailed
             | ErrorCode::ExtensionIncompatible
             | ErrorCode::ExtensionMissing
@@ -599,6 +600,7 @@ impl DelegateMessage {
             | ErrorCode::Refused
             | ErrorCode::RepositoryCodeSkipped
             | ErrorCode::ReviewerSelectionFailed
+            | ErrorCode::ReviewerPromptDropped
             | ErrorCode::ReviewerSetup
             | ErrorCode::Sandbox
             | ErrorCode::SessionHasDependents

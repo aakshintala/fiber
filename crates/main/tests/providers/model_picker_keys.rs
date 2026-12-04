@@ -16,12 +16,90 @@
 
 use crate::support;
 
+use std::collections::VecDeque;
 use std::fs;
+use std::sync::{Arc, Mutex};
 
-use fakes::ProviderServer;
+use fakes::{ProviderServer, Request as ProviderRequest, Response as ProviderResponse};
 use serde_json::{Value, json};
 use support::Setup;
 use support::pty::{Colour, Grid, Run};
+
+type ProviderTranscript = Arc<Mutex<Vec<ProviderReadRecord>>>;
+
+#[derive(Debug)]
+struct ProviderReadRecord {
+    request: ProviderRequest,
+    response: ProviderResponse,
+    completed: bool,
+}
+
+/// Starts a responder that records each credential-safe request and the
+/// exact response it returns, without calling back into the server.
+fn recorded_provider_server(
+    responder: impl Fn(&ProviderRequest) -> ProviderResponse + Send + Sync + 'static,
+) -> std::io::Result<(ProviderServer, ProviderTranscript)> {
+    let transcript = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&transcript);
+    let server = ProviderServer::start_responding(move |request| {
+        let response = responder(request);
+        if request.path.contains("models") || request.path.contains("entry") {
+            recorded.lock().unwrap().push(ProviderReadRecord {
+                request: request.clone(),
+                response: response.clone(),
+                completed: false,
+            });
+        }
+        response
+    })?;
+    Ok((server, transcript))
+}
+
+/// Starts a one-response-per-request script and records its selected replies.
+/// Requests after the script ends retain ProviderServer::start's 500 fallback.
+fn scripted_provider_server(
+    responses: impl IntoIterator<Item = ProviderResponse>,
+) -> std::io::Result<(ProviderServer, ProviderTranscript)> {
+    let responses = Arc::new(Mutex::new(VecDeque::from_iter(responses)));
+    let scripted = Arc::clone(&responses);
+    recorded_provider_server(move |_| {
+        scripted.lock().unwrap().pop_front().unwrap_or_else(|| {
+            ProviderResponse::status(
+                500,
+                r#"{"error":"fakes: no scripted response left for this request"}"#,
+            )
+        })
+    })
+}
+
+/// Model-list request/reply records only; completion comes from models_read_done.
+fn provider_server_diagnostics(transcript: &ProviderTranscript) -> String {
+    let reads: Vec<_> = transcript
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            (
+                record.request.clone(),
+                record.response.clone(),
+                record.completed,
+            )
+        })
+        .collect();
+    format!("model-list requests and responses: {reads:#?}")
+}
+
+fn models_read_done_diagnostic(setup: &Setup) -> String {
+    let report = super::model_picker_name::tui_stage_diagnostics(setup);
+    let matching: Vec<_> = report
+        .lines()
+        .filter(|line| line.contains("\"code\":\"models_read_done\""))
+        .collect();
+    format!(
+        "models_read_done records: {matching:?}; completed: {}",
+        !matching.is_empty()
+    )
+}
 
 /// Installs a provider `fake` with the models `alpha`, `beta` and `gamma`
 /// on `openai-responses` at the fake server, reading its key from
@@ -76,26 +154,6 @@ fn shows(screen: &Grid, needle: &str) -> bool {
     screen.rows.iter().any(|row| row.contains(needle))
 }
 
-/// The session log's `model_changed` lines for a stall report, so a
-/// catalogue stall says whether a switch already landed. Reads under
-/// construction are absent, never failures: a missing session dir or
-/// log reads as empty.
-fn session_model_changed(setup: &Setup) -> String {
-    let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
-    let mut switches = Vec::new();
-    if let Ok(dirs) = fs::read_dir(&sessions) {
-        for dir in dirs.filter_map(Result::ok) {
-            let log = fs::read_to_string(dir.path().join("events.jsonl")).unwrap_or_default();
-            switches.extend(
-                support::complete_lines(&log)
-                    .into_iter()
-                    .filter(|line| line["kind"] == "model_changed"),
-            );
-        }
-    }
-    format!("session model_changed: {switches:?}")
-}
-
 /// Waits for the open picker to show its answered catalogue with
 /// `gamma`: the filter row drawn, `gamma` present and the `Reading
 /// the model lists` stall text gone. It reports through the shared
@@ -105,7 +163,7 @@ fn session_model_changed(setup: &Setup) -> String {
 /// whether a switch already landed. Returns the matched grid, so a
 /// caller asserts on the frame the wait settled.
 #[track_caller]
-fn wait_picker_catalogue(run: &mut Run, setup: &Setup) -> Grid {
+fn wait_picker_catalogue(run: &mut Run, setup: &Setup, transcript: &ProviderTranscript) -> Grid {
     run.wait_screen_reporting(
         "the picker catalogue with gamma",
         |screen| {
@@ -116,8 +174,8 @@ fn wait_picker_catalogue(run: &mut Run, setup: &Setup) -> Grid {
         || {
             format!(
                 "{}; {}",
-                session_model_changed(setup),
-                super::model_picker_name::tui_stage_diagnostics(setup)
+                models_read_done_diagnostic(setup),
+                provider_server_diagnostics(transcript)
             )
         },
     )
@@ -126,7 +184,7 @@ fn wait_picker_catalogue(run: &mut Run, setup: &Setup) -> Grid {
 #[test]
 fn ctrl_s_chooses_the_filtered_model_for_this_session_only() {
     let setup = Setup::new();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let (server, transcript) = scripted_provider_server([support::hello()]).unwrap();
     install_picker_provider(&setup, &server, true);
     let mut run = Run::spawn(
         &setup,
@@ -144,7 +202,17 @@ fn ctrl_s_chooses_the_filtered_model_for_this_session_only() {
     run.ready();
     let from = run.output().len();
     run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
+    run.wait_screen_reporting(
+        "the reply",
+        |screen| shows(screen, "Hel"),
+        || {
+            format!(
+                "{}; {}",
+                models_read_done_diagnostic(&setup),
+                provider_server_diagnostics(&transcript)
+            )
+        },
+    );
     run.turn_finished(from);
     let saved = fs::read(setup.home().join("config.json")).unwrap();
     // Ctrl+L opens the picker: the open wait names the picker frame
@@ -157,9 +225,12 @@ fn ctrl_s_chooses_the_filtered_model_for_this_session_only() {
     run.wait_screen_reporting(
         "the open picker",
         |screen| shows(screen, "Type to search"),
-        || session_model_changed(&setup),
+        || models_read_done_diagnostic(&setup),
     );
-    let opened_grid = wait_picker_catalogue(&mut run, &setup);
+    let opened_grid = wait_picker_catalogue(&mut run, &setup, &transcript);
+    for record in transcript.lock().unwrap().iter_mut() {
+        record.completed = true;
+    }
     let opened = opened_grid.rows.clone();
     assert!(
         opened.iter().any(|row| row.contains("Type to search")),
@@ -337,7 +408,7 @@ fn clicking_the_model_chip_opens_the_model_picker() {
 #[test]
 fn clicking_the_thinking_chip_opens_the_picker_on_its_level_chips() {
     let setup = Setup::new();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let (server, transcript) = scripted_provider_server([support::hello()]).unwrap();
     install_picker_provider(&setup, &server, false);
     let mut run = home_run(&setup, &[("TERM", "xterm-256color")]);
     // The home grid above proves the chip drew before the click.
@@ -348,7 +419,13 @@ fn clicking_the_thinking_chip_opens_the_picker_on_its_level_chips() {
     // Esc closes at once with no query typed.
     let (x0, y0) = chip_cell(&run.screen(), "[fake/alpha]"); // settled: case 1 run.ready() + home with its chips
     click(&mut run, x0, y0);
-    run.wait_screen("the open picker with its catalogue", picker_open);
+    run.wait_screen_reporting("the open picker with its catalogue", picker_open, || {
+        format!(
+            "{}; {}",
+            models_read_done_diagnostic(&setup),
+            provider_server_diagnostics(&transcript)
+        )
+    });
     run.write(b"\x1b[27u");
     let home = run.wait_screen("home again", |screen| {
         !shows(screen, "Type to search") && shows(screen, "[fake/alpha]")
@@ -658,7 +735,12 @@ fn all_log_lines(setup: &Setup) -> Vec<Value> {
 
 /// Opens the picker on a Lua catalogue and quits: the picker shows the
 /// fetched `m1`, and the closed run exits cleanly.
-fn open_catalogue_and_quit(setup: &Setup, debug_diagnostics: bool) {
+fn open_catalogue_and_quit(
+    setup: &Setup,
+    debug_diagnostics: bool,
+    _server: &ProviderServer,
+    transcript: &ProviderTranscript,
+) {
     let mut run = Run::spawn(
         setup,
         120,
@@ -676,9 +758,13 @@ fn open_catalogue_and_quit(setup: &Setup, debug_diagnostics: bool) {
     let answered = |screen: &Grid| shows(screen, "m1") && !shows(screen, "Reading the model lists");
     run.wait_screen_reporting("the answered catalogue", answered, || {
         if debug_diagnostics {
-            super::model_picker_name::tui_stage_diagnostics(setup)
+            format!(
+                "{}; {}",
+                models_read_done_diagnostic(setup),
+                provider_server_diagnostics(transcript)
+            )
         } else {
-            String::new()
+            provider_server_diagnostics(transcript)
         }
     });
     run.write(b"\x1b[27u");
@@ -700,13 +786,13 @@ fn open_catalogue_and_quit(setup: &Setup, debug_diagnostics: bool) {
 #[test]
 fn tui_catalogue_records_the_entry_fetch_at_debug() {
     let setup = Setup::new();
-    let server = ProviderServer::start_responding(|request| match request.path.as_str() {
+    let (server, transcript) = recorded_provider_server(|request| match request.path.as_str() {
         "/lua-models" | "/lua-entry" => fakes::Response::status(200, "{}"),
         _ => fakes::Response::status(500, "unrouted"),
     })
     .unwrap();
     install_lua_catalogue_provider(&setup, &server.url(), true);
-    open_catalogue_and_quit(&setup, true);
+    open_catalogue_and_quit(&setup, true, &server, &transcript);
     assert!(
         server
             .requests()
@@ -761,13 +847,13 @@ fn tui_catalogue_records_the_entry_fetch_at_debug() {
 #[test]
 fn tui_catalogue_stays_silent_at_info() {
     let setup = Setup::new();
-    let server = ProviderServer::start_responding(|request| match request.path.as_str() {
+    let (server, transcript) = recorded_provider_server(|request| match request.path.as_str() {
         "/lua-models" | "/lua-entry" => fakes::Response::status(200, "{}"),
         _ => fakes::Response::status(500, "unrouted"),
     })
     .unwrap();
     install_lua_catalogue_provider(&setup, &server.url(), false);
-    open_catalogue_and_quit(&setup, false);
+    open_catalogue_and_quit(&setup, false, &server, &transcript);
     assert!(
         server
             .requests()

@@ -34,15 +34,17 @@ fn app() -> App {
 
 /// Folds one line of `kind` at `ts` milliseconds.
 fn feed(app: &mut App, kind: &str, action: Option<&str>, ts: u64, payload: Value) {
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: action.map(|id| contract::ActionId(id.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    app.on_line(Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = ts;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     }));
 }
 
@@ -2633,15 +2635,17 @@ fn hook_rewrite_line(
     action: &str,
     payload: Value,
 ) -> bool {
-    let envelope = contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 5,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId(action.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    let envelope = {
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 5;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId(action.to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     };
     super::fold_action(
         turns,

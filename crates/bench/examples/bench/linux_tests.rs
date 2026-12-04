@@ -3,10 +3,13 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::{
-    Counts, comm, hub_connected, idle_switches, rss_split_kib, switches, unsettled, vm_hwm_kib,
+    Counts, comm, hub_connected, idle_switches, private_dirty_kib, rss_split_kib, switches,
+    threads_in, unsettled, vm_hwm_kib,
 };
 
 const STATUS: &str = "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t   10840 kB\nVmRSS:\t   10812 kB\nRssAnon:\t    4100 kB\nRssFile:\t    4800 kB\nThreads:\t5\nvoluntary_ctxt_switches:\t12\nnonvoluntary_ctxt_switches:\t3\n";
+const SMAPS_ROLLUP: &str =
+    "1-2 rw-p 00000000 00:00 0 [rollup]\nRss: 9000 kB\nPss: 5000 kB\nPrivate_Dirty: 324 kB\n";
 
 #[test]
 fn vm_hwm_is_read_in_kib() {
@@ -16,6 +19,22 @@ fn vm_hwm_is_read_in_kib() {
 #[test]
 fn the_rss_split_is_anon_and_file_in_kib() {
     assert_eq!(rss_split_kib(STATUS), Ok((4100, 4800)));
+}
+
+#[test]
+fn private_dirty_is_read_from_smaps_rollup_in_kib() {
+    assert_eq!(private_dirty_kib(SMAPS_ROLLUP), Ok(324));
+}
+
+#[test]
+fn missing_or_malformed_private_dirty_is_an_error() {
+    assert!(
+        private_dirty_kib("Rss: 9000 kB\\n")
+            .unwrap_err()
+            .contains("Private_Dirty")
+    );
+    let malformed = SMAPS_ROLLUP.replace("324 kB", "bad kB");
+    assert!(private_dirty_kib(&malformed).is_err());
 }
 
 #[test]
@@ -199,6 +218,67 @@ fn a_counter_that_goes_backwards_is_a_self_check_failure() {
         notes,
         vec!["thread 4101's switch counters went backwards".to_owned()]
     );
+}
+
+#[test]
+fn threads_skip_a_tid_whose_status_disappeared() {
+    let root = fakes::TempDir::new("linux-threads-vanished");
+    let task = root.path().join("task");
+    let vanished = task.join("4101");
+    let survivor = task.join("4102");
+    std::fs::create_dir_all(&vanished).unwrap();
+    std::fs::create_dir_all(&survivor).unwrap();
+    std::fs::write(survivor.join("status"), STATUS).unwrap();
+    std::fs::write(survivor.join("comm"), "survivor\n").unwrap();
+
+    assert_eq!(
+        threads_in(&task),
+        Ok(BTreeMap::from([(
+            4102,
+            Counts {
+                voluntary: 12,
+                involuntary: 3,
+                name: Some("survivor".to_owned()),
+                state: 'S',
+            },
+        )]))
+    );
+}
+
+#[test]
+fn threads_error_when_no_tid_has_a_readable_status() {
+    let root = fakes::TempDir::new("linux-threads-no-survivor");
+    let vanished = root.path().join("vanished");
+    std::fs::create_dir_all(vanished.join("4101")).unwrap();
+    let vanished_error = threads_in(&vanished).unwrap_err();
+    assert!(
+        vanished_error.contains("no readable thread statuses"),
+        "{vanished_error}"
+    );
+
+    let empty = root.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let empty_error = threads_in(&empty).unwrap_err();
+    assert!(
+        empty_error.contains("no readable thread statuses"),
+        "{empty_error}"
+    );
+}
+
+#[test]
+fn threads_keep_task_directory_and_status_errors_fatal() {
+    let root = fakes::TempDir::new("linux-threads-errors");
+    let missing = root.path().join("missing");
+    assert!(threads_in(&missing).unwrap_err().contains("reading"));
+
+    let non_file = root.path().join("non-file");
+    std::fs::create_dir_all(non_file.join("4101/status")).unwrap();
+    assert!(threads_in(&non_file).is_err());
+
+    let malformed = root.path().join("malformed");
+    std::fs::create_dir_all(malformed.join("4102")).unwrap();
+    std::fs::write(malformed.join("4102/status"), "State: S (sleeping)\n").unwrap();
+    assert!(threads_in(&malformed).is_err());
 }
 
 const NET_UNIX: &str = "Num       RefCount Protocol Flags    Type St Inode Path\n\

@@ -278,11 +278,15 @@ pub(crate) struct App {
     /// Home's state: `App::new` seeds it and `set_home` replaces it with
     /// the launch's.
     home: home::Home,
+    /// The validated client home directory used by configuration views.
+    home_path: Option<PathBuf>,
     draft: Draft,
     /// The last `/feedback` submission's full draft text, while its
     /// report write is pending: completion clears the draft only when it
     /// still holds this text, so text typed meanwhile survives.
     feedback_submitted: Option<String>,
+    /// The successful `/feedback` result, while its overlay is open.
+    pub(crate) feedback_overlay: Option<crate::feedback_view::Feedback>,
     /// The one clipboard image read at a time, and its ticket.
     paste: paste::Paste,
     phase: Phase,
@@ -467,6 +471,14 @@ impl App {
     /// `None` means a remote home with no local workspace; an empty path
     /// maps to none at the boundary, so no empty-path sentinel remains.
     pub(crate) fn new(workspace: impl Into<Option<PathBuf>>) -> Self {
+        Self::new_with_home(workspace, None)
+    }
+
+    /// Builds an app with the client home path validated at construction.
+    pub(crate) fn new_with_home(
+        workspace: impl Into<Option<PathBuf>>,
+        home_path: Option<PathBuf>,
+    ) -> Self {
         // An empty launch directory is no workspace: the default launch
         // carries an empty `Local` path, and a remote home carries none.
         let workspace = workspace.into().filter(|path| !path.as_os_str().is_empty());
@@ -485,8 +497,10 @@ impl App {
             count: None,
             installed_floor: None,
             home: home::Home::new(seed),
+            home_path,
             draft: Draft::default(),
             feedback_submitted: None,
+            feedback_overlay: None,
             paste: paste::Paste::default(),
             phase: Phase::Starting,
             outbox: outbox::Outbox::default(),
@@ -949,15 +963,20 @@ impl App {
             return;
         }
         let session = envelope.session_id.clone();
-        let seam = self.configure_seam();
         let Ok(workspace) = self.reviewer_binding(&session) else {
             return;
         };
-        let Ok(notes) = seam.reviewer_notes(&workspace) else {
-            return;
+        let notes_empty = match self.configure_seam() {
+            None => true,
+            Some(seam) => match seam.reviewer_notes(&workspace) {
+                Ok(notes) => {
+                    notes.global.text.trim().is_empty() && notes.project.text.trim().is_empty()
+                }
+                Err(_) => return,
+            },
         };
         self.first_block_notice_done.insert(session);
-        if !(notes.global.text.trim().is_empty() && notes.project.text.trim().is_empty()) {
+        if !notes_empty {
             return;
         }
         self.push_notice(ErrorCode::ReviewerSetup, FIRST_BLOCK_NOTICE.to_owned());
@@ -2221,6 +2240,121 @@ impl App {
         entry
     }
 
+    /// Settles a command answer from any session but the attached one:
+    /// an accept closes its pending entry, taking the change-workspace
+    /// accept when `move_from` is set; a rejection naming a command id
+    /// takes the change-workspace refusal when `move_from` is set and
+    /// then the refusal path. Returns the lines to send.
+    fn settle_command_answer(
+        &mut self,
+        envelope: &Envelope,
+        move_from: Option<(&SessionId, &SessionId)>,
+        waiting: Option<&Waiting>,
+    ) -> Vec<String> {
+        let mut send = Vec::new();
+        match envelope.kind() {
+            EventKind::CommandAccepted => {
+                let accepted = read!(envelope, CommandAccepted);
+                self.accepted_settled(envelope, accepted.as_ref());
+                if let Some(accepted) = accepted {
+                    send.extend(
+                        move_from
+                            .and_then(|(old, session)| {
+                                self.change_workspace_accepted(old, session, &accepted)
+                            })
+                            .unwrap_or_default(),
+                    );
+                }
+            }
+            EventKind::CommandRejected => {
+                if let Some(rejected) = read!(envelope, CommandRejected)
+                    && let Some(id) = rejected.command_id
+                {
+                    if move_from.is_some() {
+                        self.change_workspace_refused(&id.0, &rejected.code);
+                    }
+                    self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                }
+            }
+            EventKind::FiberStarted
+            | EventKind::FiberExited
+            | EventKind::SessionStarted
+            | EventKind::Rewound
+            | EventKind::Moved
+            | EventKind::TurnStarted
+            | EventKind::StepStarted
+            | EventKind::TurnCompleted
+            | EventKind::SteeringApplied
+            | EventKind::SteeringQueue
+            | EventKind::ShellCommand
+            | EventKind::ShellCommandStarted
+            | EventKind::ShellCommandDelta
+            | EventKind::DirectoryAdded
+            | EventKind::SessionNamed
+            | EventKind::Archived
+            | EventKind::Clients
+            | EventKind::SessionStatus
+            | EventKind::ContextAdded
+            | EventKind::AssistantMessageStarted
+            | EventKind::AssistantMessageDelta
+            | EventKind::AssistantMessageCompleted
+            | EventKind::TextCompleted
+            | EventKind::ToolCallArgumentsDelta
+            | EventKind::ReasoningStarted
+            | EventKind::ReasoningDelta
+            | EventKind::ReasoningCompleted
+            | EventKind::ToolCallRequested
+            | EventKind::ToolCallStarted
+            | EventKind::ToolCallDelta
+            | EventKind::ToolCallCompleted
+            | EventKind::PermissionRequested
+            | EventKind::PermissionResolved
+            | EventKind::InteractionRequested
+            | EventKind::InteractionResolved
+            | EventKind::RepositoryCodeOffered
+            | EventKind::RepositoryCodeResolved
+            | EventKind::UsageRecorded
+            | EventKind::QuotaNoticed
+            | EventKind::QuotaRearmed
+            | EventKind::RetryScheduled
+            | EventKind::Notice
+            | EventKind::PreambleBuilt
+            | EventKind::ModelChanged
+            | EventKind::OpeningMessage
+            | EventKind::InstructionFile
+            | EventKind::DateChanged
+            | EventKind::SkillsChanged
+            | EventKind::CompactionStarted
+            | EventKind::CompactionCompleted
+            | EventKind::SkillsResent
+            | EventKind::ContextNudged
+            | EventKind::ReviewerKept
+            | EventKind::McpServerFailed
+            | EventKind::McpServerReady
+            | EventKind::Reloaded
+            | EventKind::ExtensionsLoaded
+            | EventKind::ExtensionStateSet
+            | EventKind::ExtensionStateUnset
+            | EventKind::ExtensionUi
+            | EventKind::ExtensionMessage
+            | EventKind::ExtensionLog
+            | EventKind::ExtensionExec
+            | EventKind::ExtensionHello
+            | EventKind::ExtensionRequest
+            | EventKind::JobStarted
+            | EventKind::DelegateStarted
+            | EventKind::JobDelta
+            | EventKind::JobLine
+            | EventKind::DelegateFinished
+            | EventKind::JobCompleted
+            | EventKind::JobsPendingNotified
+            | EventKind::KeeperStarted
+            | EventKind::KeeperBound
+            | EventKind::Unknown(_) => {}
+        }
+        send
+    }
+
     /// Drops a pending command, returning its draft to an empty box.
     fn fail(&mut self, id: &str) {
         if let Some((kind, draft)) = self.outbox.fail(id) {
@@ -2387,106 +2521,7 @@ impl App {
             if self.delegate_session().as_ref() == Some(&envelope.session_id) {
                 self.panel_state.fold_delegate(envelope);
             }
-            match envelope.kind() {
-                EventKind::CommandAccepted => {
-                    let accepted = read!(envelope, CommandAccepted);
-                    self.accepted_settled(envelope, accepted.as_ref());
-                    if let Some(accepted) = accepted {
-                        send.extend(
-                            move_from
-                                .and_then(|(old, session)| {
-                                    self.change_workspace_accepted(old, session, &accepted)
-                                })
-                                .unwrap_or_default(),
-                        );
-                    }
-                }
-                EventKind::CommandRejected => {
-                    if let Some(rejected) = read!(envelope, CommandRejected)
-                        && let Some(id) = rejected.command_id
-                    {
-                        if move_from.is_some() {
-                            self.change_workspace_refused(&id.0, &rejected.code);
-                        }
-                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
-                    }
-                }
-                EventKind::FiberStarted
-                | EventKind::FiberExited
-                | EventKind::SessionStarted
-                | EventKind::Rewound
-                | EventKind::Moved
-                | EventKind::TurnStarted
-                | EventKind::StepStarted
-                | EventKind::TurnCompleted
-                | EventKind::SteeringApplied
-                | EventKind::SteeringQueue
-                | EventKind::ShellCommand
-                | EventKind::ShellCommandStarted
-                | EventKind::ShellCommandDelta
-                | EventKind::DirectoryAdded
-                | EventKind::SessionNamed
-                | EventKind::Archived
-                | EventKind::Clients
-                | EventKind::SessionStatus
-                | EventKind::ContextAdded
-                | EventKind::AssistantMessageStarted
-                | EventKind::AssistantMessageDelta
-                | EventKind::AssistantMessageCompleted
-                | EventKind::TextCompleted
-                | EventKind::ToolCallArgumentsDelta
-                | EventKind::ReasoningStarted
-                | EventKind::ReasoningDelta
-                | EventKind::ReasoningCompleted
-                | EventKind::ToolCallRequested
-                | EventKind::ToolCallStarted
-                | EventKind::ToolCallDelta
-                | EventKind::ToolCallCompleted
-                | EventKind::PermissionRequested
-                | EventKind::PermissionResolved
-                | EventKind::InteractionRequested
-                | EventKind::InteractionResolved
-                | EventKind::RepositoryCodeOffered
-                | EventKind::RepositoryCodeResolved
-                | EventKind::UsageRecorded
-                | EventKind::QuotaNoticed
-                | EventKind::QuotaRearmed
-                | EventKind::RetryScheduled
-                | EventKind::Notice
-                | EventKind::PreambleBuilt
-                | EventKind::ModelChanged
-                | EventKind::OpeningMessage
-                | EventKind::InstructionFile
-                | EventKind::DateChanged
-                | EventKind::SkillsChanged
-                | EventKind::CompactionStarted
-                | EventKind::CompactionCompleted
-                | EventKind::SkillsResent
-                | EventKind::ContextNudged
-                | EventKind::ReviewerKept
-                | EventKind::McpServerFailed
-                | EventKind::McpServerReady
-                | EventKind::Reloaded
-                | EventKind::ExtensionsLoaded
-                | EventKind::ExtensionStateSet
-                | EventKind::ExtensionStateUnset
-                | EventKind::ExtensionUi
-                | EventKind::ExtensionMessage
-                | EventKind::ExtensionLog
-                | EventKind::ExtensionExec
-                | EventKind::ExtensionHello
-                | EventKind::ExtensionRequest
-                | EventKind::JobStarted
-                | EventKind::DelegateStarted
-                | EventKind::JobDelta
-                | EventKind::JobLine
-                | EventKind::DelegateFinished
-                | EventKind::JobCompleted
-                | EventKind::JobsPendingNotified
-                | EventKind::KeeperStarted
-                | EventKind::KeeperBound
-                | EventKind::Unknown(_) => {}
-            }
+            send.extend(self.settle_command_answer(envelope, move_from, waiting));
             return send;
         }
         if self.session() != Some(&envelope.session_id) {
@@ -2497,109 +2532,10 @@ impl App {
             // `cancel`, so a second settle here finds nothing to do. An
             // accepted import opens its report on whatever surface
             // shows, through the same settle as the attached session's.
-            match envelope.kind() {
-                EventKind::CommandAccepted => {
-                    // No `commands_answered`: a `commands` answer from
-                    // another session is ignored, and a resent command
-                    // needs only its pending entry closed.
-                    let accepted = read!(envelope, CommandAccepted);
-                    self.accepted_settled(envelope, accepted.as_ref());
-                    if let Some(accepted) = accepted {
-                        send.extend(
-                            move_from
-                                .and_then(|(old, session)| {
-                                    self.change_workspace_accepted(old, session, &accepted)
-                                })
-                                .unwrap_or_default(),
-                        );
-                    }
-                }
-                EventKind::CommandRejected => {
-                    if let Some(rejected) = read!(envelope, CommandRejected)
-                        && let Some(id) = rejected.command_id
-                    {
-                        if move_from.is_some() {
-                            self.change_workspace_refused(&id.0, &rejected.code);
-                        }
-                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
-                    }
-                }
-                EventKind::FiberStarted
-                | EventKind::FiberExited
-                | EventKind::SessionStarted
-                | EventKind::Rewound
-                | EventKind::Moved
-                | EventKind::TurnStarted
-                | EventKind::StepStarted
-                | EventKind::TurnCompleted
-                | EventKind::SteeringApplied
-                | EventKind::SteeringQueue
-                | EventKind::ShellCommand
-                | EventKind::ShellCommandStarted
-                | EventKind::ShellCommandDelta
-                | EventKind::DirectoryAdded
-                | EventKind::SessionNamed
-                | EventKind::Archived
-                | EventKind::Clients
-                | EventKind::SessionStatus
-                | EventKind::ContextAdded
-                | EventKind::AssistantMessageStarted
-                | EventKind::AssistantMessageDelta
-                | EventKind::AssistantMessageCompleted
-                | EventKind::TextCompleted
-                | EventKind::ToolCallArgumentsDelta
-                | EventKind::ReasoningStarted
-                | EventKind::ReasoningDelta
-                | EventKind::ReasoningCompleted
-                | EventKind::ToolCallRequested
-                | EventKind::ToolCallStarted
-                | EventKind::ToolCallDelta
-                | EventKind::ToolCallCompleted
-                | EventKind::PermissionRequested
-                | EventKind::PermissionResolved
-                | EventKind::InteractionRequested
-                | EventKind::InteractionResolved
-                | EventKind::RepositoryCodeOffered
-                | EventKind::RepositoryCodeResolved
-                | EventKind::UsageRecorded
-                | EventKind::QuotaNoticed
-                | EventKind::QuotaRearmed
-                | EventKind::RetryScheduled
-                | EventKind::Notice
-                | EventKind::PreambleBuilt
-                | EventKind::ModelChanged
-                | EventKind::OpeningMessage
-                | EventKind::InstructionFile
-                | EventKind::DateChanged
-                | EventKind::SkillsChanged
-                | EventKind::CompactionStarted
-                | EventKind::CompactionCompleted
-                | EventKind::SkillsResent
-                | EventKind::ContextNudged
-                | EventKind::ReviewerKept
-                | EventKind::McpServerFailed
-                | EventKind::McpServerReady
-                | EventKind::Reloaded
-                | EventKind::ExtensionsLoaded
-                | EventKind::ExtensionStateSet
-                | EventKind::ExtensionStateUnset
-                | EventKind::ExtensionUi
-                | EventKind::ExtensionMessage
-                | EventKind::ExtensionLog
-                | EventKind::ExtensionExec
-                | EventKind::ExtensionHello
-                | EventKind::ExtensionRequest
-                | EventKind::JobStarted
-                | EventKind::DelegateStarted
-                | EventKind::JobDelta
-                | EventKind::JobLine
-                | EventKind::DelegateFinished
-                | EventKind::JobCompleted
-                | EventKind::JobsPendingNotified
-                | EventKind::KeeperStarted
-                | EventKind::KeeperBound
-                | EventKind::Unknown(_) => {}
-            }
+            // No `commands_answered`: a `commands` answer from
+            // another session is ignored, and a resent command
+            // needs only its pending entry closed.
+            send.extend(self.settle_command_answer(envelope, move_from, waiting));
             return send;
         }
         // The search's fetch answers here, never in the pages: its lines

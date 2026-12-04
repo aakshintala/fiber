@@ -2,6 +2,9 @@
 //! global and then this project, each with the prefix it allows, when and
 //! from which session it was added, and a ✕ that revokes it.
 
+use std::collections::HashMap;
+
+use contract::SessionId;
 use contract::rules::RuleDecision;
 
 use crate::configure::{Revoked, RuleRow, RulesScope, RulesSection};
@@ -87,7 +90,7 @@ impl Rules {
 
     /// The rows the view shows at `ctx`'s height.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
-        rows_height(&self.frame(ctx.width, None), ctx.height)
+        rows_height(&self.frame(ctx.width, None, &HashMap::new()), ctx.height)
     }
 
     /// The rows that take a key: Up and Down move between them only.
@@ -223,7 +226,12 @@ impl Rules {
     /// The frame to draw at `width` columns. `wall_ms` is the wall time,
     /// from which a rule's age reads; without it a rule shows the UTC
     /// minute it was added.
-    pub(crate) fn frame(&self, width: usize, wall_ms: Option<u64>) -> Frame {
+    pub(crate) fn frame(
+        &self,
+        width: usize,
+        wall_ms: Option<u64>,
+        session_names: &HashMap<SessionId, String>,
+    ) -> Frame {
         // With no row that takes a key there is nothing to focus.
         let list = if self.items.iter().any(|item| item.takes()) {
             self.list
@@ -239,7 +247,7 @@ impl Rules {
                 .items
                 .iter()
                 .enumerate()
-                .map(|(at, item)| self.line(*item, at, width, wall_ms))
+                .map(|(at, item)| self.line(*item, at, width, wall_ms, session_names))
                 .collect(),
             list,
             gutter_mark: ratatui::style::Style::default(),
@@ -256,6 +264,7 @@ impl Rules {
         at: usize,
         width: usize,
         wall_ms: Option<u64>,
+        session_names: &HashMap<SessionId, String>,
     ) -> Vec<(String, Option<Spot>, Ink)> {
         match item {
             Item::Heading(scope) => {
@@ -272,7 +281,14 @@ impl Rules {
                         let room = width.saturating_sub(BESIDE_TEXT);
                         vec![
                             (
-                                format!("{} · ", text::cut(&fields(row, wall_ms), room, "…")),
+                                format!(
+                                    "{} · ",
+                                    text::cut(
+                                        &fields_with_names(row, wall_ms, session_names),
+                                        room,
+                                        "…"
+                                    )
+                                ),
                                 None,
                                 Ink::Plain,
                             ),
@@ -337,11 +353,12 @@ fn build(sections: Option<&(RulesSection, RulesSection)>) -> Vec<Item> {
     items
 }
 
-/// One rule's text: `allow shell:git status`, with `(any)` for an empty
-/// prefix, then ` · added 2d ago in s_01`. The age reads from `wall_ms`;
-/// without it the time is the UTC minute added. An absent `added` or
-/// session, or a time past what can be shown, is left out.
-fn fields(row: &RuleRow, wall_ms: Option<u64>) -> String {
+/// One rule's text using the app's names for sessions when available.
+fn fields_with_names(
+    row: &RuleRow,
+    wall_ms: Option<u64>,
+    session_names: &HashMap<SessionId, String>,
+) -> String {
     let decision = match row.rule.decision {
         RuleDecision::Allow => "allow",
         RuleDecision::Ask => "ask",
@@ -357,7 +374,12 @@ fn fields(row: &RuleRow, wall_ms: Option<u64>) -> String {
         Some(wall) => Some(format!("{} ago", age(wall.saturating_sub(added)))),
         None => utc_minute(added),
     });
-    let session = row.rule.session_id.as_ref().map(|session| &session.0);
+    let session = row.rule.session_id.as_ref().map(|session| {
+        session_names
+            .get(session)
+            .map(String::as_str)
+            .unwrap_or(&session.0)
+    });
     if when.is_some() || session.is_some() {
         text.push_str(" · added");
         if let Some(when) = when {
@@ -377,7 +399,7 @@ fn fields(row: &RuleRow, wall_ms: Option<u64>) -> String {
 fn note(section: Option<&RulesSection>) -> String {
     match section.and_then(|section| section.rows.as_ref().err()) {
         Some(error) => format!("{error}  Ctrl+G opens it to fix it."),
-        None => "No rules.".to_owned(),
+        None => "No rules yet. Rules appear when you allow a call always.".to_owned(),
     }
 }
 

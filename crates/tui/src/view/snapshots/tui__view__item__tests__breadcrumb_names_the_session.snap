@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/view/item_tests.rs
-assertion_line: 569
 expression: "rows.join(\"\\n\")"
 ---
   Delegate  ◆ review the parser                                      Esc returns
@@ -21,7 +20,7 @@ expression: "rows.join(\"\\n\")"
  ⠋ review the parser
    fiber · test/model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
- ▌ › █                                      steering goes to ◆ review the parser
+ ▌ ›                                        steering goes to ◆ review the parser
  ▌─────────────────────────────────────────────────────────────────────────────
  ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
  ▌0 waiting

@@ -32,13 +32,14 @@ use std::thread;
 use std::time::Duration;
 
 use contract::events::{
-    DelegateStarted, Event, EventKind, FiberExited, FiberStarted, FinalMessage, JobStarted, Parent,
-    SessionStarted, Variables, VariablesSource,
+    DelegateStarted, Event, EventKind, FiberExited, FiberStarted, FinalMessage, JobCompleted,
+    JobStarted, Outcome, Parent, SessionStarted, Variables, VariablesSource,
 };
 use contract::shapes::{Usage, Worktree};
 use contract::{ActionId, JobId, SessionId};
 use extension_harness::{send, until_session, until_session_close};
 use fakes::{ProviderServer, Request, Response, Watchdog};
+use log::Log;
 use serde_json::{Value, json};
 use support::pty::{Grid, Run};
 use support::{Deadline, KillGroup, SessionGuard, function_call};
@@ -1502,263 +1503,6 @@ fn stall_message(
     )
 }
 
-/// A durable line: the shape `job_completed` and the tool calls carry.
-fn durable_line(seq: usize, kind: &str, name: &str) -> Value {
-    json!({"seq": seq, "kind": kind, "payload": {"name": name}})
-}
-
-/// The lines of `message` between the reads header and the stderr header.
-fn stall_reads(message: &str) -> Vec<String> {
-    let after = message
-        .split_once("durable lines, last 40):\n")
-        .expect("the reads header")
-        .1;
-    let reads = after
-        .split_once("\nfiber stderr:")
-        .expect("the stderr header")
-        .0;
-    reads.lines().map(str::to_owned).collect()
-}
-
-#[test]
-fn stall_message_puts_reads_stderr_and_logs_ahead_of_the_got_dump() {
-    let headline = "waited 10s with no line for the delegate end";
-    let earlier = [
-        json!({"seq": 21, "kind": "job_completed", "payload": {"job_id": "j_1", "status": "failed"}}),
-        json!({"kind": "session_status", "payload": {"state": "STATUS_SENTINEL", "step": "x"}}),
-    ];
-    let got: Vec<Value> = (0..2000)
-        .map(|n| json!({"kind": "session_status", "payload": {"state": format!("filler{n}")}}))
-        .collect();
-    let message = stall_message(headline, &earlier, "STDERR_SENTINEL", "LOG_SENTINEL", &got);
-    assert_eq!(message.lines().next(), Some(headline), "{message}");
-    let reads = message.find("21 job_completed j_1 failed").expect(&message);
-    let stderr = message.find("fiber stderr:").expect(&message);
-    assert!(reads < stderr, "reads precede stderr");
-    assert!(!stall_reads(&message).join("\n").contains("STATUS_SENTINEL"));
-    let got_at = message.find("got [").expect(&message);
-    for sentinel in ["STDERR_SENTINEL", "LOG_SENTINEL"] {
-        let at = message.find(sentinel).expect(&message);
-        assert!(
-            stderr <= at && at < got_at,
-            "{sentinel} precedes the got dump"
-        );
-    }
-    let empty = stall_message(headline, &[], "", "", &[]);
-    assert!(empty.contains("(no stderr captured yet)"), "{empty}");
-}
-
-#[test]
-fn stall_message_keeps_only_the_last_durable_reads() {
-    let lines = |count: usize| -> Vec<Value> {
-        (1..=count)
-            .map(|seq| durable_line(seq, "tool_call_requested", &format!("n{seq}")))
-            .collect()
-    };
-    // At the cap nothing drops.
-    let at_cap = stall_message("h", &lines(STALL_READS_CAP), "", "", &[]);
-    let reads = stall_reads(&at_cap);
-    assert_eq!(reads.len(), STALL_READS_CAP, "{at_cap}");
-    assert_eq!(reads[0], "1 tool_call_requested n1");
-    // One past the cap drops the oldest and keeps the newest.
-    let mut over = lines(STALL_READS_CAP + 1);
-    let last = STALL_READS_CAP + 1;
-    over[STALL_READS_CAP] = durable_line(last, "tool_call_requested", &"x".repeat(500));
-    let message = stall_message("h", &over, "", "", &[]);
-    let reads = stall_reads(&message);
-    assert_eq!(reads.len(), STALL_READS_CAP, "{message}");
-    assert_eq!(reads[0], "2 tool_call_requested n2", "{message}");
-    assert!(reads[STALL_READS_CAP - 1].starts_with(&format!("{last} tool_call_requested xxx")));
-    assert!(
-        reads
-            .iter()
-            .all(|entry| entry.len() <= CHILD_WAIT_SUMMARY_LEN)
-    );
-}
-
-#[test]
-fn wait_line_reports_the_reads_stderr_and_logs_when_stdout_ends() {
-    let setup = support::Setup::new();
-    let _guard = arm(&setup);
-    // Fiber rejects the flag and exits at once, closing stdout.
-    let mut running = Running::spawn(&setup, &["--bogus"]);
-    running
-        .taken
-        .push(json!({"seq": 21, "kind": "job_completed",
-        "payload": {"job_id": "j_1", "status": "failed"}}));
-    let session = running.sessions.join("s_probe");
-    fs::create_dir_all(&session).unwrap();
-    fs::write(session.join("events.jsonl"), "LOG_SENTINEL\n").unwrap();
-    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        running.wait_line("the probe line", |_| false)
-    }))
-    .expect_err("a closed stdout fails the wait");
-    let message = panic
-        .downcast_ref::<String>()
-        .expect("the wait panics with a formatted message");
-    assert!(
-        message.starts_with("stdout ended before the probe line"),
-        "{message}"
-    );
-    assert!(message.contains("21 job_completed j_1 failed"), "{message}");
-    let logs = message.split("session log tails").nth(1).expect(message);
-    assert!(logs.contains("session s_probe:\nLOG_SENTINEL"), "{message}");
-    assert!(message.contains("fiber stderr:"), "{message}");
-    // Stderr text is not asserted: the drain thread can lag the stdout EOF.
-    // The reads stop at `before`: lines taken by the stalled wait itself
-    // are its `got`, not earlier reads.
-    running
-        .taken
-        .push(durable_line(22, "tool_call_requested", "jobs"));
-    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        running.stall("h".to_owned(), 1, &running.taken[1..])
-    }))
-    .expect_err("a stall always panics");
-    let message = panic.downcast_ref::<String>().expect("a formatted message");
-    assert_eq!(
-        stall_reads(message),
-        ["21 job_completed j_1 failed"],
-        "{message}"
-    );
-    assert!(message.contains("got [Object"), "{message}");
-}
-
-#[test]
-fn nested_route_trace_keeps_only_route_fields_within_bounds() {
-    let trace = Mutex::new(Vec::new());
-    let snapshot = Arc::new(Mutex::new(String::new()));
-    let sink: Mutex<Option<Arc<Mutex<String>>>> = Mutex::new(Some(Arc::clone(&snapshot)));
-    for n in 0..NESTED_TRACE_CAP {
-        record_nested_route(
-            &trace,
-            &sink,
-            format!(
-                "session=1 started=0 deep=0 stage={n}->{} branch=c_spawn",
-                n + 1
-            ),
-        );
-    }
-    // At the cap nothing drops: the first route is still kept in the trace
-    // and in the snapshot, and nothing is marked.
-    assert!(
-        trace
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|entry| entry.contains("stage=0->1 branch=c_spawn"))
-    );
-    assert!(!snapshot.lock().unwrap().contains("...[truncated]"));
-    assert!(
-        snapshot
-            .lock()
-            .unwrap()
-            .contains("nested route: session=1 started=0 deep=0 stage=0->1 branch=c_spawn")
-    );
-    record_nested_route(
-        &trace,
-        &sink,
-        "session=1 started=1 deep=0 stage=0->1 branch=c_wait".to_owned(),
-    );
-    // Past the cap the oldest drops, the latest stays, and the cut is marked.
-    let kept = trace.lock().unwrap().clone();
-    assert!(kept.iter().any(|entry| entry.contains("branch=c_wait")));
-    assert!(
-        !kept
-            .iter()
-            .any(|entry| entry.contains("stage=0->1 branch=c_spawn"))
-    );
-    assert!(
-        snapshot
-            .lock()
-            .unwrap()
-            .contains("nested route: ...[truncated]")
-    );
-    // The snapshot's trace section stays bounded too: the latest route is
-    // visible while the oldest route has scrolled out, markers included.
-    let dump = snapshot.lock().unwrap().clone();
-    assert!(dump.contains("branch=c_wait"), "{dump}");
-    assert!(!dump.contains("stage=0->1 branch=c_spawn"), "{dump}");
-    for entry in &kept {
-        assert!(entry.len() <= NESTED_ENTRY_CAP, "{entry}");
-    }
-}
-
-#[test]
-fn nested_route_trace_truncates_a_long_entry_and_marks_it() {
-    let short = truncate_bounded("a".repeat(NESTED_ENTRY_CAP - 1), NESTED_ENTRY_CAP);
-    assert_eq!(short.len(), NESTED_ENTRY_CAP - 1);
-    assert!(!short.contains("...[truncated]"));
-    let exact = truncate_bounded("a".repeat(NESTED_ENTRY_CAP), NESTED_ENTRY_CAP);
-    assert_eq!(exact.len(), NESTED_ENTRY_CAP);
-    assert!(!exact.contains("...[truncated]"));
-    let long = truncate_bounded("a".repeat(NESTED_ENTRY_CAP + 1), NESTED_ENTRY_CAP);
-    assert_eq!(long.len(), NESTED_ENTRY_CAP);
-    assert!(long.contains("...[truncated]"));
-    // The cut lands on a character boundary: a multi-byte run truncates
-    // without splitting a character.
-    let wide = truncate_bounded("é".repeat(NESTED_ENTRY_CAP), NESTED_ENTRY_CAP);
-    assert!(wide.len() <= NESTED_ENTRY_CAP);
-    assert!(wide.contains("...[truncated]"));
-}
-
-#[test]
-fn child_wait_summaries_stay_compact_and_bounded() {
-    let requested = json!({"kind": "tool_call_requested", "payload": {"name": "jobs"}});
-    assert_eq!(child_wait_summary(&requested), "tool_call_requested jobs");
-    let status = json!({"kind": "session_status", "payload": {"state": "streaming", "step": "delegate_spawn"}});
-    assert_eq!(
-        child_wait_summary(&status),
-        "session_status streaming/delegate_spawn"
-    );
-    let started = json!({"kind": "delegate_started", "payload": {}});
-    assert_eq!(child_wait_summary(&started), "delegate_started started");
-    // A large session_status body compacts to one short line.
-    let big = json!({"kind": "session_status", "payload": {"state": "streaming", "step": "x".repeat(500).as_str(), "extra": "y".repeat(500).as_str()}});
-    let summary = child_wait_summary(&big);
-    assert!(summary.len() <= CHILD_WAIT_SUMMARY_LEN, "{summary}");
-    assert!(
-        summary.starts_with("session_status streaming/"),
-        "{summary}"
-    );
-    // Distinct names make eviction visible: each summary names its line.
-    let mut ring: Vec<String> = Vec::new();
-    for n in 0..CHILD_WAIT_SUMMARY_CAP {
-        let line = json!({"kind": "tool_call_requested", "payload": {"name": format!("job{n}")}});
-        push_child_wait_summary(&mut ring, &line);
-    }
-    // Before overflow the earliest summary is still present.
-    assert!(ring.iter().any(|entry| entry == "tool_call_requested job0"));
-    let other = json!({"kind": "fiber_exited", "payload": {"exit_code": 143}});
-    push_child_wait_summary(&mut ring, &other);
-    // Past the cap the latest summary stays while the stalest drops.
-    assert_eq!(ring.last().unwrap(), "fiber_exited 143");
-    assert!(!ring.iter().any(|entry| entry == "tool_call_requested job0"));
-    assert!(ring.iter().any(|entry| entry == "tool_call_requested job1"));
-    assert!(
-        ring.iter()
-            .all(|entry| entry.len() <= CHILD_WAIT_SUMMARY_LEN)
-    );
-}
-
-#[test]
-fn child_wait_summary_names_a_job_end() {
-    let completed =
-        json!({"kind": "job_completed", "payload": {"job_id": "j_1", "status": "failed"}});
-    assert_eq!(child_wait_summary(&completed), "job_completed j_1 failed");
-    let finished = json!({"kind": "delegate_finished", "payload": {"job_id": "j_1"}});
-    assert_eq!(child_wait_summary(&finished), "delegate_finished j_1");
-    let bare = json!({"kind": "job_completed", "payload": {}});
-    assert_eq!(child_wait_summary(&bare), "job_completed ? ?");
-}
-
-#[test]
-fn child_wait_summary_without_a_sink_still_keeps_the_trace() {
-    let trace = Mutex::new(Vec::new());
-    let sink: Mutex<Option<Arc<Mutex<String>>>> = Mutex::new(None);
-    record_nested_route(&trace, &sink, "session=0 branch=c_allow".to_owned());
-    assert_eq!(trace.lock().unwrap().len(), 1);
-}
-
 /// Answers the parent's requests by their content: `first` answers the
 /// first session request, `reviewer` every reviewer request, `after` the
 /// request carrying the spawn receipt (built with its job id), and `rest`
@@ -2758,7 +2502,7 @@ fn stall() -> Response {
 }
 
 #[test]
-fn killing_the_parent_shuts_the_stalled_child_down_with_129() {
+fn a_parent_crash_keeps_the_delegate_under_its_keeper_until_stopped() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
     let parent = ProviderServer::start([
@@ -2802,13 +2546,15 @@ fn killing_the_parent_shuts_the_stalled_child_down_with_129() {
     fakes::kill_group(running.group, "KILL").unwrap();
     let (status, _, _) = running.wait();
     assert_eq!(status.code(), None);
-    // End of file on the lifeline is a hangup: the child shuts down with
-    // 129 within the bound.
+    // The keeper owns the socketpair peer, so the parent's death does not
+    // close the delegate lifeline. The still-live delegate remains reachable
+    // and stops only on this explicit close.
+    close_now(&child_socket);
     let lines = support::until_after(&child_socket, &sub, "the child's exit", |line| {
         line["kind"] == "fiber_exited"
     });
     let exited = lines.last().unwrap();
-    assert_eq!(exited["payload"]["exit_code"], 129);
+    assert_eq!(exited["payload"]["exit_code"], 0);
 }
 
 #[test]
@@ -8722,11 +8468,13 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
         ])
     })
     .unwrap();
-    // The early pair answers once its gate drops; the late pair holds
-    // until its own gate drops, announcing each arrival first. The
-    // responder runs under its server's lock, so the first late arrival
-    // announces while the other late child still runs, queued behind that
-    // lock; the wait below reads the arrival as arrival, never as parked.
+    // Responders run one at a time in request order, without the server's
+    // state lock. The first late callback waits on gate.recv(); it has no
+    // separate deadline because this test owns release_late, which its
+    // WAITS-bounded flow drops explicitly or on unwind after child shutdown
+    // (bounded by SHUTDOWN_WITHIN). The other late child queues for its turn;
+    // RESPONDER_TURN_WAIT is derived as WAITS + SHUTDOWN_WITHIN + 8 seconds,
+    // not queued behind the state lock.
     let child_early = ProviderServer::start_responding(move |_: &Request| {
         // Held until the test drops the early sender: no deadline of
         // its own. The grid waits below bound the test, and the dropped
@@ -10836,7 +10584,7 @@ fn an_ask_that_ends_while_its_command_delegate_runs_cancels_it_before_the_exit()
 }
 
 #[test]
-fn killing_the_parent_backfills_unseen_usage() {
+fn a_parent_crash_delivers_the_keeper_completed_delegate_and_backfills_usage() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);
     fs::write(setup.workspace().join("note.txt"), "the note\n").unwrap();
@@ -10865,8 +10613,11 @@ fn killing_the_parent_backfills_unseen_usage() {
     .unwrap();
     // The child reads three times, then stalls mid-turn: three generations
     // are recorded to its log, and the turn never finishes them.
+    let (finish_tx, finish_rx) = mpsc::channel();
+    let finish_rx = Arc::new(Mutex::new(finish_rx));
     let child = ProviderServer::start_responding({
         let stage = std::sync::atomic::AtomicUsize::new(0);
+        let finish_rx = Arc::clone(&finish_rx);
         move |request: &Request| {
             let text = String::from_utf8_lossy(&request.body);
             if !text.contains(r#""tools":[{"#) {
@@ -10885,7 +10636,14 @@ fn killing_the_parent_backfills_unseen_usage() {
                     ccall_id("c_3", "read", &json!({"path": "note.txt"})),
                     cusage_id("c_3", 0.02),
                 ]),
-                _ => stall(),
+                _ => {
+                    finish_rx
+                        .lock()
+                        .unwrap()
+                        .recv()
+                        .expect("the test releases the held final reply");
+                    cstream(&[ctext_id("c_final", "delegate completed")])
+                }
             }
         }
     })
@@ -10920,11 +10678,12 @@ fn killing_the_parent_backfills_unseen_usage() {
     );
     parent.release();
     // The parent is blocked in its stall: the child now records three
-    // generations no live copy can meet, then stalls its fourth call.
+    // generations no live copy can meet, then holds its final reply until
+    // after the parent dies.
     child.release();
     assert!(
         child.await_requests(4, setup.deadline),
-        "the child recorded three reads and stalled"
+        "the child recorded three reads and held its final reply"
     );
     let started = running.wait_line("the delegate start", |line| {
         line["kind"] == "delegate_started"
@@ -10935,18 +10694,10 @@ fn killing_the_parent_backfills_unseen_usage() {
         .as_str()
         .unwrap()
         .to_owned();
-    // The kill-to-backfilled window runs under MUST_SUCCEED_WITHIN: the
-    // child's hangup shutdown fits SHUTDOWN_BOUND, and the bound below
-    // leaves shutdown plus observation slack on top of it.
-    assert!(
-        fakes::MUST_SUCCEED_WITHIN
-            >= doors::SHUTDOWN_BOUND + Duration::from_secs(2) + Duration::from_secs(2),
-        "the success bound clears the shutdown bound with slack to spare"
-    );
+    // The kill-to-backfilled window runs under the shared success bound.
     let bound = support::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     // Subscribed before the kill: the child's exit is awaited on this
-    // socket, so a shutdown that beats a later subscription cannot hide
-    // the exit line.
+    // socket, so a finish that beats a later subscription cannot hide it.
     let child_socket = support::Socket::connect(bound, &setup.session_socket(&child_id));
     let sub = support::subscribe_direct(&child_socket);
     // The parent is gone however it died: SIGKILL to its group, which the
@@ -10956,31 +10707,37 @@ fn killing_the_parent_backfills_unseen_usage() {
     fakes::kill_group(running.group, "KILL").unwrap();
     let (status, _, _) = running.wait();
     assert_eq!(status.code(), None);
-    // End of file on the lifeline is a hangup: the child shuts down with
-    // 129 within the bound, releasing its session lock.
+    // The keeper retains the delegate after the parent dies. Let its
+    // already-started final reply complete so the keeper can durably record
+    // `job_completed`, then resume the parent to deliver the missing finish.
+    finish_tx.send(()).unwrap();
     let lines = support::until_after(&child_socket, &sub, "the child's exit", |line| {
         line["kind"] == "fiber_exited"
     });
-    let exited = lines.last().unwrap();
-    assert_eq!(exited["payload"]["exit_code"], 129);
+    assert_eq!(lines.last().unwrap()["payload"]["exit_code"], 0);
+    let parent_log = sessions_in(&setup.home(), &setup.workspace())
+        .join(&id)
+        .join("events.jsonl");
+    let completion_job = job_id.clone();
+    fakes::wait_until("the keeper completion", setup.deadline, move || {
+        read_lines(&parent_log).iter().any(|line| {
+            line["kind"] == "job_completed" && line["payload"]["job_id"] == completion_job
+        })
+    });
 
-    // The resume settles the child's recorded exit, then backfills every
-    // unseen record after the settlement: the copies arrive in
-    // delegate-log order, each naming the child as the originator. The
-    // close below only answers once the resume (settlement plus backfill)
-    // is done serving, so the log then holds everything the resume wrote.
+    // Resume delivers the delegate's own result after the keeper's existing
+    // completion, then copies every unseen usage record in child-log order.
     let mut resumed = Running::start(&setup, &id, &["--resume"]);
-    resumed.wait_line("the orphan marking", |line| {
-        line["kind"] == "job_completed" && line["payload"]["job_id"] == job_id
+    resumed.wait_line("the delivered delegate finish", |line| {
+        line["kind"] == "delegate_finished" && line["payload"]["job_id"] == job_id
     });
     let backfilled = resumed.wait_line("the backfilled copies", |line| {
         line["kind"] == "usage_recorded"
             && line["payload"]["origin_session_id"] == child_id
             && line["payload"]["generation_id"] == "c_3"
     });
-    // The kill-to-backfilled window fits MUST_SUCCEED_WITHIN: the
-    // shutdown leg above ran under the success bound already, and this
-    // pins the whole window against it.
+    // The kill-to-backfilled window fits MUST_SUCCEED_WITHIN: child finish
+    // and resume catch-up both run under the one success bound.
     let consumed = killing
         .checked_sub(setup.deadline.left())
         .expect("the deadline only shrinks");
@@ -11013,7 +10770,7 @@ fn killing_the_parent_backfills_unseen_usage() {
 
     // The child's own log is the expectation: every `usage_recorded` it
     // holds, in order, is a missing source occurrence the parent never
-    // saw live. The child ends with its hangup exit.
+    // saw live. The child finished cleanly while its parent was gone.
     let child_lines = read_lines(
         &sessions_in(&setup.home(), &setup.workspace())
             .join(&child_id)
@@ -11021,7 +10778,7 @@ fn killing_the_parent_backfills_unseen_usage() {
     );
     let exited = child_lines.last().unwrap().clone();
     assert_eq!(exited["kind"], "fiber_exited");
-    assert_eq!(exited["payload"]["exit_code"], 129);
+    assert_eq!(exited["payload"]["exit_code"], 0);
     let recorded: Vec<(String, Value)> = child_lines
         .iter()
         .filter(|line| line["kind"] == "usage_recorded")
@@ -11048,9 +10805,9 @@ fn killing_the_parent_backfills_unseen_usage() {
         ]
     );
 
-    // The log pins the order the resume wrote: the settled end first,
-    // then exactly the child's records, and no copy before the end,
-    // so none arrived live while the parent was stalled.
+    // The log pins the keeper's completion before the resumed finish, and
+    // that none of the child's usage copies arrived while the parent was
+    // stalled.
     let parent_lines = read_lines(
         &sessions_in(&setup.home(), &setup.workspace())
             .join(&id)
@@ -11065,8 +10822,18 @@ fn killing_the_parent_backfills_unseen_usage() {
         .filter(|line| line["kind"] == "job_completed" && line["payload"]["job_id"] == job_id)
         .collect();
     assert_eq!(ends.len(), 1, "one end for the job: {ends:?}");
-    assert_eq!(ends[0]["payload"]["status"], "failed");
-    assert_eq!(ends[0]["payload"]["error"]["code"], "nonzero_exit");
+    assert_eq!(ends[0]["payload"]["status"], "completed");
+    let finish_at = parent_lines
+        .iter()
+        .position(|line| line["kind"] == "delegate_finished" && line["payload"]["job_id"] == job_id)
+        .expect("the resume writes the delegate finish");
+    // `docs/delegates.md`, "Lifetime": the resumed parent writes the
+    // missing `delegate_finished` after `job_completed`. "Events" names
+    // that order at the event boundary.
+    assert!(
+        at < finish_at,
+        "keeper completion precedes resumed delivery"
+    );
     let logged: Vec<(String, Value)> = parent_lines
         .iter()
         .filter(|line| {
@@ -11089,16 +10856,22 @@ fn killing_the_parent_backfills_unseen_usage() {
             "no live copy before the marking: {line:?}"
         );
     }
-    // The resume reports exactly the appended lines: the marking, then
-    // the copies in delegate-log order.
-    let mut stream = out.into_iter().filter(|line| {
-        (line["kind"] == "job_completed" && line["payload"]["job_id"] == job_id)
-            || (line["kind"] == "usage_recorded"
-                && line["payload"]["origin_session_id"] == child_id)
-    });
-    let first = stream.next().expect("the marking is reported");
-    assert_eq!(first["kind"], "job_completed");
-    let reported: Vec<String> = stream
+    // The resume reports the missing finish and exactly the copied usage
+    // records in delegate-log order. The keeper's earlier completion is
+    // already in the log, not a new resume event.
+    assert_eq!(
+        out.iter()
+            .filter(
+                |line| line["kind"] == "delegate_finished" && line["payload"]["job_id"] == job_id
+            )
+            .count(),
+        1
+    );
+    let reported: Vec<String> = out
+        .iter()
+        .filter(|line| {
+            line["kind"] == "usage_recorded" && line["payload"]["origin_session_id"] == child_id
+        })
         .map(|line| {
             line["payload"]["generation_id"]
                 .as_str()
@@ -11676,6 +11449,88 @@ fn seed_isolated_delegate(setup: &support::Setup) -> SeededDelegate {
         worktree,
         branch,
     }
+}
+
+#[test]
+fn a_resumed_parent_delivers_a_keeper_completed_delegate_result() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let seeded = seed_isolated_delegate(&setup);
+    let parent_log = Log::open(
+        &seeded.sessions,
+        SessionId(seeded.parent.clone()),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    parent_log
+        .append(
+            &Event::JobCompleted(JobCompleted {
+                job_id: JobId(seeded.job.clone()),
+                status: Outcome::Completed,
+                error: None,
+                process: None,
+                output_tail: None,
+                notice: None,
+                changed_by: None,
+                protected_paths: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+    drop(parent_log);
+
+    let before = log::read(&seeded.sessions.join(&seeded.parent)).unwrap();
+    let completed_at = before
+        .iter()
+        .position(|line| {
+            line.kind() == EventKind::JobCompleted && line.payload["job_id"] == seeded.job
+        })
+        .unwrap();
+    assert!(
+        before.iter().all(|line| {
+            line.kind() != EventKind::DelegateFinished || line.payload["job_id"] != seeded.job
+        }),
+        "the keeper-completed parent has no finish yet"
+    );
+
+    let mut resumed = Running::start(&setup, &seeded.parent, &["--resume"]);
+    let delivered = resumed.wait_line("the resumed delegate finish", |line| {
+        line["kind"] == "delegate_finished" && line["payload"]["job_id"] == seeded.job
+    });
+    let finished = delivered.last().unwrap();
+    assert_eq!(finished["payload"]["text"], "seeded finish");
+    let after = log::read(&seeded.sessions.join(&seeded.parent)).unwrap();
+    let finished_at = after
+        .iter()
+        .position(|line| {
+            line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == seeded.job
+        })
+        .unwrap();
+    // `docs/delegates.md`, "Events": the resumed parent writes the missing
+    // `delegate_finished` after the keeper's `job_completed`; see also
+    // "Lifetime" for the delivery trigger.
+    assert!(
+        completed_at < finished_at,
+        "keeper completion precedes delivery"
+    );
+    assert_eq!(
+        after
+            .iter()
+            .filter(|line| {
+                line.kind() == EventKind::DelegateFinished && line.payload["job_id"] == seeded.job
+            })
+            .count(),
+        1
+    );
+
+    let client = resumed.connect(&setup);
+    support::subscribe_direct(&client);
+    close_now(&client);
+    let _tail = support::until_close(&client);
+    drop(client);
+    let (status, _, stderr) = resumed.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
 }
 
 #[test]

@@ -190,6 +190,27 @@ impl Clock for RecordingClock {
 }
 
 #[test]
+fn schema_explains_wait_notifications_and_timeout_scale() {
+    let clock: Arc<dyn Clock> = FakeClock::new();
+    let (_dir, _registry, tool) = setup(clock);
+    let definition = tool.definition();
+    let action = definition.input_schema["properties"]["action"]["description"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        action,
+        "`list` shows the session's jobs, `wait` blocks until a job ends or the timeout; each job's end is reported to the model when it happens, so wait only when there is nothing else to do. `write` types into a job started with `tty`, and `stop` asks a job to stop."
+    );
+    let timeout = definition.input_schema["properties"]["timeout_ms"]["description"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        timeout,
+        "How long `wait` blocks, in milliseconds. Required by `wait`. Size it to the job: a test run 120000, a cargo build 600000. For `write`, how long to collect output: 250 by default, at most 30000."
+    );
+}
+
+#[test]
 fn effects_follow_the_action() {
     let clock: Arc<dyn Clock> = FakeClock::new();
     let (_dir, _registry, tool) = setup(clock);
@@ -2302,11 +2323,15 @@ fn group_holds_original(
 /// while the group still runs. `None` when the snapshot misses it: the
 /// caller then keeps the legacy verdict instead of exonerating.
 fn find_sleep_identity(pgid: u32) -> Option<ProcessIdentity> {
+    find_sleep_identity_until(pgid, &Deadline::after(MUST_SUCCEED_WITHIN))
+}
+
+fn find_sleep_identity_until(pgid: u32, deadline: &Deadline) -> Option<ProcessIdentity> {
     let want = pgid.to_string();
     let listing = spawn_ps(&["-e", "-o", "pid=,ppid=,pgid=,comm="]);
     // A hung or failed snapshot reads as missed: the caller keeps the
     // legacy verdict instead of exonerating.
-    let output = match Deadline::after(MUST_SUCCEED_WITHIN).recv(&listing) {
+    let output = match deadline.recv(&listing) {
         Ok(Ok(output)) if output.status.success() => output,
         Ok(_) | Err(_) => return None,
     };
@@ -2412,11 +2437,25 @@ fn listing_settled_reads_only_running_members_as_unsettled() {
     assert_eq!(listing_settled(answered(b""), "1234"), Some(true));
 }
 
+struct GroupFixture {
+    child: Child,
+    watchdog: Watchdog,
+    pgid: u32,
+    leader: ProcessIdentity,
+    sleep: ProcessIdentity,
+}
+
 #[test]
 fn group_holds_original_counts_a_recorded_original() {
     // A controlled two-member group: the recorded leader still runs, so
     // it counts. No sleep recorded, a production-buildable state.
-    let (mut child, watchdog, pgid, leader) = fixture_group();
+    let GroupFixture {
+        mut child,
+        watchdog,
+        pgid,
+        leader,
+        sleep: _sleep,
+    } = fixture_group();
     assert!(group_holds_original(
         &pgid.to_string(),
         leader,
@@ -2432,23 +2471,27 @@ fn group_holds_original_counts_a_recorded_original() {
 
 #[test]
 fn group_holds_original_ignores_a_reused_number() {
-    // Same live leader pid, different start time: the original is gone
-    // and the kernel reused its number, so nothing counts.
-    let (mut child, watchdog, pgid, leader) = fixture_group();
+    // Both live group members have recorded numbers with mismatched start
+    // times, so both are rejected as reused numbers.
+    let GroupFixture {
+        mut child,
+        watchdog,
+        pgid,
+        leader,
+        sleep,
+    } = fixture_group();
     let reused = ProcessIdentity {
         start: leader.start.wrapping_add(1),
         ..leader
     };
-    // A sleep recorded with a start time no live row can match: arms the
-    // never-recorded-pid exoneration without matching the live sleep.
-    let unrelated = ProcessIdentity {
-        pid: leader.pid,
-        start: u64::MAX,
+    let reused_sleep = ProcessIdentity {
+        start: sleep.start.wrapping_add(1),
+        ..sleep
     };
     assert!(!group_holds_original(
         &pgid.to_string(),
         reused,
-        Some(unrelated),
+        Some(reused_sleep),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     ));
     kill_group(pgid, "KILL").unwrap();
@@ -2462,7 +2505,13 @@ fn group_holds_original_ignores_a_reused_number() {
 fn group_holds_original_keeps_the_legacy_verdict_without_the_sleep() {
     // A never-recorded pid with the sleep unrecorded keeps the legacy
     // verdict: the live leader counts.
-    let (mut child, watchdog, pgid, leader) = fixture_group();
+    let GroupFixture {
+        mut child,
+        watchdog,
+        pgid,
+        leader,
+        sleep: _sleep,
+    } = fixture_group();
     let other = ProcessIdentity {
         pid: leader.pid.wrapping_add(1),
         ..leader
@@ -2480,14 +2529,11 @@ fn group_holds_original_keeps_the_legacy_verdict_without_the_sleep() {
     watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
-/// A controlled two-member group (`sh` plus its `sleep`), still running:
-/// the child, its watchdog, its number, and the leader's recorded
-/// identity. No handshake: the leader alone decides every verdict here,
-/// so a not-yet-forked sleep cannot change the outcome.
-fn fixture_group() -> (Child, Watchdog, u32, ProcessIdentity) {
+/// A controlled two-member group (`sh` plus its `sleep`), still running.
+fn fixture_group() -> GroupFixture {
     let mut command = Command::new("sh");
     command
-        .args(["-c", "sleep 60"])
+        .args(["-c", "sleep 60 & wait"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -2499,7 +2545,24 @@ fn fixture_group() -> (Child, Watchdog, u32, ProcessIdentity) {
         pid: pgid,
         start: support::group::start_time(pgid).unwrap(),
     };
-    (child, watchdog, pgid, leader)
+    let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
+    let sleep = loop {
+        if let Some(sleep) = find_sleep_identity_until(pgid, &deadline) {
+            break sleep;
+        }
+        assert!(
+            deadline.left() > Duration::ZERO,
+            "fixture sleep is listed in its process group"
+        );
+        thread::yield_now();
+    };
+    GroupFixture {
+        child,
+        watchdog,
+        pgid,
+        leader,
+        sleep,
+    }
 }
 
 #[test]

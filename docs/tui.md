@@ -69,7 +69,9 @@ its own. From the top:
    the new worktree switch, the model and thinking chips and "Enter starts a
    session".
 
-A key hint sits at the foot: "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit". Each key shows bold and the rest dim; Enter, Delete, Backspace and Esc name their action's first bound key, leaving an unbound action's part out, while Ctrl+C cannot be rebound so its hint stays fixed. "→ or Esc back to the session" joins it after "↑↓ move", only when home was entered from a session whose row is still live. The key goes back to that session when the box is empty, nothing is open and no notice is up; Esc also goes back with a chip focused, while → then moves between the chips. A session that exited or closed hides the hint and leaves both keys untaken; with the link down or a `start` in flight the keys are taken as a no-op and the hint stays. Until the first prompt, the input box's
+Fiber keeps the bound F1 key-map hint and the Ctrl+C quit hint visible whenever both fit in 21 cells. If F1 is unbound, only the quit hint is required. Optional parts appear in this order: open, move, back, project, delete, archive. Fiber drops whole optional parts from the right to preserve required hints. When they do not fit, it cuts the last visible part at a word boundary and appends `…`; the footer never wraps. With F1 bound, the fixed footer bands are `F1 keys · Ctrl+C…` at 17 to 20 cells, `F1 keys…` at 8 to 16, `F1…` at 3 to 7, and `…` at 1 to 2. At 0 cells it draws no footer.
+
+The footer names only actions supported by the focused row: Delete stop for a live row; Delete delete and Backspace archive for an exited or crashed row; and Delete delete for an archived row. An unreadable row or no focused row shows neither action. "→ or Esc back" joins it after "↑↓ move", only when home was entered from a session whose row is still live. The key goes back to that session when the box is empty, nothing is open and no notice is up; Esc also goes back with a chip focused, while → then moves between the chips. A session that exited or closed hides the hint and leaves both keys untaken; with the link down or a `start` in flight the keys are taken as a no-op and the hint stays. Until the first prompt, the input box's
 placeholder says "/? for shortcuts". Typing a prompt and pressing Enter asks
 the hub to start a session in the chosen workspace, and the screen switches to
 it. No session exists before Enter, so opening the terminal, glancing at home
@@ -263,19 +265,22 @@ the others in the order their first session started. Each project is a
 section, and the sections scroll when they outgrow the screen. When the
 list is one row tall, it shows the focused row's first line.
 
-- **The section's header** is the project's name, bold in the accent colour,
-  and a "+" that starts a session in that project, as on the rail; then, dim,
-  "N live · $spend", the count and summed spend of its live sessions; then
-  "N waiting on you" in `attention` when any wait.
+- **The section's header** is the project's name, bold in the accent color,
+  and a "+" that starts a session in that project, as on the rail; then,
+  dim, "N live · $spend", the count and summed spend of its live sessions;
+  then "N waiting on you" in `attention` when any wait. When project names
+  share a basename, Fiber adds parent directory names, nearest first, until
+  they differ. Identical full paths show dim on each header.
 - **Each live session is two rows,** in the order the sessions started, as
   the rail's cards are. The first row: "⌥N", the card's number, dim; the state
   glyph ("State glyphs"); and the name, or the first prompt when it has none;
   then, at the right end, the state's word in its colour and how long the
-  session has been in that state, dim, in the rail's units. The second row,
-  indented and dim: the id, the turns, a ⎇ and the branch, the spend and the
-  context percentage, joined by " · "; then, in `attention`, what it waits
-  on, in full: "approval: shell cargo publish --dry-run", "question: 2 of 3
-  answered".
+  session has been in that state, dim, in the rail's units. The second row
+  leaves at least two columns between the title and the id; the id is never
+  cut. That row is indented and dim: the id, turns, a ⎇ and the branch, the
+  spend and context percentage, joined by " · "; then, in `attention`, what
+  it waits on, in full: "approval: shell cargo publish --dry-run", "question: 2 of 3
+  answered". Titles follow the rail's shared cutting rule.
 - **A session closing after `/clear`** stays a live row, its word "CLOSING",
   dim, until it exits ("Slash commands"). The row gets that state from
   `session_status.closing`.
@@ -310,9 +315,7 @@ one-row bar replaces the input box: "<path> no longer exists. Read only.",
 dim, with the path in `attention`. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
-focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a
-selected exited or archived row deletes that session through the hub, after asking, and
-the question names any session `--cascade` would add (`docs/invocation.md`,
+focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row deletes that session through the hub, after asking, and the question names any session `--cascade` would add (`docs/invocation.md`,
 "Deleting and pruning"). `/delete` deletes the session on screen instead:
 it asks the hub for the exact sessions the delete would remove, asks the
 person with those sessions named, stops every running one first, then
@@ -383,10 +386,16 @@ gives focus back to the input box. Delete on a focused live card asks "Stop <nam
 the rail is hidden, by the person or for width ("Shedding"), one ← from an
 empty input box opens home.
 
-A project header holds the project's name, bold in the accent colour, a "+"
-that starts a session in that project, and, right-aligned and dim, the summed
-spend of its live sessions and "N ✓", the count of its exited sessions, which
-widens to home with focus on that project's first exited row.
+The rail is capped at 48 columns. A project header holds the project's name,
+a "+" that starts a session in that project, and, right-aligned and dim, the
+summed spend of its live sessions and "N ✓", the count of its exited
+sessions, which widens to home with focus on that project's first exited
+row. Unique basenames stay unchanged. Colliding basenames gain parent
+directory names, nearest first; identical full paths show dim on each header.
+Rail labels and status text use one cutting rule: paths are cut from the left
+at a `/`, keeping the last component whole when it fits; an oversized last
+component is cut at its end with `…`. All other text is cut at a word
+boundary with `…`, except that an oversized first word may be cut mid-word.
 
 Each card is four rows on its state's tint (the theme's `card_*` roles), inside ▄ and ▀ edges, with a ▌ stripe
 on the left in the state's colour:
@@ -543,9 +552,10 @@ cut with "…". The cards draw:
   request and "expired" in `attention` once the lifetime has passed. It
   counts in minutes, and in seconds under the last minute.
 - **Changed files.** The title's figure is the count of files, dim. Each row
-  is a path, cut from the left to keep its file name ("…/tests/x.rs"), with
-  "+N" in `added` and "−N" in `removed` right-aligned. The last row is
-  "… N more" dim, when there are more, and the totals.
+  is a path, cut from the left at `/` under the rail's cutting rule, with the
+  last component kept whole when it fits; "+N" in `added` and "−N" in
+  `removed` stay right-aligned. The last row is "… N more" dim, when there
+  are more, and the totals.
 - **Delegates.** The title's figure is "N running", in `attention` while one
   runs and dim otherwise. Running delegates come first. A dim `N finished ▸`
   row folds every finished delegate by default; click or Enter opens it with
@@ -664,7 +674,8 @@ design:
   no footer.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
-  rules yet. Rules appear when you allow a call always.").
+  rules yet. Rules appear when you allow a call always."). `/rules` uses that
+  sentence when a scope has no rules; allowing a call always adds one.
 - **A click** on a row does what Enter does on it.
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
@@ -675,29 +686,38 @@ bold, its command dim ("  /context"), and "Esc returns" dim, right-aligned;
 a click on it returns too. The mouse wheel over a view moves its visible rows 3 a step and never the conversation under it. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
-  ("main › ◆ review: …"). A status card gives harness, model, calls, elapsed
-  time and session, with a stop target. The transcript uses the same turn
-  cards as the conversation, and the input box sends steering messages to
-  that delegate. The breadcrumb is bold. The status card is a `surface`
-  slab: "harness <name>", then " · model <model> · <level>" dim; under it,
-  dim, the calls, "elapsed <time>" and "session <id>"; then "■ stop <session id>" in
-  `error`. While the delegate's turn runs, "⏸ interrupt" in `attention`
-  comes before the stop target, and the working line shows in the view as it
-  does in the conversation, ending " · ⌥I or click to interrupt" (the first
-  key bound to `interrupt_turn`, or " · click to interrupt" with none): a
-  click on either interrupts the delegate's turn, not the delegate. Both
-  disappear while the delegate is idle or finished. Esc still closes the view.
-  The input box's hint reads "steering goes to ◆ <description>",
-  dim. A delegate that has not bound its socket yet answers
-  `session_not_found`; while its parent lists it running, the terminal asks
-  again every 500 ms. A delegate or job that has finished opens the same
-  view read-only: its status row shows the outcome (`completed`, `failed`
-  or `cancelled`) where the stop target would be, the transcript is the
-  replay of its log, and Enter keeps the finished notice instead of
-  steering. A delegate on another harness, with no fiber log to replay,
-  shows one dim line under the path line instead: "No transcript for
-  <harness> delegates". A finished delegate whose log is missing or
-  unreadable shows "No transcript: <reason>", dim.
+  ("main › ◆ review: …"). A delegate's status card gives harness, model,
+  calls, elapsed time and session. The transcript uses the same turn cards
+  as the conversation, and the input box sends steering messages to that
+  delegate. The breadcrumb is bold. The status card is a `surface` slab.
+  For a delegate it reads "harness <name>", then " · model <model> ·
+  <level>" dim; under it, dim, the calls, "elapsed <time>" and "session
+  <id>"; then "■ stop <session id>" in `error`. While the delegate's turn
+  runs, "⏸ interrupt" in `attention` comes before the stop target, and the
+  working line shows in the view as it does in the conversation, ending
+  " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
+  or " · click to interrupt" with none): a click on either interrupts the
+  delegate's turn, not the delegate. Both disappear while the delegate is
+  idle or finished. Esc still closes the view. The input box's hint reads
+  "steering goes to ◆ <description>", dim. A delegate that has not bound its
+  socket yet answers `session_not_found`; while its parent lists it running,
+  the terminal asks again every 500 ms.
+
+  For a job, the top row is bold "Job" with "/jobs" dim. The breadcrumb
+  names the parent session and the full job description, bold. Its `surface`
+  slab has "job <id>" on the first row. The second row is dim: "running
+  <time>" or the outcome. While the job runs, " · " is dim and "■ stop" is
+  in `error`; the id appears only on the first row. A finished job has no
+  stop target. After the card is a blank row, then the dim heading "Output
+  since this terminal attached · <path>" and the job's output tail. The
+  command appears once, in the breadcrumb. A delegate or job that has
+  finished opens the same view read-only: its status shows the outcome
+  (`completed`, `failed` or `cancelled`) and the transcript is the replay of
+  its log; Enter keeps the finished notice instead of steering.
+  A delegate on another harness, with no fiber log to replay, shows one dim
+  line under the path line instead: "No transcript for <harness> delegates".
+  A finished delegate whose log is missing or unreadable shows "No
+  transcript: <reason>", dim.
 
 While a Fiber delegate's view is open, the Session status card, the
 input box's status row and the status line's cost and cache segments
@@ -718,10 +738,10 @@ instead.
   80 columns by 24 rows, drawn from the job's output since the terminal
   attached. Carriage return, line feed, backspace, tab, cursor movement and
   erasing in a line or the display are applied; other escape sequences are
-  dropped. Its status row is "job <id> · <command> · running <time>", then
-  " · " dim and "■ stop <job id>" in `error`; under it, "live screen · 80
-  columns × 24 rows from attach" dim. The screen sits on a `turn` slab 80
-  columns wide, and the input box's hint reads "type into the job", dim.
+  dropped. Its card uses the job rows above. The dim line "live screen · 80
+  columns × 24 rows from attach" follows the status row. A blank row
+  separates that line from the screen on a `turn` slab 80 columns wide. The
+  input box's hint reads "type into the job", dim.
 - **The running delegates or jobs,** from "N delegates running" or "N jobs
   running" in the narrow layout: two rows for each delegate, or one row for
   each job, in the order they started. `/jobs` (`/tasks` and `/ps` run the
@@ -741,7 +761,7 @@ instead.
   in the Delegates card's format. A row opens that item's view; a
   finished row opens its replay. The top row is `Delegates` with
   `/delegates` dim; there is no heading row and no count. With no
-  delegates the view says "No delegates".
+  delegates the view says "No delegates.".
 
 #### The model picker
 
@@ -1078,7 +1098,7 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks`.
+  `", "`, and `watcher`. With none registered, it says `No hooks.`.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
@@ -1217,8 +1237,43 @@ install still running.
       to the nearest listed value in that direction.
     - `tui.panel.cards` ends in " ›" and opens a checklist of the panel's
       cards and the installed extensions' widgets, in the panel's order,
-      the ticked ones first. Space ticks or unticks; ⌥↑ and ⌥↓ move a card
-      one place. Each change saves the list.
+      the ticked ones first. Each row is marked `[x]` when ticked and
+      `[ ]` when not, bold on the focused row and dim when unticked.
+      First come the ticked entries in the saved list's order, then the
+      built-in cards the list does not name in the default order
+      (`session`, `changed_files`, `delegates`, `jobs`, `quota`), then
+      every installed extension's widget in the order widgets arrived. A
+      widget the list does not name shows ticked; unticking it hides it
+      by writing a `-<extension>/<widget>` entry, and ticking a hidden
+      widget removes its `-` entry. A name that is neither a built-in
+      card nor an installed widget is kept, ticked in its place, dim with
+      "(not installed)" after it, so it can be unticked to remove it; a
+      name listed twice shows once, at its first place, and the next save
+      writes it once; an empty list saves `[]`, and the panel shows no
+      built-in cards. One entry names every pair its
+      `"<extension>/<widget>"` form equals, so when a `/` sits inside
+      an id one entry can name two pairs. Each row's label is the entry
+      as the list writes it. Enter and Space both tick or untick the
+      focused row; ⌥↑ and ⌥↓ move a ticked row one place within the
+      ticked rows, and do nothing on an unticked row. On a widget the
+      list does not name, the move writes its name into the list at the
+      target row's own slot: past a listed ticked row, before it going
+      up and after it going down; past another unnamed widget, both
+      names enter the list swapped, so the two change order by one
+      ticked place; past an unticked row going up, before the nearest
+      ticked row above it; past the end of the ticked run, nothing moves
+      and nothing saves.
+      A newly ticked
+      entry joins the end of the ticked rows. Each change saves the list
+      at once, to the layer the value comes from. Tab and Delete do
+      nothing inside the checklist. A key set by `-c` for this run is
+      read-only, so the checklist does not open on it; a `tui.*` key
+      offers only the client's global layer, so the checklist saves
+      there. Esc goes back to `/settings` with the key's row focused.
+      The page has no search. The top row is the key's label with
+      "Esc back" at its right; the footer
+      is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
+      starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
       `sandbox.deny_read`, `repository_extensions`, `hub.allowed_origins`)
       ends in " ›" and opens a sub-page of its own, one list per screen,
@@ -1227,16 +1282,22 @@ install still running.
       - Rows: one per entry, in order, then a last row "+ Add". An empty
         list shows only "+ Add".
       - For a list of paths, Enter on "+ Add" opens a folder browser:
-        the sandbox lists start in the home directory and
-        `repository_extensions` in the repository, and cannot leave it.
-        ↑↓ move, → opens the focused folder, ← goes up, and Enter picks
-        the focused folder. Only folders that exist are shown. Enter on an
-        entry opens the browser at that entry.
+        the sandbox lists start in the home directory but are not bounded
+        by it; `repository_extensions` starts in the workspace, where the
+        repository's `.fiber/config.json` is read, and cannot leave it. ↑↓ move, → opens the focused folder, ← goes up, and Enter
+        picks the focused folder. Only folders that exist are shown. Enter on
+        an entry opens the browser at that entry. With no home folder, the
+        sandbox lists' browser doesn't open, and with no repository the
+        `repository_extensions` browser doesn't. In either case the row says
+        so. A remote launch has no local browser roots, so these path browsers
+        do not open there.
       - For `hub.allowed_origins`, Enter on "+ Add" opens a field with
         "https://fiber.example.ts.net" dim in it as the example, and Enter
-        on an entry opens a field holding its text. The field refuses
-        anything but a scheme `http` or `https`, a host and an optional
-        port, with the error under it, before it saves. Esc cancels.
+        on an entry opens a field holding its text. The field accepts an origin
+        only as a browser sends it: `http://` or `https://`, a lowercase host,
+        and an optional port other than the scheme's default, with nothing
+        after it. Anything else is refused, with the error under it, before it
+        saves. Esc cancels.
       - Delete removes the focused entry. ⌥↑ and ⌥↓ move it one place.
       - A `repository_extensions` entry shows its `path` as its text, then
         `[x] required` or `[ ] required`. Space flips `required`. A new
@@ -1359,7 +1420,8 @@ The status line is two rows at the bottom of the input box, under its
 status row ("The input box"). It shows whenever the panel does not: in the
 narrow layout, and on a wide screen with the panel hidden by ⌥P, `/panel` or
 the rail. Each card contributes its segments to the status line in the configured order,
-and each row is cut at the terminal's right edge. The
+and each row follows the rail's cutting rule, ending at the terminal's
+right edge. The
 second row opens with "N delegates running" and "N jobs running", so they are
 never cut; each opens a list of delegate or job cards in the conversation
 area. Clicking any other segment opens its card's view, the Quota segment the quota view.
@@ -1764,7 +1826,6 @@ and text match one already shown does not show again.
 - At most 3 show, then "+N more", which lists them.
 - The "N approvals waiting" row (see "An approval") sits above the notices, and on a screen too short for both it drops first.
 - A notice that arrives during a drag waits for the release.
-**Not built yet: see #1506.**
 
 An accepted `/import` answer opens one import report overlay ("Look",
 "Overlays") and adds no notices. The report is titled "Imported from
@@ -1804,6 +1865,7 @@ and an expiry wakes the loop even with no input.
 | `connection_failed` | condition | The connection cause clears when the hub reconnects; the search-incomplete cause clears when the find bar closes or a rescan completes. A reconnect alone never clears the search text. |
 | `credential_failed` | event | Fades 10 s after it shows. |
 | `credential_missing` | event | Fades 10 s after it shows. |
+| `extension_abandoned` | event | Fades 10 s after it shows. |
 | `extension_failed` | event | Fades 10 s after it shows. |
 | `extension_incompatible` | event | Fades 10 s after it shows. |
 | `extension_shadowed` | event | Fades 10 s after it shows. |
@@ -1823,6 +1885,7 @@ and an expiry wakes the loop even with no input.
 | `no_jobs_running` | event | Fades 10 s after it shows. |
 | `no_model` | event | Fades 10 s after it shows. |
 | `repository_code_skipped` | event | Fades 10 s after it shows. |
+| `reviewer_prompt_dropped` | event | Fades 10 s after it shows. |
 | `reviewer_selection_failed` | event | Fades 10 s after it shows. |
 | `reviewer_setup` | event | Fades 10 s after it shows. |
 | `session_held` | event | Fades 10 s after it shows. |
@@ -1866,13 +1929,25 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
 "Rewind"). `/fork` is a rewind to the latest point: it sends `rewind` with
 `at_end`, opens no view and offers no summary.
 
-- Each turn is one row, "before: <prompt>", or "before: rewind summary" for
-  the turn a rewind's summary ran in. The chosen turn opens into every
-  step boundary: after the person's message and after each step, with the
-  step's summary. The default is the start of the latest turn that is not a rewind's summary.
+- Each turn is one row, `before: <prompt>`, or `before: rewind summary` for
+  the turn a rewind's summary ran in. A turn started by finished-job news reads
+  `before: N jobs finished`; a shell command, compaction or other promptless
+  input reads `before: shell command`, `before: compaction` or
+  `before: other input`. A driver message with no text (for example, an
+  image-only message) reads `before: message`; a rewind input reads
+  `before: rewind`. Repeated identical prompts stay separate and gain
+  stable oldest-first numbers, such as `(1)` and `(2)`. The chosen turn opens
+  into every step boundary: after the person's message and after each step,
+  with the step's summary. The default is the start of the latest turn that is
+  not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
   that may have changed files, and that none of it is undone. It lists every
   job that still runs, all of which stop.
+- The history and its details follow the swapped-view margins, with a blank
+  row under the top row. The summary checkbox and Rewind button are separate
+  controls below the history. The footer names every key: `↑↓` moves, Enter
+  opens a turn or chooses the point, Space follows Enter (and toggles the
+  summary on its checkbox), and Esc closes the view.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.
@@ -2319,10 +2394,7 @@ of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each
 joined by a dim "  │  ", as in the status line ("The narrow layout"), and
 the two sides keep at least two columns between them. The row says nothing
 about compaction: the compaction point is in the Session status card and the
-context breakdown. When the row is too wide, the working directory is cut
-from the left to keep its last part ("…/fiber"), then the left side is cut
-at its right end; the right side is cut only when the slab is narrower than
-it, at the slab's right edge. Clicking the model or the thinking level
+context breakdown. When the row is too wide, Fiber cuts the working directory from the left at a `/`, keeping its last component whole when it fits. If that component is too wide, Fiber cuts its end with `…`. Other text is cut at its end at a word boundary with `…`; only a first word wider than the available room is cut mid-word. The same rule applies to rail labels and status text. The right side is cut at its right edge only when the slab is narrower than its contents. Clicking the model or the thinking level
 opens the model picker, as Ctrl+L does; clicking the ctx segment opens the
 context breakdown; clicking the working directory or the permission mode
 opens the Session status card's view. An extension redraws the row
@@ -2446,7 +2518,10 @@ The key map docks at the bottom, full width, in the overlay frame ("Look",
 binding by area, with its other paths." and the counts ("40 actions, 28 with
 other paths"). After a blank row comes a row of tabs, "All" and then each
 area, two columns apart: the chosen tab bold, drawn dark on white, the rest
-dim; ← and → move between them. Under the tabs, the search line reads "Type
+dim; ← and → move between them. When the tabs are wider than the overlay, the
+row wraps onto further rows, breaking only between tabs, so no tab is cut
+across its width. On a screen too short for every tab row, the overlay keeps
+its rows from the top, so the first tab row stays. Under the tabs, the search line reads "Type
 to search shortcuts" dim, then "› " dim and the typed query bold with the
 cursor ("The input box"). Typing narrows the rows to bindings whose action, key or other paths
 contain the query, ignoring case, across every area when the tab is All.
@@ -2611,7 +2686,7 @@ later release still applies.
 | `/close [all]`, `/stop [all]` | Stops the session on screen ("Quit"). `/close all` stops every live top-level session on this hub after one question ("Quit"): with no live session and no keeper it says "No sessions to close", and Enter closes exactly the sessions the question counted. |
 | `/archive` | Stops the session and its cascade as `/delete` does, then archives that one session and goes home, asking nothing ("The session list"). |
 | `/delete` | Asks before stopping the session and its cascade, then deletes the exact confirmed set permanently; it never retries a refusal ("The session list"). |
-| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, and prints its path and the issue link; on fallback, it also prints the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
+| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, then opens an overlay with its path and issue link; on fallback, the overlay shows the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
 | `/quit`, `/exit` | Quits ("Quit"). |
 | `/approvals` | Reopens the waiting approvals and questions. |
 | `/?`, `/help` | Opens the key map. |
@@ -2733,6 +2808,25 @@ widening it. Esc goes back to the provider list.
   error naming the key. Footer: "↑↓ move · Enter save · Esc back". Esc
   returns to the provider list writing nothing.
 
+### Feedback report
+
+A successful `/feedback` opens a shared-frame overlay titled `Feedback`. A
+second success refreshes the overlay with the latest result. It stacks above
+Notice and below Picker and ConfigView, and can remain open with ConfigView,
+Picker or Notice. The first line is
+`Wrote {path}.`, followed by `Open this link to file the issue:` and the full
+issue link. Long paths and links wrap across rows while the content fits. The
+footer is `y copy link · Esc close`; `y` copies the complete original link.
+Esc, the ✕ or a click outside the frame closes only the overlay.
+
+When the link cannot carry the full report, the overlay shows `The full report
+was too long for a link: attach the report file.` on its own line under the
+link. The shared frame does not scroll when content is too tall; `y` still
+copies the complete link.
+
+A failed `/feedback` still shows its `feedback` notice and keeps the draft.
+The separate notice for a session with no diagnostic lines also stays unchanged.
+
 ### Logging out
 
 `/logout` logs out from the terminal with the same delete steps as `fiber logout`. It
@@ -2800,6 +2894,7 @@ question or a finished turn, whether or not it is on screen, the terminal:
   WezTerm, by `TERM_PROGRAM`, `TERM` or `KITTY_WINDOW_ID`, and no tmux or
   screen in between (`TMUX` and `STY` unset), since a multiplexer swallows the
   escape. The text is "Fiber: <name> needs you: <summary>", or
+  "Fiber: <name> needs you" when the waiting summary is empty, or
   "Fiber: <name> finished", with the session's name, or its id when it has
   none, cut to 60 characters, the summary cut to 120, and control characters
   dropped.
@@ -2913,8 +3008,9 @@ Every surface drawn over the screen shares one frame: the
 key map, the quit question, the close-all question, the stop question, the
 hooks install offer, the `/delete` question on an attached session, the
 session-list delete question on home, the workspace picker, the `/login`
-overlay, the Ctrl+R panel, a notice's whole text, the import report, the
-`/` and `@` completion panels, and the model picker inside its view.
+overlay, the `/feedback` overlay, the Ctrl+R panel, a notice's whole text,
+the import report, the `/` and `@` completion panels, and the model picker
+inside its view.
 
 - **The frame** is a `surface` slab with a ▄ edge above and a ▀ edge below,
   and no border glyphs. Each row that holds text opens with two blank
@@ -2925,7 +3021,9 @@ overlay, the Ctrl+R panel, a notice's whole text, the import report, the
   wrapped at a preferred width first and the overlay shrinks to what the
   wrapped content needs: 71 columns for a question or notice, 55 for the
   workspace picker, and 96 for the model picker and the completion panels,
-  less four columns on a narrower screen.
+  less four columns on a narrower screen. A footer wider than that
+  preferred width widens the overlay to fit the footer on one row, within
+  the same limits. Past them, the footer wraps ("The footer").
 - **Placement.** An overlay is centred across the area it covers. A question,
   a notice, the Ctrl+R panel and the workspace picker are also centred down
   it, unless that would cover the input box's top row: then the workspace
@@ -2946,7 +3044,11 @@ overlay, the Ctrl+R panel, a notice's whole text, the import report, the
 - **The footer** is dim and aligned left with the body, never centred. It is
   a legend: each key bold and its label dim, joined by " · ". It never
   repeats a key the body already lists as a choice; where the body lists every
-  key, the footer says what the mouse does instead.
+  key, the footer says what the mouse does instead. A footer never cuts
+  inside an entry. When it doesn't fit on one row even at the widest the
+  overlay may be, it wraps onto further rows, each aligned left with the
+  body. It breaks only at a " · ", which is dropped at the break, and fills
+  each row before starting the next. **Not built yet: see #4689.**
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
@@ -3071,7 +3173,7 @@ bits, and the 256-colour form is computed ("Look").
 ### Reduced motion
 
 Every animation has a still form. `tui.reduced_motion` turns reduced motion
-on; detection is not built yet (see #1506).
+on; detection is not built yet (see #686).
 
 ### Screen readers
 
@@ -3938,11 +4040,7 @@ The terminal reads these keys (`docs/configuration.md`, "Keys"):
 | `tui.panel.cards` | Which cards the panel shows, and their order |
 | `tui.theme` | The theme; unset, it follows the terminal's appearance |
 | `tui.reduced_motion` | Reduced motion |
-
-**Not built yet: see #1506.**
-
-| Key | What it sets |
-|---|---|
+| `tui.editor` | The command Ctrl+G and "Open in editor" run ("The editor") |
 | `tui.attention.notification` | The OSC 9 desktop notification |
 | `tui.attention.bell` | The bell |
 | `tui.attention.title` | The state in the terminal title |

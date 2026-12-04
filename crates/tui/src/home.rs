@@ -6,12 +6,91 @@ use std::path::PathBuf;
 use contract::commands::SubscribeLevel;
 use contract::events::{SessionState, SessionStatus, WaitingKind};
 use contract::{Envelope, SessionId};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use serde_json::Value;
 
 /// A workspace-picker completion's name-derived identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CompletionId(u64);
+
+/// A project label and whether an identical path needs dim styling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProjectLabel {
+    pub(crate) text: String,
+    pub(crate) dim: bool,
+}
+
+/// The basename followed by parent components from nearest to farthest.
+fn project_label_at_depth(components: &[&str], depth: usize) -> String {
+    components
+        .iter()
+        .rev()
+        .take(depth.min(components.len()))
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Labels for ordered workspace paths. Unique basenames stay unchanged;
+/// collisions gain nearest parent components first.
+pub(crate) fn project_labels(paths: &[&str]) -> Vec<ProjectLabel> {
+    let parts: Vec<Vec<&str>> = paths
+        .iter()
+        .map(|path| path.split('/').filter(|part| !part.is_empty()).collect())
+        .collect();
+    paths
+        .iter()
+        .zip(&parts)
+        .map(|(path, components)| {
+            let basename = components.last().copied().unwrap_or(*path);
+            let same_name: Vec<(&str, &[&str])> = paths
+                .iter()
+                .zip(&parts)
+                .filter_map(|(other_path, other_components)| {
+                    let other_basename = other_components.last().copied().unwrap_or(*other_path);
+                    (other_basename == basename)
+                        .then_some((*other_path, other_components.as_slice()))
+                })
+                .collect();
+            if same_name.len() == 1 {
+                return ProjectLabel {
+                    text: basename.to_owned(),
+                    dim: false,
+                };
+            }
+            let identical_paths = same_name
+                .iter()
+                .filter(|(other_path, _)| *other_path == *path)
+                .count();
+            if identical_paths > 1 {
+                return ProjectLabel {
+                    text: (*path).to_owned(),
+                    dim: true,
+                };
+            }
+            for depth in 1..=components.len() {
+                let label = project_label_at_depth(components, depth);
+                let matching_labels = same_name
+                    .iter()
+                    .filter(|(_, other_components)| {
+                        project_label_at_depth(other_components, depth) == label
+                    })
+                    .count();
+                if matching_labels == 1 {
+                    return ProjectLabel {
+                        text: label,
+                        dim: false,
+                    };
+                }
+            }
+            ProjectLabel {
+                text: (*path).to_owned(),
+                dim: false,
+            }
+        })
+        .collect()
+}
 
 impl CompletionId {
     /// The same name always gives the same completion identity.
@@ -320,6 +399,43 @@ pub(crate) struct Chip {
     pub(crate) session_mark: bool,
 }
 
+/// One ordered Home hint part; separators are supplied by the shared joiner.
+#[derive(Clone)]
+pub(crate) struct HomeFootPart {
+    pub(crate) line: Line<'static>,
+    pub(crate) mandatory: bool,
+}
+
+/// Joins ordered parts with the shared dim separator, retaining key styles.
+pub(crate) fn home_foot(parts: &[HomeFootPart]) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (index, part) in parts.iter().enumerate() {
+        if index > 0 {
+            spans.push(ratatui::text::Span::styled(
+                " · ",
+                Style::new().add_modifier(Modifier::DIM),
+            ));
+        }
+        spans.extend(part.line.spans.iter().cloned());
+    }
+    Line::from(spans)
+}
+
+/// The home foot is either the trim-able key hint or a standalone prompt.
+pub(crate) enum Foot {
+    Parts { parts: Vec<HomeFootPart> },
+    Text(Line<'static>),
+}
+
+impl Foot {
+    pub(crate) fn line(&self) -> Line<'static> {
+        match self {
+            Self::Parts { parts } => home_foot(parts),
+            Self::Text(line) => line.clone(),
+        }
+    }
+}
+
 /// What home draws, built by [`crate::app::App::home_screen`].
 pub(crate) struct HomeScreen {
     /// Fiber's version, for the logo.
@@ -342,9 +458,8 @@ pub(crate) struct HomeScreen {
     /// The workspace picker above the box: its current recents,
     /// the focused row, and the typed path once a key opens its row.
     pub(crate) picker: Option<PickerScreen>,
-    /// The foot hint, or the quit hint while Ctrl+C is armed: each
-    /// key bold, its label and every joiner dim.
-    pub(crate) foot: Line<'static>,
+    /// The foot hint: key parts are trim-able; prompt text stands alone.
+    pub(crate) foot: Foot,
     /// The delete question, unwrapped: the frame wraps its head naming
     /// the session and everything `--cascade` adds, and its body
     /// scrolls past the frame.
@@ -432,7 +547,8 @@ impl HomeScreen {
             }
             Value::Object(value)
         });
-        let foot_spans = crate::ext::spans::from_ratatui(&self.foot.spans);
+        let foot = self.foot.line();
+        let foot_spans = crate::ext::spans::from_ratatui(&foot.spans);
         let foot_spans: Vec<Value> = foot_spans.iter().map(home_span_value).collect();
         let mut value = Map::new();
         value.insert("version".into(), json!(self.version));
@@ -445,7 +561,7 @@ impl HomeScreen {
         value.insert("blocker_keys".into(), json!(self.blocker_keys));
         value.insert(
             "foot".into(),
-            json!({"text": self.foot.to_string(), "spans": foot_spans}),
+            json!({"text": foot.to_string(), "spans": foot_spans}),
         );
         value.insert("placeholder".into(), json!(self.placeholder));
         value.insert("flat".into(), json!(flat));
@@ -474,12 +590,14 @@ fn list_line_value(line: &ListLine) -> serde_json::Value {
         ListLine::Head {
             start,
             name,
+            dim_name,
             live,
             spend,
             waiting,
         } => {
             value.insert("kind".into(), json!("head"));
             value.insert("name".into(), json!(name));
+            value.insert("name_dim".into(), json!(dim_name));
             value.insert("live".into(), json!(live));
             value.insert("spend".into(), json!(spend));
             value.insert("waiting".into(), json!(waiting));
@@ -629,6 +747,7 @@ pub(crate) enum ListLine {
     Head {
         start: Option<u64>,
         name: String,
+        dim_name: bool,
         live: usize,
         spend: String,
         waiting: usize,

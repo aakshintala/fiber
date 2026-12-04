@@ -564,6 +564,11 @@ subscribes, at either level, is sent the latest.
 | `jobs` | integer | yes | jobs running, delegates excluded |
 | `clients` | integer | yes | the `full` connections attached, as the latest `clients` line counts them; `summary` connections are not counted |
 
+The initial `git` field is absent until the first branch read completes. The
+branch read runs off the status thread, so a slow or stalled read never delays
+a status line. When a read returns a different branch, the updated `git`
+appears on the first status line after it returns.
+
 #### `context_added`
 
 Durable.
@@ -1553,7 +1558,7 @@ Every driver command is answered with exactly one of these, echoing its id
 | `mcp_servers` | `servers`, an array with one object per configured server: `name` (string), `layer` (string: `global`, `project` or `repository`), `state` (string: `not-started`, `ready`, `failed` or `needs-login`), `reason` (string, the failure's sentence, empty when the server did not fail), `tools` (integer, its tool count, absent while `not-started`), `approved` (boolean, false only on a repository's server nobody approved) and `auth_url` (string, the login URL, only while a login waits) (`docs/mcp.md`, "Servers, their state and the per-server commands") |
 | `commands` | `commands`, an array with one object per `/name` the session runs: `name` (string), `description` (string), `argument_hint` (string, the skill's `argument-hint` or an MCP prompt's arguments, absent when it has none) and `tag` (string: `skill`, `template`, the extension's name, or the MCP server's name) and `extension` (boolean, true on an extension's command, absent otherwise) (`docs/invocation.md`, "What each command does") |
 | `skills` | `skills`, an array with one object per skill discovery found, switched-off and shadowed ones included: `name` (string), `description` (string), `path` (string, its `SKILL.md`), `source` (`repository`, `personal`, `extension` or `builtin`), `extension` (string, the extension's name, only when `source` is `extension`), `model_invocable` (boolean, false for a skill with `disable-model-invocation` and for one in an extension's `prompts/`), `disabled` (boolean, true when `skills.disabled` names it), `shadows` (array of strings, the `SKILL.md` paths of the skills it shadows) and `shadowed_by` (string, the winning skill's `SKILL.md` path, only on a shadowed skill) (`docs/invocation.md`, "What each command does") |
-| `quota` | `quota`, an array ordered by provider name, then credential label, and `notice_at` (number, the session's `quota.notice_at`). Each object has `provider` and `credential` (strings), and either `windows` (a non-empty array in vendor order: `name` and either `percent_used` (number) or `reset: true`, with optional `resets_at` (integer, milliseconds since the epoch) where the provider reports a reset time), `credit` (`remaining` (number) and optional `limit` (number)), or neither when unreachable. `unreachable: true` marks a failed fetch with its last value, or a failed credential read or provider start with no value. Labels that report no quota or have no cached value yet are absent. No age is shown (`docs/tools.md`, "Fetching"). |
+| `quota` | `quota`, an array ordered by provider name, then credential label, and `notice_at` (number, the session's `quota.notice_at`). Each object has `provider` and `credential` (strings), and either `windows` (a non-empty array in vendor order: `name` and either `percent_used` (number) or `reset: true`, with optional `resets_at` (integer, milliseconds since the epoch) and `window_ms` (integer, window length in milliseconds) where known), `credit` (`remaining` (number) and optional `limit` (number)), or neither when unreachable. `unreachable: true` marks a failed fetch with its last value, or a failed credential read or provider start with no value; it includes a one-line `reason`. Labels that report no quota or have no cached value yet are absent. No age is shown (`docs/tools.md`, "Fetching"). |
 | `credentials` | `provider` (string), the provider a `credential` command would switch now; `credentials`, an array of its credential labels, sorted; `credential` (string, optional), the label it uses now, absent for a scripted session or a provider the session has not used |
 | `credential` | `provider` (string), the provider the switch applies to (`docs/invocation.md`) |
 | `subscribe` | at `full`, `last_seq` (integer), the `seq` of the last line the fold sends before the stream goes live; `result` is absent on an empty log or at `summary`; `workspace_gone` (string), the missing workspace or repository path, present only when the hub replays the log of a session whose workspace is gone and cannot be made again (`docs/invocation.md`, "Lifecycle") |
@@ -1759,6 +1764,9 @@ there. A person moves with `/cd <path>` in the terminal, a driver with the
   history readers open that project's session directory directly. When it is
   absent, the parent is in the child's project. A missing parent fails closed;
   readers do not scan other projects.
+- **It keeps the name.** The new session's first lines after `session_started`
+  include the parent's latest `session_named`, unchanged, when there is one,
+  as for a rewind.
 - **It continues from the latest point, with no summary.** The new session
   shares the old session's history up to that point, as a rewind does
   (`GLOSSARY.md`, "Rewind").

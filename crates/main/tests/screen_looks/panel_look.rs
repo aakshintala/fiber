@@ -105,6 +105,7 @@ fn panel_setup() -> (Setup, ProviderServer, Hold) {
     let setup = Setup {
         root,
         deadline: Deadline::start(),
+        hub_slots: std::sync::Mutex::new(Vec::new()),
     };
     let workspace = setup.workspace();
     fs::write(workspace.join("a.txt"), "A1\n").unwrap();
@@ -815,22 +816,23 @@ fn narrow_width_cuts_the_working_directory_first() {
         "the cut opens the directory: {row:?}"
     );
     assert!(!row.contains(&workspace), "the head is shed: {row:?}");
-    // The kept tail is the workspace's own end: 68 columns leave room
-    // for its last 8 cells behind the ellipsis.
-    let after = &row[cut + '…'.len_utf8()..];
-    let tail = after
+    // The kept tail follows the ruled path cut at a slash. Parent
+    // components depend on how much of this test's temporary workspace
+    // fits; pin the whole basename and the workspace suffix instead.
+    let seg = row[cut..]
         .split("  │  ")
         .next()
         .unwrap_or_else(|| panic!("a tail in {row:?}"));
-    assert!(!tail.is_empty(), "a tail stays: {row:?}");
+    assert!(seg.starts_with('…'), "the tail opens with one cut: {row:?}");
+    let kept = seg.trim_start_matches('…');
+    assert!(kept.starts_with('/'), "the tail is cut at a slash: {row:?}");
     assert!(
-        workspace.ends_with(tail),
-        "the tail is the workspace's end: {row:?}"
+        kept.ends_with("/w"),
+        "the final component stays whole: {row:?}"
     );
-    assert_eq!(
-        tail,
-        &workspace[workspace.len() - 8..],
-        "eight cells stay at 68 columns: {row:?}"
+    assert!(
+        workspace.ends_with(kept),
+        "the tail is the workspace's end: {row:?}"
     );
 
     std::io::Write::write_all(hold.release(), b"\n").unwrap();

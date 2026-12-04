@@ -529,11 +529,12 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
         !code.is_empty(),
         "focus_notice needs a non-empty notice code"
     );
+    let mut grid = run.wait_screen("the notice row", |grid| grid.contents.contains(code));
+    let before = reversed_cells(&grid);
+    // The input cursor is reversed too; wait for Tab to move the focus,
+    // not for that existing cursor to satisfy the focus predicate.
     run.write(b"\x1b[Z");
-    let mut grid = run.wait_screen("a focused row", |grid| {
-        let (cols, rows) = grid.size();
-        (0..rows).any(|y| (0..cols).any(|x| grid.cell(x, y).inverse))
-    });
+    grid = run.wait_screen("a focused row", |next| reversed_cells(next) != before);
     let (_, rows) = grid.size();
     for _ in 0..=rows {
         let y = u16::try_from(
@@ -1049,7 +1050,7 @@ impl Run {
         command
             .current_dir(setup.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", setup.root.path())
             .env("FIBER_HOME", setup.home())
@@ -1126,7 +1127,7 @@ impl Run {
         command
             .current_dir(setup.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", setup.root.path())
             .env("FIBER_HOME", setup.home())
@@ -1360,6 +1361,11 @@ impl Run {
     /// The output so far.
     pub(crate) fn output(&self) -> Vec<u8> {
         self.shared.lock().unwrap().output()
+    }
+
+    /// Whether the terminal output reader has ended.
+    pub(crate) fn output_ended(&self) -> bool {
+        self.shared.lock().unwrap().ended
     }
 
     /// The grid rebuilt from the output so far.

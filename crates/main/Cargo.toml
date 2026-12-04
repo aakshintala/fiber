@@ -8,6 +8,10 @@ publish.workspace = true
 name = "fiber"
 path = "src/main.rs"
 
+[[bin]]
+name = "fiber-keeper"
+path = "src/keeper_main.rs"
+
 [features]
 alloc-stats = ["log/alloc-stats"]
 dhat-heap = ["dep:dhat"]
@@ -23,6 +27,7 @@ dhat = { version = "0.3", optional = true }
 doors = { path = "../doors" }
 extensions = { path = "../extensions" }
 hub = { path = "../hub" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 jobs = { path = "../jobs" }
 log = { path = "../log" }
 loop = { path = "../loop" }

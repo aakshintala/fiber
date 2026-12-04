@@ -39,15 +39,17 @@ fn type_text(app: &mut App, text: &str) {
 
 /// One session envelope.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
-    crate::link::Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    crate::link::Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -616,19 +618,18 @@ fn cut_left_keeps_the_file_name() {
     // A fitting path keeps every cell and its start.
     assert_eq!(cut_left("a/b.rs", 24), ("a/b.rs".to_owned(), 0));
     assert_eq!(cut_left("ab/cd", 5), ("ab/cd".to_owned(), 0));
-    // Past the width, the cut starts at the first `/` whose remainder
-    // fits, with the ellipsis drawn in front of it.
+    // Past the width, the shared path rule keeps the last component and
+    // adds the ellipsis before it when the separator fits.
     assert_eq!(
         cut_left("crates/doors/tests/serve_attach.rs", 24),
         ("/tests/serve_attach.rs".to_owned(), 12)
     );
-    // With no fitting remainder, the last cells stay, two cells wide
-    // or one.
+    // An oversized basename is cut at its end; a fitting basename stays whole.
     assert_eq!(cut_left("ab/cdef", 5), ("cdef".to_owned(), 3));
-    assert_eq!(cut_left("abcdef", 5), ("cdef".to_owned(), 2));
+    assert_eq!(cut_left("abcdef", 5), ("abcd…".to_owned(), 0));
     assert_eq!(
         cut_left("\u{65e5}\u{672c}\u{8a9e}/notes.rs", 8),
-        ("otes.rs".to_owned(), 11)
+        ("notes.rs".to_owned(), 10)
     );
 }
 

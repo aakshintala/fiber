@@ -231,8 +231,8 @@ fn opening_md_bytes_are_pinned() {
 fn messages_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/messages.md"),
-        7280,
-        0x244233e6f107ecfd,
+        7369,
+        0x782178d0cb1ecedf,
     );
 }
 
@@ -240,8 +240,8 @@ fn messages_md_bytes_are_pinned() {
 fn reviewer_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/reviewer.md"),
-        10824,
-        0xa648dfca5c2163a5,
+        12321,
+        0xbb3d83f5d6e71d2e,
     );
 }
 

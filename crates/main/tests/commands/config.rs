@@ -27,7 +27,11 @@ impl Setup {
         let root = fakes::TempDir::new("fc");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Runs `fiber` with `args` and waits for it under the test's
@@ -39,7 +43,7 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path().join("w"))
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())

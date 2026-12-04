@@ -56,6 +56,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-ext-damaged"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         support::write_json(
@@ -136,7 +137,7 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -169,7 +170,7 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path().join("workspace"))
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -211,7 +212,7 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())

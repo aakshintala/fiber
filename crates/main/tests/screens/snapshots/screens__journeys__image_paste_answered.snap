@@ -1,6 +1,5 @@
 ---
 source: crates/main/tests/screens/journeys.rs
-assertion_line: 614
 expression: "fold_fixture_tmp(&grid_text(&answered.rows, answered.cursor,\nanswered.hide_cursor, &ids))"
 ---
 
@@ -31,7 +30,7 @@ expression: "fold_fixture_tmp(&grid_text(&answered.rows, answered.cursor,\nanswe
    ▣ completed · [duration] · 13 tokens
   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-   › █
+   ›
   ───────────────────────────────────────────────────────────────────────────────────────
   [workspace]/w │ auto fake/m  │  ctx ▆▆▆▆▆▆▆▆ 13 · 0%
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

@@ -82,7 +82,7 @@ fn stderr_section(snapshot: &str, status: Option<ExitStatus>) -> String {
 /// The home's resolved state and log directories: paths only, never file
 /// contents, so no secret or token can ride along. Capped like every other
 /// capture section, so a long valid home cannot push the report's head out.
-pub(crate) fn dirs_section(home: &Path) -> String {
+fn dirs_section(home: &Path) -> String {
     truncate_section(&format!(
         "state dir {}, log dir {}",
         home.join("run").display(),
@@ -247,9 +247,18 @@ pub(crate) fn give_up(
     capture: &CapturedStderr,
     why: &str,
 ) -> ! {
-    let pid = process.child.id();
+    let pid = process
+        .child
+        .as_ref()
+        .expect("the hub child is still owned")
+        .id();
     let threads = hub_threads(pid);
-    let status = process.child.try_wait().unwrap();
+    let status = process
+        .child
+        .as_mut()
+        .expect("the hub child is still owned")
+        .try_wait()
+        .unwrap();
     match status {
         Some(_) => drop(process.wait()),
         None => drop(process.kill_and_wait()),
@@ -446,7 +455,14 @@ fn await_hello(
     );
     let mut attempts: Vec<Duration> = Vec::new();
     loop {
-        if process.child.try_wait().unwrap().is_some() {
+        if process
+            .child
+            .as_mut()
+            .expect("the hub child is still owned")
+            .try_wait()
+            .unwrap()
+            .is_some()
+        {
             let account = hello_account(
                 &entry,
                 setup.deadline.left(),
@@ -482,7 +498,14 @@ fn await_hello(
             Ok(hub) => return Ok((hub, process)),
             Err(error) => error,
         };
-        if process.child.try_wait().unwrap().is_some() {
+        if process
+            .child
+            .as_mut()
+            .expect("the hub child is still owned")
+            .try_wait()
+            .unwrap()
+            .is_some()
+        {
             let status = process.wait();
             let account = hello_account(
                 &entry,

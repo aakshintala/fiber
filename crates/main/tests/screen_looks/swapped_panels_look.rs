@@ -688,10 +688,24 @@ fn the_changed_files_hunk_row_is_dim() {
     let from = run.output().len();
     run.write(b"go\r");
     run.turn_finished(from);
+    // `docs/tui.md`, "The panel" promises the changed-files +N and −N figures.
     let grid = run.wait_screen("the changed files card", |grid| {
-        find_row(grid, "f.txt +1").is_some()
+        grid.contents.contains("completed")
+            && grid.contents.contains("tokens in / out")
+            && grid.contents.contains("0 / 0")
+            && grid.rows.iter().any(|row| row.contains("Changed files"))
+            && grid
+                .rows
+                .iter()
+                .any(|row| support::is_f_txt_changed_row(row))
     });
-    let y = row_with(&grid, "f.txt +1");
+    let y = grid
+        // settled: the wait above matched the whole file row.
+        .rows
+        .iter()
+        .position(|row| support::is_f_txt_changed_row(row))
+        .map(|y| y as u16)
+        .expect("the file row");
     click(&mut run, col_at(&grid, y, "f.txt") + 2, y);
     let grid = run.wait_screen("the file diff", |grid| {
         find_row(grid, "+call bar(a);").is_some() && find_row(grid, "@@ -1 +1 @@").is_some()

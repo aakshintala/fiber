@@ -31,6 +31,7 @@ impl Setup {
         Self {
             deadline,
             root: fakes::TempDir::new("fri"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -43,7 +44,7 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())

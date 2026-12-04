@@ -112,6 +112,11 @@ pub(crate) struct Gate {
     skills: Mutex<Vec<SkillInfo>>,
     quota: OnceLock<QuotaRead>,
     credentials: OnceLock<(CredentialsRead, AdmittedRead)>,
+    /// The delegate's bounded request to its live keeper, when stdin is a
+    /// keeper-owned socketpair.
+    pub(crate) lifeline_query: OnceLock<crate::signals::LifelineQuery>,
+    /// Reads the current peers of keepers that handed work over.
+    pub(crate) handover_peers: OnceLock<Arc<dyn Fn() -> Vec<support::peer::Pid> + Send + Sync>>,
     /// The installed server-rows reader and login runner for the MCP
     /// driver commands (`docs/mcp.md`, "Servers, their state and the
     /// per-server commands"). With none installed, both commands are
@@ -542,6 +547,18 @@ impl Session {
         debug_assert!(stored.is_ok(), "personal_source_check is wired once");
     }
 
+    /// Installs the delegate lifeline query for this process.
+    pub fn lifeline_query(&self, query: crate::signals::LifelineQuery) {
+        let stored = self.gate.lifeline_query.set(query);
+        debug_assert!(stored.is_ok(), "lifeline query is wired once");
+    }
+
+    /// Installs a live reader for keeper peers retained across handover.
+    pub fn handover_peers(&self, peers: Arc<dyn Fn() -> Vec<support::peer::Pid> + Send + Sync>) {
+        let stored = self.gate.handover_peers.set(peers);
+        debug_assert!(stored.is_ok(), "handover peers are wired once");
+    }
+
     /// Wires the credential labels reader and the admitted-provider reader
     /// before the session runs. The latter is called when the loop answers.
     pub fn credentials(&self, labels: CredentialsRead, admitted: AdmittedRead) {
@@ -794,17 +811,23 @@ impl Session {
     /// Ends the door side, in this order. It cancels every driver shell and
     /// waits for each, since shutting its socket does not stop the tool; the
     /// shell's thread is not joined, and its answer is queued before it
-    /// ends. It waits for the writers — [`Session::quiesce`] already
-    /// answered everything owed before `fiber_exited` was written, and
-    /// this wait lets every writer stream it — cuts what still waits at
-    /// the grace, and waits the flush margin, then unlinks the socket. It
-    /// ends every watcher's stream with `log.end_watchers()`, which keeps
-    /// the lock, then drops `log`. The readers are joined only up to the
-    /// grace: a reader still inside a command then is detached, since its
-    /// line was answered, and process exit ends it. One `timeout` line in
-    /// the session's diagnostic log (`docs/state.md`, "What each part
-    /// holds") names each connection the close stopped waiting for. The
-    /// accept thread is detached, never
+    /// ends. It decides whether to keep the session directory, removing an
+    /// unprompted one before calling `after_directory_decision` with that
+    /// decision. The callback runs while `log` still holds the session lock,
+    /// so it can publish the exited row under that lock. This method ends
+    /// every watcher's stream with `log.end_watchers()` and drops `log`,
+    /// releasing the lock before it stops readers, closes connections or
+    /// unlinks the session socket. The path is unlinked before its listener
+    /// is dropped, so a replacement bind remains untouched
+    /// (`docs/state.md`, "What each part holds"). It waits for the writers —
+    /// [`Session::quiesce`] already answered everything owed before
+    /// `fiber_exited` was written, and this wait lets every writer stream
+    /// it — cuts what still waits at the grace, and waits the flush margin.
+    /// The readers are joined only up to the grace: a reader still inside a
+    /// command then is detached, since its line was answered, and process
+    /// exit ends it. One `timeout` line in the session's diagnostic log
+    /// (`docs/state.md`, "What each part holds") names each connection the
+    /// close stopped waiting for. The accept thread is detached, never
     /// joined and never woken: a wake would take a blocking
     /// `UnixStream::connect`, which on Linux blocks forever when a
     /// replacement listener's backlog is full, and when the path is gone,
@@ -818,32 +841,42 @@ impl Session {
     /// that shell starts cancelled, its answer is written before its writer
     /// ends or the line is cut `indeterminate` at the grace, and the second
     /// `wait_shells` waits for it.
-    pub fn close(self, log: Arc<Log>) -> std::io::Result<()> {
+    pub fn close(
+        self,
+        log: Arc<Log>,
+        after_directory_decision: impl FnOnce(bool),
+    ) -> std::io::Result<()> {
         self.gate.cancel_shells();
         self.gate.wait_shells();
         #[cfg(test)]
         self.gate.note(tests::Probe::FirstShellWaitDone);
-        self.gate.conns.mark_stopped();
-        // A reader that stops detaches its connection: no `clients` line
-        // follows the shutdown, as after `quiesce`.
+        // No later client attach or detach writes a `clients` line after
+        // the exited row.
         self.gate.clients.seal();
-        self.gate.conns.quiet_readers();
         // The inbox sender is dropped here, so a kept receiver sees
         // `Disconnected`: the detached accept thread keeps its own `Arc`
         // until process exit and can no longer be relied on to release it.
         drop(lock(&self.gate.inbox).take());
-        // Detached, never joined and never woken (see above): process exit
-        // ends the thread.
-        let _accept = lock(&self.accept).take();
-        drop(lock(&self.listener).take());
-        remove_socket(&self.socket);
-        if !prompted(&self.dir) {
+        let kept = prompted(&self.dir);
+        if !kept {
             fs::remove_dir_all(&self.dir).unwrap_or(());
         }
+        after_directory_decision(kept);
         // A process that keeps its own `Arc<Log>` until it exits never drops
         // the last one, so the writers' end comes from here.
         log.end_watchers();
         drop(log);
+        self.gate.conns.mark_stopped();
+        // Quiet the readers but keep their sockets open while writers drain.
+        self.gate.conns.quiet_readers();
+        // Detached, never joined and never woken (see above): process exit
+        // ends the thread.
+        let _accept = lock(&self.accept).take();
+        remove_socket(&self.socket);
+        #[cfg(test)]
+        self.gate
+            .note(tests::Probe::SocketUnlinkedBeforeListenerDrop);
+        drop(lock(&self.listener).take());
         let clock = self.gate.clock.as_ref();
         let until = clock.now() + GRACE;
         // After `quiesce` nothing is owed, but the writers still need this
@@ -905,6 +938,13 @@ impl Session {
 }
 
 impl Gate {
+    /// The live keeper peers retained across handover at this check.
+    pub(crate) fn handover_peers(&self) -> Vec<support::peer::Pid> {
+        self.handover_peers
+            .get()
+            .map_or_else(Vec::new, |read| read())
+    }
+
     /// Stops a running turn and every driver shell.
     pub(crate) fn stop_running(&self) -> Stopped {
         let turn = self.cancel.get().is_some_and(|cancel| cancel());
@@ -1156,6 +1196,8 @@ fn open_in(
         skills: Mutex::new(Vec::new()),
         quota: OnceLock::new(),
         credentials: OnceLock::new(),
+        lifeline_query: OnceLock::new(),
+        handover_peers: OnceLock::new(),
         servers_refresh: OnceLock::new(),
         reconnect_flights: Arc::new(Mutex::new(std::collections::BTreeSet::new())),
         transition_delivered: AtomicBool::new(false),

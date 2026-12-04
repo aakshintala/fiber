@@ -5,7 +5,7 @@ use super::picker::{TypedRow, typed_body};
 use crate::app::{App, Effect, QUIT_HINT};
 use crate::ext::tests::{SlotRenderer, SlotScript, raw};
 use crate::ext::{FailureKind, Renderer};
-use crate::home::{Launch, ListLine, Spot};
+use crate::home::{ListLine, Spot};
 use crate::keys::{Edit, Key};
 use crate::link::Line;
 use crate::look::Depth;
@@ -16,6 +16,257 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use std::path::PathBuf;
 use std::rc::Rc;
+
+#[test]
+fn home_footer_stays_on_one_row_and_cuts_at_the_ruled_cell_bands() {
+    // `docs/tui.md`, "Home": the footer stays on one row and cuts at the ruled cell bands.
+    use crate::home::HomeFootPart;
+
+    let parts = [
+        HomeFootPart {
+            line: ratatui::text::Line::from("F1 keys"),
+            mandatory: true,
+        },
+        HomeFootPart {
+            line: ratatui::text::Line::from("Ctrl+C quit"),
+            mandatory: true,
+        },
+    ];
+    for (width, expected) in [
+        (21, "F1 keys · Ctrl+C quit"),
+        (20, "F1 keys · Ctrl+C…"),
+        (19, "F1 keys · Ctrl+C…"),
+        (17, "F1 keys · Ctrl+C…"),
+        (16, "F1 keys…"),
+        (8, "F1 keys…"),
+        (7, "F1…"),
+        (3, "F1…"),
+        (2, "…"),
+        (1, "…"),
+        (0, ""),
+    ] {
+        assert_eq!(
+            super::fit_home_foot(&parts, width).to_string(),
+            expected,
+            "width {width}"
+        );
+    }
+}
+
+#[test]
+fn home_footer_at_18_columns_draws_one_mandatory_part_without_separator() {
+    let app = home(18, 24);
+    let mut screen = app.home_screen().expect("home screen");
+    screen.foot = crate::home::Foot::Parts {
+        parts: vec![crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("Mandatory hint text"),
+            mandatory: true,
+        }],
+    };
+    let area = Rect::new(0, 0, 18, 24);
+    let mut buf = Buffer::empty(area);
+
+    super::render(&app, &screen, area, &mut buf, None);
+
+    let frame = text(&buf);
+    let footer = frame.lines().nth(23).expect("footer row");
+    assert_eq!(footer.trim(), "Mandatory hint…");
+    assert!(
+        !footer.contains(" · "),
+        "single part has no separator: {footer}"
+    );
+}
+
+#[test]
+fn home_footer_keeps_the_quit_hint_inside_width_when_f1_is_unbound() {
+    let parts = [crate::home::HomeFootPart {
+        line: ratatui::text::Line::from("Ctrl+C quit"),
+        mandatory: true,
+    }];
+    for (width, expected) in [
+        (11, "Ctrl+C quit"),
+        (10, "Ctrl+C…"),
+        (8, "Ctrl+C…"),
+        (7, "Ctrl+C…"),
+        (2, "…"),
+        (1, "…"),
+        (0, ""),
+    ] {
+        assert_eq!(
+            super::fit_home_foot(&parts, width).to_string(),
+            expected,
+            "width {width}"
+        );
+    }
+}
+
+#[test]
+fn home_footer_at_exact_mandatory_width_keeps_the_full_line() {
+    let parts = [crate::home::HomeFootPart {
+        line: ratatui::text::Line::from("Required"),
+        mandatory: true,
+    }];
+
+    assert_eq!(super::fit_home_foot(&parts, 8).to_string(), "Required");
+}
+
+#[test]
+fn home_foot_cut_keeps_only_the_prefix_across_two_spans() {
+    use ratatui::text::{Line, Span};
+
+    let line = Line::from(vec![Span::raw("abc"), Span::raw("def")]);
+    assert_eq!(
+        super::cut_home_foot_line(&line, 4, false).to_string(),
+        "abc…"
+    );
+}
+
+#[test]
+fn home_foot_cut_consumes_the_prefix_across_one_character_spans() {
+    use ratatui::text::{Line, Span};
+
+    let line = Line::from(vec![
+        Span::raw("a"),
+        Span::raw("b"),
+        Span::raw("c"),
+        Span::raw("tail"),
+    ]);
+    assert_eq!(
+        super::cut_home_foot_line(&line, 4, false).to_string(),
+        "abc…"
+    );
+}
+
+#[test]
+fn home_row_keeps_each_reserved_span_when_the_width_is_tight() {
+    use ratatui::text::Span;
+
+    let row = super::ListRow {
+        left: vec![Span::raw("ID"), Span::raw("123"), Span::raw(" spare")],
+        right: Vec::new(),
+        spot: None,
+        stop: false,
+        plus: None,
+        reserved: 5,
+    };
+
+    let line = super::home_row_line(&row, 3);
+    assert_eq!(line.text, "ID123");
+    assert_eq!(
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["ID", "123"]
+    );
+}
+
+#[test]
+fn home_at_120_columns_shows_the_compact_footer_on_one_row() {
+    // `docs/tui.md`, "Home": the optional parts follow the documented order at 120 columns.
+    let frame = screen(&home(120, 32), 120, 32);
+    let footer = frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("home footer");
+    assert_eq!(
+        footer.trim(),
+        "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
+    );
+}
+
+/// `docs/tui.md`, "Home": colliding groups expand, titles are cut with a two-cell gap, and ids stay whole.
+#[test]
+fn home_at_120_columns_keeps_title_gap_and_colliding_project_names() {
+    let mut app = home(120, 32);
+    app.on_line(hello());
+    let title = "a title with many words that must stop before the right-hand state while the full id stays visible and keeps flowing with enough additional text to fill every available cell without touching the state label";
+    app.on_line(status(
+        "s_aaaaaaaaaaaaaaaa",
+        title,
+        serde_json::json!({
+            "state": "streaming",
+            "project": "-a",
+            "workspace": "/work/a/fiber",
+        }),
+    ));
+    app.on_line(status(
+        "s_bbbbbbbbbbbbbbbb",
+        "other session",
+        serde_json::json!({
+            "state": "streaming",
+            "project": "-b",
+            "workspace": "/work/b/fiber",
+        }),
+    ));
+
+    let frame = screen(&app, 120, 32);
+    assert!(frame.contains("fiber · a"), "{frame}");
+    assert!(frame.contains("fiber · b"), "{frame}");
+    let lines: Vec<&str> = frame.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.contains("a title with many words"))
+        .expect("the long title row");
+    let title_line = lines[at];
+    let ellipsis = title_line.find('…').expect("the title is cut") + '…'.len_utf8();
+    let state = title_line.find("WORKING").expect("the right-hand state");
+    assert!(
+        crate::format::width(&title_line[ellipsis..state]) >= 2,
+        "two cells separate the cut title from state: {title_line:?}"
+    );
+    assert!(lines[at + 1].contains("s_aaaaaaaaaaaaaaaa"), "{frame}");
+}
+
+/// `docs/tui.md`, "Home": the focused live and exited rows show their respective actions.
+#[test]
+fn home_at_120_columns_shows_live_and_exited_footer_forms() {
+    let mut live_app = home(120, 32);
+    live_app.on_line(hello());
+    live_app.on_line(status("s_live", "live", live()));
+    let area = Rect::new(0, 0, 120, 32);
+    let mut buf = Buffer::empty(area);
+    let targets = home_only(&live_app, area, &mut buf);
+    live_app.drawn(&targets);
+    let now = fakes::clock::FakeClock::new().now();
+    live_app.on_key(Key::Up, now);
+    live_app.on_key(Key::Up, now);
+    let live_frame = screen(&live_app, 120, 32);
+    let live_footer = live_frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("live home footer");
+    assert!(live_footer.contains("Delete stop"), "{live_footer}");
+    assert!(!live_footer.contains("Backspace"), "{live_footer}");
+
+    let mut exited_app = home(120, 32);
+    let outgoing = exited_app.on_line(hello());
+    let recent_id = serde_json::from_str::<serde_json::Value>(&outgoing[1]).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    exited_app.on_line(accepted(
+        &recent_id,
+        serde_json::json!({"sessions": [recent_row("s_exited", "done", "exited")]}),
+    ));
+    let area = Rect::new(0, 0, 120, 32);
+    let mut buf = Buffer::empty(area);
+    let targets = home_only(&exited_app, area, &mut buf);
+    exited_app.drawn(&targets);
+    exited_app.on_key(Key::Up, now);
+    exited_app.on_key(Key::Up, now);
+    let exited_frame = screen(&exited_app, 120, 32);
+    let exited_footer = exited_frame
+        .lines()
+        .find(|line| line.contains("Ctrl+C"))
+        .expect("exited home footer");
+    assert!(exited_footer.contains("Delete delete"), "{exited_footer}");
+    assert!(
+        exited_footer.contains("Backspace archive"),
+        "{exited_footer}"
+    );
+    assert!(!exited_footer.contains("Delete stop"), "{exited_footer}");
+}
 
 #[test]
 fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
@@ -42,12 +293,6 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
         ]) {
             assert_eq!(line.last().unwrap().text, text, "width {width}");
             assert!(line.last().unwrap().dim, "width {width}");
-            let text_width = u16::try_from(crate::format::width(text)).unwrap();
-            assert_eq!(
-                line.len(),
-                if width <= text_width { 1 } else { 2 },
-                "width {width}"
-            );
         }
     }
 
@@ -57,17 +302,18 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
         spot: None,
         stop: false,
         plus: None,
+        reserved: 0,
     };
     let aligned = super::home_row_line(&row, 12);
     assert_eq!(aligned.spans[0].content, "left");
     assert_eq!(aligned.spans[1].content, "   ");
     assert_eq!(aligned.spans[2].content, "right");
     let no_gap = super::home_row_line(&row, 9);
-    assert_eq!(no_gap.text, "leftright");
-    assert_eq!(no_gap.spans.len(), 2);
+    assert_eq!(no_gap.text, "l…  right");
+    assert_eq!(no_gap.spans.len(), 3);
     let stop = super::ListRow { stop: true, ..row };
     let reserved = super::home_row_line(&stop, 12);
-    assert_eq!(reserved.text, "left right");
+    assert_eq!(reserved.text, "le…  right");
 
     let spans = [
         ratatui::text::Span::raw("abc"),
@@ -97,6 +343,21 @@ fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
 }
 
 #[test]
+fn home_prose_cut_marks_later_spans_that_do_not_fit() {
+    let spans = [
+        ratatui::text::Span::raw("left"),
+        ratatui::text::Span::raw(" right"),
+    ];
+    let cut = super::cut_home_prose_spans(&spans, 4, 0);
+    assert_eq!(
+        cut.iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["lef…"]
+    );
+}
+
+#[test]
 fn wide_grapheme_at_boundary_stops_later_spans() {
     let spans = [
         ratatui::text::Span::raw("界"),
@@ -110,11 +371,18 @@ fn wide_grapheme_at_boundary_stops_later_spans() {
 fn remote_home_draws_an_unset_dim_chip_and_non_escaping_footer() {
     for typed in [false, true] {
         let mut app = home(80, 24);
-        app.set_home(Launch {
-            location: crate::LaunchLocation::Remote {
+        app.set_home({
+            let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
+            test_value.location = crate::LaunchLocation::Remote {
                 hub: "box".to_owned(),
-            },
-            ..Default::default()
+            };
+            test_value
         });
         if typed {
             app.on_key(Key::Char('/'), fakes::clock::FakeClock::new().now());
@@ -151,22 +419,29 @@ fn home(width: u16, height: u16) -> App {
 /// An app on home at `width` by `height` with the one-row logo's `glyph`.
 fn home_with_glyph(width: u16, height: u16, glyph: &str) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: glyph.to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = glyph.to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(width, height);
     app
@@ -176,22 +451,29 @@ fn home_with_glyph(width: u16, height: u16, glyph: &str) -> App {
 /// launch project.
 fn git_home(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: true,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(width, height);
     app
@@ -232,7 +514,7 @@ fn home_input_serializes_footer_span_text_and_only_present_styles() {
             .collect::<Vec<_>>(),
         [
             "Enter",
-            " opens the focused session, or starts one from the box",
+            " open",
             " · ",
             "↑↓",
             " move",
@@ -240,22 +522,15 @@ fn home_input_serializes_footer_span_text_and_only_present_styles() {
             "Shift+↑↓",
             " project",
             " · ",
-            "Delete",
-            " stops a live one, deletes an exited one",
-            " · ",
-            "Backspace",
-            " archives an exited one",
-            " · ",
             "F1",
-            " the key map",
+            " keys",
             " · ",
             "Ctrl+C",
-            " twice to quit",
+            " quit",
         ]
     );
     for (span, bold) in spans.iter().zip([
-        true, false, false, true, false, false, true, false, false, true, false, false, true,
-        false, false, true, false, false, true, false,
+        true, false, false, true, false, false, true, false, false, true, false, false, true, false,
     ]) {
         assert_eq!(
             span.get("bold").and_then(serde_json::Value::as_bool),
@@ -679,10 +954,15 @@ fn the_cursor_marks_the_last_fitting_row_and_sheds_below_it() {
         home_only(&app, area, &mut buf);
         let at: Vec<(u16, u16)> = (0..height)
             .flat_map(|y| (0..80).map(move |x| (x, y)))
-            .filter(|(x, y)| buf[(*x, *y)].symbol() == "█")
+            .filter(|(x, y)| {
+                buf[(*x, *y)]
+                    .modifier
+                    .contains(ratatui::style::Modifier::REVERSED)
+            })
             .collect();
         if drawn {
             assert_eq!(at, vec![(5, 3)], "height {height}");
+            assert_eq!(buf[at[0]].symbol(), " ");
         } else {
             assert!(at.is_empty(), "height {height}: {at:?}");
         }
@@ -700,11 +980,15 @@ fn a_cursor_on_the_areas_bottom_edge_draws_nothing() {
     let area = Rect::new(0, 0, 80, 6);
     let mut buf = Buffer::empty(area);
     home_only(&app, area, &mut buf);
-    let blocks: Vec<(u16, u16)> = (0..6)
+    let cursors: Vec<(u16, u16)> = (0..6)
         .flat_map(|y| (0..80).map(move |x| (x, y)))
-        .filter(|(x, y)| buf[(*x, *y)].symbol() == "█")
+        .filter(|(x, y)| {
+            buf[(*x, *y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
         .collect();
-    assert!(blocks.is_empty(), "{blocks:?}");
+    assert!(cursors.is_empty(), "{cursors:?}");
 }
 
 #[test]
@@ -772,6 +1056,7 @@ fn home_quit_hint() {
     assert!(app.home_screen().is_some_and(|screen| {
         screen
             .foot
+            .line()
             .spans
             .iter()
             .map(|span| span.content.as_ref())
@@ -823,7 +1108,12 @@ fn the_empty_home_prompt_is_info_and_its_text_dim() {
             "cell {x}"
         );
     }
-    assert_eq!(buf[(4, row)].symbol(), "█");
+    assert_eq!(buf[(4, row)].symbol(), " ");
+    assert!(
+        buf[(4, row)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert!(
         buf[(5, row)]
             .style()
@@ -1379,15 +1669,17 @@ fn status(session: &str, name: &str, state: serde_json::Value) -> Line {
     for (key, value) in state.as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -1406,15 +1698,17 @@ fn status_in(session: &str, name: &str, workspace: &str) -> Line {
     for (key, value) in live().as_object().cloned().unwrap_or_default() {
         payload[key] = value;
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -1990,76 +2284,197 @@ fn the_box_sits_on_the_last_rows_above_the_foot() {
                 .unwrap()
                 .starts_with('▄')
         );
+        let expected_foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
         assert!(
             frame
                 .lines()
                 .nth(usize::from(height - 1))
                 .unwrap()
-                .contains("Enter opens the focused session")
+                .contains(expected_foot)
         );
     }
 }
 
 #[test]
+fn home_foot_fit_does_not_charge_a_mandatory_separator_without_mandatory_parts() {
+    let parts = vec![
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("a"),
+            mandatory: false,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("b"),
+            mandatory: false,
+        },
+    ];
+
+    assert_eq!(super::fit_home_foot(&parts, 5).to_string(), "a");
+}
+
+#[test]
+fn home_foot_fits_parts_at_the_exact_separator_boundary() {
+    let parts = vec![
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("a"),
+            mandatory: false,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("b"),
+            mandatory: true,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("c"),
+            mandatory: true,
+        },
+    ];
+    assert_eq!(super::fit_home_foot(&parts, 5).to_string(), "b · c");
+    assert_eq!(super::fit_home_foot(&parts, 8).to_string(), "b · c");
+    assert_eq!(super::fit_home_foot(&parts, 9).to_string(), "a · b · c");
+}
+
+#[test]
+fn home_foot_keeps_mandatory_parts_when_the_optional_part_fits_exactly() {
+    let parts = vec![
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("a"),
+            mandatory: false,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("b"),
+            mandatory: true,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("c"),
+            mandatory: true,
+        },
+        crate::home::HomeFootPart {
+            line: ratatui::text::Line::from("d"),
+            mandatory: true,
+        },
+    ];
+    assert_eq!(super::fit_home_foot(&parts, 12).to_string(), "b · c · d");
+    assert_eq!(
+        super::fit_home_foot(&parts, 13).to_string(),
+        "a · b · c · d"
+    );
+}
+
+#[test]
+fn home_render_returns_its_mouse_target_and_exact_animation_keys() {
+    let app = home(160, 48);
+    let area = Rect::new(0, 0, 160, 48);
+    let mut buf = Buffer::empty(area);
+    let screen = app.home_screen().expect("home draws");
+    let (targets, animation_keys) = super::render(&app, &screen, area, &mut buf, None);
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace)),
+        "home renders its workspace mouse target"
+    );
+    assert!(
+        animation_keys.is_empty(),
+        "static home has no animation keys"
+    );
+}
+
+#[test]
 fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
     use ratatui::style::Modifier;
-    let foot = "Enter opens the focused session, or starts one from the box · ↑↓ move · Shift+↑↓ project · Delete stops a live one, deletes an exited one · Backspace archives an exited one · F1 the key map · Ctrl+C twice to quit";
-    // Wide: the whole foot fits, centred, each key bold and the rest dim.
-    // The foot outgrew 160 columns with the archive part, then 200
-    // columns with the project part beside it, so the fits case renders
-    // wider still.
+    let foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
+    let draw = |width: u16| {
+        let app = home(width, 48);
+        let area = Rect::new(0, 0, width, 48);
+        let mut buf = Buffer::empty(area);
+        render(&app, area, &mut buf, None);
+        let frame = text(&buf);
+        let row = frame.lines().nth(47).expect("foot row").to_owned();
+        (buf, row)
+    };
+    let assert_rendered = |buf: &Buffer, row: &str, width: u16, expected: &str, keys: &[&str]| {
+        let start = (usize::from(width) - crate::format::width(expected)) / 2;
+        assert_eq!(row, format!("{}{}", " ".repeat(start), expected), "{width}");
+        assert!(!row.contains('…'), "{width}");
+        let y = buf.area.bottom().saturating_sub(1);
+        for key in keys {
+            for (at, _) in row.match_indices(key) {
+                let x = crate::format::width(&row[..at]);
+                for dx in 0..crate::format::width(key) {
+                    let cell = &buf[(u16::try_from(x + dx).expect("key x"), y)];
+                    assert!(cell.modifier.contains(Modifier::BOLD), "{width}: {key}");
+                    assert!(!cell.modifier.contains(Modifier::DIM), "{width}: {key}");
+                }
+                let label = &buf[(
+                    u16::try_from(x + crate::format::width(key)).expect("label x"),
+                    y,
+                )];
+                assert!(
+                    label.modifier.contains(Modifier::DIM),
+                    "{width}: {key} label"
+                );
+                assert!(
+                    !label.modifier.contains(Modifier::BOLD),
+                    "{width}: {key} label"
+                );
+            }
+        }
+    };
+    let assert_fitted = |width: u16, expected: &str, keys: &[&str]| {
+        let (buf, row) = draw(width);
+        assert_rendered(&buf, &row, width, expected, keys);
+    };
 
-    let app = home(220, 48);
-    let area = Rect::new(0, 0, 220, 48);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(79, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(80, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(81, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(120, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(200, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+    // `docs/tui.md`, "Home": optional footer parts follow the promised order and drop from the right.
+    assert_fitted(220, foot, &["Enter", "↑↓", "Shift+↑↓", "F1", "Ctrl+C"]);
+
+    let mut app = home(80, 48);
+    let mut user = serde_json::Map::new();
+    user.insert("key_map".to_owned(), serde_json::json!([]));
+    app.set_keys(crate::KeysSetup { user });
+    let area = Rect::new(0, 0, 80, 48);
     let mut buf = Buffer::empty(area);
     render(&app, area, &mut buf, None);
-    let frame = text(&buf);
-    let row = frame.lines().nth(47).expect("foot row");
-    assert!(row.contains(foot), "{row}");
-    let start = row.find("Enter").expect("foot starts");
-    assert_eq!(start, (220 - crate::format::width(foot)) / 2);
-    let y = 47u16;
-    for key in [
-        "Enter",
-        "↑↓",
-        "Shift+↑↓",
-        "Delete",
-        "Backspace",
-        "F1",
-        "Ctrl+C",
-    ] {
-        let at = row.find(key).unwrap_or_else(|| panic!("{key} shows"));
-        let x = u16::try_from(row[..at].chars().count()).expect("foot x");
-        for dx in 0..key.chars().count() {
-            let cell = &buf[(x + u16::try_from(dx).expect("key dx"), y)];
-            assert!(cell.modifier.contains(Modifier::BOLD), "{key}");
-            assert!(!cell.modifier.contains(Modifier::DIM), "{key}");
-        }
-    }
-    let label_at = start + "Enter".len();
-    let label_x = u16::try_from(row[..label_at].chars().count()).expect("label x");
-    let label_cell = &buf[(label_x, y)];
-    assert!(!label_cell.modifier.contains(Modifier::BOLD));
-    assert!(label_cell.modifier.contains(Modifier::DIM));
-    // Narrow: the foot is cut at the frame's edge, never wrapped.
+    let row = text(&buf)
+        .lines()
+        .nth(47)
+        .expect("unbound foot row")
+        .to_owned();
+    assert_rendered(
+        &buf,
+        &row,
+        80,
+        "Enter open · ↑↓ move · Shift+↑↓ project · Ctrl+C quit",
+        &["Enter", "↑↓", "Shift+↑↓", "Ctrl+C"],
+    );
+
+    // At 40 columns, the footer keeps the first optional part and centers the row.
     let app = home(40, 10);
     let area = Rect::new(0, 0, 40, 10);
     let mut buf = Buffer::empty(area);
     render(&app, area, &mut buf, None);
     let frame = text(&buf);
     let rows: Vec<&str> = frame.lines().collect();
-    let cut: String = foot.chars().take(40).collect();
-    assert_eq!(rows[9], cut);
-    assert!(!rows[8].contains("twice to quit"));
-    assert!(!rows[8].contains("the key map"));
-    assert!(buf[(0, 9)].modifier.contains(Modifier::BOLD));
+    let narrow = "Enter open · F1 keys · Ctrl+C quit";
+    assert_rendered(&buf, rows[9], 40, narrow, &["Enter", "F1", "Ctrl+C"]);
+    assert!(!rows[8].contains("quit"));
 }
 
 #[test]
 fn the_box_is_the_full_width_with_the_session_box_inset() {
     let frame = screen(&home(160, 48), 160, 48);
     assert_eq!(frame.lines().nth(42).unwrap(), "▄".repeat(160));
-    assert!(frame.lines().nth(43).unwrap().starts_with("▌ › "));
+    assert!(frame.lines().nth(43).unwrap().starts_with("▌ ›"));
 }
 
 #[test]
@@ -2163,22 +2578,29 @@ fn a_screen_narrower_than_the_logo_gets_one_row() {
 fn home_chips() {
     // The workspace, the model, the thinking level, and what Enter does.
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: Some("high".to_owned()),
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = Some("high".to_owned());
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     insta::assert_snapshot!("home_chips", screen(&app, 80, 24));
@@ -2188,15 +2610,22 @@ fn home_chips() {
 /// prototype's remote picker, expressed as absolute paths on the hub.
 fn remote_picker_frame(recents: bool) -> String {
     let mut app = home(80, 24);
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Remote {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
-        },
-        version: "0.0.1".to_owned(),
-        logo_glyph: "⌇".to_owned(),
-        model: Some("test/model".to_owned()),
-        thinking: Some("high".to_owned()),
-        ..Default::default()
+        };
+        test_value.version = "0.0.1".to_owned();
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.model = Some("test/model".to_owned());
+        test_value.thinking = Some("high".to_owned());
+        test_value
     });
     // The picker opens on `~/` and asks for the hub's home listing.
     let sent = directories(Effect::Send(app.on_line(hello())));
@@ -3537,22 +3966,29 @@ fn a_chip_starting_on_the_box_edge_takes_no_target_at_any_width() {
     for model in [None, Some("acme/a-much-longer-model-name-for-the-row")] {
         for width in 1..=120 {
             let mut app = App::new(PathBuf::from("/w"));
-            app.set_home(Launch {
-                location: crate::LaunchLocation::Local {
+            app.set_home({
+                let mut test_value = crate::app::testkit::launch();
+                test_value.hover = false;
+                test_value.version = String::new();
+                test_value.model = None;
+                test_value.logo_glyph = String::new();
+                test_value.rail_share = 0.0;
+                test_value.panel_share = 0.0;
+                test_value.location = crate::LaunchLocation::Local {
                     workspace: PathBuf::from("/w"),
                     project: "-w".to_owned(),
                     git: true,
-                },
-                hover: true,
-                version: "0.0.1".to_owned(),
-                model: model.map(str::to_owned),
-                thinking: None,
-                logo_glyph: "⌇".to_owned(),
-                keys: crate::KeysSetup::default(),
-                rail_share: 15.0,
-                panel_share: 21.0,
-                panel_cards: Vec::new(),
-                ..Default::default()
+                };
+                test_value.hover = true;
+                test_value.version = "0.0.1".to_owned();
+                test_value.model = model.map(str::to_owned);
+                test_value.thinking = None;
+                test_value.logo_glyph = "⌇".to_owned();
+                test_value.keys = crate::KeysSetup::default();
+                test_value.rail_share = 15.0;
+                test_value.panel_share = 21.0;
+                test_value.panel_cards = Vec::new();
+                test_value
             });
             app.set_size(width, 24);
             let area = Rect::new(0, 0, width, 24);
@@ -4131,8 +4567,16 @@ fn home_focus_chip() {
     let mut app = focus_home();
     app.on_key(Key::Down, fakes::clock::FakeClock::new().now());
     check_chips(&app, Some(Spot::Workspace));
+    let area = Rect::new(0, 0, 80, 24);
+    let buf = buffer(&app, 80, 24);
+    let cursor = cursor(&app, area).expect("the entry bar keeps its cursor");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     let drawn = screen(&app, 80, 24);
-    assert!(drawn.contains('█'), "the entry bar keeps its cursor");
     insta::assert_snapshot!("home_focus_chip", drawn);
 }
 
@@ -4178,22 +4622,29 @@ fn home_focus_first_row() {
 /// A git home at 80x24 with hover off and two live rows.
 fn focus_home_no_hover() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: true,
-        },
-        hover: false,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = false;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(80, 24);
     app.on_line(hello());
@@ -4255,22 +4706,29 @@ fn a_focused_model_chip_matches_a_hovered_one() {
 fn a_chip_past_the_box_has_no_target() {
     let model = "m".repeat(36);
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: Some(model.clone()),
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: Vec::new(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = Some(model.clone());
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = Vec::new();
+        test_value
     });
     app.set_size(40, 24);
     let area = Rect::new(0, 0, 40, 24);
@@ -4434,7 +4892,15 @@ fn the_typed_picker_row_styles() {
         &["fiber", "fiber-worktrees"],
         "/repo/",
     );
-    let buf = buffer(&app, 80, 24);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    buf.set_style(
+        area,
+        ratatui::style::Style::new()
+            .fg(crate::theme::Role::Text.color())
+            .bg(crate::theme::Role::Background.color()),
+    );
+    render(&app, area, &mut buf, None);
     let shown = screen(&app, 80, 24);
     let row = |piece: &str| {
         shown
@@ -4455,8 +4921,17 @@ fn the_typed_picker_row_styles() {
         Some(crate::theme::Role::Info.color()),
         "{shown}"
     );
-    // Its cursor is a block in the text colour on the slab, with no dim.
-    let cursor = col(typed, "█");
+    // Its cursor is a reversed space in the text colour on the slab,
+    // with no dim.
+    let cursor = (0..80)
+        .find(|x| {
+            buf[(*x, typed)]
+                .style()
+                .add_modifier
+                .contains(Modifier::REVERSED)
+        })
+        .expect("the typed row's cursor");
+    assert_eq!(buf[(cursor, typed)].symbol(), " ", "{shown}");
     assert_eq!(
         buf[(cursor, typed)].style().fg,
         Some(crate::theme::Role::Text.color()),
@@ -4515,19 +4990,29 @@ fn the_typed_row_keeps_its_cursor_on_a_narrow_screen() {
     let path = format!("/{}", "a".repeat(33));
     assert_eq!(path.chars().count(), 34);
     let (app, _sent) = typing(40, 24, &path);
-    let buf = buffer(&app, 40, 24);
+    let area = Rect::new(0, 0, 40, 24);
+    let mut buf = Buffer::empty(area);
+    buf.set_style(
+        area,
+        ratatui::style::Style::new()
+            .fg(crate::theme::Role::Text.color())
+            .bg(crate::theme::Role::Background.color()),
+    );
+    render(&app, area, &mut buf, None);
     let shown = screen(&app, 40, 24);
     let y = shown
         .lines()
         .position(|line| line.contains("› /a"))
         .and_then(|row| u16::try_from(row).ok())
         .unwrap_or_else(|| panic!("the typed row draws: {shown}"));
-    let text: String = (0..40).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-    let at = text
-        .find("█")
-        .unwrap_or_else(|| panic!("the cursor draws: {text:?}"));
-    let x = u16::try_from(text[..at].chars().count()).unwrap_or(u16::MAX);
-    assert_eq!(buf[(x, y)].symbol(), "█", "{shown}");
+    let x = (0..40)
+        .find(|x| {
+            buf[(*x, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .unwrap_or_else(|| panic!("the cursor draws: {shown}"));
+    assert_eq!(buf[(x, y)].symbol(), " ", "{shown}");
 }
 
 /// A focused recent while typing sits on the bar, and keeps no dim.
@@ -4791,10 +5276,9 @@ fn the_reconnect_banner_draws_over_home() {
     down.next_retry();
     let shown = screen(&down, 80, 24);
     assert!(shown.contains("Connection lost · reconnecting"), "{shown}");
-    // The foot hint stays on the last row; at 80 columns only its
-    // start shows.
+    // The foot hint stays on the last row; at 80 columns its mandatory tail shows.
     let last = shown.lines().last().unwrap_or_default();
-    assert!(last.contains("Enter opens the focused session"), "{shown}");
+    assert!(last.contains("F1 keys · Ctrl+C quit"), "{shown}");
 }
 
 /// A recents-only picker still parks the cursor in the draft; with the
@@ -4958,17 +5442,20 @@ fn no_color_boxes_the_home_box_and_narrows_its_text() {
     let draft = &shown[usize::from(top) + 1];
     assert!(draft.contains("hello"), "{draft:?}");
     assert!(draft.starts_with("│ ›"), "{draft:?}");
-    let caret: String = (0..80u16).map(|x| buf[(x, top + 1)].symbol()).collect();
-    assert!(caret.contains('█'), "{caret:?}");
-    assert!(!caret.ends_with('█'), "the cursor never sits on a border");
     // Chip targets keep inside the interior, clear of the sides.
     for target in &targets {
         assert!(target.rect.x >= 1, "{target:?}");
         assert!(target.rect.right() <= 79, "{target:?}");
     }
-    // The view's cursor agrees with the drawn one, one column in.
+    // The view's cursor agrees with the drawn reversed space, one
+    // column in and clear of both sides.
     let cursor = cursor(&app, Rect::new(0, 0, 80, 24)).expect("the cursor");
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "█");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert!(
+        buf[(cursor.x, cursor.y)]
+            .modifier
+            .contains(ratatui::style::Modifier::REVERSED)
+    );
     assert!((1..79).contains(&cursor.x));
 }
 
@@ -5096,7 +5583,7 @@ fn typed_picker_rows(height: u16) -> (usize, usize, usize) {
     };
     let title = find("Workspaces");
     let footer = find("↑↓ move · Enter open");
-    let box_top = find("▌ › ").saturating_sub(1);
+    let box_top = find("▌ ›").saturating_sub(1);
     (title, footer, box_top)
 }
 

@@ -1138,8 +1138,8 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
 
 /// Installs a provider `fake` with five models in distinct states: `m-ok`
 /// is valid and configured, `m-nocontext` and `m-nocontext2` declare no
-/// `context_window` (`model_invalid`, first message naming `m-nocontext`),
-/// and `m-host` and `m-host2` name the `workspace` placeholder whose
+/// `context_window` (`model_invalid`, combined into one counted notice naming
+/// both models), and `m-host` and `m-host2` name the `workspace` placeholder whose
 /// setting value is not a host (`model_unconfigured`, first message naming
 /// `m-host`). Each pair groups into one notice row with its count, which
 /// is what the journey asserts (`docs/tui.md`, "Notices").
@@ -1269,10 +1269,8 @@ fn each_model_picker_notice_code_shown_as_itself() {
             );
             run.ready();
             dismiss_first_run_offer(&mut run);
-            // Each wait names its code and its first model, which survive
-            // the 120-column truncation that cuts the message's tail. Each
-            // pair groups into one row: the bulk lead counts both, and the
-            // first item names the first model (`docs/tui.md`, "Notices").
+            // The two rejected models share one counted discovery notice;
+            // the wider picker keeps both ids visible in its single row.
             let screen = run.wait_screen("the model_unconfigured notice", |grid| {
                 shows(grid, "model_unconfigured") && shows(grid, "fake/m-host")
             });
@@ -1315,13 +1313,13 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 .collect();
             assert_eq!(flagged.len(), 1, "one model_invalid row: {:?}", screen.rows);
             assert!(
-                flagged[0].contains("2 `model_invalid` notices"),
+                flagged[0].contains("2 invalid models"),
                 "the pair's count: {:?}",
                 screen.rows
             );
             assert!(
-                flagged[0].contains("fake/m-nocontext"),
-                "the first model: {:?}",
+                flagged[0].contains("fake/m-nocontext") && flagged[0].contains("fake/m-nocontext2"),
+                "both rejected ids: {:?}",
                 screen.rows
             );
             assert!(
@@ -3339,7 +3337,17 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                 !grid.contents.contains("skills are shadowed")
             });
             run.write(b"\x1b[27u");
-            run.wait_screen("the input box back", |grid| reversed_cells(grid).is_empty());
+            run.wait_screen("the input box back", |grid| {
+                let mut inverse = reversed_cells(grid).into_iter();
+                let Some((x, y)) = inverse.next() else {
+                    return false;
+                };
+                inverse.next().is_none()
+                    && x >= 2
+                    && grid.cell(x - 2, y).symbol == "›"
+                    && grid.cell(x - 1, y).symbol == " "
+                    && grid.cell(x, y).symbol == " "
+            });
             // `/new` returns home with the cursor in the input box; the
             // next prompt starts the second session beside the first. Its
             // identical opening notice shows no row again, since the run
@@ -3427,12 +3435,22 @@ fn lived_home_import_leaves_already_read_skills() {
                 server.requests().is_empty(),
                 "import makes no provider calls"
             );
-            // Nothing is written to `skills/` in Fiber home but the two
-            // copied skills.
-            assert!(!setup.home().join("skills/review").exists());
-            assert!(!setup.home().join("skills/mine").exists());
-            assert!(setup.home().join("skills/lint/SKILL.md").is_file());
-            assert!(setup.home().join("skills/solo/SKILL.md").is_file());
+            // Nothing is written to Fiber home's `skills/` directory.
+            assert!(!setup.home().join("skills").exists());
+            assert!(
+                setup
+                    .root
+                    .path()
+                    .join(".agents/skills/lint/SKILL.md")
+                    .is_file()
+            );
+            assert!(
+                setup
+                    .root
+                    .path()
+                    .join(".agents/skills/solo/SKILL.md")
+                    .is_file()
+            );
             // A follow-up start raises no `skill_shadowed`: the copied
             // skills stand alone, with no Fiber-home copy to shadow the
             // agents-side skills. The import wrote the receipt, so no

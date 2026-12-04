@@ -13,11 +13,176 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, mpsc};
+use std::thread;
 use std::time::Duration;
 
-use super::{command, hooked_command};
+use super::{
+    OutputFiles, command, common_dir_above, create_output_directory, hooked_command, is_bare,
+    output, output_bounded, read_bounded, read_gitdir_pointer, read_limited,
+};
+use crate::clock::{Clock, Manual, Miss, Sleep};
+
+/// A normal repository resolves directly to its shared `.git` directory.
+#[test]
+fn git_reader_finds_plain_repository() {
+    let temp = fakes::TempDir::new("support-git-reader");
+    let repo = temp.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    fakes::git::git(&repo, &["init", "--quiet"]);
+    let expected = std::fs::canonicalize(repo.join(".git")).unwrap();
+    assert_eq!(read_gitdir_pointer(&repo), Some(expected.clone()));
+    std::fs::create_dir_all(repo.join("nested")).unwrap();
+    assert_eq!(common_dir_above(&repo.join("nested")), Some(expected));
+}
+
+/// The bounded pointer accepts 511 and 512 bytes, and declines at 513.
+#[test]
+fn git_pointer_bound_includes_exactly_512_bytes() {
+    use std::os::unix::fs::symlink;
+
+    let source = fakes::git::repo("support-git-pointer-bound");
+    let real_git = source.path().join(".git");
+    let storage = source.path().join("storage/.git/real");
+    std::fs::create_dir_all(storage.parent().unwrap()).unwrap();
+    std::fs::rename(&real_git, &storage).unwrap();
+    let expected = std::fs::canonicalize(storage).unwrap();
+    for (pointer_len, should_read) in [(511, true), (512, true), (513, false)] {
+        let fixture = source.path().join(format!("fixture-{pointer_len}"));
+        let target_len = pointer_len - "gitdir: ".len();
+        let first = "a".repeat(200);
+        let second = "b".repeat(200);
+        let third = "c".repeat(target_len - first.len() - second.len() - 2);
+        let target = format!("{first}/{second}/{third}");
+        assert_eq!(target.len(), target_len);
+        let target_path = fixture.join(&target);
+        std::fs::create_dir_all(target_path.parent().unwrap()).unwrap();
+        symlink(&expected, &target_path).unwrap();
+        std::fs::write(fixture.join(".git"), format!("gitdir: {target}")).unwrap();
+        assert_eq!(
+            read_gitdir_pointer(&fixture),
+            should_read.then(|| expected.clone())
+        );
+    }
+}
+
+/// A gitdir without `commondir` is its own common directory.
+#[test]
+fn git_reader_uses_gitdir_when_commondir_is_missing() {
+    let source = fakes::git::repo("support-git-reader-no-commondir");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(gitdir.parent().unwrap()).unwrap();
+    std::fs::rename(source.path().join(".git"), &gitdir).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    assert_eq!(
+        read_gitdir_pointer(&fixture),
+        Some(std::fs::canonicalize(gitdir).unwrap())
+    );
+}
+
+/// A worktree pointer resolves through `commondir` to the main repository.
+#[test]
+fn git_reader_resolves_a_worktrees_commondir() {
+    let repo = fakes::git::repo("support-git-reader-worktree");
+    let linked = repo.path().join("linked");
+    fakes::git::git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        read_gitdir_pointer(&linked),
+        Some(std::fs::canonicalize(repo.path().join(".git")).unwrap())
+    );
+}
+
+/// A symlinked `.git` pointer and a pointer whose target escapes `.git` decline.
+#[test]
+fn git_reader_declines_symlinks_and_pointer_escapes() {
+    use std::os::unix::fs::symlink;
+
+    let repo = fakes::git::repo("support-git-reader-unsafe");
+    let escaped = repo.path().join("not-dot-git");
+    std::fs::create_dir_all(&escaped).unwrap();
+    let fixture = repo.path().join("fixture");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::write(
+        fixture.join(".git"),
+        format!("gitdir: {}", escaped.display()),
+    )
+    .unwrap();
+    assert_eq!(read_gitdir_pointer(&fixture), None);
+
+    let symlinked = repo.path().join("symlinked");
+    std::fs::create_dir_all(&symlinked).unwrap();
+    symlink(repo.path().join(".git"), symlinked.join(".git")).unwrap();
+    assert_eq!(read_gitdir_pointer(&symlinked), None);
+}
+
+/// A `commondir` pointer escaping `.git` declines, so a crafted worktree
+/// gitdir outside version control has no common directory.
+#[test]
+fn git_reader_declines_a_commondir_escape() {
+    let source = fakes::git::repo("support-git-reader-commondir-escape");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(&gitdir).unwrap();
+    let outside = source.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    std::fs::write(gitdir.join("commondir"), format!("{}\n", outside.display())).unwrap();
+    assert_eq!(read_gitdir_pointer(&fixture), None);
+}
+
+/// A `commondir` stat error other than not-found declines, so an
+/// unreadable worktree gitdir falls back instead of reading as its own
+/// common directory (plan Interfaces). A missing `commondir` still falls
+/// back to the gitdir itself; only the error kind decides.
+#[test]
+fn git_reader_declines_a_commondir_stat_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let source = fakes::git::repo("support-git-reader-commondir-error");
+    let fixture = source.path().join("worktree");
+    let gitdir = source.path().join("registry/.git/actual");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(fixture.join(".git"), "gitdir: ../registry/.git/actual").unwrap();
+    // No `commondir` file: the gitdir itself is the common directory.
+    assert_eq!(
+        read_gitdir_pointer(&fixture),
+        Some(std::fs::canonicalize(&gitdir).unwrap())
+    );
+    // Removing every permission makes stating the `commondir` child fail
+    // with `PermissionDenied`, not `NotFound`, so the reader declines.
+    std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let stat = std::fs::symlink_metadata(gitdir.join("commondir"));
+    match stat {
+        // Running as root (or a platform that ignores mode bits) still
+        // stats the child: there is no error to pin, so skip the decline
+        // assertion rather than asserting on an error that never fired.
+        Ok(_) => {}
+        Err(error) => {
+            assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+            assert_eq!(read_gitdir_pointer(&fixture), None);
+        }
+    }
+    std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
 
 /// The scrubbed pairs, pins and removals each builder carries.
 #[test]
@@ -122,6 +287,188 @@ fn stdin_is_null() {
     );
 }
 
+/// Drives bounded output by advancing only after its poll clock parks.
+fn bounded_output_result(
+    clock: &Manual,
+    result: &mpsc::Receiver<std::io::Result<std::process::Output>>,
+) -> std::io::Result<std::process::Output> {
+    const POLL: Duration = Duration::from_millis(10);
+
+    let deadline = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    loop {
+        match result.try_recv() {
+            Ok(output) => return output,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("bounded-output worker disconnected"),
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        let pause = POLL.min(deadline.left());
+        assert!(!pause.is_zero(), "bounded-output worker did not finish");
+        let expected = clock.now() + POLL;
+        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
+            Ok(_) | Err(Miss::NoPark) => {}
+            Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
+        }
+    }
+}
+
+/// The unbounded helper returns while an escaping process holds stdout.
+#[test]
+fn output_returns_while_an_escaping_child_holds_stdout() {
+    use std::io::Write;
+
+    let temp = fakes::TempDir::new("support-git-unbounded-output-holder");
+    let ready = fakes::children::Ready::new(temp.path());
+    let ready_path = fakes::shell_quote(ready.path());
+    let script = format!(
+        "echo $$ > {ready_path}\nperl -e 'setpgrp(0,0); open my $f, \">>\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' {ready_path} &\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n"
+    );
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut child = Command::new("sh");
+    child
+        .process_group(0)
+        .args(["-c", script.as_str()])
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || drop(finished.send(output(&mut child))));
+    let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+    let leader_watchdog = fakes::Watchdog::group(leader);
+    let outside = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+    let outside_watchdog = fakes::Watchdog::group(outside);
+
+    let mut release = release;
+    release.write_all(b"\n").unwrap();
+    let output = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&result, "git output while an outside process holds stdout")
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"git stdout\n");
+    assert_eq!(output.stderr, b"git stderr\n");
+    assert!(fakes::kill_group(outside, "KILL").unwrap());
+    assert!(fakes::group_empties(
+        outside,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    assert!(fakes::group_empties(
+        leader,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    fakes::within(
+        "the git output worker",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+    outside_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+/// A child whose stdout is held by an escaping process must not hold the git output call.
+#[test]
+fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
+    use std::io::Write;
+
+    let temp = fakes::TempDir::new("support-git-output-holder");
+    let ready = fakes::children::Ready::new(temp.path());
+    let ready_path = fakes::shell_quote(ready.path());
+    let script = format!(
+        "echo $$ > {ready_path}\nperl -e 'setpgrp(0,0); open my $f, \">>\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; sleep 600' {ready_path} &\nread -r _\nprintf 'git stdout\\n'\nprintf 'git stderr\\n' >&2\n"
+    );
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut child = Command::new("sh");
+    child
+        .process_group(0)
+        .args(["-c", script.as_str()])
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock = Arc::clone(&clock);
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        drop(finished.send(output_bounded(
+            &mut child,
+            fakes::MUST_SUCCEED_WITHIN,
+            worker_clock.as_ref(),
+        )));
+    });
+    let leader = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+    let leader_watchdog = fakes::Watchdog::group(leader);
+    let outside = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+    let outside_watchdog = fakes::Watchdog::group(outside);
+
+    let mut release = release;
+    release.write_all(b"\n").unwrap();
+    let output = bounded_output_result(&clock, &result).unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"git stdout\n");
+    assert_eq!(output.stderr, b"git stderr\n");
+    assert!(fakes::kill_group(outside, "KILL").unwrap());
+    assert!(fakes::group_empties(
+        outside,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    assert!(fakes::group_empties(
+        leader,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    fakes::within(
+        "the git output worker",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || {
+            worker.join().unwrap();
+        },
+    );
+    outside_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+/// A bounded command timeout kills descendants as well as its leader.
+#[test]
+fn bounded_output_kills_the_child_group_when_the_bound_expires() {
+    let temp = fakes::TempDir::new("support-git-output-group-cleanup");
+    let ready = fakes::children::Ready::new(temp.path());
+    let ready_path = fakes::shell_quote(ready.path());
+    let script = format!(
+        r#"sleep 600 >/dev/null 2>&1 &
+printf '%s %s\n' $$ $! > {ready_path}
+wait
+"#
+    );
+    let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
+    let mut command = Command::new("sh");
+    command.process_group(0).args(["-c", script.as_str()]);
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock = Arc::clone(&clock);
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        drop(finished.send(output_bounded(
+            &mut command,
+            Duration::from_secs(2),
+            worker_clock.as_ref(),
+        )));
+    });
+    let pids = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    assert_eq!(pids.len(), 2, "the leader and descendant report readiness");
+    let leader = pids[0];
+    let descendant = pids[1];
+    let watchdog = fakes::Watchdog::group(leader);
+    assert!(
+        fakes::pid_alive(descendant),
+        "the descendant is running before timeout"
+    );
+
+    let error = bounded_output_result(&clock, &result).expect_err("the command outlives its bound");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    fakes::within(
+        "the bounded-output worker",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+    assert!(
+        fakes::group_empties(leader, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the bounded timeout killed the descendant process group"
+    );
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    pre.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
 /// The child re-run markers for the redirect test.
 const REDIRECT_CHILD: &str = "FIBER_SUPPORT_GIT_REDIRECT_CHILD";
 const REDIRECT_REPO: &str = "FIBER_SUPPORT_GIT_REDIRECT_REPO";
@@ -169,4 +516,253 @@ fn a_redirected_git_dir_does_not_reach_the_command() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// The bounded reader returns one byte beyond the requested bound.
+#[test]
+fn bounded_reader_returns_bound_plus_one_bytes() {
+    let temp = fakes::TempDir::new("support-bounded-reader");
+    let file = temp.path().join("bytes");
+    fs::write(&file, b"abcde").unwrap();
+
+    let bytes = read_bounded(&file, 3).unwrap();
+    // Kills the `+`-to-`*` mutant: the reader must take four, not three, bytes.
+    assert_eq!(bytes.len(), 4);
+    // Kills the `+`-to-`*` mutant: the extra byte must be the file's fourth byte.
+    assert_eq!(bytes, b"abcd");
+}
+
+/// Output capture reads no more than the file size recorded at collection.
+#[test]
+fn output_reader_stops_at_its_byte_limit() {
+    let temp = fakes::TempDir::new("support-git-output-limit");
+    let file = temp.path().join("bytes");
+    fs::write(&file, b"abcde").unwrap();
+
+    assert_eq!(read_limited(&file, 3).unwrap(), b"abc");
+    assert_eq!(read_limited(&file, 0).unwrap(), b"");
+}
+
+/// A collision retries, while other create errors return without another candidate.
+#[test]
+fn output_directory_retries_only_name_collisions() {
+    let temp = fakes::TempDir::new("support-git-output-directory");
+    let collision = temp.path().join("collision");
+    let available = temp.path().join("available");
+    fs::create_dir(&collision).unwrap();
+
+    let mut candidates = [collision.clone(), available.clone()].into_iter();
+    let mut attempts = 0;
+    let created = create_output_directory(|| {
+        attempts += 1;
+        candidates.next().unwrap_or_else(|| available.clone())
+    })
+    .unwrap();
+    assert_eq!(created, available);
+    assert_eq!(attempts, 2);
+
+    let blocker = temp.path().join("not-a-directory");
+    fs::write(&blocker, b"file").unwrap();
+    let mut attempts = 0;
+    let error = create_output_directory(|| {
+        attempts += 1;
+        blocker.join("child")
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotADirectory);
+    assert_eq!(attempts, 1);
+}
+
+/// A run of colliding directory names stops at the fixed attempt limit.
+#[test]
+fn output_directory_stops_after_32_collisions() {
+    let temp = fakes::TempDir::new("support-git-output-collisions");
+    let collision = temp.path().join("collision");
+    fs::create_dir(&collision).unwrap();
+    let mut attempts = 0;
+
+    let error = create_output_directory(|| {
+        attempts += 1;
+        collision.clone()
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(attempts, 32);
+}
+
+/// Dropping output files removes the private directory that holds them.
+#[test]
+fn output_files_remove_their_private_directory_on_drop() {
+    let (files, stdout, stderr) = OutputFiles::create().unwrap();
+    let directory = files.directory.clone();
+    assert!(directory.is_dir());
+    assert!(files.stdout.is_file());
+    assert!(files.stderr.is_file());
+
+    drop(stdout);
+    drop(stderr);
+    drop(files);
+    assert!(!directory.exists());
+}
+
+/// Bare-repository detection requires every marker and accepts dangling symlinks.
+#[test]
+fn bare_repository_marker_matrix() {
+    use std::os::unix::fs::symlink;
+
+    let temp = fakes::TempDir::new("support-bare-marker-matrix");
+    let bare = temp.path().join("bare");
+    fs::create_dir_all(bare.join("objects")).unwrap();
+    fs::create_dir_all(bare.join("refs")).unwrap();
+    fs::write(bare.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+    // Kills the whole-function-to-false mutant: a complete marker set is bare.
+    assert!(is_bare(&bare));
+
+    let without_objects = temp.path().join("without-objects");
+    fs::create_dir_all(without_objects.join("refs")).unwrap();
+    fs::write(without_objects.join("HEAD"), b"head").unwrap();
+    // Kills the objects-check `&&`-to-`||` mutant: HEAD and refs cannot substitute for objects.
+    assert!(!is_bare(&without_objects));
+
+    let without_refs = temp.path().join("without-refs");
+    fs::create_dir_all(without_refs.join("objects")).unwrap();
+    fs::write(without_refs.join("HEAD"), b"head").unwrap();
+    // Kills the refs-check `&&`-to-`||` mutant: HEAD and objects cannot substitute for refs.
+    assert!(!is_bare(&without_refs));
+
+    let without_head = temp.path().join("without-head");
+    fs::create_dir_all(without_head.join("objects")).unwrap();
+    fs::create_dir_all(without_head.join("refs")).unwrap();
+    // Kills the HEAD-check `&&`-to-`||` mutant: both directories without HEAD are insufficient.
+    assert!(!is_bare(&without_head));
+
+    for marker in ["HEAD", "objects", "refs"] {
+        let fixture = temp.path().join(format!("dangling-{marker}"));
+        fs::create_dir_all(&fixture).unwrap();
+        for other in ["HEAD", "objects", "refs"] {
+            if other == marker {
+                symlink(fixture.join("missing-target"), fixture.join(marker)).unwrap();
+            } else if other == "HEAD" {
+                fs::write(fixture.join(other), b"head").unwrap();
+            } else {
+                fs::create_dir(fixture.join(other)).unwrap();
+            }
+        }
+        // Kills the corresponding marker `||`-to-`&&` mutant: dangling symlinks count as present.
+        assert!(is_bare(&fixture), "marker {marker}");
+    }
+
+    let empty = temp.path().join("markerless");
+    fs::create_dir_all(&empty).unwrap();
+    // Kills a false-positive in bare marker detection: a markerless directory is not bare.
+    assert!(!is_bare(&empty));
+    let head_directory = temp.path().join("head-directory");
+    fs::create_dir_all(head_directory.join("HEAD")).unwrap();
+    fs::create_dir(head_directory.join("objects")).unwrap();
+    fs::create_dir(head_directory.join("refs")).unwrap();
+    // Kills the HEAD marker `||`-to-`&&` mutant: a directory named HEAD is not a file marker.
+    assert!(!is_bare(&head_directory));
+}
+
+/// A worktree pointer cannot target a directory outside any `.git` path.
+#[test]
+fn git_reader_rejects_gitdir_outside_dot_git() {
+    let temp = fakes::TempDir::new("support-gitdir-outside-dot-git");
+    let worktree = temp.path().join("wt");
+    let store = temp.path().join("store");
+    fs::create_dir_all(&worktree).unwrap();
+    fs::create_dir_all(&store).unwrap();
+    fs::write(worktree.join(".git"), "gitdir: ../store").unwrap();
+    // Kills the `||`-to-`&&` mutant: a valid directory still must be under a `.git` component.
+    assert_eq!(read_gitdir_pointer(&worktree), None);
+}
+
+/// A non-NotFound walk error declines, and a bad loop condition cannot spin forever.
+#[test]
+fn common_dir_walk_declines_stat_error_without_looping() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = fakes::git::repo("support-common-dir-walk-error");
+    let start = repo.path().join("a").join("b");
+    fs::create_dir_all(&start).unwrap();
+    fs::write(start.join("sentinel"), "").unwrap();
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o000)).unwrap();
+    let probe = fs::symlink_metadata(start.join("sentinel"));
+    if probe.is_ok() {
+        // Root (or a platform ignoring mode bits) can stat through 000; no decline assertion applies.
+        return;
+    }
+
+    let (sender, receiver) = mpsc::channel();
+    let start_for_thread = start.clone();
+    thread::spawn(move || {
+        sender
+            .send(common_dir_above(&start_for_thread))
+            .expect("receiver remains alive until the walk finishes or times out");
+    });
+    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // The spawned walk must finish at the non-NotFound guard before the timeout.
+    let result = result.unwrap();
+    // Kills the NotFound-guard-to-true mutant: a permission error must not yield a common directory.
+    assert_eq!(result, None);
+}
+
+/// Both public builders isolate the Git process and its descendants from the caller's group.
+#[test]
+fn git_builders_isolate_their_process_groups() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = fakes::TempDir::new("support-git-process-group");
+    let script = temp.path().join("report-groups");
+    fs::write(
+        &script,
+        "#!/bin/sh\npgid=$(ps -o pgid= -p $$ | tr -d '[:space:]')\nchild_pgid=$(sh -c 'ps -o pgid= -p $$' | tr -d '[:space:]')\nprintf '%s %s\\n' \"$pgid\" \"$child_pgid\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let caller = Command::new("ps")
+        .args(["-o", "pgid=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    assert!(caller.status.success());
+    let caller_pgid = String::from_utf8_lossy(&caller.stdout).trim().to_owned();
+
+    for build in [command, hooked_command] {
+        let output = build(script.to_str().unwrap()).output().unwrap();
+        assert!(output.status.success());
+        let groups: Vec<_> = String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(groups.len(), 2, "script reports its and its child's PGID");
+        assert_ne!(groups[0], caller_pgid, "builder child used caller's group");
+        assert_eq!(
+            groups[1], groups[0],
+            "grandchild did not inherit builder's group"
+        );
+    }
+}
+
+/// A nested bare repository stops the upward walk instead of spinning.
+#[test]
+fn common_dir_walk_declines_nested_bare_repository() {
+    let temp = fakes::TempDir::new("support-common-dir-nested-bare");
+    let outer = temp.path().join("outer");
+    let bare = outer.join("bare.git");
+    fs::create_dir_all(bare.join("objects")).unwrap();
+    fs::create_dir_all(bare.join("refs")).unwrap();
+    fs::write(bare.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        sender
+            .send(common_dir_above(&bare))
+            .expect("receiver remains alive until the walk finishes or times out");
+    });
+    // Kills the `||`-to-`&&` loop mutant: a nested bare repository must terminate with None.
+    let result = fakes::Deadline::after(Duration::from_secs(10)).recv(&receiver);
+    assert_eq!(result.unwrap(), None);
 }

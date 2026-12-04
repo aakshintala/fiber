@@ -33,7 +33,11 @@ impl Setup {
         let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "fa-retry");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs a provider `fake` with model `m` speaking `protocol` at the
@@ -93,7 +97,7 @@ impl Setup {
             .args(argv)
             .current_dir(self.root.path().join("w"))
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())

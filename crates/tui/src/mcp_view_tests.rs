@@ -89,6 +89,9 @@ fn context(fake: &Fake) -> Ctx<'_> {
     Ctx {
         seam: fake,
         workspace: Path::new("/w"),
+        canonical_workspace: None,
+        home: None,
+        widgets: Vec::new(),
         height: 22,
         width: 80,
         usage: None,

@@ -1,6 +1,6 @@
 ---
 source: crates/tui/src/view/banner_tests.rs
-expression: "screen(&app, 24)"
+expression: "column(&app, 24)"
 ---
 Connection lost · reconn
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
@@ -10,7 +10,7 @@ Connection lost · reconn
 ▌ ⌥↑ edit · ⌥↓ next · …
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-▌ › █
+▌ ›
 ▌──────────────────────
 ▌a…  ctx ▆▆▆▆▆▆▆▆ — · —
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

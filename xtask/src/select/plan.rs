@@ -281,6 +281,10 @@ pub(crate) fn plan(
         // The backstop measures the release build on every push; pull
         // requests never run it (`docs/ci.md`).
         ("release", !pr),
+        // PRs run the arm64 static-PIE launch and paging check only when its
+        // target configuration, CI or release workflow, root toolchain, or a
+        // workspace manifest changes (`docs/ci.md`).
+        ("arm64_static_pie", false),
     ]);
     Plan { jobs, shards }
 }
@@ -359,6 +363,20 @@ pub(crate) fn plan_with_changed_paths(
         && changed_paths.iter().any(|entry| {
             entry.path.starts_with("scripts/") && matches!(entry.state, PathState::Present(_))
         });
+    let arm64_static_pie = pull_request
+        && changed_paths.iter().any(|entry| {
+            let selected_path = matches!(
+                entry.path.as_str(),
+                ".cargo/config.toml"
+                    | "Cargo.toml"
+                    | "rust-toolchain.toml"
+                    | ".github/workflows/release.yml"
+                    | ".github/workflows/ci.yml"
+            ) || (entry.path.ends_with("/Cargo.toml")
+                && !entry.path.starts_with("research/"));
+            selected_path && matches!(entry.state, PathState::Present(_))
+        });
+    plan.jobs.insert("arm64_static_pie", arm64_static_pie);
     plan.jobs.insert("clippy_macos", clippy_macos);
     plan.jobs
         .insert("scripts_self_test_macos", scripts_self_test_macos);

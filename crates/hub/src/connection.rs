@@ -891,9 +891,9 @@ fn serve_from(
 /// carries the kernel peer pid and every session-process pid on its walk,
 /// a remote websocket or port connection carries nothing, and a local
 /// connection whose peer credential or walk could not be read carries what
-/// is known. An incomplete walk keeps a known peer pid so the direct-parent
-/// exception can still be checked; `None` never stands for a remote
-/// connection.
+/// is known. An incomplete walk keeps a known peer pid so the keeper
+/// parent-of-parent exception can be checked; `None` never stands for a
+/// remote connection.
 #[derive(Clone)]
 pub(crate) enum Attribution {
     /// A local connection with its kernel peer pid and matching
@@ -965,6 +965,7 @@ pub(crate) fn attribute_peer(
                 peer_pid,
                 read,
                 contract::session_process::is_session_process,
+                contract::session_process::is_keeper_process,
             ) {
                 Ok(walk) => Attribution::Local {
                     peer_pid,
@@ -1415,8 +1416,13 @@ fn on_start(
             if crate::first::later(hub, relays, *held, Arc::clone(&first)).is_err() {
                 let forwarded = forwarder.reject_or_forward();
                 crate::first::forget(relays, &first);
-                let failed =
-                    start::io_failed(hub, &session_id, "its first prompt could not be sent.");
+                let failed = start::io_failed(
+                    hub,
+                    &session_id,
+                    start::Cause::FirstPromptHandoff,
+                    "its first prompt could not be sent.",
+                    None,
+                );
                 if !forwarded && let Outcome::Rejected(refused) = failed {
                     reject(writer, hub, Some(id), &refused.code, &refused.message);
                 }

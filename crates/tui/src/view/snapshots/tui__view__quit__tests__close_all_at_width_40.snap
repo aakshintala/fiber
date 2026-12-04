@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/view/quit_tests.rs
-assertion_line: 403
 expression: "screen(&app, 40, 24)"
 ---
-▀▄ █▀▀▀▀ ▀▀█▀▀ █▀▀█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
 ▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    2 wor
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █
@@ -22,8 +21,8 @@ w +  2 live · $0.00
 
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-▌ › /close all█
+▌ › /close all
 ▌
 ▌ [w]  [no model]  [thinking: default]
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-Enter opens the focused session, or star
+   Enter open · F1 keys · Ctrl+C quit

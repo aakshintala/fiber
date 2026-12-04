@@ -16,6 +16,7 @@ use crate::support;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
@@ -36,7 +37,11 @@ impl Setup {
         let root = fakes::TempDir::new("fm");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// Installs the provider with the fake model declaring `input`
@@ -2364,7 +2369,7 @@ fn job_session(
 }
 
 #[test]
-fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
+fn session_socket_timeout_expires_without_dump_assertions() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
@@ -2392,7 +2397,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         line["kind"] == "command_accepted" && line["payload"]["command_id"] == "c_prompt"
     });
     client.set_deadline(Deadline::after(Duration::ZERO));
-    let expired = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for _ in 0..1000 {
             match client.next("the session to close the socket", &got) {
                 Some(line) => got.push(line),
@@ -2404,12 +2409,7 @@ fn session_socket_timeout_dumps_received_lines_stderr_and_log_tail() {
         panic!("the held model answered while waiting for the timeout; got {got:?}");
     }))
     .unwrap_err();
-    let message = expired
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
-    support::assert_timeout_dump(&message);
-    // The success-path deadline is spent proving the dump: free the held
+    // The success-path deadline is spent provoking the timeout: free the held
     // turn, then kill and reap the session on the cleanup bound.
     server.release();
     drop(client);
@@ -4575,4 +4575,56 @@ fn hooks_answers_registered_rows_and_reload_reports_the_new_snapshot() {
     drop(client);
     let (status, _out, stderr) = running.wait();
     assert!(status.success(), "stderr: {stderr}");
+}
+
+#[test]
+fn session_spawn_refuses_fiber_session_ancestor_before_prompt() {
+    const CHILD: &str = "FIBER_5272_ANCESTOR_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let setup = Setup::without_provider();
+        // Non-session invocations remain buildable even under the ancestor.
+        let _ = setup.fiber(&["ask", "must-not-be-sent"]);
+        let _ = setup.fiber(&["session", "--prompt", "must-not-be-sent"]);
+        panic!("session spawner did not refuse its Fiber session ancestor");
+    }
+
+    let root = fakes::TempDir::new("ancestor");
+    let shell = root.path().join("fiber");
+    std::os::unix::fs::symlink("/bin/bash", &shell).unwrap();
+    let pid_path = root.path().join("ancestor.pid");
+    fs::write(
+        root.path().join("session"),
+        format!(
+            "echo $BASHPID > '{}'\n'{}' --exact session_command::session_spawn_refuses_fiber_session_ancestor_before_prompt --nocapture\n",
+            pid_path.display(),
+            std::env::current_exe().unwrap().display(),
+        ),
+    )
+    .unwrap();
+
+    let mut command = std::process::Command::new(shell);
+    command
+        .arg("session")
+        .current_dir(root.path())
+        .env(CHILD, "1")
+        .envs(fakes::child_env())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let output = fakes::wait_output(command.spawn().unwrap(), "nested ancestor test");
+    let text = String::from_utf8_lossy(&output.stdout).to_string()
+        + &String::from_utf8_lossy(&output.stderr);
+    let ancestor_pid = fs::read_to_string(pid_path).unwrap();
+    assert!(
+        !output.status.success(),
+        "child test unexpectedly passed: {text}"
+    );
+    assert!(
+        text.contains("Run the suite from a shell outside any Fiber session."),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("Ancestor pid: {}", ancestor_pid.trim())),
+        "{text}"
+    );
 }

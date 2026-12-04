@@ -14,6 +14,7 @@
 //!   `extension_packages` are first-party package directories with cases.
 //!   With `--rules-by-path`, the set narrows to the `docs/workflow.md`,
 //!   "Rules by path" touched crates plus docs-row crates, with no dependents.
+//! - `rules-tests --base REV`: package and nextest filter records for the changed modules and changed tests in the diff, as tab-separated lines
 //! - `plan --base REV --mode M --packages "A B" --event E --draft true|false --bug true|false --mutant-count N [--labels "L1 L2" --lookup-ok true|false --head H --run-id R --runs FILE --jobs DIR --pr N]`:
 //!   which CI jobs run, the mutant shards and each shard's time limit,
 //!   as `key=value` lines
@@ -153,7 +154,6 @@ mod flake_report;
 mod journey_streak;
 mod logo;
 mod models_dev;
-mod models_dev_corrections;
 mod models_dev_table;
 mod must_succeed;
 mod narrating_comments;
@@ -181,6 +181,7 @@ use serde_json::Value;
 
 use crate::rules::RustFile;
 use crate::select::{Member, Members};
+use crate::test_index::TestIndex;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -205,10 +206,14 @@ fn run(args: &[String]) -> Result<bool, String> {
             let members = workspace_members()?;
             let rules = rest.iter().any(|arg| arg == "--rules-by-path");
             let changed = changed_files(&flag(rest, "--base")?)?;
+            let sources = rust_files(&members)?;
+            let rows = select::compiled_in_rows(&sources, &members)
+                .map_err(|failures| failures.join("\n"))?;
+            let listed = select::as_listed(&rows);
             let selection = if rules {
-                select::rules_selection(&changed, &members)
+                select::rules_selection(&changed, &members, &listed)
             } else {
-                select::classify(&changed, &members)
+                select::classify(&changed, &members, &listed)
             };
             let package_specs: Vec<String> = selection
                 .packages()
@@ -229,6 +234,24 @@ fn run(args: &[String]) -> Result<bool, String> {
                 select::extension_packages(&selection, Path::new("."))?
             {
                 println!("extension_packages={}", extension_packages.join(" "));
+            }
+            Ok(true)
+        }
+        "rules-tests" => {
+            let base = flag(rest, "--base")?;
+            let members = workspace_members()?;
+            let changed = changed_files(&base)?;
+            let rust_changes = rules_changed_rust_files(&changed, &members);
+            if rust_changes.is_empty() {
+                return Ok(true);
+            }
+            let sources = rust_files(&members)?;
+            let index = TestIndex::build(Path::new("."), &rust_changes, &members, None)?;
+            let diff = changed_test_diff(Path::new("."), &base)?;
+            for (package, filter) in
+                select::rules_test_filter(&rust_changes, &diff, &members, &sources, &index)?
+            {
+                println!("{}\t{filter}", select::spec(&package, &members));
             }
             Ok(true)
         }
@@ -604,7 +627,10 @@ fn run(args: &[String]) -> Result<bool, String> {
         "compiled-in" => {
             let members = workspace_members()?;
             let files = rust_files(&members)?;
-            let mut failures = select::compiled_in_mismatches(&files, &members)?;
+            let mut failures = match select::compiled_in_rows(&files, &members) {
+                Ok(_) => Vec::new(),
+                Err(unresolved) => unresolved,
+            };
             failures.extend(select::package_reader_mismatches(&files, &members)?);
             failures.extend(select::runtime_read_mismatches(&files, &members)?);
             report("compiled-in", &failures, "ok")
@@ -1069,6 +1095,60 @@ fn changed_files(base: &str) -> Result<Vec<String>, String> {
         .collect();
     files.extend(git_lines(&["ls-files", "--others", "--exclude-standard"])?);
     Ok(files.into_iter().collect())
+}
+
+fn rules_changed_rust_files(changed: &[String], members: &Members) -> Vec<String> {
+    changed
+        .iter()
+        .filter(|path| path.ends_with(".rs") && select::owner(path, members).is_some())
+        .cloned()
+        .collect()
+}
+
+fn changed_test_diff(root: &Path, base: &str) -> Result<String, String> {
+    let run_git = |args: &[&str]| -> Result<String, String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .map_err(|error| format!("git: {error}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        String::from_utf8(out.stdout).map_err(|error| format!("git: {error}"))
+    };
+    let merge_base = run_git(&["merge-base", base, "HEAD"])?;
+    let merge_base = merge_base.lines().next().ok_or("no merge base")?;
+    let mut diff = run_git(&["diff", "--no-renames", "--unified=0", merge_base, "--"])?;
+    let untracked = run_git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+    for path in untracked.split('\0').filter(|path| !path.is_empty()) {
+        if path.contains('\n') || path.contains('\r') {
+            return Err(format!(
+                "{path:?}: untracked path cannot be represented in a test diff"
+            ));
+        }
+        let contents =
+            fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))?;
+        let lines: Vec<&str> = contents.lines().collect();
+        if lines.is_empty() {
+            continue;
+        }
+        diff.push_str(&format!(
+            "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{} @@\n",
+            lines.len()
+        ));
+        for line in lines {
+            diff.push('+');
+            diff.push_str(line);
+            diff.push('\n');
+        }
+    }
+    Ok(diff)
 }
 
 /// The head diff's paths and current contents for the Select trigger rules.

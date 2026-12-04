@@ -1,8 +1,7 @@
 //! Tests for the panel's card order and widget cards.
 
-use super::{cards, rows};
+use super::{cards, hide_entry, hide_target, hides_pair, is_hide_entry, rows};
 use crate::app::App;
-use crate::home::Launch;
 use crate::link::Line;
 use contract::events::EventKind;
 use ratatui::buffer::Buffer;
@@ -20,16 +19,23 @@ fn list(names: &[&str]) -> Vec<String> {
 /// default card list.
 fn attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: CARDS.map(str::to_owned).to_vec(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = CARDS.map(str::to_owned).to_vec();
+        test_value
     });
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(width, height);
@@ -40,16 +46,23 @@ fn attached(width: u16, height: u16) -> App {
 /// `cards` in order.
 fn attached_cards(width: u16, height: u16, cards: &[&str]) -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: cards.iter().map(|name| (*name).to_owned()).collect(),
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = cards.iter().map(|name| (*name).to_owned()).collect();
+        test_value
     });
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(width, height);
@@ -68,15 +81,17 @@ fn timed_line(kind: &str, ts: u64, payload: serde_json::Value) -> Line {
 
 /// One envelope of `session` at `ts`.
 fn timed_line_for(session: &str, kind: &str, ts: u64, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = ts;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -346,15 +361,16 @@ fn preamble_line_for(session: &str, window: u64, trigger: Option<u64>) -> Line {
 /// A waiting `session_status` for another live session than the
 /// attached one.
 fn other_waiting(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "name": "other", "workspace": "/Users/you/work/fiber",
             "project": "-w", "state": "waiting", "started": 0, "calls": 0, "since": 0,
             "waiting": {"request_id": "r_1", "kind": "approval",
@@ -367,22 +383,24 @@ fn other_waiting(session: &str) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
 /// An idle `session_status` for another live session than the
 /// attached one.
 fn other_idle(session: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::SessionStatus,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::SessionStatus;
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "name": "other", "workspace": "/Users/you/work/fiber",
             "project": "-w", "state": "idle", "started": 0, "calls": 0, "since": 0,
             "spend": {"tokens": {"input": 1, "cache_read": 0,
@@ -393,7 +411,8 @@ fn other_idle(session: &str) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
@@ -1474,6 +1493,38 @@ fn a_name_listed_twice_places_one_card() {
     );
 }
 
+#[test]
+fn hide_target_strips_the_dash_from_hide_entries() {
+    assert_eq!(hide_target("-plan/tasks"), Some("plan/tasks"));
+    assert_eq!(hide_target("plan/tasks"), None);
+    assert_eq!(hide_target("-"), Some(""));
+}
+
+#[test]
+fn hide_entries_round_trip_through_their_target() {
+    assert_eq!(hide_entry("plan/tasks"), "-plan/tasks");
+    assert!(is_hide_entry("-plan/tasks"));
+    assert!(!is_hide_entry("plan/tasks"));
+    assert_eq!(hide_target(&hide_entry("plan/tasks")), Some("plan/tasks"));
+    let widgets = [("plan", "tasks")];
+    assert!(hides_pair("-plan/tasks", &widgets));
+    assert!(!hides_pair("plan/tasks", &widgets));
+    assert!(!hides_pair("-other/list", &widgets));
+}
+
+#[test]
+fn a_hide_entry_keeps_its_widget_off_the_panel() {
+    let widgets = [("plan", "tasks"), ("other", "list")];
+    assert_eq!(
+        cards(&list(&["-plan/tasks"]), &widgets),
+        vec![super::Card::Widget(1)]
+    );
+    assert_eq!(
+        cards(&list(&["session", "-other/list"]), &widgets),
+        vec![super::Card::Session, super::Card::Widget(0)]
+    );
+}
+
 /// Renders `app` on a `width` by `height` screen as text: the whole
 /// in-memory screen, trailing spaces trimmed.
 fn screen(app: &App, width: u16, height: u16) -> String {
@@ -1645,6 +1696,25 @@ fn the_top_five_by_lines_changed_ties_by_path() {
     assert_eq!(
         *last,
         "\u{2026} 1 more".to_owned() + &" ".repeat(21) + "+33 \u{2212}13"
+    );
+}
+
+/// At a 30-column card width, a changed-file path is cut at a slash and
+/// the counts stay right-aligned (`docs/tui.md`, "The panel",
+/// Changed files).
+#[test]
+fn changed_files_card_cuts_paths_at_slashes_at_30_columns() {
+    let mut app = attached_cards(160, 40, &["changed_files"]);
+    fold_changes(&mut app, &[("crates/tui/src/view/panel.rs", 1, 0)]);
+
+    let file = texts(&app, 30)
+        .into_iter()
+        .find(|row| row.starts_with("…/src/"))
+        .unwrap_or_else(|| panic!("a slash-cut file row in {:?}", texts(&app, 30)));
+    assert!(file.starts_with("…/src/view/panel.rs"), "{file:?}");
+    assert!(
+        file.ends_with("+1 \u{2212}0"),
+        "counts stay at the right: {file:?}"
     );
 }
 
@@ -2566,16 +2636,23 @@ fn a_drag_on_a_widget_card_copies_its_text() {
     use crate::mouse::Pointer;
     use contract::clock::Clock;
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: vec!["plan/tasks".to_owned()],
-        ..Default::default()
+        };
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = vec!["plan/tasks".to_owned()];
+        test_value
     });
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.set_size(160, 40);

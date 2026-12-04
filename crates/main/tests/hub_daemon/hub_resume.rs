@@ -39,7 +39,11 @@ impl Setup {
         let root = fakes::TempDir::new("fr");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     fn workspace_text(&self) -> String {
@@ -76,7 +80,7 @@ impl Setup {
             .args(args)
             .current_dir(self.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -188,8 +192,8 @@ impl Hub {
         }
     }
 
-    /// Kills the hub, then waits for every session holding the workspace
-    /// path to exit on its own.
+    /// Kills the hub and waits for every matching session to exit before
+    /// standing down the group watchdog, so session processes remain guarded.
     #[track_caller]
     fn finish(mut self) {
         fakes::kill_group(self.group, "KILL").unwrap();

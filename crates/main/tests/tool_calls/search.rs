@@ -31,6 +31,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::new("fa"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.workspace()).unwrap();
         setup
@@ -52,7 +53,7 @@ impl Setup {
             .args(args)
             .current_dir(self.workspace())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .stdin(Stdio::piped())

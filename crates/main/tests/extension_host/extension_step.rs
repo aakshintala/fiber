@@ -33,6 +33,7 @@ impl Setup {
         let setup = Self {
             deadline,
             root: fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-ext-step"),
+            hub_slots: std::sync::Mutex::new(Vec::new()),
         };
         fs::create_dir_all(setup.home()).unwrap();
         setup.extension_step_source("one\n", "v1.0.0");
@@ -71,7 +72,7 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())

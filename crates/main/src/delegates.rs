@@ -100,12 +100,27 @@ pub(crate) struct Delegates {
     /// the first `retain`.
     loaded: Mutex<Option<Vec<String>>>,
     sandbox: crate::settings::SandboxHandle,
+    host: Arc<crate::keeper::Host>,
+    command_host: Arc<dyn contract::keeper::CommandHost>,
 }
 
 impl Delegates {
     /// This session's id, which its delegates receive as their parent.
     pub(crate) fn session(&self) -> &SessionId {
         &self.parent
+    }
+
+    pub(crate) fn host(&self) -> Arc<crate::keeper::Host> {
+        Arc::clone(&self.host)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_command_host(
+        mut self,
+        host: Arc<dyn contract::keeper::CommandHost>,
+    ) -> Self {
+        self.command_host = host;
+        self
     }
 
     /// Wires one session's delegates: `fiber` is the running binary the
@@ -127,6 +142,12 @@ impl Delegates {
         sandbox: crate::settings::SandboxHandle,
     ) -> Self {
         let launch = launcher(&fiber);
+        let host = crate::keeper::Host::session(
+            fiber.clone(),
+            home.clone(),
+            parent.clone(),
+            Arc::clone(&clock),
+        );
         let watch = watcher(&home);
         let steer = steerer(&home);
         let last_seq = last_seq_reader(&home);
@@ -148,6 +169,8 @@ impl Delegates {
             quota: None,
             loaded: Mutex::new(None),
             sandbox,
+            command_host: Arc::clone(&host) as Arc<dyn contract::keeper::CommandHost>,
+            host,
         }
     }
 
@@ -209,6 +232,7 @@ impl Delegates {
     fn wiring(&self) -> jobs::DelegateWiring {
         let home = self.home.clone();
         jobs::DelegateWiring {
+            host: Arc::clone(&self.command_host),
             create: worktree_creator(&self.home),
             finish: worktree_finisher(&self.home, &self.clock),
             depth: self.depth,
@@ -490,8 +514,15 @@ fn lookup(
     argument: &str,
 ) -> Result<String, String> {
     if let Some(target) = role_target(config, argument) {
-        return resolve_reference(providers, config, &target)
-            .map_err(|reason| format!("Role {argument:?} maps to {target:?}: {reason}"));
+        let reference = role_reference(&target);
+        return resolve_reference(providers, config, &reference).map_err(|reason| {
+            let reason = if reason == unknown_model(&reference) {
+                unknown_model(&target)
+            } else {
+                reason
+            };
+            format!("Role {argument:?} maps to {target:?}: {reason}")
+        });
     }
     if argument.starts_with("fiber:") {
         return resolve_reference(providers, config, argument);
@@ -507,6 +538,16 @@ fn lookup(
         });
     }
     Err(unknown_model(argument))
+}
+
+/// Resolves a role target as a full reference, adding `fiber:` to a bare
+/// provider/model reference.
+fn role_reference(target: &str) -> String {
+    if target.starts_with("fiber:") || !target.contains('/') {
+        target.to_owned()
+    } else {
+        format!("fiber:{target}")
+    }
 }
 
 /// The refusal for an argument that names no usable model: the typed
@@ -592,15 +633,17 @@ fn quota_entry(entry: &QuotaEntry, pending: bool) -> String {
     match entry {
         QuotaEntry::Reported(quota) => quota_value(quota),
         QuotaEntry::NoQuota => String::from("no quota reported"),
-        QuotaEntry::Unreachable {
-            last: Some((quota, age)),
-        } => format!(
-            "unreachable (last: {}, {} ago)",
-            quota_value(quota),
-            quota_age(*age)
-        ),
-        QuotaEntry::Unreachable { last: None } if pending => String::from("no value yet"),
-        QuotaEntry::Unreachable { last: None } => String::from("unreachable"),
+        QuotaEntry::Unreachable { last } | QuotaEntry::UnreachableWithReason { last, .. } => {
+            match last {
+                Some((quota, age)) => format!(
+                    "unreachable (last: {}, {} ago)",
+                    quota_value(quota),
+                    quota_age(*age)
+                ),
+                None if pending => String::from("no value yet"),
+                None => String::from("unreachable"),
+            }
+        }
     }
 }
 
@@ -692,6 +735,12 @@ fn resolve_reference(
     config: &config::Config,
     reference: &str,
 ) -> Result<String, String> {
+    if let Some(script) = reference
+        .strip_prefix("fiber:scripted/")
+        .filter(|script| !script.is_empty() && !script.contains(':'))
+    {
+        return Ok(format!("scripted/{script}"));
+    }
     let Some(resolved) = providers.delegate_model(reference) else {
         return Err(unknown_model(reference));
     };
@@ -778,12 +827,13 @@ fn catalogue(
     } else {
         let mut text = String::from("Roles:");
         for (name, target) in &roles {
-            let marker = if resolve_reference(providers, config, target).is_ok() {
+            let reference = role_reference(target);
+            let marker = if resolve_reference(providers, config, &reference).is_ok() {
                 ""
             } else {
                 " (unavailable)"
             };
-            text.push_str(&format!("\n{name}: {target}{marker}"));
+            text.push_str(&format!("\n{name}: {reference}{marker}"));
         }
         text
     };
@@ -1163,7 +1213,7 @@ fn delegate_sessions(home: &Path, workspace: &Path, id: &SessionId) -> Result<Pa
             if let Some((key, dir)) = log::find_logged_session(home, id) {
                 if log::started_first(&dir).is_ok_and(|started| {
                     started.workspace.as_deref().is_some_and(|recorded| {
-                        crate::resume::recorded_workspace_matches(
+                        crate::workspace_match::recorded_workspace_matches(
                             recorded,
                             &workspace.to_string_lossy(),
                         )

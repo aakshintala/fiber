@@ -178,18 +178,18 @@ fn slab_cells(grid: &Grid) -> Option<(u16, u16, u16)> {
     if !(first..=last).all(|x| grid.cell(x, y).bg == SURFACE) {
         return None;
     }
-    // The content row reads " ⌕ lock█" then the count with one trailing
+    // The content row reads " ⌕ lock " then the count with one trailing
     // blank, right-aligned in its 40 columns.
     let content: String = (first..=last)
         .map(|x| grid.cell(x, y).symbol.clone())
         .collect();
-    if !content.starts_with(" ⌕ lock█") {
+    if !content.starts_with(" ⌕ lock ") {
         return None;
     }
     if !content.ends_with("1 of 5 ") {
         return None;
     }
-    // " ⌕ " in `attention`, the query bold, the █ in the text colour
+    // " ⌕ " in `attention`, the query bold, the reversed blank cursor
     // with no dim, and the count dim.
     let at = first.checked_add(
         u16::try_from(
@@ -206,10 +206,11 @@ fn slab_cells(grid: &Grid) -> Option<(u16, u16, u16)> {
     if !(query..query + 4).all(|x| grid.cell(x, y).bold) {
         return None;
     }
-    let block = query.checked_add(4)?;
-    if grid.cell(block, y).symbol != "█"
-        || grid.cell(block, y).fg != Colour::Default
-        || grid.cell(block, y).dim
+    let cursor = query.checked_add(4)?;
+    if grid.cell(cursor, y).symbol != " "
+        || grid.cell(cursor, y).fg != Colour::Default
+        || grid.cell(cursor, y).dim
+        || !grid.cell(cursor, y).inverse
     {
         return None;
     }
@@ -343,16 +344,18 @@ fn the_search_bar_matches_the_doc() {
     for x in first..=last {
         assert_eq!(grid.cell(x, y).bg, SURFACE, "({x}, {y})");
     }
-    // " ⌕ " in `attention`, the query bold, the █ in the text colour
+    // " ⌕ " in `attention`, the query bold, the reversed blank cursor
     // with no dim, and the count dim.
     let query = first + 3;
     assert_eq!(grid.cell(query - 1, y).fg, ATTENTION);
     for x in query..query + 4 {
         assert!(grid.cell(x, y).bold, "query ({x}, {y})");
     }
-    assert_eq!(grid.cell(query + 4, y).symbol, "█");
+    assert_eq!(grid.cell(query + 4, y).symbol, " ");
     assert_eq!(grid.cell(query + 4, y).fg, Colour::Default);
     assert!(!grid.cell(query + 4, y).dim);
+    // settled: the wait predicate checks this cursor cell's inverse bit.
+    assert!(grid.cell(query + 4, y).inverse);
     let count = col_at(&grid, y, "1 of 5");
     for dx in 0..6 {
         assert!(grid.cell(count + dx, y).dim, "count {dx}");
@@ -400,8 +403,8 @@ fn the_search_bar_matches_the_doc() {
     }
     assert!(plain > 0, "a match is marked");
     assert!(current > 0, "the current match is brighter");
-    // No cell takes the reverse attribute.
-    assert!(!has_reverse(&run.output()), "no cell is reversed");
+    // The search cursor takes the reverse attribute.
+    assert!(has_reverse(&run.output()), "the search cursor is reversed");
 }
 
 #[test]
@@ -685,6 +688,7 @@ fn running_setup() -> (Setup, Hold, String) {
     let setup = Setup {
         root,
         deadline: support::Deadline::start(),
+        hub_slots: std::sync::Mutex::new(Vec::new()),
     };
     let command = format!("head -n 1 {}", setup.workspace().join("hold").display());
     write_json(
@@ -1152,7 +1156,7 @@ fn panel_card_item_at(grid: &Grid, card: &str, description: &str) -> Option<(u16
 
 #[test]
 fn the_item_views_top_row_closes_them() {
-    let (setup, _hold, command) = running_setup();
+    let (setup, _hold, _command) = running_setup();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     run.write(b"go\r");
@@ -1184,7 +1188,7 @@ fn the_item_views_top_row_closes_them() {
             "review the diff",
             "Delegate  ◆ review the diff".to_owned(),
         ),
-        ("Jobs", "head -n 1", format!("Job  ◆ {command}")),
+        ("Jobs", "head -n 1", "Job  /jobs".to_owned()),
     ] {
         run.wait_screen("the running panel card's first item", |grid| {
             panel_card_item_at(grid, card, description).is_some()

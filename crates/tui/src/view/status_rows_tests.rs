@@ -58,22 +58,29 @@ fn quota_segments_use_short_names_colours_and_open_the_view() {
 
 /// The launch description with `cards`, `/w`, outside git.
 fn launch(cards: &[&str]) -> Launch {
-    Launch {
-        location: crate::LaunchLocation::Local {
+    {
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        hover: true,
-        version: "0.0.1".to_owned(),
-        model: None,
-        thinking: None,
-        logo_glyph: "⌇".to_owned(),
-        keys: crate::KeysSetup::default(),
-        rail_share: 15.0,
-        panel_share: 21.0,
-        panel_cards: cards.iter().map(|card| (*card).to_owned()).collect(),
-        ..Default::default()
+        };
+        test_value.hover = true;
+        test_value.version = "0.0.1".to_owned();
+        test_value.model = None;
+        test_value.thinking = None;
+        test_value.logo_glyph = "⌇".to_owned();
+        test_value.keys = crate::KeysSetup::default();
+        test_value.rail_share = 15.0;
+        test_value.panel_share = 21.0;
+        test_value.panel_cards = cards.iter().map(|card| (*card).to_owned()).collect();
+        test_value
     }
 }
 
@@ -96,15 +103,17 @@ fn attached_with(width: u16, height: u16, cards: &[&str]) -> App {
 
 /// One envelope of `session`.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name(kind);
+        test_value.session_id = contract::SessionId(session.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
@@ -394,7 +403,7 @@ fn an_empty_row_two_takes_no_row() {
     // The slab floor is last, so row one sits one up, above the status
     // row, the rule and the input row.
     assert!(rows[bottom - 1].contains("$1.50"), "{}", screen);
-    assert_eq!(rows[bottom - 4], " ▌ › █", "{}", screen);
+    assert_eq!(rows[bottom - 4], " ▌ ›", "{}", screen);
 }
 
 /// A `session_status` with billed `cost` and `subscription` spend.
@@ -593,7 +602,7 @@ fn no_narrow_rows_drawn_outside_the_narrow_layout() {
     // the slab floor.
     assert_eq!(
         screen.lines().rev().nth(3),
-        Some("                              ▌ › █")
+        Some("                              ▌ ›")
     );
     // The row above the input box is blank inside the column: past the
     // drawn cursor.
@@ -926,7 +935,7 @@ fn a_status_segment_at_the_row_width_has_no_target() {
     // A segment starting beyond the row's width has no target either.
     assert!(waiting_spots(&app, start).is_empty(), "start {start}");
     // A row ending exactly past the segment keeps its full width.
-    assert_eq!(waiting_spots(&app, start + wide + 1), vec![(start, wide)]);
+    assert_eq!(waiting_spots(&app, start + wide + 1), vec![(start, 2)]);
 }
 
 #[test]
@@ -1097,13 +1106,12 @@ fn row_two_spots_cover_each_running_segment() {
         row.line.to_string(),
         "\u{25c6} 2 delegates running  \u{2502}  \u{2699} 1 job running"
     );
-    // A cut row keeps only the visible part: the whole row is wider
-    // than 22, so the job segment leaves no target while the delegate
-    // segment keeps its width.
+    // The full row is wider than 22, so the job segment leaves no target.
+    // The cut ends at a word boundary and marks omitted text with an ellipsis.
     let rows = crate::view::status_rows::status(&app, 22);
     let row = rows.last().unwrap_or_else(|| panic!("row two"));
-    assert_eq!(row.line.to_string(), "\u{25c6} 2 delegates runnin\u{2026}");
-    assert_eq!(row.spots, [(0, 21, Spot::DelegateList)]);
+    assert_eq!(row.line.to_string(), "◆ 2 delegates…");
+    assert_eq!(row.spots, [(0, 14, Spot::DelegateList)]);
     let rows = crate::view::status_rows::status(&app, 30);
     let row = rows.last().unwrap_or_else(|| panic!("row two"));
     assert_eq!(
@@ -1532,20 +1540,54 @@ fn cut_spots(spots: Vec<(u16, u16, Spot)>, width: usize) -> Vec<(u16, u16, Spot)
     super::cut_row(joined, width).spots
 }
 
+/// At exact fit, the row is kept whole with no ellipsis introduced. The lone
+/// combining mark renders blank in the buffer; the mutant would put an ellipsis
+/// in cell 0 instead.
+#[test]
+fn cut_row_keeps_exact_fit_before_a_zero_width_span() {
+    use ratatui::text::Span;
+    use ratatui::widgets::Widget;
+
+    let row = super::cut_row(
+        super::Joined {
+            spans: vec![Span::raw("a"), Span::raw("\u{301}")],
+            spots: Vec::new(),
+        },
+        2,
+    );
+    let area = Rect::new(0, 0, 2, 1);
+    let mut buffer = Buffer::empty(area);
+    row.line.render(area, &mut buffer);
+
+    assert_eq!(buffer[(0, 0)].symbol(), "a");
+    assert_eq!(buffer[(1, 0)].symbol(), " ");
+}
+
+#[test]
+fn cut_row_with_zero_room_is_an_empty_line() {
+    use ratatui::text::Span;
+
+    let row = super::cut_row(
+        super::Joined {
+            spans: vec![Span::raw("workspace")],
+            spots: vec![(0, 9, Spot::Usage)],
+        },
+        1,
+    );
+    assert_eq!(row.line.width(), 0);
+    assert!(row.spots.is_empty());
+}
+
 /// cut_row drops a zero-width spot: it covers no column.
 #[test]
 fn cut_row_drops_a_zero_width_spot() {
     assert!(cut_spots(vec![(5, 0, Spot::Usage)], 100).is_empty());
 }
 
-/// cut_row keeps a spot ending one column past the text's last column:
-/// it still covers that column.
+/// cut_row drops a spot beyond the rendered text.
 #[test]
-fn cut_row_keeps_a_spot_covering_the_last_column() {
-    assert_eq!(
-        cut_spots(vec![(98, 5, Spot::Usage)], 100),
-        vec![(98, 1, Spot::Usage)]
-    );
+fn cut_row_drops_a_spot_beyond_the_rendered_text() {
+    assert!(cut_spots(vec![(98, 5, Spot::Usage)], 100).is_empty());
 }
 
 /// cut_row drops a spot starting at the text edge: past it covers
@@ -1768,29 +1810,32 @@ fn delegate_preamble(budget: Option<f64>) -> Line {
     if let Some(budget) = budget {
         payload["budget"] = budget.into();
     }
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name("preamble_built"),
-        session_id: contract::SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name("preamble_built");
+        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        test_value
     })
 }
 
 /// A delegate `session_status` with billed `cost` and a cache expiry.
 fn delegate_status(cost: serde_json::Value, expiry: u64) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name("session_status"),
-        session_id: contract::SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name("session_status");
+        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "name": "delegate work", "workspace": "/two", "project": "-w",
             "state": "streaming", "started": 0, "calls": 0, "since": 0,
             "spend": {"tokens": {"input": 10, "cache_read": 4,
@@ -1802,7 +1847,8 @@ fn delegate_status(cost: serde_json::Value, expiry: u64) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
@@ -1834,20 +1880,22 @@ fn delegate_status_segments_show_the_delegate_cost_and_cache() {
     open_item(&mut app, "j_1", true);
     app.on_line(delegate_preamble(Some(2.5)));
     app.on_line(delegate_status(serde_json::json!(0.02), 2_550_000));
-    app.on_line(Line::Session(contract::Envelope {
-        kind: EventKind::from_name("mcp_server_failed"),
-        session_id: contract::SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({"server": "down-delegate", "reason": "died",
+    app.on_line(Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name("mcp_server_failed");
+        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"server": "down-delegate", "reason": "died",
             "will_restart": false,
             "error": {"code": "mcp_server_unavailable", "message": "died"}})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     }));
     let clock = fakes::clock::FakeClock::new();
     app.set_now(clock.now(), 0);
@@ -2054,15 +2102,16 @@ fn the_status_rows_session_model_follows_the_open_delegate() {
 
 /// A delegate `preamble_built` naming `window`.
 fn delegate_preamble_window(window: u64) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name("preamble_built"),
-        session_id: contract::SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name("preamble_built");
+        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "reason": "start", "model": "two/model",
             "context_window": window, "trigger_at": 3200,
             "thinking": "medium", "tool_choice": "auto",
@@ -2070,21 +2119,23 @@ fn delegate_preamble_window(window: u64) -> Line {
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
 /// A delegate `session_status` like `delegate_status` but on `branch`.
 fn delegate_status_branch(cost: serde_json::Value, expiry: u64, branch: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name("session_status"),
-        session_id: contract::SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name("session_status");
+        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({
             "name": "delegate work", "workspace": "/two", "project": "-w",
             "state": "streaming", "started": 0, "calls": 0, "since": 0,
             "spend": {"tokens": {"input": 10, "cache_read": 4,
@@ -2097,26 +2148,29 @@ fn delegate_status_branch(cost: serde_json::Value, expiry: u64, branch: &str) ->
         })
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 
 /// A delegate `mcp_server_failed` for `server`.
 fn delegate_mcp_down(server: &str) -> Line {
-    Line::Session(contract::Envelope {
-        kind: EventKind::from_name("mcp_server_failed"),
-        session_id: contract::SessionId(DELEGATE.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId("a_1".to_owned())),
-        seq: None,
-        payload: serde_json::json!({"server": server, "reason": "died",
+    Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = EventKind::from_name("mcp_server_failed");
+        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
+        test_value.seq = None;
+        test_value.payload = serde_json::json!({"server": server, "reason": "died",
             "will_restart": false,
             "error": {"code": "mcp_server_unavailable", "message": "died"}})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     })
 }
 

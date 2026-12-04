@@ -122,7 +122,7 @@ impl Pack {
             .args(args)
             .current_dir(self.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", path)
             .env("HOME", self.root.path())
             .env("TMPDIR", self.path("tmp"))
@@ -243,6 +243,7 @@ fn good_tree(pack: &Pack) {
     pack.wfile("tree/docs/workflow.md", b"workflow", 0o644);
     pack.wfile("tree/scripts/install.sh", b"# fixture installer\n", 0o755);
     pack.wfile("tree/bin/fiber", b"fiber", 0o755);
+    pack.wfile("tree/bin/fiber-keeper", b"keeper", 0o755);
     pack.wfile("tree/bin/THIRD-PARTY-NOTICES", b"notices", 0o644);
 }
 
@@ -265,7 +266,7 @@ fn a_good_tree_packs_ustar_archives_with_checksums() {
     }
     pack.assert_archive(
         "fiber-x86_64-unknown-linux-musl.tar.gz",
-        &["THIRD-PARTY-NOTICES", "fiber"],
+        &["THIRD-PARTY-NOTICES", "fiber", "fiber-keeper"],
     );
     pack.assert_archive(
         "fiber-docs.tar.gz",
@@ -575,6 +576,7 @@ fn no_repository_at_all_fails_naming_the_variables() {
 fn pack_target_needs_no_repository() {
     let pack = Pack::start();
     pack.wfile("tree/bin/fiber", b"fiber", 0o755);
+    pack.wfile("tree/bin/fiber-keeper", b"keeper", 0o755);
     pack.wfile("tree/bin/THIRD-PARTY-NOTICES", b"notices", 0o644);
     let run = pack.pack_env(
         &[
@@ -588,6 +590,32 @@ fn pack_target_needs_no_repository() {
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(
         pack.path("out/fiber-x86_64-unknown-linux-musl.tar.gz")
+            .exists()
+    );
+}
+
+#[test]
+fn pack_target_requires_the_keeper_binary() {
+    let pack = Pack::start();
+    pack.wfile("tree/bin/fiber", b"fiber", 0o755);
+    pack.wfile("tree/bin/THIRD-PARTY-NOTICES", b"notices", 0o644);
+
+    let run = pack.pack(&[
+        "pack-target",
+        "tree/bin",
+        "x86_64-unknown-linux-musl",
+        "out",
+    ]);
+
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("no fiber-keeper binary"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        !pack
+            .path("out/fiber-x86_64-unknown-linux-musl.tar.gz")
             .exists()
     );
 }
@@ -826,7 +854,7 @@ impl Release {
             .args(args)
             .current_dir(self.setup.root.path())
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", "/usr/bin:/bin")
             .env(
                 "FIBER_RELEASE_PACK_REAL_BINARY",
@@ -915,6 +943,15 @@ impl Release {
             "tree/bin/fiber",
             include_bytes!("../fixtures/release_pack/fiber"),
         );
+        release.write(
+            "tree/bin/fiber-keeper",
+            include_bytes!("../fixtures/release_pack/fiber"),
+        );
+        fs::set_permissions(
+            release.root("tree/bin/fiber-keeper"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
         fs::set_permissions(
             release.root("tree/bin/fiber"),
             fs::Permissions::from_mode(0o755),
@@ -1437,7 +1474,7 @@ fn nightly_notes_outside_the_checkout_reads_the_workspace() {
         .args(["nightly-notes", "v0.0.9", &head])
         .current_dir(outside.path())
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", path)
         .env("HOME", pack.root.path())
         .env("TMPDIR", pack.path("tmp"))

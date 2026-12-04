@@ -20,24 +20,12 @@ use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::OnceLock;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use fakes::{ProviderServer, Request, Response, fingerprint};
+use fakes::{ProviderServer, Request, Response, fingerprint, models_dev_url};
 
-fn models_dev_url() -> String {
-    static SERVER: OnceLock<ProviderServer> = OnceLock::new();
-    format!(
-        "{}/api.json",
-        SERVER
-            .get_or_init(|| {
-                ProviderServer::start_with_fallback([], Response::status(200, "{}")).unwrap()
-            })
-            .url()
-    )
-}
 use rustix::pty;
 use serde_json::{Value, json};
 use support::{
@@ -62,7 +50,11 @@ impl Setup {
             &root.path().join("h/config.json"),
             &json!({"model_lists": {"models_dev": false}}),
         );
-        Self { deadline, root }
+        Self {
+            deadline,
+            root,
+            hub_slots: std::sync::Mutex::new(Vec::new()),
+        }
     }
 
     /// As [`Setup::provider`], with the model declaring the `low` and
@@ -166,13 +158,13 @@ impl Setup {
             .args(args)
             .current_dir(self.root.path().join("w"))
             .env_clear()
-            .envs(fakes::check_run())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", home)
             .env("FIBER_TEST_FAKE_KEY", "sk-test")
             .envs(env.iter().copied())
-            .env("FIBER_MODELS_DEV_URL", models_dev_url())
+            .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap())
             .stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -859,7 +851,7 @@ const MENU: &str = r#"Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--model <model>] [-c <key>=<value>]...                                                                   Open the terminal
+  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
   ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project
@@ -2266,7 +2258,7 @@ fn gemini_installed_by_path_completes_a_turn_on_its_recorded_streams() {
         &[
             "ask",
             "--model",
-            "gemini/gemini-3.1-flash-lite",
+            "gemini/gemini-3.8-flash",
             "Plot point x=3 y=4 with v \"a\".",
         ],
         &[("GEMINI_API_KEY", "sk-test-gemini")],
@@ -2314,7 +2306,7 @@ fn gemini_installed_by_path_completes_a_turn_on_its_recorded_streams() {
     for request in &requests {
         assert_eq!(
             request.path,
-            "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse"
+            "/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse"
         );
         assert_fingerprint(request, "x-goog-api-key", "sk-test-gemini");
     }
@@ -4182,11 +4174,11 @@ fn ask_without_key(setup: &Setup, args: &[&str]) -> TextRun {
         .args(args)
         .current_dir(setup.root.path().join("w"))
         .env_clear()
-        .envs(fakes::check_run())
+        .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", setup.root.path())
         .env("FIBER_HOME", setup.home())
-        .env("FIBER_MODELS_DEV_URL", models_dev_url())
+        .env("FIBER_MODELS_DEV_URL", models_dev_url().unwrap())
         .env_remove("FIBER_TEST_FAKE_KEY")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

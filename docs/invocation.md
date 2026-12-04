@@ -109,7 +109,7 @@ groups, then the flags and examples.
 
 | Command | What it does |
 |---|---|
-| `fiber [--model <model>] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
+| `fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
 | `ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]` | Runs one session of one turn; its events go to stdout. `--resume` sends the prompt to an existing session ("Lifecycle"). `--worktree` runs it in a new worktree ("Isolation"); with `--resume` it is a usage error, because a resumed session keeps its workspace. |
 | `resume [<id>] [--credential <label>]` | Opens a session in the terminal, resuming it if it has exited. With no id, opens home at the session list (`docs/tui.md`, "The session list"). |
 | `continue [--hub <name>]` | Opens the most recent session in this project, the launch directory's own outside a git repository, live or exited, never an archived one ("Archiving"), in the terminal. With `--hub`, it asks for `active: true` and opens the entry with the greatest (`active`, `id`) among entries whose `active` is not `null` across every project, since a client has no launch directory there; with no eligible entry it is the same usage error as an empty hub. With none, it is a usage error naming `fiber`. |
@@ -414,7 +414,9 @@ A line that is not a JSON object, has no string `id` or `command`, has
 `malformed`. A client line longer than the framing cap (64 MiB) closes the
 connection with no answer. `args` with a missing key, a key of the wrong type or a
 key the command does not take is rejected `invalid_arguments`, so an older
-Fiber says no to a newer client's key instead of ignoring it.
+Fiber says no to a newer client's key instead of ignoring it. On the hub port,
+an authenticated WebSocket text message above the same cap closes with code
+1009 and no answer.
 
 A session remembers the id of every command it accepted for as long as its
 process runs, and rejects a second command with the same id
@@ -872,9 +874,12 @@ rationale and the rejected layouts are
 - **No session has a pipe driver.** Every driver is a client over the
   session's socket. `fiber ask`'s stdout is a watcher.
 - **A Fiber delegate is a child process of its parent's keeper.** The parent
-  is an ordinary client over the delegate's socket. The keeper holds a pipe to
-  the delegate's stdin that it never writes to: end of file on it means the
-  keeper is gone, and the delegate shuts down ("Shutdown"). A dropped socket
+  is an ordinary client over the delegate's socket. The keeper creates a Unix
+  socketpair for the delegate's stdin lifeline. It sends no delegate input on
+  that socketpair, but answers the delegate's fixed peer query from the live
+  session-control connection; a valid reply is still checked against the
+  delegate's current parent pid. End of file or a read error means the keeper
+  is gone, and the delegate shuts down ("Shutdown"). A dropped socket
   connection is only a client leaving; the parent reconnects. Delegates on
   other harnesses are child processes of the keeper too (`docs/delegates.md`;
   `docs/tools.md`, "The keeper").
@@ -967,6 +972,11 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
 - Every extension callback in flight ends, and every `host.exec` process
   group it started gets SIGTERM with the rest: a group still alive 800 ms
   later gets SIGKILL, as a tool call's does.
+- Startup Git commands, including `git worktree add` and its hooks, run among
+  the startup reads and stop with them. Other Git commands are short local
+  reads in their own process group; shutdown does not signal them, so they may
+  finish or fail after Fiber exits. The separate group also means terminal
+  Ctrl-C does not reach a running Git command.
 - A Fiber delegate is a session process, and SIGTERM starts its own shutdown.
   Its parent waits for it to exit, up to the bound, rather than sending
   SIGKILL at 800 ms, so the delegate stops its own commands and writes its

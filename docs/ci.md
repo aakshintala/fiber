@@ -24,8 +24,17 @@ their body has a complete `## Budget breach` section) and macOS arm64 jobs
 (`bug_red_macos` on the same bug pull requests unless their body has a
 complete `## Budget breach` section, `clippy_macos` when its diff touches a
 file containing `target_os`, and `scripts_self_test_macos` when its diff
-touches `scripts/`; the latter two
-run on the macOS arm64 runner ("On every pull request that changes code")).
+touches `scripts/`; the latter two run on the macOS arm64 runner
+("On every pull request that changes code")). The `arm64_static_pie` job
+runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
+`Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/ci.yml`,
+`.github/workflows/release.yml`, or a workspace `Cargo.toml` outside
+`research/`. It builds the release binary with the shared arm64 linker setup
+in `.cargo/config.toml`: `musl-gcc`, `-C link-self-contained=no` and
+`-static-pie` use the system musl `rcrt1.o` start file. The job checks that
+the binary is a static PIE, launches it, and runs the paging jig. This
+pull-request check does not replace the release and nightly launch checks in
+`release.yml`.
 Each macOS job holds one macOS slot against the 5-slot cap while it runs; no
 Linux-side job changes. The scripts job is selected only for pull requests
 with a path under `scripts/`, never on the backstop. A pull request that fixes
@@ -72,9 +81,10 @@ directly: `backstop_report`, `bench_comment`, `cache_prune`, `flake_decide`,
 A run can conclude `failure` while `CI` passes, when the job that failed is
 one of these: the merge verdict is the `CI` check, never the run's
 conclusion.
-The bug-red legs report
-nextest's status to the `bug_red` collector, which is in the verdict's
-`needs`; their raw results are not selection entries. A budget-breach pull
+The bug-red legs report nextest's status to the `bug_red` collector, or
+`script-failed` when a red-commit script self-test fails before nextest. A
+passing self-test falls through to nextest, whose status remains authoritative.
+The collector is in the verdict's `needs`; raw results are not selection entries. A budget-breach pull
 request may exempt these legs by including an unfenced `## Budget breach`
 section in its body with both `Base:` and `Head:` measurements. Selection
 skips the bug-red legs and collector only for that complete section, and
@@ -124,8 +134,12 @@ A pull request runs only what its diff can affect.
   package readers, below, even when it is Markdown.
 - A diff that changes `Cargo.lock`, any `Cargo.toml`, `rust-toolchain.toml`,
   anything under `.github/` or `scripts/`, `clippy.toml`, `deny.toml`,
-  `.cargo/config.toml` or `.config/nextest.toml` runs everything. These
-  files are matched outside `research/`, which is not part of the
+  `.cargo/config.toml` or `.config/nextest.toml` runs everything. The
+  `arm64_static_pie` job is selected only for present changed paths matching
+  `.cargo/config.toml`, the root `Cargo.toml`, `rust-toolchain.toml`,
+  `.github/workflows/ci.yml`, `.github/workflows/release.yml`, or a workspace
+  `Cargo.toml` outside `research/`; the selection chooses whether that job
+  runs. These files are matched outside `research/`, which is not part of the
   workspace: a manifest there is a docs file.
 - A file a crate compiles in runs that crate alone, not the crates that
   depend on it. This covers Markdown anywhere, and any file outside the
@@ -134,9 +148,8 @@ A pull request runs only what its diff can affect.
   the code against them. A change to `docs/extensions.md` runs `extensions`,
   whose tests check its hook keys table against the code. A change to `docs/tui.md` runs `contract` and
   `tui`. A change to `docs/ci.md` or `docs/performance.md` runs `xtask`, whose tests pin the fast session_list ceiling to the 9V45 class data in `xtask/tests/class_data/`, recomputed from it by the `docs/performance.md` rule. A change to a built-in skill under `docs/skills/` runs `loop`, whose
-  tests check it parses, and `main`, whose tests install it. The selector lists these files. The gate fails when
-  the list and the source disagree, or when an include's argument is not a
-  string literal. Tests read a repository file only by compiling it in,
+  tests check it parses, and `main`, whose tests install it. The selector derives these files from the sources: every `include_str!` or `include_bytes!` string literal, and every `#[path]` module file, that names a Markdown file anywhere or any file outside its own crate maps that file to the crate that compiles it in. The gate fails when
+  an include's argument is not a string literal. Tests read a repository file only by compiling it in,
   except a package reader's read of a first-party package through
   `CARGO_MANIFEST_DIR` (next item); the gate fails on any other run-time read.
   An `include_str!` path resolves from the source file that holds it.
@@ -151,8 +164,8 @@ A pull request runs only what its diff can affect.
   runs them. `xtask` ships in no binary, so a change to it alone runs its
   own tests. A changed file that is documentation, under `providers/` or
   `extensions/`, or a file a crate compiles in is not a candidate — docs
-  files do not own a crate, and listed files run their crate without
-  dependents. For each crate the diff touches, when every candidate file in
+  files do not own a crate, and files a crate compiles in run their crate
+  without dependents. For each crate the diff touches, when every candidate file in
   that crate is a test file — under `tests/`, named `tests.rs` or ending
   `_tests.rs`, or under a `snapshots/` directory — the diff runs that crate
   without the crates that depend on it, except the crates that depend on it
@@ -387,8 +400,8 @@ On Linux x86_64 alone:
 - no test file holds a wait bound of 1 s up to `fakes::MUST_SUCCEED_WITHIN`, in a `const`, a `Deadline::after` or `.within`, a wait call such as `await_requests`, a `.min` cap or a socket timeout setter (`cargo xtask must-succeed`, `docs/testing.md`, "Waits and timeouts"); the check scans Rust tokens, so comments never count, and its allow-list names only each kept bound (a poll slice, a fake-clock grace or step, a bound the code under test reads, a "nothing arrives" check); it reports each site by file path, then line
 - a raised `WAITS`, `BUDGET` or `CLEANUP` bound, and a `Deadline::after` in a test that is 60 s or more or that the check cannot read, fail (`cargo xtask budget-bounds --base "$base"`, `xtask/src/budget_bounds.rs`); only lines changed against the merge base are scanned, as Rust tokens, so comments never count and unchanged lines never fail. A bound the check cannot read — a shared name outside its known list, or a computed `Duration` — fails closed: the long names (`WAITS`, `BUDGET`, `CLEANUP`, `MAX`) fail while the short ones (`WAIT`, `DEADLINE`, `MUST_SUCCEED_WITHIN`, `WHOLE_SUBSYSTEM_WITHIN`, `ZERO`) pass unruled, and anything else fails as not shown below 60 s; the check reports `Deadline::after({spelling}) is 60 s or more`, or `Deadline::after({spelling}) (readable: WAIT, DEADLINE, MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, Duration::ZERO) is not shown below 60 s`. A site is cleared by `// ruling: #N` on the source line holding the `after` ident, as in `crates/main/tests/support/mod.rs` (`Deadline::after(fakes::MUST_SUCCEED_WITHIN * 2) // ruling: #4075`); the doubled bound is the relation (`docs/testing.md`, "Waits and timeouts") asks for
 - `narrating-comments --base "$base"` (`xtask/src/narrating_comments.rs`); checks added comment lines in Rust, shell, Python, TOML and YAML sources, plus files under `scripts/`, using the stateless line rules in [`docs/code-quality/lints.md`](code-quality/lints.md)
-- the compiled-in list matches the files crates compile in, Markdown
-  anywhere or any file outside the crate, every include argument is a
+- every file a crate compiles in, Markdown anywhere or any file outside
+  the crate, is derived from the sources, every include argument is a
   string literal, and no crate reads a repository file at run time but a
   package reader reading a first-party package ("Selection")
 - no crate but `picture` and `main` has `image` or `fast_image_resize` in its
@@ -410,8 +423,8 @@ On Linux x86_64 alone:
   wall clock. A diff that touches `research/tui-prototype/` selects `lint`,
   whether or not it touches anything else; any other `research/` path alone
   selects the docs job alone
-- `shellcheck --shell=sh` on `scripts/install.sh` and its test stubs
-- `shellcheck --shell=bash` on every other `scripts/` shell file: a file at
+- `shellcheck --shell=sh` on `scripts/install.sh` and its test stubs, using the pinned 0.11.0 release downloaded by CI and verified with SHA-256
+- `shellcheck --shell=bash` on every other `scripts/` shell file, using the pinned 0.11.0 release downloaded by CI and verified with SHA-256: a file at
   any depth under `scripts/`, other than `scripts/install.sh`, whose first line
   is a shebang naming `bash`, directly or through `env` with its options and
   assignments, plus every `scripts/lib/*.sh`. `cargo xtask shellcheck-files`
@@ -503,8 +516,10 @@ On Linux x86_64 alone:
   the red commit. The check passes only when at least one test fails on at
   least one leg; a test may pass or have no match on the other. Every test
   the pull request adds or changes must pass at its head on both platforms.
-  The two red-test legs report nextest's status class to a `bug_red`
-  collector job, which is in the verdict's `needs`, so the proof gates the
+  The two red-test legs report nextest's status class, or `script-failed`
+  when a red-commit script self-test fails before nextest. A passing self-test
+  falls through to nextest, whose status remains authoritative. The `bug_red`
+  collector job is in the verdict's `needs`, so the proof gates the
   merge through the `CI` check; `CI` stays the only required check
   (`docs/workflow.md`, "The pull request"). A pull request whose every
   changed file is a docs file, as "Selection" defines it, passes the check
@@ -542,16 +557,16 @@ every push ("The backstop on `main`").
 
 One more Linux x86_64 job builds the release profile for the target that
 ships, `x86_64-unknown-linux-musl` (`docs/releasing.md`), at the pushed
-commit (`scripts/release-size`). It checks that the stripped binary is
-under 30 MiB and runs the benchmarks that judge each push, every row at 5
-runs including the 10-busy-turns workload (`docs/performance.md`). A breach
+commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 4 MiB (4,194,304 bytes), then
+runs the benchmarks that judge each push, every row at 5 runs including the
+10-busy-turns workload (`docs/performance.md`). A breach
 fails the backstop, which files an issue instead of stopping a merge. A
 commit that does not build fails the job the same way.
 
 The release profile sets `lto = "fat"` and `codegen-units = 1`, which
 shrinks the binary and lengthens the release build. Fiber's own crates, except
 `tui` and `picture`, build at `opt-level = "s"`: they are the largest share of
-the binary's code, and drawing and image resizing, which stay at the default
+the binaries' code, and drawing and image resizing, which stay at the default
 `opt-level = 3`, are the paths where the smaller code costs measurable time.
 Third-party crates stay at 3 (#2042).
 
@@ -588,9 +603,11 @@ The same job, on every pull request and every push to `main`, checks that
 the `unsafe` table in `docs/code-quality.md` matches the code
 (`cargo xtask unsafe-table`) and that every crate from outside the workspace
 that a `Cargo.toml` names is listed in `docs/dependencies.md`
-(`cargo xtask dependency-list`). Each
-compares a doc with the source, so a change to either side can break it,
-and a docs-only diff, which runs no other job, would otherwise skip it.
+(`cargo xtask dependency-list`), and checks that every workspace dependency
+edge is allowed by the quotes in `docs/architecture.md`, "The call rules"
+(`cargo xtask crate-edges`). Each compares a doc with the source, so a change
+to either side can break it, and a docs-only diff, which runs no other job,
+would otherwise skip it.
 
 ## Advisories
 
@@ -648,10 +665,11 @@ the whole workspace. That is the parent
 commit unless a run was cancelled or failed. A conflict between two merged
 pull requests shows in a crate that depends on what the later one changed,
 and the selection includes that crate. The release job runs on every push
-and stores that commit's stripped binary in the build cache and its
+and stores that commit's stripped binary pair in the build cache and its
 benchmark results, the full suite at 5 runs, including the 10-busy-turns workload, as the `benchmarks-<sha>`
-artifact, both for a later pull request's base. A push runs every gating row, as does the release workflow: neither passes `--skip-rows`. The results file records the
-stripped binary's size in bytes, so a size history is one artifact per commit.
+artifact, both for a later pull request's base. A push runs every gating row, as does the release workflow: neither passes `--skip-rows`. The results file records the stripped `fiber` binary's size in bytes; the
+release-size log reports each executable's size. A size history is one
+artifact per commit.
 
 One backstop runs and one waits. All pushes to `main` share a concurrency group
 (`ci-main`) with non-rehearsal nightly releases, and the group never cancels
@@ -660,7 +678,7 @@ a pass during a stream of merges. GitHub keeps one pending run per group:
 a newer push replaces a waiting backstop, and a nightly joining the group
 evicts a waiting push. The newest backstop's selection covers every commit it
 replaced, including commits evicted by a nightly, because it diffs from the
-last passing commit. A replaced or evicted commit stores no release binary
+last passing commit. A replaced or evicted commit stores no release binary pair
 until that next backstop runs; a pull request based on one compares against
 the nearest ancestor that has one ("On every pull request that changes code").
 When `main` is quiet, that next backstop does not run until the next push,
@@ -678,9 +696,11 @@ never blocks a merge.
 
 The backstop is the only run that saves the build cache. Pull requests
 restore it and never write it, so branches do not fill the repository's
-10 GB cache. When the backstop saves a new generation of the build cache, a final job
+10 GB cache. Pull requests also save the separately keyed Part 1 executable
+cache on a miss, for the cross-version stop test; this cache is independent
+of the build cache. When the backstop saves a new generation of the build cache, a final job
 (`scripts/cache-prune`, the only one with `actions: write`) deletes the older
-ones, and it keeps a stored release binary only for a commit among the 10
+ones, and it keeps a stored release binary pair only for a commit among the 10
 nearest first-parent commits of `main`'s head or of an open pull request's
 base, the commits the 9-ancestor lookup can reach. A failed delete warns and
 never fails the backstop; the job is not in `ci`'s needs.
@@ -696,7 +716,8 @@ match and every build recompiles the dependencies.
 ## The journey suite
 
 After the backstop passes on `main`, and in the nightly before it publishes,
-the journey suite drives that commit's release binary through the paths a
+the journey suite drives that commit's `fiber` binary and its colocated
+`fiber-keeper` through the paths a
 person walks (`docs/testing.md`, "Journeys"). A failure opens an issue, or
 comments on the open one. The selector considers at most 20 prior runs, newest first. After two or more consecutive failures of the same
 journey, the comment appends `Streak: <n> consecutive failures since
@@ -719,8 +740,7 @@ renamed in the new release fails it, because `unknown_lints` is denied
 ## The model catalog
 
 `.github/workflows/models-catalog.yml` runs `cargo xtask models-dev` every
-night at 03:00 UTC on `main` and opens a pull request when a committed model
-list or `providers/models-corrections.toml` changes
+night at 03:00 UTC on `main` and opens a pull request when a committed file changes
 (`docs/model-routing.md`, "What a provider extension declares"). It fetches
 models.dev's public catalog with no credential, and opens its pull request
 with the toolchain bump token so that CI runs ("Toolchain"). When an open
@@ -729,7 +749,9 @@ instead of opening a second one. On each changed run, it resets the
 bot-managed `models-catalog` branch from `main` and overwrites it, so nobody
 should push to it by hand. When generated files match `main`, the workflow
 closes any stale pull request with
-a comment naming the run and deletes the branch.
+a comment naming the run and deletes the branch. On failure, it files or
+comments on a `Model catalog update failed` issue with the run and the failed
+step's output tail.
 
 ## Releases
 
@@ -750,6 +772,8 @@ anything builds. Before the release workflow publishes anything, it:
 - runs the full test suite, with no selection, on all three platforms, with
   binary-level tests run against those exact artifacts, including the built
   binary's fresh-home install of the built docs and extensions archives
+- verifies the Linux arm64 release binary is a static PIE and starts it with
+  `--version` (in both the stable and nightly build jobs)
 - runs cargo-deny's advisory check
 - measures the benchmarks on Linux arm64 and macOS arm64 and reports them,
   without gating (`docs/performance.md`)
@@ -825,10 +849,11 @@ regenerates it and fails when the committed copy differs.
 
 ## Manually dispatched workflows
 
-Five workflows never run on a push or a pull request. Someone starts them with
+Six workflows never run on a push or a pull request. Someone starts them with
 `gh workflow run <file> --ref <branch>`, and GitHub allows that only once the
 workflow file is on `main`.
 
+- `bench.yml` runs the Linux arm64 release benchmark at its required `ref` input and uploads the benchmark artifact without publishing a release.
 - `tui-demo.yml` builds the two static Linux binaries of the tui-prototype demo
   (`research/tui-prototype/demo`).
 - `dependency-probe.yml` runs a probe on Linux x86_64, Linux arm64 and macOS

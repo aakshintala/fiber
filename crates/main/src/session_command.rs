@@ -294,7 +294,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
         // A delegate's resume runs its prompt as one unattended turn,
         // then exits, as a new delegate does: stdin is its lifeline.
         if args.parent.is_some() {
-            signals.lifeline(Box::new(std::io::stdin()));
+            signals.lifeline(Box::new(std::io::stdin()), crate::keeper::lifeline_writer());
         }
         return crate::resume::session_resume(
             SessionId(args.id),
@@ -386,8 +386,8 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
             process,
         );
     }
-    // A delegate's stdin is its lifeline: the parent holds the write end
-    // open and never writes to it (`docs/delegates.md`, "Lifetime").
+    // A delegate's stdin socketpair is its lifeline. The keeper answers the
+    // fixed peer query but sends no delegate input (`docs/delegates.md`, "Lifetime").
     let parent = args
         .parent
         .zip(args.delegate_id)
@@ -396,7 +396,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
             delegate_id: contract::JobId(delegate_id),
         });
     if parent.is_some() {
-        signals.lifeline(Box::new(std::io::stdin()));
+        signals.lifeline(Box::new(std::io::stdin()), crate::keeper::lifeline_writer());
     }
     // The child session command carries the delegate's launch-time
     // folders: a fresh spawn marks them inherited, while a fork records
@@ -897,6 +897,11 @@ pub(crate) fn assemble_session(
                     return Err(Failure::from(e));
                 }
             };
+            if let Some(query) = signals.lifeline_query() {
+                session.lifeline_query(query);
+            }
+            let handed_peers = Arc::clone(&keeper);
+            session.handover_peers(Arc::new(move || handed_peers.handover_peers()));
             session.shell(driver);
             session.notes_workspace(workspace.clone());
             session.jobs(jobs.clone());
@@ -1478,6 +1483,11 @@ pub(crate) fn assemble_session(
                     return Err(Failure::from(e));
                 }
             };
+            if let Some(query) = signals.lifeline_query() {
+                session.lifeline_query(query);
+            }
+            let handed_peers = Arc::clone(&keeper);
+            session.handover_peers(Arc::new(move || handed_peers.handover_peers()));
             session.shell(driver);
             session.notes_workspace(workspace.clone());
             session.jobs(jobs.clone());
@@ -1869,10 +1879,12 @@ pub(crate) fn report(signals: &doors::Signals, failure: Failure) -> i32 {
 #[path = "session_command_tests.rs"]
 mod tests;
 
-/// Closes the door side, then appends the session's `recent.jsonl` row
-/// with what it stopped on, its last `session_status` (`docs/state.md`,
-/// "Fiber home"). A session `close` deleted, never prompted, leaves
-/// nothing behind.
+/// Closes the door side and publishes its `recent.jsonl` row only when
+/// `Session::close` keeps the directory. The callback runs under the
+/// session lock; `Session::close` releases it before closing connections
+/// and the socket, so the Hub sees `session_left` after the row is safe.
+/// The row uses the last `session_status` (`docs/state.md`, "Fiber home");
+/// an unprompted session leaves nothing behind.
 fn close(
     session: Session,
     log: Arc<Log>,
@@ -1886,15 +1898,15 @@ fn close(
     let status = log
         .latest("session_status")
         .and_then(|line| serde_json::from_value(line.payload.into()).ok());
-    // The clone keeps the session lock held until the exited row is
-    // published: without it the lock releases inside `close` before the
-    // row lands, and an archive in between would be reset by the row.
-    let copy_result = session.close(Arc::clone(&log));
+    let copy_result = session.close(Arc::clone(&log), |kept| {
+        if kept {
+            // A row that cannot be written loses only the listing, not the log.
+            hub::append_exited(home, dir, workspace, status, clock).unwrap_or(());
+        }
+        drop(log);
+    });
     #[cfg(test)]
-    pause_before_row();
-    // A row that cannot be written loses only the listing, not the log.
-    hub::append_exited(home, dir, workspace, status, clock).unwrap_or(());
-    drop(log);
+    pause_after_close();
     copy_result
 }
 
@@ -1913,27 +1925,24 @@ fn combine_close_result(
     }
 }
 
-/// Test seam: armed once by the close-publication test; fires after the
-/// door closes and before the exited row is appended, while the retained
-/// log still holds the session lock. Compiles to nothing outside tests.
-/// No outside seam observes the instant after the close returns: without
-/// the signal the test cannot stage an archive inside the window, and
-/// the weakened test would pass either way.
+/// Test seam: armed by the close regression; fires after `Session::close`
+/// returns, when its socket has closed and before the test probes the lock
+/// and exited row. Compiles to nothing outside tests.
 #[cfg(test)]
-static BEFORE_ROW: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
+static AFTER_CLOSE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
 
-/// Tests only: arms the close-publication test's hook, firing after the
-/// door close and before the exited-row append.
+/// Tests only: arms the close regression's post-close hook.
 #[cfg(test)]
-pub(crate) fn pause_before_row_arm(hook: impl FnOnce() + Send + 'static) {
-    *support::lock(&BEFORE_ROW) = Some(Box::new(hook));
+pub(crate) fn pause_after_close_arm(hook: impl FnOnce() + Send + 'static) {
+    *support::lock(&AFTER_CLOSE) = Some(Box::new(hook));
 }
 
 #[cfg(test)]
-fn pause_before_row() {
+fn pause_after_close() {
     // Taken then run without the lock held: a blocking hook must not
     // stop another thread arming the seam.
-    let hook = support::lock(&BEFORE_ROW).take();
+    let hook = support::lock(&AFTER_CLOSE).take();
     if let Some(hook) = hook {
         hook();
     }

@@ -15,7 +15,7 @@ use std::os::unix::net::UnixStream;
 
 use super::{
     EffectiveUid, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead, ReadError,
-    path_from_cstr, within_dir,
+    within_dir,
 };
 
 /// A scripted process tree: parents, owners and argument vectors by pid,
@@ -883,15 +883,40 @@ fn is_wanted(argv: &[Vec<u8>]) -> bool {
 #[test]
 fn walk_collects_same_owner_matches() {
     let read = wanted_walk();
-    let walk = super::walk_ancestors(Pid(10), &read, is_wanted).unwrap();
+    let walk = super::walk_ancestors(Pid(10), &read, is_wanted, |_| false).unwrap();
     assert_eq!(walk.parent_pid, Some(Pid(20)));
-    // Membership without order or count: no `docs/<area>.md` line promises
-    // nearest-first order or an exact count.
+    assert_eq!(walk.grandparent_pid, Some(Pid(30)));
+    assert!(!walk.parent_is_keeper);
     assert!(walk.matched_pids.contains(&Pid(20)));
     assert!(walk.matched_pids.contains(&Pid(30)));
-    // Matching each ancestor shows its same-owner arguments were read.
     assert!(read.argv_reads.borrow().contains(&Pid(20)));
     assert!(read.argv_reads.borrow().contains(&Pid(30)));
+}
+
+#[test]
+fn walk_classifies_the_same_owner_parent_from_its_existing_argv_read() {
+    let read = wanted_walk();
+    let mut classified = Vec::new();
+    let walk = super::walk_ancestors(
+        Pid(10),
+        &read,
+        |_| false,
+        |argv| {
+            classified.push(argv[1].clone());
+            argv[1] == b"wanted"
+        },
+    )
+    .unwrap();
+    assert!(walk.parent_is_keeper);
+    assert_eq!(classified, vec![b"wanted".to_vec()]);
+    assert_eq!(
+        read.argv_reads
+            .borrow()
+            .iter()
+            .filter(|pid| **pid == Pid(20))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -908,10 +933,12 @@ fn walk_never_reads_a_foreign_owned_argv() {
             .collect(),
         ..Script::default()
     };
-    // The foreign ancestor contributes nothing even without an entry: its
-    // arguments are never read.
-    let walk = super::walk_ancestors(Pid(10), &read, is_wanted).unwrap();
+    let walk = super::walk_ancestors(Pid(10), &read, is_wanted, |_| true).unwrap();
     assert_eq!(walk.parent_pid, Some(Pid(20)));
+    assert!(
+        !walk.parent_is_keeper,
+        "foreign-owned parent is not classified"
+    );
     assert!(walk.matched_pids.contains(&Pid(1)));
     let argv_reads = read.argv_reads.borrow();
     assert!(argv_reads.contains(&Pid(1)));
@@ -921,7 +948,7 @@ fn walk_never_reads_a_foreign_owned_argv() {
 #[test]
 fn walk_returns_no_matches_for_a_plain_walk() {
     let read = wanted_walk();
-    let walk = super::walk_ancestors(Pid(10), &read, |_| false).unwrap();
+    let walk = super::walk_ancestors(Pid(10), &read, |_| false, |_| false).unwrap();
     assert_eq!(walk.parent_pid, Some(Pid(20)));
     assert!(walk.matched_pids.is_empty());
 }
@@ -933,7 +960,7 @@ fn walk_names_an_unreadable_same_owner_argv() {
         ..wanted_walk()
     };
     assert_eq!(
-        super::walk_ancestors(Pid(10), &read, is_wanted).unwrap_err(),
+        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false).unwrap_err(),
         IncompleteWalk { pid: Pid(20) }
     );
 }
@@ -945,7 +972,7 @@ fn walk_names_an_unreadable_owner_or_parent() {
         ..wanted_walk()
     };
     assert_eq!(
-        super::walk_ancestors(Pid(10), &read, is_wanted).unwrap_err(),
+        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false).unwrap_err(),
         IncompleteWalk { pid: Pid(20) }
     );
     let read = Script {
@@ -953,7 +980,7 @@ fn walk_names_an_unreadable_owner_or_parent() {
         ..wanted_walk()
     };
     assert_eq!(
-        super::walk_ancestors(Pid(10), &read, is_wanted).unwrap_err(),
+        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false).unwrap_err(),
         IncompleteWalk { pid: Pid(30) }
     );
 }
@@ -965,7 +992,7 @@ fn walk_names_the_peer_when_the_caller_owner_is_unreadable() {
         ..wanted_walk()
     };
     assert_eq!(
-        super::walk_ancestors(Pid(10), &read, is_wanted).unwrap_err(),
+        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false).unwrap_err(),
         IncompleteWalk { pid: Pid(10) }
     );
 }
@@ -1070,20 +1097,4 @@ fn within_dir_matches_the_directory_itself_and_what_it_holds() {
     assert!(!within_dir(dir, Path::new("/var/tmp/fh-aaaa1111")));
     let slashed = Path::new("/tmp/fh-aaaa1111/");
     assert!(within_dir(slashed, Path::new("/tmp/fh-aaaa1111/h")));
-}
-
-#[test]
-fn path_from_cstr_reads_to_the_first_nul() {
-    use std::path::Path;
-    assert_eq!(
-        path_from_cstr(b"/private/tmp/fh-aaaa1111\0tail"),
-        Some(Path::new("/private/tmp/fh-aaaa1111").to_path_buf())
-    );
-    assert_eq!(path_from_cstr(b"\0"), None);
-    assert_eq!(path_from_cstr(b""), None);
-    assert_eq!(path_from_cstr(b"no-nul"), None);
-    assert_eq!(
-        path_from_cstr(b"/x\0\0"),
-        Some(Path::new("/x").to_path_buf())
-    );
 }

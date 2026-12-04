@@ -16,6 +16,7 @@
 )]
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,18 @@ use std::time::Duration;
 use contract::clock::Clock;
 use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
+
+#[allow(
+    clippy::print_stderr,
+    reason = "test cleanup outcomes must remain visible during unwinding"
+)]
+fn report_cleanup_outcome(message: impl std::fmt::Display) {
+    eprintln!("{message}");
+}
+
+pub(crate) fn is_f_txt_changed_row(row: &str) -> bool {
+    row.contains("f.txt") && row.contains("+1 −1")
+}
 
 pub(crate) mod hold;
 pub(crate) mod journey;
@@ -251,6 +264,7 @@ pub(crate) fn expired<T>(
 pub(crate) struct Setup {
     pub(crate) root: fakes::TempDir,
     pub(crate) deadline: Deadline,
+    pub(crate) hub_slots: Mutex<Vec<Arc<Mutex<Option<HubProc>>>>>,
 }
 
 /// Keeper argv has no workspace: reap only ids recorded in this test's home.
@@ -261,7 +275,7 @@ pub(crate) struct Keepers(pub(crate) PathBuf);
 impl Drop for Keepers {
     fn drop(&mut self) {
         for session in log::started_sessions(&self.0) {
-            kill_matching_detached(&format!("keeper --id {}", session.id.0));
+            kill_matching_detached(&format!("fiber-keeper {}", session.id.0));
         }
     }
 }
@@ -269,6 +283,39 @@ impl Drop for Keepers {
 impl Drop for Setup {
     fn drop(&mut self) {
         drop(Keepers(self.home()));
+        let slots = self
+            .hub_slots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Hubs inherit the test root as their cwd. An idle exit writes
+        // `hub_stopped` through `Diag::resources_then_info`; `Diag::append`
+        // creates `logs/` on each write, so stop hubs before TempDir removes
+        // their working directory.
+        for slot in slots.iter() {
+            let hub = slot
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            if let Some(hub) = hub {
+                if std::thread::panicking() {
+                    let group = hub.group;
+                    // Do not replace the test panic with a cleanup panic.
+                    let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        hub.kill_and_wait();
+                    }));
+                    match cleanup {
+                        Ok(()) => report_cleanup_outcome(format!(
+                            "hub group {group} cleanup completed during test unwinding"
+                        )),
+                        Err(_) => report_cleanup_outcome(format!(
+                            "hub group {group} cleanup panicked during test unwinding; preserving the original panic"
+                        )),
+                    }
+                } else {
+                    hub.kill_and_wait();
+                }
+            }
+        }
     }
 }
 
@@ -305,40 +352,44 @@ impl Setup {
         let root = fakes::TempDir::under(parent, "fh");
         fs::create_dir_all(root.path().join("h")).unwrap();
         fs::create_dir_all(root.path().join("w")).unwrap();
-        Self { root, deadline }
+        Self {
+            root,
+            deadline,
+            hub_slots: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn track_hub(&self, hub: &Arc<Mutex<Option<HubProc>>>) {
+        self.hub_slots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(Arc::clone(hub));
     }
 
     fn install_test_provider(&self) {
-        let extension = self.home().join("extensions/fake");
-        write_json(
-            &extension.join("extension.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": ["http://127.0.0.1:1/v1"]}}),
-        );
-        write_json(
-            &extension.join("providers/fake.json"),
-            &json!({"name": "fake", "credential": {"env": "FIBER_TEST_FAKE_KEY"}, "models": [{"id": "m", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1", "context_window": 100000}]}),
-        );
-        // Updates revisit the recorded source, which must outlive the installed copy.
+        let server = ProviderServer::start_responding(|_| text_reply("ok")).unwrap();
+        self.provider(&server);
+        let url = "http://127.0.0.1:1/v1";
         let source = self.root.path().join("test-provider");
-        fs::create_dir_all(source.join("providers")).unwrap();
-        fs::copy(
-            extension.join("extension.json"),
-            source.join("extension.json"),
-        )
-        .unwrap();
-        fs::copy(
-            extension.join("providers/fake.json"),
-            source.join("providers/fake.json"),
-        )
-        .unwrap();
-        write_json(
-            &extension.join(".fiber.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "requested": true, "source": {"path": source}}),
-        );
-        write_json(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
-        );
+        for extension in [self.home().join("extensions/fake"), source.clone()] {
+            let manifest_path = extension.join("extension.json");
+            let mut manifest: Value =
+                serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+            manifest["providers"]["fake"][0] = json!(url);
+            write_json(&manifest_path, &manifest);
+        }
+        self.update_test_provider_model("base_url", json!(url));
+    }
+
+    fn update_test_provider_model(&self, field: &str, value: Value) {
+        for path in [
+            self.home().join("extensions/fake/providers/fake.json"),
+            self.root.path().join("test-provider/providers/fake.json"),
+        ] {
+            let mut provider: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            provider["models"][0][field] = value.clone();
+            write_json(&path, &provider);
+        }
     }
 
     pub(crate) fn home(&self) -> PathBuf {
@@ -352,7 +403,7 @@ impl Setup {
     /// Installs a provider `fake` with model `m` on `openai-responses` at the
     /// fake server, and makes `fake/m` the configured model.
     pub(crate) fn provider(&self, server: &ProviderServer) {
-        let source = self.root.path().join("src");
+        let source = self.root.path().join("test-provider");
         write_json(
             &source.join("extension.json"),
             &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
@@ -384,47 +435,51 @@ impl Setup {
     /// provider with deferral on, and the no-deferral case with it off.
     /// Existing callers of [`Setup::provider`] are unchanged.
     pub(crate) fn provider_with_deferral(&self, server: &ProviderServer, deferred: bool) {
-        let mut model = json!({"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000});
+        self.provider(server);
         if deferred {
-            model["deferred_tools"] = json!(true);
+            self.update_test_provider_model("deferred_tools", json!(true));
         }
-        let source = self.root.path().join("src");
-        write_json(
-            &source.join("extension.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
-        );
-        write_json(
-            &source.join("providers/fake.json"),
-            &json!({
-                "name": "fake",
-                "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-                "models": [model]
-            }),
-        );
-        let request = extensions::Request::Path(source);
-        install_with_retry(
-            &self.home(),
-            self.deadline.start_wait(),
-            &request,
-            "0.0.0",
-            None,
-        );
-        write_json(
-            &self.home().join("config.json"),
-            &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
-        );
     }
 
     /// One `fiber` invocation with `args`: the environment every test
-    /// runs under. Stdio is piped; the caller decides how to wait.
+    /// runs under. Session spawns are refused under a Fiber session
+    /// ancestor. Stdio is piped; the caller decides how to wait.
     pub(crate) fn fiber(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
+    }
+
+    /// One invocation of an explicitly supplied Fiber executable, with the
+    /// same environment and process-group boundary as [`Self::fiber`].
+    pub(crate) fn fiber_at(&self, executable: &Path, args: &[&str]) -> Command {
+        if args.first() == Some(&"session") {
+            let pid = support::peer::Pid(std::process::id());
+            let walk = support::peer::walk_ancestors(
+                pid,
+                &support::peer::KernelProcessRead,
+                |argv| {
+                    argv.first().is_some_and(|arg| {
+                        std::path::Path::new(std::ffi::OsStr::from_bytes(arg)).file_name()
+                            == Some(std::ffi::OsStr::new("fiber"))
+                    }) && argv.get(1).is_some_and(|arg| arg == b"session")
+                },
+                |_| false,
+            );
+            let walk = walk.unwrap_or_else(|incomplete| {
+                panic!("Could not inspect ancestor pid {}", incomplete.pid.0)
+            });
+            if let Some(ancestor) = walk.matched_pids.first() {
+                panic!(
+                    "Run the suite from a shell outside any Fiber session. Ancestor pid: {}",
+                    ancestor.0
+                );
+            }
+        }
+        let mut command = Command::new(executable);
         command
             .args(args)
             .current_dir(self.root.path())
             .env_clear()
-            .envs(fakes::check_run())
-            .envs(fakes::nextest_identity())
+            .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
@@ -683,6 +738,21 @@ pub(crate) struct Run {
     pub(crate) stderr: String,
 }
 
+/// Parses process output into a run, skipping status lines and requiring valid JSON.
+pub(crate) fn run_from(output: std::process::Output) -> Run {
+    let lines = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| !is_status(line))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    Run {
+        code: output.status.code(),
+        lines,
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
 impl Run {
     pub(crate) fn session_id(&self) -> &str {
         self.lines[0]["session_id"].as_str().unwrap()
@@ -846,8 +916,8 @@ impl CapturedStderr {
 
 /// A hub the test started: killed on drop unless forgotten after a clean wait.
 pub(crate) struct HubProc {
-    pub(crate) child: Child,
-    pub(crate) watchdog: Watchdog,
+    pub(crate) child: Option<Child>,
+    pub(crate) watchdog: Option<Watchdog>,
     pub(crate) group: u32,
     pub(crate) deadline: Deadline,
 }
@@ -867,8 +937,8 @@ impl HubProc {
         let _ = child.stderr.take();
         let watchdog = Watchdog::group(group);
         Self {
-            child,
-            watchdog,
+            child: Some(child),
+            watchdog: Some(watchdog),
             group,
             deadline,
         }
@@ -910,8 +980,8 @@ impl HubProc {
         let watchdog = Watchdog::group(group);
         (
             Self {
-                child,
-                watchdog,
+                child: Some(child),
+                watchdog: Some(watchdog),
                 group,
                 deadline,
             },
@@ -927,13 +997,10 @@ impl HubProc {
     /// Waits under the test's [`Deadline`] for a hub that exits on its own,
     /// then asserts nothing remains in its group.
     #[track_caller]
-    pub(crate) fn wait(self) -> ExitStatus {
-        let Self {
-            mut child,
-            watchdog,
-            group,
-            deadline,
-        } = self;
+    pub(crate) fn wait(mut self) -> ExitStatus {
+        let mut child = self.child.take().expect("the hub child is still owned");
+        let group = self.group;
+        let deadline = self.deadline;
         let (done, finished) = mpsc::channel();
         thread::spawn(move || done.send(child.wait()).unwrap());
         let status = match deadline.recv(&finished) {
@@ -949,7 +1016,10 @@ impl HubProc {
             !fakes::group_alive(group),
             "the hub left a process in its group behind"
         );
-        watchdog.stand_down(deadline.cleanup_phase());
+        self.watchdog
+            .take()
+            .expect("the hub watchdog is still owned")
+            .stand_down(deadline.cleanup_phase());
         status
     }
 
@@ -957,14 +1027,11 @@ impl HubProc {
     /// the hub to exit. For a test-sent SIGKILL: the hub's exit is proved by
     /// reaping it, and other members are not waited on.
     #[track_caller]
-    pub(crate) fn kill_and_wait(self) -> ExitStatus {
-        let Self {
-            mut child,
-            watchdog,
-            group,
-            deadline,
-        } = self;
-        fakes::kill_group(group, "KILL").unwrap();
+    pub(crate) fn kill_and_wait(mut self) -> ExitStatus {
+        fakes::kill_group(self.group, "KILL").unwrap();
+        let mut child = self.child.take().expect("the hub child is still owned");
+        let group = self.group;
+        let deadline = self.deadline;
         let (done, finished) = mpsc::channel();
         thread::spawn(move || done.send(child.wait()).unwrap());
         let status = match deadline.recv(&finished) {
@@ -976,8 +1043,165 @@ impl HubProc {
                 panic!("the hub's wait thread ended before the hub exited")
             }
         };
-        watchdog.stand_down(deadline.cleanup_phase());
+        self.watchdog
+            .take()
+            .expect("the hub watchdog is still owned")
+            .stand_down(deadline.cleanup_phase());
         status
+    }
+}
+
+impl Drop for HubProc {
+    fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let panicking = thread::panicking();
+        let cleanup = self.deadline.cleanup_phase();
+        let signalled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fakes::kill_group(self.group, "KILL")
+        }));
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || match done.send(child.wait()) {
+            Ok(()) | Err(_) => {}
+        });
+        let reaped = cleanup.recv(&finished);
+        if panicking {
+            let group_emptied = fakes::group_empties(self.group, cleanup);
+            report_cleanup_outcome(format!(
+                "HubProc drop during test unwinding (group {}): kill={:?}, child_reap={:?}, group_empty={group_emptied}",
+                self.group,
+                signalled
+                    .as_ref()
+                    .map_err(|_| "panic")
+                    .map(|result| result.as_ref().map(|_| ())),
+                reaped
+                    .as_ref()
+                    .map(|result| result.as_ref().map(|status| status.to_string())),
+            ));
+            return;
+        }
+        match signalled {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => panic!("could not send KILL to hub group {}: {error}", self.group),
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+        match reaped {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => panic!(
+                "could not reap hub in process group {}: {error}",
+                self.group
+            ),
+            Err(_) => panic!(
+                "waited until the cleanup deadline for hub group {} to exit",
+                self.group
+            ),
+        }
+        assert!(
+            fakes::group_empties(self.group, cleanup),
+            "hub process group {} still has a live member at the cleanup deadline",
+            self.group
+        );
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(cleanup);
+        }
+    }
+}
+
+/// Installs the fake provider and spawns the terminal at 120 by 32.
+pub(crate) fn with_provider(setup: &Setup, server: &ProviderServer) -> DetachedTerminal {
+    setup.provider(server);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m"}),
+    );
+    let hub = Arc::new(Mutex::new(None));
+    let (client, _) = connect_detached_hub(setup, &hub);
+    let run = pty::Run::spawn(
+        setup,
+        120,
+        32,
+        &[],
+        &[
+            ("FIBER_TEST_FAKE_KEY", "sk-test"),
+            ("TERM", "xterm-256color"),
+        ],
+    );
+    DetachedTerminal::new(run, hub, client)
+}
+
+/// Takes ownership of the detached hub while locked, then stops it without
+/// holding the mutex.
+pub(crate) fn stop_detached(hub: &Mutex<Option<DetachedHub>>) {
+    let mut detached = hub
+        .lock()
+        .unwrap()
+        .take()
+        .expect("the detached hub started");
+    detached.stop();
+}
+
+/// A pty run attached to the test's per-home detached hub.
+pub(crate) struct DetachedTerminal {
+    pub(crate) run: pty::Run,
+    hub: Arc<Mutex<Option<DetachedHub>>>,
+    client: Option<Socket>,
+}
+
+impl DetachedTerminal {
+    pub(crate) fn new(run: pty::Run, hub: Arc<Mutex<Option<DetachedHub>>>, client: Socket) -> Self {
+        Self {
+            run,
+            hub,
+            client: Some(client),
+        }
+    }
+
+    pub(crate) fn spawn(
+        setup: &Setup,
+        cols: u16,
+        rows: u16,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Self {
+        let hub = Arc::new(Mutex::new(None));
+        let (client, _) = connect_detached_hub(setup, &hub);
+        let run = pty::Run::spawn(setup, cols, rows, args, env);
+        Self::new(run, hub, client)
+    }
+
+    pub(crate) fn stop_hub(&mut self) {
+        drop(self.client.take());
+        stop_detached(&self.hub);
+    }
+}
+
+impl std::ops::Deref for DetachedTerminal {
+    type Target = pty::Run;
+    fn deref(&self) -> &Self::Target {
+        &self.run
+    }
+}
+
+impl std::ops::DerefMut for DetachedTerminal {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.run
+    }
+}
+
+/// Copies a command's program, arguments, working directory and environment
+/// into a shell command that invokes it through `"$@"`.
+pub(crate) fn inherit_command(shell: &mut Command, command: &Command) {
+    shell.arg(command.get_program()).args(command.get_args());
+    if let Some(dir) = command.get_current_dir() {
+        shell.current_dir(dir);
+    }
+    for (key, value) in command.get_envs() {
+        if let Some(value) = value {
+            shell.env(key, value);
+        } else {
+            shell.env_remove(key);
+        }
     }
 }
 
@@ -1001,22 +1225,14 @@ impl DetachedHub {
         let mut shell = Command::new("/bin/sh");
         shell
             .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .arg("-c")
             .arg("\"$@\" & echo $! > \"$0\"")
             .arg(&pidfile)
-            .arg(serve.get_program())
-            .args(serve.get_args())
             .process_group(0);
-        if let Some(dir) = serve.get_current_dir() {
-            shell.current_dir(dir);
-        }
-        for (key, value) in serve.get_envs() {
-            if let Some(value) = value {
-                shell.env(key, value);
-            } else {
-                shell.env_remove(key);
-            }
-        }
+        inherit_command(&mut shell, serve);
         let mut child = shell
             .spawn()
             .unwrap_or_else(|error| panic!("could not start detached hub shell: {error}"));
@@ -1071,33 +1287,87 @@ impl DetachedHub {
         if self.stopped {
             return;
         }
+        let panicking = thread::panicking();
         let cleanup = self.deadline.cleanup_phase();
         // If TERM does not remove the group, the bounded exit wait below
         // escalates to KILL and reports a group that remains alive.
-        fakes::kill_group(self.group, "TERM").unwrap_or_else(|error| {
-            panic!(
-                "could not send TERM to detached hub group {}: {error}",
-                self.group
-            )
-        });
+        let term = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fakes::kill_group(self.group, "TERM")
+        }));
+        if panicking {
+            report_cleanup_outcome(format!(
+                "detached hub group {} TERM during test unwinding: {:?}",
+                self.group,
+                term.as_ref()
+                    .map_err(|_| "panic")
+                    .map(|result| result.as_ref().map(|_| ())),
+            ));
+        }
+        if !panicking {
+            match term {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => panic!(
+                    "could not send TERM to detached hub group {}: {error}",
+                    self.group
+                ),
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        }
         let grace = cleanup.within(cleanup.left() / 4);
-        if !fakes::group_empties(self.group, grace) {
+        let grace_emptied = fakes::group_empties(self.group, grace);
+        if panicking {
+            report_cleanup_outcome(format!(
+                "detached hub group {} empty after TERM during test unwinding: {grace_emptied}",
+                self.group
+            ));
+        }
+        if !grace_emptied {
             // If KILL does not remove the group, report the live members
             // after the cleanup deadline.
-            fakes::kill_group(self.group, "KILL").unwrap_or_else(|error| {
-                panic!(
-                    "could not send KILL to detached hub group {}: {error}",
+            let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                fakes::kill_group(self.group, "KILL")
+            }));
+            if panicking {
+                report_cleanup_outcome(format!(
+                    "detached hub group {} KILL during test unwinding: {:?}",
+                    self.group,
+                    killed
+                        .as_ref()
+                        .map_err(|_| "panic")
+                        .map(|result| result.as_ref().map(|_| ())),
+                ));
+            }
+            if !panicking {
+                match killed {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => panic!(
+                        "could not send KILL to detached hub group {}: {error}",
+                        self.group
+                    ),
+                    Err(payload) => std::panic::resume_unwind(payload),
+                }
+            }
+            let emptied = fakes::group_empties(self.group, cleanup);
+            if panicking {
+                report_cleanup_outcome(format!(
+                    "detached hub group {} empty after KILL during test unwinding: {emptied}",
                     self.group
-                )
-            });
-            assert!(
-                fakes::group_empties(self.group, cleanup),
-                "process group {} still has a live member at the cleanup deadline",
-                self.group
-            );
+                ));
+            }
+            if !panicking {
+                assert!(
+                    emptied,
+                    "process group {} still has a live member at the cleanup deadline",
+                    self.group
+                );
+            }
         }
         if let Some(watchdog) = self.watchdog.take() {
-            watchdog.stand_down(cleanup);
+            if panicking {
+                drop(watchdog);
+            } else {
+                watchdog.stand_down(cleanup);
+            }
         }
         self.stopped = true;
     }
@@ -1254,20 +1524,6 @@ pub(crate) fn session_logs_tail(sessions: &Path) -> String {
         .join("\n")
 }
 
-/// Asserts a session-socket timeout dump: the received lines before the
-/// stderr section, the stderr snapshot section, then the session-log tail
-/// holding a `session_started` line. The three acceptance tests share it.
-#[track_caller]
-pub(crate) fn assert_timeout_dump(message: &str) {
-    let head = message.split("fiber stderr:").next().unwrap_or_default();
-    assert!(head.contains("command_accepted"), "{message}");
-    assert!(message.contains("fiber stderr:"), "{message}");
-    let tail_header = "session log tail (events.jsonl, last 20 lines):";
-    assert!(message.contains(tail_header), "{message}");
-    let tail = message.split(tail_header).nth(1).unwrap_or_default();
-    assert!(tail.contains("\"kind\":\"session_started\""), "{message}");
-}
-
 /// The timeout message: the old first line naming `what` and `got`, then
 /// the stderr snapshot (or the still-running marker when nothing was
 /// captured yet), then the session-log tail.
@@ -1292,7 +1548,7 @@ pub(crate) fn timeout_message(what: &str, got: &[Value], stderr: &str, log_tail:
 /// dump cannot push the diagnostics past the CI output cap. The empty
 /// marker never says the session is still running: the socket already
 /// closed.
-pub(crate) fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
+fn closed_message(what: &str, got: &[Value], stderr: &str, log_tail: &str) -> String {
     let stderr = if stderr.is_empty() {
         "(no stderr captured)"
     } else {
@@ -1876,7 +2132,7 @@ fn hub_start_report(setup: &Setup, hub: &Mutex<Option<HubProc>>) -> String {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .as_mut()
-        .and_then(|process| process.child.try_wait().ok().flatten());
+        .and_then(|process| process.child.as_mut()?.try_wait().ok().flatten());
     let state = match status {
         Some(status) => format!("exited ({status})"),
         None => "was still running".to_owned(),
@@ -2077,6 +2333,7 @@ pub(crate) fn connect_hub_within(
     hub: &Arc<Mutex<Option<HubProc>>>,
     wait: Duration,
 ) -> (Socket, Value) {
+    setup.track_hub(hub);
     let serve = setup.fiber(&["hub", "serve"]);
     connect_hub_started(
         setup,
@@ -2309,7 +2566,19 @@ pub(crate) fn run_to_exit(
     };
     assert!(
         !fakes::group_alive(group),
-        "{what} left a process in its group behind"
+        "{what} left a process in its group behind:\n{}",
+        Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid=,pgid=,stat=,command="])
+            .output()
+            .map(|listing| {
+                let group = group.to_string();
+                String::from_utf8_lossy(&listing.stdout)
+                    .lines()
+                    .filter(|row| row.split_whitespace().nth(2) == Some(group.as_str()))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_else(|error| format!("could not list processes: {error}"))
     );
     watchdog.stand_down(deadline.cleanup_phase());
     output
@@ -2377,6 +2646,62 @@ pub(crate) fn first_line(
     };
     serde_json::from_str(&line).unwrap()
 }
+
+/// Event-kind segments shared by model-switch integration tests.
+pub(crate) const MODEL_SWITCH_START: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+];
+
+/// The initial turn setup, including the opening message.
+pub(crate) const OPENING_TURN: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+
+/// A text-only reply after `step_started` and `assistant_message_started`.
+pub(crate) const TEXT_REPLY: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+/// The event kinds for a model request that returns a `name_session` call.
+pub(crate) const MODEL_NAME_CALL_REQUEST: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+
+/// The event kinds for a model call that successfully changes the session name.
+pub(crate) const MODEL_NAME_CALL_APPLIED: &[&str] =
+    &["tool_call_started", "session_named", "tool_call_completed"];
+
+/// The tool-call events when a model name change is refused because a person pinned it.
+pub(crate) const PINNED_MODEL_NAME_CALL: &[&str] = &["tool_call_started", "tool_call_completed"];
+
+/// A person changing the session name writes one `session_named` event.
+pub(crate) const PERSON_NAME_CHANGE: &[&str] = &["session_named"];
+
+/// The start of a resumed session's first turn, before its model request.
+pub(crate) const RESUMED_TURN_START: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "turn_started",
+];
+
+/// The durable completion kinds following a text reply's `assistant_message_started`.
+pub(crate) const DURABLE_TEXT_REPLY: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
 
 /// The event kinds of a turn answered by [`hello`].
 pub(crate) const HELLO_KINDS: [&str; 15] = [
@@ -2564,22 +2889,43 @@ pub(crate) enum Relation {
 /// rejected as contradictory policies. A counted set-aside kind may be
 /// absent from `expected` to assert its expected count is zero. Only the
 /// documented `job_delta` is excludable; no other kind can be ignored.
+pub(crate) trait EventKind {
+    fn event_kind(&self) -> &str;
+}
+
+impl EventKind for Value {
+    fn event_kind(&self) -> &str {
+        self["kind"].as_str().unwrap()
+    }
+}
+
+impl EventKind for String {
+    fn event_kind(&self) -> &str {
+        self
+    }
+}
+
+/// The verbatim count rule the multiset calls cite
+/// (`docs/testing.md`, "Event streams").
+pub(crate) const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": the event kinds as a set with counts, so a duplicated or missing event fails"#;
+
 #[track_caller]
 pub(crate) fn assert_kinds_multiset(
-    lines: &[Value],
-    expected: &[&str],
+    lines: &[impl EventKind],
+    expected: &[impl AsRef<str>],
     counted_set_aside: &[&str],
     ignore_job_delta: Option<&str>,
     count_doc: &str,
 ) {
     for kind in expected {
-        if *kind == "job_delta" && ignore_job_delta.is_some() {
+        let kind = kind.as_ref();
+        if kind == "job_delta" && ignore_job_delta.is_some() {
             panic!(
                 "contradictory policy: `job_delta` is expected yet excluded ({})",
                 ignore_job_delta.unwrap_or_default()
             );
         }
-        if UNORDERED_KINDS.contains(kind) && !counted_set_aside.contains(kind) {
+        if UNORDERED_KINDS.contains(&kind) && !counted_set_aside.contains(&kind) {
             panic!(
                 "contradictory policy: set-aside kind `{kind}` is expected but not counted; \
                  name it in `counted_set_aside` or drop it ({count_doc})"
@@ -2588,7 +2934,7 @@ pub(crate) fn assert_kinds_multiset(
     }
     let mut actual: Vec<&str> = Vec::with_capacity(lines.len());
     for line in lines {
-        let kind = line["kind"].as_str().unwrap();
+        let kind = line.event_kind();
         if kind == "job_delta" && ignore_job_delta.is_some() {
             continue;
         }
@@ -2599,7 +2945,7 @@ pub(crate) fn assert_kinds_multiset(
     }
     let mut actual_sorted = actual;
     actual_sorted.sort_unstable();
-    let mut expected_sorted = expected.to_vec();
+    let mut expected_sorted: Vec<&str> = expected.iter().map(AsRef::as_ref).collect();
     expected_sorted.sort_unstable();
     assert_eq!(
         actual_sorted, expected_sorted,

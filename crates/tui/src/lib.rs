@@ -19,6 +19,7 @@ mod changed_files_view;
 mod clipboard;
 mod completion_rows;
 mod configure;
+#[cfg(test)]
 mod configure_fake;
 mod context_view;
 mod convert;
@@ -27,6 +28,7 @@ mod editor;
 mod event_loop;
 pub mod ext;
 mod feedback;
+mod feedback_view;
 pub mod files;
 mod focus;
 mod format;
@@ -42,6 +44,11 @@ mod jigs;
 mod keymap;
 mod keys;
 mod keyset;
+/// Public layout items include [`DEFAULT_RAIL_SHARE`], the rail's default
+/// screen-width share in percent; [`DEFAULT_PANEL_SHARE`], the panel's default
+/// screen-width share in percent; and [`session_columns`], which returns the
+/// rail width and conversation-column range for a screen size using the
+/// default shares and wants.
 pub mod layout;
 mod link;
 mod local_time;

@@ -12,30 +12,8 @@
 use crate::support;
 
 use fakes::ProviderServer;
-use serde_json::json;
 use support::hello;
 use support::pty::Grid;
-
-/// Installs the fake provider and spawns the terminal at 120 by 32.
-/// The hub exits a second after its last client leaves, so
-/// `wait` never outlasts the test's deadline.
-fn terminal(setup: &support::Setup, server: &ProviderServer) -> support::pty::Run {
-    setup.provider(server);
-    support::write_json(
-        &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
-    );
-    support::pty::Run::spawn(
-        setup,
-        120,
-        32,
-        &[],
-        &[
-            ("FIBER_TEST_FAKE_KEY", "sk-test"),
-            ("TERM", "xterm-256color"),
-        ],
-    )
-}
 
 /// Whether the grid shows a working line with its elapsed count:
 /// "Working" plus a digit right after its space.
@@ -62,7 +40,7 @@ fn overlay_row(row: &str) -> bool {
 fn idle_quits(command: &str) {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
-    let mut run = terminal(&setup, &server);
+    let mut run = support::with_provider(&setup, &server);
     run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     run.write(b"\x03");
@@ -70,7 +48,8 @@ fn idle_quits(command: &str) {
     run.wait_screen("the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0), "{command}");
 }
 
@@ -86,7 +65,7 @@ fn working_overlay(command: &str) -> Vec<String> {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
-    let mut run = terminal(&setup, &server);
+    let mut run = support::with_provider(&setup, &server);
     run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     run.write(b"say hi\r");
@@ -116,10 +95,11 @@ fn working_overlay(command: &str) -> Vec<String> {
     run.wait_screen("the primary screen with the resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
-    // The turn is still held open: letting its answer through lets the
-    // hub go idle and exit.
+    // The turn is still held open: release its answer, then stop the
+    // detached hub after the terminal has restored its screen.
     server.release_one();
-    let finished = run.wait();
+    run.stop_hub();
+    let finished = run.run.wait();
     assert_eq!(finished.status.code(), Some(0), "{command}");
     overlay
 }

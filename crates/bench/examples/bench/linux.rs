@@ -20,13 +20,13 @@ pub(crate) struct Counts {
     pub(crate) state: char,
 }
 
-/// The number at the start of `name`'s value in a status text. A missing
+/// The number at the start of `name`'s value in kernel text. A missing
 /// field is an error, never 0: a zero would pass an exact budget.
-fn field(status: &str, name: &str) -> Result<u64, String> {
-    let line = status
+fn field(text: &str, name: &str) -> Result<u64, String> {
+    let line = text
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
-        .ok_or_else(|| format!("the status has no {name} field"))?;
+        .ok_or_else(|| format!("the text has no {name} field"))?;
     let number = line.split_whitespace().next().unwrap_or_default();
     number
         .parse()
@@ -43,6 +43,11 @@ pub(crate) fn vm_hwm_kib(status: &str) -> Result<u64, String> {
 /// zero would invent a diagnostic.
 pub(crate) fn rss_split_kib(status: &str) -> Result<(u64, u64), String> {
     Ok((field(status, "RssAnon")?, field(status, "RssFile")?))
+}
+
+/// `Private_Dirty`, the private dirty pages in `/proc/<pid>/smaps_rollup`, in KiB.
+pub(crate) fn private_dirty_kib(smaps_rollup: &str) -> Result<u64, String> {
+    field(smaps_rollup, "Private_Dirty")
 }
 
 /// The first character of the `State:` value, `S` in `S (sleeping)`. A
@@ -171,6 +176,15 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|err| format!("reading {}: {err}", path.display()))
 }
 
+/// `pid`'s private dirty pages in KiB.
+pub(crate) fn process_private_dirty_kib(pid: u32) -> Result<u64, String> {
+    private_dirty_kib(&read(
+        &Path::new("/proc")
+            .join(pid.to_string())
+            .join("smaps_rollup"),
+    )?)
+}
+
 /// `pid`'s peak RSS in KiB.
 pub(crate) fn peak_rss_kib(pid: u32) -> Result<u64, String> {
     vm_hwm_kib(&read(
@@ -190,10 +204,17 @@ pub(crate) fn rss_kib(pid: u32) -> Result<(u64, RssSplit), String> {
 }
 
 /// Every thread of `pid` and its switch counters and name, by thread id. A
-/// name that cannot be read is left out: the thread may have just exited.
+/// name that cannot be read is left out, and a thread whose status vanished
+/// after the directory scan is omitted. A malformed status fails the whole
+/// call; an error is returned if no thread survives with a readable, parseable
+/// status.
 pub(crate) fn threads(pid: u32) -> Result<BTreeMap<u32, Counts>, String> {
     let dir = Path::new("/proc").join(pid.to_string()).join("task");
-    let entries = fs::read_dir(&dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
+    threads_in(&dir)
+}
+
+fn threads_in(dir: &Path) -> Result<BTreeMap<u32, Counts>, String> {
+    let entries = fs::read_dir(dir).map_err(|err| format!("reading {}: {err}", dir.display()))?;
     let mut threads = BTreeMap::new();
     for entry in entries {
         let entry = entry.map_err(|err| format!("reading {}: {err}", dir.display()))?;
@@ -201,11 +222,21 @@ pub(crate) fn threads(pid: u32) -> Result<BTreeMap<u32, Counts>, String> {
         let Some(tid) = name.to_str().and_then(|name| name.parse().ok()) else {
             continue;
         };
-        let mut counts = switches(&read(&entry.path().join("status"))?)?;
+        let status_path = entry.path().join("status");
+        let status = match fs::read_to_string(&status_path) {
+            Ok(status) => status,
+            // The thread may exit after read_dir lists its TID.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(format!("reading {}: {err}", status_path.display())),
+        };
+        let mut counts = switches(&status)?;
         counts.name = read(&entry.path().join("comm"))
             .and_then(|text| comm(&text))
             .ok();
         threads.insert(tid, counts);
+    }
+    if threads.is_empty() {
+        return Err(format!("no readable thread statuses in {}", dir.display()));
     }
     Ok(threads)
 }

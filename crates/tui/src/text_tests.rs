@@ -89,6 +89,103 @@ fn cut_with_an_ellipsis_ends_in_it_only_when_it_cuts() {
 }
 
 #[test]
+fn cut_path_keeps_the_final_component_or_cuts_its_end() {
+    use super::cut_path;
+
+    assert_eq!(cut_path("crates/tui/src/lib.rs", 8), "…/lib.rs");
+    assert_eq!(cut_path("crates/tui/src/lib.rs", 11), "…/lib.rs");
+    assert_eq!(cut_path("crates/tui/src/lib.rs", 12), "…/src/lib.rs");
+    assert_eq!(cut_path("a/oversized", 5), "over…");
+    assert_eq!(cut_path("a/oversized", 4), "ove…");
+    assert_eq!(cut_path("a/oversized", 0), "");
+}
+
+#[test]
+fn cut_path_keeps_the_parent_at_the_ellipsis_boundary() {
+    use super::cut_path;
+
+    // `module/file.rs` plus the `…/` prefix exactly fills 16 columns;
+    // at 15 the parent no longer fits and only the basename remains.
+    assert_eq!(cut_path("project/module/file.rs", 16), "…/module/file.rs");
+    assert_eq!(cut_path("project/module/file.rs", 15), "…/file.rs");
+}
+
+#[test]
+fn cut_prose_uses_a_word_boundary_except_for_an_oversized_first_word() {
+    use super::cut_prose;
+
+    assert_eq!(cut_prose("cost on subscription", 8), "cost on…");
+    assert_eq!(cut_prose("cost on subscription", 7), "cost…");
+    assert_eq!(cut_prose("supercalifragilistic help", 6), "super…");
+    assert_eq!(cut_prose("supercalifragilistic help", 5), "supe…");
+}
+
+#[test]
+fn cut_prose_can_force_an_ellipsis_when_text_exactly_fills_the_room() {
+    use super::cut_prose_with_force;
+
+    assert_eq!(cut_prose_with_force("left", 4, true), "lef…");
+    assert_eq!(cut_prose_with_force("left", 4, false), "left");
+    assert_eq!(cut_prose_with_force("left", 0, true), "");
+}
+
+#[test]
+fn cut_prose_spans_keep_the_ellipsis_when_a_later_span_does_not_fit() {
+    use super::cut_prose_spans;
+    use ratatui::text::Span;
+
+    let spans = [Span::raw("left"), Span::raw(" right")];
+    let cut = cut_prose_spans(&spans, 4);
+    assert_eq!(
+        cut.iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["lef…"]
+    );
+}
+
+#[test]
+fn cut_prose_spans_stop_after_a_shortened_word_boundary_span() {
+    use super::cut_prose_spans;
+    use ratatui::text::Span;
+
+    let spans = [Span::raw("a bcdef"), Span::raw("WXYZ")];
+    let cut = cut_prose_spans(&spans, 6);
+    assert_eq!(
+        cut.iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["a…"]
+    );
+}
+
+#[test]
+fn cut_prose_spans_continue_an_exact_fit_but_stop_after_a_shortened_span() {
+    use super::cut_prose_spans;
+    use ratatui::text::Span;
+
+    let exact_fit = [Span::raw("ab"), Span::raw("cd")];
+    let continued = cut_prose_spans(&exact_fit, 4);
+    assert_eq!(
+        continued
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["ab", "cd"]
+    );
+
+    let shortened = [Span::raw("a bcd"), Span::raw("xy")];
+    let stopped = cut_prose_spans(&shortened, 4);
+    assert_eq!(
+        stopped
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<Vec<_>>(),
+        ["a…"]
+    );
+}
+
+#[test]
 fn cut_left_keeps_the_end_behind_an_ellipsis() {
     assert_eq!(cut_left("abcdef", 4), "…def");
     assert_eq!(cut_left("abc", 3), "abc");

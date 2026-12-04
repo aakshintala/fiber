@@ -41,14 +41,21 @@ fn first_run_enter_login(model: Option<String>) {
     }]);
     let mut app = connected();
     app.set_configure(seam.clone());
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        model: model.clone(),
-        ..Default::default()
+        };
+        test_value.model = model.clone();
+        test_value
     });
     app.defer_first_run();
     let mut catalogue = crate::catalogue::Catalogue::default();
@@ -107,14 +114,21 @@ fn first_run_enter_login(model: Option<String>) {
 fn first_run_usable_credential_keeps_normal_enter_behavior() {
     for model in [None, Some("acme/m1".to_owned())] {
         let mut app = connected();
-        app.set_home(crate::home::Launch {
-            location: crate::LaunchLocation::Local {
+        app.set_home({
+            let mut test_value = crate::app::testkit::launch();
+            test_value.hover = false;
+            test_value.version = String::new();
+            test_value.model = None;
+            test_value.logo_glyph = String::new();
+            test_value.rail_share = 0.0;
+            test_value.panel_share = 0.0;
+            test_value.location = crate::LaunchLocation::Local {
                 workspace: PathBuf::from("/w"),
                 project: "-w".to_owned(),
                 git: false,
-            },
-            model: model.clone(),
-            ..Default::default()
+            };
+            test_value.model = model.clone();
+            test_value
         });
         app.defer_first_run();
         app.on_models(Ok(crate::catalogue::Catalogue::default()));
@@ -138,13 +152,9 @@ fn remote_enter_needs_a_workspace_before_a_model_and_keeps_the_prompt() {
     for model in [None, Some("test/model".to_owned())] {
         let mut app = connected();
         type_text(&mut app, "keep this draft");
-        app.set_home(crate::home::Launch {
-            location: crate::LaunchLocation::Remote {
-                hub: "box".to_owned(),
-            },
-            model,
-            ..Default::default()
-        });
+        let mut launch = crate::app::testkit::launch_remote("box");
+        launch.model = model;
+        app.set_home(launch);
         // Enter sends only the open picker's home listing, never a start.
         let asks = sent(app.on_enter());
         assert_eq!(asks.len(), 1);
@@ -230,9 +240,16 @@ fn reload_rebuilds_renderer_and_installs_an_empty_replacement() {
     use std::sync::atomic::Ordering;
     let mut app = attached();
     let loader = crate::ext::tests::TestLoad::new("replacement");
-    app.set_home(crate::home::Launch {
-        extensions: Some(loader.clone()),
-        ..Default::default()
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.extensions = Some(loader.clone());
+        test_value
     });
     enter(&mut app, "/reload");
     assert_eq!(loader.calls.load(Ordering::SeqCst), 1); // One rebuild per /reload.
@@ -789,19 +806,21 @@ fn report_keys_keep_the_held_conversation_position() {
     let mut app = attached();
     app.set_size(80, 24);
     // One durable row for the held anchor to name.
-    let held = Line::Session(contract::Envelope {
-        kind: contract::events::EventKind::TurnStarted,
-        session_id: contract::SessionId(SESSION.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: Some(contract::Seq(0)),
-        payload: json!({"input": [{"type": "message", "source": "driver",
+    let held = Line::Session({
+        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
+        test_value.kind = contract::events::EventKind::TurnStarted;
+        test_value.session_id = contract::SessionId(SESSION.to_owned());
+        test_value.ts = 0;
+        test_value.schema_version = contract::SCHEMA_VERSION;
+        test_value.turn_id = None;
+        test_value.action_id = None;
+        test_value.seq = Some(contract::Seq(0));
+        test_value.payload = json!({"input": [{"type": "message", "source": "driver",
             "content": [{"type": "text", "text": "hi"}]}]})
         .as_object()
         .cloned()
-        .unwrap_or_default(),
+        .unwrap_or_default();
+        test_value
     });
     // The replayed start asks `commands` again; answering with no rows
     // leaves the held row to the anchor below.
@@ -1280,14 +1299,21 @@ fn start_carries_no_content() {
     let mut app = App::new(PathBuf::from("/w"));
     // A home with a model chosen, so Enter sends a `start` instead of
     // opening the model picker.
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     // Held before `hub_hello`, sent after it.
     assert_eq!(enter(&mut app, "hi"), Effect::None);
@@ -1882,9 +1908,60 @@ fn feedback_sends_the_description_and_lands_path_plus_link() {
     assert!(screen.contains("/feedback the sound"), "{screen}");
     app.on_feedback(Ok(feedback_done()));
     assert!(app.draft().is_empty());
-    assert_eq!(
-        app.notice(),
-        Some("Wrote /w/fiber-feedback-7.md\nhttps://example.test/new?title=x")
+    assert!(app.notice().is_none());
+    let screen = screen_text(&app);
+    assert!(screen.contains("Wrote /w/fiber-feedback-7.md"), "{screen}");
+    assert!(
+        screen.contains("Open this link to file the issue:"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("https://example.test/new?title=x"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn feedback_success_opens_feedback_overlay() {
+    let mut app = attached();
+    app.set_feedback(Some(feedback_writer(feedback_done())));
+    app.on_feedback(Ok(feedback_done()));
+    let screen = screen_text(&app);
+    assert!(screen.contains("Feedback"), "{screen}");
+    assert!(screen.contains("Wrote /w/fiber-feedback-7.md"), "{screen}");
+    assert!(
+        screen.contains("Open this link to file the issue:"),
+        "{screen}"
+    );
+    assert!(screen.contains("y copy link · Esc close"), "{screen}");
+    insta::assert_snapshot!(
+        screen,
+        @r###"
+
+
+
+
+
+
+                    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+
+                      Feedback                           ✕
+
+                      Wrote /w/fiber-feedback-7.md.
+⋮                     Open this link to file the issue:
+⋮                     https://example.test/new?title=x
+⋮
+                      y copy link · Esc close
+
+                    ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ ▌ ›
+ ▌─────────────────────────────────────────────────────────────────────────────
+ ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+"###
     );
 }
 
@@ -1956,19 +2033,172 @@ fn feedback_fallback_notice_tells_the_person_to_attach_the_file() {
     ));
     app.on_feedback(Ok(done));
     assert!(app.draft().is_empty());
-    assert!(
-        app.notice()
-            .unwrap()
-            .contains("The full report was too long for a link: attach the report file.")
-    );
     let screen = screen_text(&app);
-    assert!(screen.contains("Wrote /w/fiber-feedback-7.md"), "{screen}");
+    let visible = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+    // `docs/tui.md`, "Feedback report": the attach instruction is on its own line under the link.
     assert!(
-        screen.contains("https://example.test/new?title=x"),
+        visible.contains("Wrote /w/fiber-feedback-7.md."),
         "{screen}"
     );
-    // #4981 owns the display split; assert the full instruction once it lands.
-    assert!(!screen.contains("attach the report file"), "{screen}");
+    assert!(
+        visible.contains("https://example.test/new?title=x"),
+        "{screen}"
+    );
+    assert!(
+        visible.contains(contract::feedback::ATTACH_INSTRUCTION),
+        "{screen}"
+    );
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains(contract::feedback::ATTACH_INSTRUCTION)),
+        "{screen}"
+    );
+    assert!(
+        visible.find(contract::feedback::ATTACH_INSTRUCTION)
+            > visible.find("https://example.test/new?title=x"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn feedback_wraps_full_path_and_link_and_copies_the_complete_link() {
+    // `docs/tui.md`, "Feedback report": the path precedes the prompt and full link, each on subsequent rows.
+    let mut app = attached();
+    let mut done = feedback_done();
+    let path = format!("/w/{}", "report-component-".repeat(6));
+    done.path = PathBuf::from(&path);
+    done.link = format!("https://example.test/{}?title=x", "link-segment-".repeat(7));
+    let link = done.link.clone();
+    app.on_feedback(Ok(done));
+    let screen = screen_text(&app);
+    let rows = screen
+        .lines()
+        .map(|line| line.trim().trim_start_matches('⋮').trim())
+        .collect::<Vec<_>>();
+    let path_start = rows
+        .iter()
+        .position(|row| row.contains("Wrote "))
+        .expect("path row");
+    let prompt = rows
+        .iter()
+        .position(|row| row.contains("Open this link to file the issue:"))
+        .expect("link prompt row");
+    let shown_path = rows[path_start..prompt].join("");
+    assert!(shown_path.contains(&path), "{screen}");
+    let path_rows = &rows[path_start..prompt];
+    assert!(
+        path_rows.last().is_some_and(|row| row.ends_with(".")),
+        "{screen}"
+    );
+    assert!(
+        path_rows[..path_rows.len() - 1]
+            .iter()
+            .all(|row| !row.ends_with('.')),
+        "{screen}"
+    );
+    let link_start = rows
+        .iter()
+        .position(|row| row.contains("https://"))
+        .expect("link row");
+    let link_end = rows[link_start..]
+        .iter()
+        .position(|row| row.is_empty())
+        .map_or(rows.len(), |end| link_start + end);
+    let shown_link = rows[link_start..link_end].join("");
+    assert_eq!(shown_link, link);
+    assert_eq!(app.on_key(Key::Char('y'), now()), Effect::Copy(link));
+}
+
+#[test]
+fn feedback_success_refreshes_the_open_overlay() {
+    let mut app = attached();
+    let mut first = feedback_done();
+    first.path = PathBuf::from("/w/first-report.md");
+    app.on_feedback(Ok(first));
+    let mut latest = feedback_done();
+    latest.path = PathBuf::from("/w/latest-report.md");
+    latest.link = "https://example.test/latest".to_owned();
+    app.on_feedback(Ok(latest));
+    // `docs/tui.md`, "Feedback report": a second success refreshes the existing overlay.
+    assert_eq!(
+        app.top_surfaces()
+            .iter()
+            .filter(|surface| **surface == crate::app::Surface::Feedback)
+            .count(),
+        1
+    );
+    let screen = screen_text(&app);
+    assert!(screen.contains("/w/latest-report.md"), "{screen}");
+    assert!(screen.contains("https://example.test/latest"), "{screen}");
+    assert!(!screen.contains("/w/first-report.md"), "{screen}");
+}
+
+#[test]
+fn feedback_esc_closes_only_the_overlay() {
+    // `docs/tui.md`, "Feedback report": Esc closes only the overlay.
+    let mut app = attached();
+    app.notices
+        .push(ErrorCode::ExtensionFailed, "Existing notice".to_owned());
+    app.open_more_notices();
+    app.on_feedback(Ok(feedback_done()));
+    assert_eq!(app.top_surface(), crate::app::Surface::Feedback);
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert!(!app.feedback_overlay_open());
+    assert_eq!(app.top_surface(), crate::app::Surface::Notice);
+    assert_eq!(app.notice(), Some("Existing notice"));
+}
+
+#[test]
+fn feedback_other_keys_leave_the_draft_untouched() {
+    let mut app = attached();
+    type_text(&mut app, "keep this draft");
+    app.on_feedback(Ok(feedback_done()));
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.draft(), "keep this draft");
+    assert!(app.feedback_overlay_open());
+}
+
+#[test]
+fn feedback_clicking_close_dismisses_it() {
+    let mut app = attached();
+    app.on_feedback(Ok(feedback_done()));
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buf, None);
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == crate::mouse::TargetId::CloseOverlay)
+    );
+    assert_eq!(
+        app.on_click(crate::mouse::TargetId::CloseOverlay),
+        Effect::None
+    );
+    assert!(!app.feedback_overlay_open());
+}
+
+#[test]
+fn feedback_outside_click_dismisses_it() {
+    let mut app = attached();
+    app.on_feedback(Ok(feedback_done()));
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buf, None);
+    let mut pointer = crate::mouse::Pointer::default();
+    let effect = app.on_mouse(
+        &crate::keys::Mouse {
+            kind: crate::keys::MouseKind::Press(crate::keys::Button::Left),
+            col: 0,
+            row: 0,
+        },
+        &targets,
+        &mut pointer,
+        false,
+        now(),
+    );
+    assert_eq!(effect, Effect::None);
+    assert!(!app.feedback_overlay_open());
 }
 
 #[test]
@@ -2207,6 +2437,9 @@ fn credential_disconnected_pick_stays_open_and_shortcut_keeps_draft() {
     assert_eq!(enter(&mut app, "/credential work"), Effect::None);
     assert_eq!(app.draft(), "/credential work");
     let mut home = connected();
+    home.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        vec![],
+    )));
     assert_eq!(enter(&mut home, "/credential"), Effect::None);
     assert!(credential_notice(
         &home,
@@ -2310,13 +2543,20 @@ fn credential_overlays_and_rebound_session_only_route_to_the_picker() {
     );
     assert!(app.config_view_open());
     app.close_keymap();
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: "-w".to_owned(),
             git: false,
-        },
-        ..Default::default()
+        };
+        test_value
     });
     // The introducing status queues its project's scoped ask, drained
     // on the same outgoing pass as the fresh feed and recent.
@@ -2451,14 +2691,21 @@ fn a_malformed_accept_leaves_a_non_import_entry_pending() {
 /// A home app with the link down: Enter holds the start for `hub_hello`.
 fn unlinked() -> App {
     let mut app = App::new(PathBuf::from("/w"));
-    app.set_home(crate::home::Launch {
-        location: crate::LaunchLocation::Local {
+    app.set_home({
+        let mut test_value = crate::app::testkit::launch();
+        test_value.hover = false;
+        test_value.version = String::new();
+        test_value.model = None;
+        test_value.logo_glyph = String::new();
+        test_value.rail_share = 0.0;
+        test_value.panel_share = 0.0;
+        test_value.location = crate::LaunchLocation::Local {
             workspace: PathBuf::from("/w"),
             project: String::new(),
             git: false,
-        },
-        model: Some("test/model".to_owned()),
-        ..Default::default()
+        };
+        test_value.model = Some("test/model".to_owned());
+        test_value
     });
     app
 }

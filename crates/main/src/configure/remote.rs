@@ -403,6 +403,7 @@ impl hub::Machine for Seam {
             let report = config::import_source(
                 &self.home,
                 &config::source_home(home, *source),
+                &config::agents_skills_dir(home),
                 *source,
                 check.as_ref(),
                 clock.as_ref(),

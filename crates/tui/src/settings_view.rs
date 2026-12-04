@@ -19,6 +19,11 @@ use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_
 use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
 use crate::text;
 use crate::theme::Role;
+use crate::view::panel::{
+    hide_entry, hide_target, hides_pair, is_hide_entry, named_pairs, pair_name,
+};
+
+mod paths_and_origins;
 
 /// The themes offered before the theme files: following the terminal,
 /// then the built-ins.
@@ -286,6 +291,12 @@ pub(crate) enum Act {
 pub(crate) struct Ctx<'a> {
     pub(crate) seam: &'a dyn Configure,
     pub(crate) workspace: &'a Path,
+    pub(crate) canonical_workspace: Option<PathBuf>,
+    pub(crate) home: Option<PathBuf>,
+    /// The attached session's widgets as (extension, widget) pairs, in
+    /// arrival order, read from `panel_state()` once when the checklist
+    /// opens; the panel-cards checklist lists them.
+    pub(crate) widgets: Vec<(String, String)>,
     pub(crate) height: usize,
     pub(crate) width: usize,
     pub(crate) usage: Option<u64>,
@@ -435,9 +446,179 @@ struct Page {
     layer: Layer,
     /// Whether the entries are `{path, required}` objects.
     objects: bool,
+    /// Whether entries are validated browser origins.
+    origins: bool,
     entries: Vec<Value>,
     list: List,
     field: Option<PageField>,
+}
+
+/// The key the panel-cards checklist edits.
+const PANEL_CARDS: &str = "tui.panel.cards";
+
+/// The built-in cards in the launch default's order: the order
+/// `docs/configuration.md` documents for `tui.panel.cards` and
+/// `docs/tui.md`, "The panel", draws.
+const BUILTIN_CARDS: &[&str] = &["session", "changed_files", "delegates", "jobs", "quota"];
+
+/// One row of the panel-cards checklist (`docs/tui.md`, "Swapped views",
+/// `/settings`): the row's label and its kind. Whether the row is ticked
+/// and whether it names a built-in card or an installed widget come from
+/// the kind, so no row can tick an unlisted card or know a missing one
+/// (`docs/code-quality.md`, "Types").
+struct CardRow {
+    /// The row's label: the entry as the saved list writes it, or
+    /// `"<extension>/<widget>"` for a widget the list neither names
+    /// nor hides.
+    name: String,
+    kind: RowKind,
+}
+
+/// What a checklist row stands for: four mutually exclusive kinds
+/// (`docs/code-quality.md`, "Types").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowKind {
+    /// A saved entry, shown ticked.
+    Saved { pair: bool, known: bool },
+    /// A built-in card the list does not name, shown unticked.
+    UnlistedCard,
+    /// An installed widget the list neither names nor hides, shown
+    /// ticked.
+    UnlistedWidget,
+    /// A `-` entry, shown unticked.
+    Hidden { known: bool },
+}
+
+impl CardRow {
+    /// Whether the row is ticked: a saved entry or an unlisted widget.
+    fn ticked(&self) -> bool {
+        matches!(self.kind, RowKind::Saved { .. } | RowKind::UnlistedWidget)
+    }
+
+    /// Whether the row names a built-in card or an installed widget:
+    /// anything else draws dim with "(not installed)" after it.
+    fn known(&self) -> bool {
+        match self.kind {
+            RowKind::Saved { known, .. } | RowKind::Hidden { known } => known,
+            RowKind::UnlistedCard | RowKind::UnlistedWidget => true,
+        }
+    }
+
+    /// Whether the row stands for installed widget pairs: a named pair,
+    /// or a widget the list neither names nor hides.
+    fn pair(&self) -> bool {
+        match self.kind {
+            RowKind::Saved { pair, .. } => pair,
+            RowKind::UnlistedWidget => true,
+            RowKind::UnlistedCard | RowKind::Hidden { .. } => false,
+        }
+    }
+
+    /// Whether the row stands for a saved entry, rather than an
+    /// unlisted card or widget.
+    fn listed(&self) -> bool {
+        matches!(self.kind, RowKind::Saved { .. } | RowKind::Hidden { .. })
+    }
+}
+
+/// The checklist's rows: the saved entries in order, each once at its
+/// first place, ticked; then the built-in cards the list does not name,
+/// in the launch default's order, unticked; then the installed widgets
+/// the list neither names nor hides, in arrival order, ticked; then the
+/// `-` entries, unticked (`docs/tui.md`, "The panel"). A name that is
+/// neither a built-in card nor an installed widget shows ticked, dim
+/// with "(not installed)" after it. Rows are keyed by (extension,
+/// widget) pair, displayed as `"extension/widget"`: one config entry
+/// names every pair its form equals (`crate::view::panel::named_pairs`).
+fn card_rows(saved: &[String], widgets: &[(String, String)]) -> Vec<CardRow> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut hidden: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for name in saved {
+        if seen.contains(name) {
+            continue;
+        }
+        seen.push(name.clone());
+        if is_hide_entry(name) {
+            hidden.push(name.clone());
+            continue;
+        }
+        let pair = !named_pairs(name, widgets).is_empty();
+        out.push(CardRow {
+            name: name.clone(),
+            kind: RowKind::Saved {
+                known: BUILTIN_CARDS.contains(&name.as_str()) || pair,
+                pair,
+            },
+        });
+    }
+    for builtin in BUILTIN_CARDS {
+        let named = seen
+            .iter()
+            .any(|name| name == builtin || *name == hide_entry(builtin));
+        if !named {
+            out.push(CardRow {
+                name: (*builtin).to_owned(),
+                kind: RowKind::UnlistedCard,
+            });
+        }
+    }
+    for (extension, widget) in widgets {
+        let name = pair_name(extension, widget);
+        let named = seen
+            .iter()
+            .any(|known| *known == name || *known == hide_entry(&name));
+        if !named {
+            out.push(CardRow {
+                name,
+                kind: RowKind::UnlistedWidget,
+            });
+        }
+    }
+    for name in hidden {
+        out.push(CardRow {
+            name: name.clone(),
+            kind: RowKind::Hidden {
+                known: hides_pair(&name, widgets),
+            },
+        });
+    }
+    out
+}
+
+/// `saved` with each name kept once, at its first place.
+fn deduped(saved: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in saved {
+        if !out.contains(name) {
+            out.push(name.clone());
+        }
+    }
+    out
+}
+
+/// The panel-cards checklist: the committed entries, the installed
+/// widgets snapshotted when it opened, and the focused row. Every change
+/// saves the whole list at once, through the same path as
+/// `fiber config set`, to the layer the value comes from. Widgets that
+/// arrive while it is open appear on the next open.
+#[derive(Debug)]
+struct Cards {
+    key: String,
+    label: String,
+    layer: Layer,
+    saved: Vec<String>,
+    widgets: Vec<(String, String)>,
+    list: List,
+}
+
+/// A canonical directory browser for one entry in a settings path list.
+#[derive(Debug)]
+struct Browser {
+    path: PathBuf,
+    root: Option<PathBuf>,
+    at: Option<usize>,
+    list: List,
 }
 
 /// What the view shows below its header.
@@ -517,6 +698,9 @@ pub(crate) struct Settings {
     list: List,
     mode: Mode,
     page: Option<Page>,
+    /// The panel-cards checklist, while it is open.
+    cards: Option<Cards>,
+    browser: Option<Browser>,
     /// The entry `tui.theme`, resolved once when the view opened: a
     /// cancel of the theme choices restores this, whatever a preview
     /// queued since.
@@ -543,6 +727,8 @@ impl Settings {
             list: List::gutter(),
             mode: Mode::Rows,
             page: None,
+            cards: None,
+            browser: None,
             entry_theme: ThemeSetting::Follow,
             said: Vec::new(),
             request: None,
@@ -1044,6 +1230,14 @@ fn is_run(row: &SettingRow) -> bool {
 impl Settings {
     /// Handles one key.
     pub(crate) fn key(&mut self, key: &Key, ctx: &Ctx<'_>) -> Act {
+        if self.browser.is_some() {
+            self.browser_key(key, ctx);
+            return Act::Stay;
+        }
+        if self.cards.is_some() {
+            self.cards_key(key, ctx);
+            return Act::Stay;
+        }
         if self.page.is_some() {
             self.page_key(key, ctx);
             return Act::Stay;
@@ -1238,7 +1432,22 @@ impl Settings {
     /// the list page swallow the wheel, so it never retargets what they
     /// edit.
     pub(crate) fn wheel(&mut self, up: bool, ctx: &Ctx<'_>) -> Act {
+        if self.browser.is_some() {
+            if let Some(browser) = &mut self.browser {
+                let children =
+                    paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+                browser
+                    .list
+                    .wheel(up, children.len(), ctx.height.saturating_sub(5), 3);
+            }
+            return Act::Stay;
+        }
         let shown = self.shown(ctx);
+        if let Some(cards) = &mut self.cards {
+            let rows = card_rows(&cards.saved, &cards.widgets).len();
+            cards.list.wheel(up, rows, shown, 3);
+            return Act::Stay;
+        }
         if let Some(page) = &mut self.page {
             if page.field.is_none() {
                 let rows = page.entries.len().saturating_add(1);
@@ -1285,6 +1494,16 @@ impl Settings {
     /// Handles one editing key: the field's, while one is open; else ←→
     /// move between tabs and Delete resets the focused value.
     pub(crate) fn edit_key(&mut self, edit: Edit, ctx: &Ctx<'_>) -> Act {
+        if self.browser.is_some() {
+            self.browser_edit(edit, ctx);
+            return Act::Stay;
+        }
+        // Tab and Delete do nothing inside the panel-cards checklist:
+        // unticking is how an entry is removed, and the layer is chosen
+        // on the key's row.
+        if self.cards.is_some() {
+            return Act::Stay;
+        }
         if let Some(page) = &mut self.page {
             if let Some(field) = &mut page.field {
                 edit_draft(&mut field.draft, edit);
@@ -1373,6 +1592,21 @@ impl Settings {
     /// A click: the ✕ closes, a row is focused, and a theme choice is
     /// chosen.
     pub(crate) fn click(&mut self, spot: Spot, ctx: &Ctx<'_>) -> Act {
+        // A click on a checklist row does what Enter does on it.
+        if self.cards.is_some() {
+            if let Spot::Row(at) = spot {
+                let rows = self
+                    .cards
+                    .as_ref()
+                    .map(|cards| card_rows(&cards.saved, &cards.widgets).len())
+                    .unwrap_or(0);
+                if at < rows {
+                    self.cards_select_at(at, ctx);
+                    self.cards_toggle(ctx);
+                }
+            }
+            return Act::Stay;
+        }
         if let Some(page) = &self.page {
             if let (Spot::Row(at), None) = (spot, &page.field)
                 && at <= page.entries.len()
@@ -1569,6 +1803,30 @@ impl Settings {
                 });
                 Act::Stay
             }
+            (SettingControl::StringList | SettingControl::RepositoryExtensions, value)
+                if row.key == PANEL_CARDS =>
+            {
+                // The panel-cards checklist, not the generic entries page:
+                // the committed entries with the installed widgets
+                // snapshotted from the Ctx once, at open.
+                let saved = match value {
+                    Shown::Value(text) => serde_json::from_str::<Vec<Value>>(text)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|entry| entry_path(&entry))
+                        .collect(),
+                    Shown::Unset | Shown::Union { .. } | Shown::Redacted(_) => Vec::new(),
+                };
+                self.cards = Some(Cards {
+                    key: row.key.clone(),
+                    label: row.presentation.label.clone(),
+                    layer,
+                    saved,
+                    widgets: ctx.widgets.clone(),
+                    list: List::gutter(),
+                });
+                Act::Stay
+            }
             (SettingControl::StringList | SettingControl::RepositoryExtensions, value) => {
                 let entries = match value {
                     Shown::Value(text) => {
@@ -1581,6 +1839,7 @@ impl Settings {
                     label: row.presentation.label.clone(),
                     layer,
                     objects: row.control == SettingControl::RepositoryExtensions,
+                    origins: row.key == "hub.allowed_origins",
                     entries,
                     list: List::gutter(),
                     field: None,
@@ -1697,6 +1956,20 @@ impl Settings {
             .unwrap_or(from);
         if to == from {
             return Act::Stay;
+        }
+        if row.key == "hub.allowed_origins" {
+            let values = serde_json::from_str::<Vec<Value>>(original).unwrap_or_default();
+            if let Some(invalid) = values.iter().find_map(|value| {
+                value
+                    .as_str()
+                    .filter(|origin| !paths_and_origins::valid_origin(origin))
+                    .or_else(|| value.as_str().is_none().then_some("<non-string value>"))
+            }) {
+                self.said = vec![format!(
+                    "Cannot move invalid origin {invalid:?} to another layer."
+                )];
+                return Act::Stay;
+            }
         }
         if let Err(error) = ctx.seam.set(ctx.workspace, to, &row.key, original) {
             self.said = vec![error.message];
@@ -2001,8 +2274,216 @@ fn next_choice(choices: &[String], current: Option<&str>) -> Option<String> {
 // The list sub-page.
 
 impl Settings {
+    /// Opens the folder browser for the selected path entry or the final
+    /// "+ Add" row. Missing roots leave the list open with its explanation.
+    fn open_browser(&mut self, ctx: &Ctx<'_>, at: usize) {
+        let Some(page) = self.page.as_ref() else {
+            return;
+        };
+        let repository = page.key == "repository_extensions";
+        let root = if repository {
+            ctx.canonical_workspace.clone()
+        } else {
+            ctx.home.clone()
+        };
+        let Some(root) = root else {
+            self.said = vec![if repository {
+                "No repository to pick folders from.".to_owned()
+            } else {
+                "No home folder to pick folders from.".to_owned()
+            }];
+            return;
+        };
+        let entry = page.entries.get(at).map(entry_path);
+        let entry = entry
+            .as_deref()
+            .map(|entry| expand_home(entry, ctx.home.as_deref()));
+        let start = entry
+            .as_deref()
+            .map(|entry| paths_and_origins::nearest_directory(entry, &root, repository))
+            .unwrap_or_else(|| root.clone());
+        self.browser = Some(Browser {
+            path: start,
+            root: repository.then_some(root),
+            at: page.entries.get(at).map(|_| at),
+            list: List::gutter(),
+        });
+        self.said.clear();
+    }
+
+    fn browser_key(&mut self, key: &Key, ctx: &Ctx<'_>) {
+        if *key == Key::Esc {
+            self.browser = None;
+            return;
+        }
+        let Some(browser) = self.browser.as_mut() else {
+            return;
+        };
+        if *key == Key::Enter {
+            let children =
+                paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+            let Some(path) = children.get(browser.list.selected()).cloned() else {
+                return;
+            };
+            let Some(page) = self.page.as_ref() else {
+                return;
+            };
+            let picked = if page.key == "repository_extensions" {
+                browser
+                    .root
+                    .as_deref()
+                    .and_then(|root| path.strip_prefix(root).ok())
+                    .unwrap_or(&path)
+            } else {
+                &path
+            };
+            let picked = picked.to_string_lossy();
+            let comparison_root = browser.root.as_deref().or(ctx.home.as_deref());
+            let canonical_picked = Path::new(&*picked)
+                .is_absolute()
+                .then(|| Path::new(&*picked).to_path_buf())
+                .or_else(|| comparison_root.map(|root| root.join(&*picked)))
+                .and_then(|path| paths_and_origins::fs_canonical(&path));
+            let mut candidate = page.entries.clone();
+            if browser.at.is_none()
+                && canonical_picked.is_some_and(|canonical_picked| {
+                    candidate.iter().any(|entry| {
+                        let entry = entry_path(entry);
+                        let entry = expand_home(&entry, ctx.home.as_deref());
+                        let path = Path::new(&entry);
+                        let path = if path.is_absolute() {
+                            path.to_path_buf()
+                        } else {
+                            let Some(root) = comparison_root else {
+                                return false;
+                            };
+                            root.join(path)
+                        };
+                        paths_and_origins::fs_canonical(&path).as_ref() == Some(&canonical_picked)
+                    })
+                })
+            {
+                self.said = vec![format!("Already in the list: {picked}")];
+                return;
+            }
+            match browser.at.and_then(|at| candidate.get_mut(at)) {
+                Some(entry) => set_path(entry, &picked),
+                None => candidate.push(new_entry(page.objects, &picked)),
+            }
+            let focus = browser.at.unwrap_or(candidate.len().saturating_sub(1));
+            if self.page_commit(candidate, ctx) {
+                self.browser = None;
+                self.page_select(focus, ctx);
+            }
+            return;
+        }
+        let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+        if browser
+            .list
+            .key(key, children.len(), ctx.height.saturating_sub(6))
+        {
+            self.said.clear();
+        }
+    }
+
+    fn browser_edit(&mut self, edit: Edit, _ctx: &Ctx<'_>) {
+        let Some(browser) = self.browser.as_mut() else {
+            return;
+        };
+        if edit == Edit::Right {
+            let children =
+                paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+            if let Some(path) = children.get(browser.list.selected()) {
+                browser.path = path.clone();
+                browser.list = List::gutter();
+            }
+        } else if edit == Edit::Left
+            && let Some(parent) = browser.path.parent()
+            && let Some(parent) = paths_and_origins::fs_canonical(parent)
+            && browser
+                .root
+                .as_deref()
+                .is_none_or(|root| parent.starts_with(root))
+        {
+            browser.path = parent;
+            browser.list = List::gutter();
+        }
+    }
+
+    fn browser_frame(&self, browser: &Browser, width: usize, height: usize) -> Frame {
+        let children = paths_and_origins::browser_children(&browser.path, browser.root.as_deref());
+        let rows: Vec<Vec<(String, Option<Spot>, Ink)>> = children
+            .iter()
+            .map(|path| {
+                vec![(
+                    text::cut(
+                        &path.file_name().unwrap_or_default().to_string_lossy(),
+                        width.saturating_sub(GUTTER),
+                        "…",
+                    ),
+                    None,
+                    Ink::Plain,
+                )]
+            })
+            .collect();
+        let below = vec![
+            browser
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| browser.path.display().to_string()),
+        ];
+        let (footer, spans) = footer(&[
+            ("↑↓", " move · "),
+            ("→", " open · "),
+            ("←", " up · "),
+            ("Enter", " pick · "),
+            ("Esc", " cancel"),
+        ]);
+        let mut list = browser.list;
+        list.select(
+            browser.list.selected(),
+            rows.len(),
+            height.saturating_sub(4),
+        );
+        Frame {
+            joins: Vec::new(),
+            title: self
+                .page
+                .as_ref()
+                .map_or_else(|| "Folders".to_owned(), |page| page.label.clone()),
+            command: "/settings".to_owned(),
+            rows,
+            list,
+            gutter_mark: Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            below,
+            field: None,
+            footer,
+            chrome: Some(Chrome {
+                top: Vec::new(),
+                draft: None,
+                footer: spans,
+            }),
+        }
+    }
+
     /// A key on the list sub-page.
     fn page_key(&mut self, key: &Key, ctx: &Ctx<'_>) {
+        if self.browser.is_some() {
+            self.browser_key(key, ctx);
+            return;
+        }
+        if self.page.as_ref().is_some_and(|page| {
+            is_path_list(&page.key) && page.field.is_none() && *key == Key::Enter
+        }) {
+            let at = self.page.as_ref().map(|page| page.list.selected());
+            if let Some(at) = at {
+                self.open_browser(ctx, at);
+            }
+            return;
+        }
         let shown = self.shown(ctx);
         let Some(page) = self.page.as_mut() else {
             return;
@@ -2026,6 +2507,7 @@ impl Settings {
             self.page = None;
             self.said.clear();
         } else if key.is_enter_or_space()
+            && (!is_path_list(&page.key) || *key == Key::Enter)
             && (!page.objects || *key == Key::Enter || at == page.entries.len())
         {
             let entry = page.entries.get(at);
@@ -2086,6 +2568,14 @@ impl Settings {
         let typed = field.draft.expand();
         let mut candidate = page.entries.clone();
         let at = field.at;
+        if page.origins && !paths_and_origins::valid_origin(&typed) {
+            self.said = crate::format::wrap(paths_and_origins::ORIGIN_GUIDANCE, ctx.width);
+            return;
+        }
+        if at.is_none() && candidate.iter().any(|entry| entry_path(entry) == typed) {
+            self.said = vec![format!("Already in the list: {typed}")];
+            return;
+        }
         match at.and_then(|at| candidate.get_mut(at)) {
             Some(entry) => set_path(entry, &typed),
             None => candidate.push(new_entry(page.objects, &typed)),
@@ -2152,6 +2642,272 @@ impl Settings {
     }
 }
 
+// The panel-cards checklist.
+
+impl Settings {
+    /// A key on the panel-cards checklist: Esc goes back to `/settings`
+    /// with the key's row focused, Enter and Space tick or untick the
+    /// focused row, and ⌥↑ and ⌥↓ move a ticked row one place within the
+    /// ticked rows. Tab and Delete do nothing here; the page has no
+    /// search.
+    fn cards_key(&mut self, key: &Key, ctx: &Ctx<'_>) {
+        if *key == Key::Esc {
+            self.cards = None;
+            self.said.clear();
+            return;
+        }
+        if key.is_enter_or_space() {
+            self.cards_toggle(ctx);
+            return;
+        }
+        if *key == Key::AltUp {
+            self.cards_move(false, ctx);
+            return;
+        }
+        if *key == Key::AltDown {
+            self.cards_move(true, ctx);
+            return;
+        }
+        let shown = self.shown(ctx);
+        let Some(cards) = self.cards.as_mut() else {
+            return;
+        };
+        let rows = card_rows(&cards.saved, &cards.widgets).len();
+        if cards.list.key(key, rows, shown) {
+            self.said.clear();
+        }
+    }
+
+    /// Enter or Space on the focused checklist row: ticks an unticked
+    /// entry, which joins the end of the ticked rows, or unticks a ticked
+    /// one. Unticking a listed widget hides it by writing a `-` entry in
+    /// place; unticking anything else removes it, back to its place
+    /// among the unticked rows. Ticking a hidden widget removes its `-`
+    /// entry. Either way saves the whole list at once.
+    fn cards_toggle(&mut self, ctx: &Ctx<'_>) {
+        let Some(cards) = self.cards.as_ref() else {
+            return;
+        };
+        let rows = card_rows(&cards.saved, &cards.widgets);
+        let Some(row) = rows.get(cards.list.selected().min(rows.len().saturating_sub(1))) else {
+            return;
+        };
+        let mut candidate = deduped(&cards.saved);
+        if !row.listed() {
+            // An unlisted card joins the list; an unlisted widget hides
+            // behind a `-` entry.
+            candidate.push(if row.pair() {
+                hide_entry(&row.name)
+            } else {
+                row.name.clone()
+            });
+        } else if row.pair() {
+            let Some(at) = candidate.iter().position(|name| name == &row.name) else {
+                return;
+            };
+            let Some(slot) = candidate.get_mut(at) else {
+                return;
+            };
+            *slot = hide_entry(&row.name);
+        } else {
+            candidate.retain(|name| name != &row.name);
+        }
+        // A ticked hide entry stands for its target once the `-` entry
+        // is gone; anything else keeps its own row.
+        let focus = hide_target(&row.name)
+            .map(str::to_owned)
+            .unwrap_or_else(|| row.name.clone());
+        if self.cards_commit(candidate, ctx) {
+            self.cards_select(&focus, ctx);
+        }
+    }
+
+    /// ⌥↑ and ⌥↓ move a ticked row one place within the ticked rows, and
+    /// save. On an unticked row, or past either end of the ticked run,
+    /// nothing moves and nothing saves: an unticked entry is not in the
+    /// saved list, so a move would be undone the next time the page
+    /// opens. On a widget the list does not name, the move writes its
+    /// name into the list at the target row's own slot: past a listed
+    /// ticked row, before it going up and after it going down; past
+    /// another unnamed widget, the two enter the list swapped; past an
+    /// unticked row going up, before the nearest ticked row above it;
+    /// past the end of the ticked run, nothing moves and nothing saves.
+    /// Either way the widget then moves like any listed entry.
+    fn cards_move(&mut self, down: bool, ctx: &Ctx<'_>) {
+        let Some(cards) = self.cards.as_ref() else {
+            return;
+        };
+        let rows = card_rows(&cards.saved, &cards.widgets);
+        let at = cards.list.selected().min(rows.len().saturating_sub(1));
+        let to = if down {
+            at.saturating_add(1)
+        } else {
+            at.saturating_sub(1)
+        };
+        if to == at {
+            return;
+        }
+        let Some(row) = rows.get(at) else {
+            return;
+        };
+        if rows.get(to).is_none() {
+            return;
+        }
+        if !row.ticked() {
+            return;
+        }
+        if !row.listed() {
+            // Past the end of the ticked run going down, nothing moves
+            // and nothing saves (`docs/tui.md`, "Swapped views").
+            if down && rows.get(to).is_some_and(|target| !target.ticked()) {
+                return;
+            }
+            self.cards_list_at(&row.name, to, down, ctx);
+            return;
+        }
+        let Some(next) = rows.get(to) else {
+            return;
+        };
+        if !next.ticked() || !next.listed() {
+            return;
+        }
+        let mut candidate = deduped(&cards.saved);
+        let (Some(from), Some(into)) = (
+            candidate.iter().position(|name| name == &row.name),
+            candidate.iter().position(|name| name == &next.name),
+        ) else {
+            return;
+        };
+        candidate.swap(from, into);
+        let focus = next.name.clone();
+        if self.cards_commit(candidate, ctx) {
+            self.cards_select(&focus, ctx);
+        }
+    }
+
+    /// Writes unlisted widget `name` into the list at display row `to`'s
+    /// own slot, and saves. Past a listed ticked row, the name goes
+    /// before it going up and after it going down; past another unnamed
+    /// widget, both names enter the list swapped, so the two change order
+    /// by one place in the ticked order. Past an unticked row going up,
+    /// the name goes before the nearest ticked row above the target; with
+    /// no ticked row above, past the start of the ticked run, nothing
+    /// moves and nothing saves. Going down cannot reach an unticked row:
+    /// `cards_move` returns past the end of the ticked run. The widget
+    /// then moves like any listed entry.
+    fn cards_list_at(&mut self, name: &str, to: usize, down: bool, ctx: &Ctx<'_>) {
+        let Some(cards) = self.cards.as_ref() else {
+            return;
+        };
+        let rows = card_rows(&cards.saved, &cards.widgets);
+        let mut candidate = deduped(&cards.saved);
+        // The end of the ticked run: past any `-` entries, which draw
+        // last whatever the list says.
+        let end = candidate
+            .iter()
+            .position(|entry| is_hide_entry(entry))
+            .unwrap_or(candidate.len());
+        let target = rows.get(to);
+        // The target row's own slot in the saved list, when the target
+        // is a ticked row: the slot lookup itself is `Some` exactly for
+        // listed rows, whose names are the saved entries, so no listed
+        // check is needed.
+        let slot = target
+            .filter(|row| row.ticked())
+            .and_then(|row| candidate.iter().position(|entry| entry == &row.name));
+        if let Some(slot) = slot {
+            candidate.insert(
+                if down { slot.saturating_add(1) } else { slot },
+                name.to_owned(),
+            );
+        } else if let Some(target) = target.filter(|row| !row.listed() && row.ticked()) {
+            // Another unnamed widget: both enter the list, swapped, so
+            // the moved widget changes order by one ticked place.
+            let (first, second) = if down {
+                (target.name.clone(), name.to_owned())
+            } else {
+                (name.to_owned(), target.name.clone())
+            };
+            candidate.insert(end, first);
+            candidate.insert(end.saturating_add(1), second);
+        } else {
+            // Past an unticked row going up: before the nearest ticked
+            // row above the target, one ticked place up. With none
+            // above, past the start of the ticked run: nothing moves and
+            // nothing saves (`docs/tui.md`, "Swapped views").
+            let Some(above) = rows.iter().take(to).rfind(|row| row.ticked()) else {
+                return;
+            };
+            let Some(slot) = candidate.iter().position(|entry| entry == &above.name) else {
+                return;
+            };
+            candidate.insert(slot, name.to_owned());
+        }
+        let focus = name.to_owned();
+        if self.cards_commit(candidate, ctx) {
+            self.cards_select(&focus, ctx);
+        }
+    }
+
+    /// Saves `candidate` as the whole card list; on success it becomes
+    /// the checklist's entries. Whether it saved.
+    fn cards_commit(&mut self, candidate: Vec<String>, ctx: &Ctx<'_>) -> bool {
+        let Some(cards) = &self.cards else {
+            return false;
+        };
+        let (layer, key) = (cards.layer, cards.key.clone());
+        let text = Value::Array(
+            candidate
+                .iter()
+                .map(|name| Value::String(name.clone()))
+                .collect(),
+        )
+        .to_string();
+        if !self.save(ctx, layer, &key, &text) {
+            return false;
+        }
+        if let Some(cards) = &mut self.cards {
+            cards.saved = candidate;
+        }
+        true
+    }
+
+    /// Puts the checklist's focus on the row naming `name`, or the first
+    /// row when it is gone.
+    fn cards_select(&mut self, name: &str, ctx: &Ctx<'_>) {
+        let at = self
+            .cards
+            .as_ref()
+            .map(|cards| card_rows(&cards.saved, &cards.widgets))
+            .and_then(|rows| rows.iter().position(|row| row.name == name))
+            .unwrap_or(0);
+        self.cards_select_at(at, ctx);
+    }
+
+    /// Puts the checklist's focus on row `at`.
+    fn cards_select_at(&mut self, at: usize, ctx: &Ctx<'_>) {
+        let shown = self.shown(ctx);
+        if let Some(cards) = &mut self.cards {
+            let rows = card_rows(&cards.saved, &cards.widgets).len();
+            cards.list.select(at, rows, shown);
+        }
+    }
+}
+
+fn is_path_list(key: &str) -> bool {
+    matches!(
+        key,
+        "sandbox.allow_write" | "sandbox.deny_read" | "repository_extensions"
+    )
+}
+
+fn expand_home(entry: &str, home: Option<&Path>) -> String {
+    match (entry.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+        _ => entry.to_owned(),
+    }
+}
+
 /// An entry's text: the string, or an object's `path`.
 fn entry_path(entry: &Value) -> String {
     match entry {
@@ -2203,6 +2959,20 @@ fn footer(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
     (plain, spans)
 }
 
+/// The panel-cards checklist's top row, rendered locally: the key's
+/// label with `Esc back` at its right (`docs/tui.md`, "Swapped views",
+/// `/settings`). It is the frame's title, padded to the draw width so
+/// the shared top row draws it whole: with no room left, the shared
+/// row's own `Esc returns` gives way, as it does on a narrow screen.
+/// Every other view keeps the shared row.
+fn cards_top_row(label: &str, width: usize) -> String {
+    const ESC: &str = "Esc back";
+    let room = width.saturating_sub(1);
+    let label = text::cut(label, room.saturating_sub(ESC.len() + 1), "…");
+    let pad = room.saturating_sub(text::width(&label) + ESC.len());
+    format!("{label}{}Esc back", " ".repeat(pad))
+}
+
 impl Settings {
     /// The frame to draw at `width` by `height`.
     pub(crate) fn frame(
@@ -2212,6 +2982,12 @@ impl Settings {
         usage: Option<u64>,
         suffix_width: usize,
     ) -> Frame {
+        if let Some(browser) = &self.browser {
+            return self.browser_frame(browser, width, height);
+        }
+        if let Some(cards) = &self.cards {
+            return self.cards_frame(cards, width, height);
+        }
         if let Some(page) = &self.page {
             return self.page_frame(page, width, height);
         }
@@ -2526,7 +3302,13 @@ impl Settings {
             .collect();
         let add_row = page.entries.len();
         rows.push(if editing.is_some_and(|field| field.at.is_none()) {
-            Vec::new()
+            if page.origins
+                && editing.is_some_and(|field| field.at.is_none() && field.draft.is_empty())
+            {
+                vec![("https://fiber.example.ts.net".to_owned(), None, Ink::Muted)]
+            } else {
+                Vec::new()
+            }
         } else {
             vec![("+ Add".to_owned(), None, Ink::Plain)]
         });
@@ -2570,6 +3352,65 @@ impl Settings {
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft,
+                footer: spans,
+            }),
+        }
+    }
+
+    /// The panel-cards checklist: one row per entry, marked `[x]` when
+    /// ticked and `[ ]` when not, bold on the focused row and dim when
+    /// unticked, as on `/scoped-models`. A name that is neither a
+    /// built-in card nor an installed widget shows ticked in its place,
+    /// dim with "(not installed)" after it. The top row is the key's
+    /// label with `Esc back` at its right; Esc goes back to `/settings`
+    /// with the key's row focused.
+    fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
+        let rows_data = card_rows(&cards.saved, &cards.widgets);
+        let rows = rows_data
+            .iter()
+            .enumerate()
+            .map(|(at, row)| {
+                let mut text = format!("[{}] {}", if row.ticked() { 'x' } else { ' ' }, row.name);
+                if !row.known() {
+                    text.push_str(" (not installed)");
+                }
+                let text = text::cut(&text, width.saturating_sub(GUTTER), "…");
+                // The focused row's mark draws in `accent`, bold.
+                let ink = if at == cards.list.selected() {
+                    Ink::Bold(Role::Accent)
+                } else if !row.ticked() || !row.known() {
+                    Ink::Muted
+                } else {
+                    Ink::Plain
+                };
+                vec![(text, None, ink)]
+            })
+            .collect();
+        let room = height.saturating_sub(2 + MIN_BODY);
+        let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
+        let (plain, spans) = footer(&[("Enter/Space", " tick · "), ("⌥↑⌥↓", " move")]);
+        let mut list = cards.list;
+        list.select(
+            cards.list.selected(),
+            rows_data.len(),
+            height.saturating_sub(2 + below.len()),
+        );
+        Frame {
+            joins: Vec::new(),
+            title: cards_top_row(&cards.label, width),
+            command: "/settings".to_owned(),
+            rows,
+            list,
+            // The focused row's mark draws in `accent`, bold.
+            gutter_mark: Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            below,
+            field: None,
+            footer: plain,
+            chrome: Some(Chrome {
+                top: Vec::new(),
+                draft: None,
                 footer: spans,
             }),
         }

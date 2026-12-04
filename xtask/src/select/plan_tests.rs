@@ -80,6 +80,154 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
 }
 
 #[test]
+fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
+    let selected = plan_with_changed_paths(
+        plan(
+            "docs",
+            &[],
+            "pull_request",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        true,
+        &[changed(".cargo/config.toml", Some("config"))],
+    );
+    assert!(selected.jobs["arm64_static_pie"]);
+
+    for path in [
+        "Cargo.toml",
+        "crates/main/Cargo.toml",
+        "xtask/Cargo.toml",
+        "rust-toolchain.toml",
+        ".github/workflows/release.yml",
+        ".github/workflows/ci.yml",
+    ] {
+        let plan = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, Some("content"))],
+        );
+        assert!(plan.jobs["arm64_static_pie"], "{path}");
+    }
+
+    for path in [
+        "README.md",
+        "research/Cargo.toml",
+        "research/prototype/Cargo.toml",
+    ] {
+        let unselected = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, Some("content"))],
+        );
+        assert!(!unselected.jobs["arm64_static_pie"], "{path}");
+    }
+
+    for path in [
+        ".cargo/config.toml",
+        "crates/main/Cargo.toml",
+        "rust-toolchain.toml",
+        ".github/workflows/ci.yml",
+    ] {
+        let unselected = plan_with_changed_paths(
+            plan(
+                "docs",
+                &[],
+                "pull_request",
+                false,
+                false,
+                MutantPlanInput {
+                    labels: Vec::new(),
+                    count: 0,
+                    reuse: None,
+                },
+            ),
+            true,
+            &[changed(path, None)],
+        );
+        assert!(!unselected.jobs["arm64_static_pie"], "deleted: {path}");
+    }
+
+    let unselected = plan_with_changed_paths(
+        plan(
+            "docs",
+            &[],
+            "pull_request",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        true,
+        &[changed("README.md", Some("docs"))],
+    );
+    assert!(!unselected.jobs["arm64_static_pie"]);
+    let push = plan_with_changed_paths(
+        plan(
+            "all",
+            &[],
+            "push",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        false,
+        &[changed(".cargo/config.toml", Some("config"))],
+    );
+    assert!(!push.jobs["arm64_static_pie"]);
+    let verdict_results = results(&[("select", "success"), ("arm64_static_pie", "success")]);
+    let selected_jobs = selected
+        .jobs
+        .into_iter()
+        .map(|(name, selected)| (name.to_owned(), selected))
+        .collect();
+    assert!(
+        verdict(
+            &verdict_results,
+            &selected_jobs,
+            &[],
+            &BaseResults::Untestable,
+            false,
+        )
+        .is_empty()
+    );
+}
+
+#[test]
 fn macos_jobs_follow_pull_request_paths_and_contents() {
     let cases = [
         (vec![changed("src/lib.rs", Some("plain"))], false, false),
@@ -210,6 +358,7 @@ fn jobs(
         ("bug_red", bug_red),
         ("release", release),
         ("stress", stress),
+        ("arm64_static_pie", false),
     ])
 }
 

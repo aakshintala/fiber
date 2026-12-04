@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
+use contract::HubEventKind;
 use contract::clock::Clock;
-use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
 
 use crate::app::{App, Effect};
@@ -37,16 +37,7 @@ fn envelope(kind: &str, payload: Value) -> contract::Envelope {
 
 /// One envelope from `session` without an action.
 fn from(session: &str, kind: &str, payload: Value) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
-    }
+    crate::app::testkit::envelope(session, kind, payload)
 }
 
 /// Folds one session envelope, answering the `commands` a turn start
@@ -61,19 +52,11 @@ fn feed(app: &mut App, line: contract::Envelope) {
     };
     let asked: Value = serde_json::from_str(first).unwrap_or_default();
     assert_eq!(asked["command"], "commands");
-    let answer = Line::Session(contract::Envelope {
-        kind: EventKind::CommandAccepted,
-        session_id: session,
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"command_id": asked["id"], "result": {"commands": []}})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
-    });
+    let answer = Line::Session(crate::app::testkit::envelope(
+        &session.0,
+        "command_accepted",
+        json!({"command_id": asked["id"], "result": {"commands": []}}),
+    ));
     assert!(app.on_line(answer).is_empty());
 }
 

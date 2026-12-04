@@ -23,143 +23,35 @@ mod error;
 
 pub use error::{CliError, Refusal};
 
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod approve;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod config;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod debug_writer;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod doctor;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod extension;
 mod extension_test;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod feedback;
 mod hub_env;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod hub_list;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod hub_pair;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod hub_refresh;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod hub_service;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod hub_status;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod hub_token;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod hub_unit;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod import;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod login;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod mcp;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod mcp_login;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod model_lists;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod models;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod prune;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod release;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod sessions;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod sessions_list;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod sessions_search;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod setup;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod stop;
 mod table;
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 mod update;
 
 #[cfg(test)]
@@ -213,27 +105,15 @@ pub const LOGOUT_SHAPE: &str =
 /// A workspace's project: its `sessions` directory and its key
 /// (`docs/state.md`, "Projects"). The key comes from `log::project_key`,
 /// the one place it is derived.
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 pub fn project_key_of(workspace: &Path) -> Result<::config::ProjectKey, CliError> {
     project_key_for_identity(&worktree::project(workspace))
 }
 
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 fn project_key_for_identity(identity: &Path) -> Result<::config::ProjectKey, CliError> {
     Ok(::config::ProjectKey::new(log::project_key(identity))?)
 }
 
 /// The sessions directory and project key for a workspace's resolved identity.
-#[allow(
-    clippy::result_large_err,
-    reason = "every command returns the finest-grained error by value; the error path is cold"
-)]
 pub fn project_of(
     home: &Path,
     workspace: &Path,

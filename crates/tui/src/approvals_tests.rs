@@ -19,15 +19,16 @@ fn envelope(
     payload: serde_json::Value,
     action: &str,
 ) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::from_name(kind),
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: Some(contract::ActionId(action.to_owned())),
-        seq: None,
-        payload: payload.as_object().cloned().unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId(action.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 
@@ -1068,19 +1069,20 @@ mod through_the_app {
         };
         let asked = parse(first);
         assert_eq!(asked["command"], "commands");
-        let answer = Line::Session(contract::Envelope {
-            kind: EventKind::CommandAccepted,
-            session_id: session,
-            ts: 0,
-            schema_version: contract::SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: None,
-            payload: serde_json::json!({"command_id": asked["id"],
-                "result": {"commands": []}})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+        let answer = Line::Session({
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::CommandAccepted,
+                session,
+                0,
+                None,
+                None,
+                None,
+                serde_json::json!({"command_id": asked["id"],
+                    "result": {"commands": []}})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            )
         });
         assert!(app.on_line(answer).is_empty());
     }
@@ -1468,38 +1470,40 @@ fn secondary_bold_style() -> Style {
 
 /// An `interaction_requested` form `id` from `session` with one question.
 fn form_asked(session: &str, id: &str) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::InteractionRequested,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"request_id": id, "kind": "form", "fields": [
-            {"header": "Base", "question": "Which branch?",
-             "options": [{"label": "main"}, {"label": "dev"}]}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::InteractionRequested,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"request_id": id, "kind": "form", "fields": [
+                {"header": "Base", "question": "Which branch?",
+                "options": [{"label": "main"}, {"label": "dev"}]}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }
 }
 
 /// An `interaction_requested` confirm `id` from `session`.
 fn confirm_asked(session: &str, id: &str) -> contract::Envelope {
-    contract::Envelope {
-        kind: EventKind::InteractionRequested,
-        session_id: contract::SessionId(session.to_owned()),
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        turn_id: None,
-        action_id: None,
-        seq: None,
-        payload: serde_json::json!({"request_id": id, "kind": "confirm",
-            "prompt": "Continue?"})
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
+    {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::InteractionRequested,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"request_id": id, "kind": "confirm",
+                "prompt": "Continue?"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }
 }
 
