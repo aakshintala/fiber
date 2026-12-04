@@ -2503,7 +2503,7 @@ fn trim_count_only_for_headed_counts() {
 /// A list under two rows with no model draws a count and its heading
 /// together or not at all (`docs/tui.md`, "The model picker").
 #[test]
-fn a_list_under_two_rows_with_no_model_draws_a_count_and_its_heading_together_or_not_at_all() {
+fn a_short_count_only_list_keeps_controls_and_yields_its_wrapped_footer() {
     // One count row per group after its heading, before its models (`docs/tui.md`, "The model picker").
     let catalogue = Catalogue {
         left_out: vec![LeftOutGroup {
@@ -2532,13 +2532,10 @@ fn a_list_under_two_rows_with_no_model_draws_a_count_and_its_heading_together_or
         "the keep screen leaves ten picker rows"
     );
     let view = app.model_picker_view().expect("open");
-    assert_eq!(
-        model_fit(&view, 160, 10),
-        2,
-        "ten picker rows fit two body rows"
-    );
+    assert_eq!(model_fit(&view, 80, 10), 1);
+    assert!(short_model_fit(&view, 80, 10).is_some());
     let keep = screen(&app, 80, 16);
-    assert_count_and_wrapped_footer(&keep);
+    assert_count_and_controls_without_footer(&keep);
     insta::assert_snapshot!("trim-keep", keep);
     app.set_size(80, 15);
     assert_eq!(
@@ -2547,23 +2544,21 @@ fn a_list_under_two_rows_with_no_model_draws_a_count_and_its_heading_together_or
         "the cut screen leaves nine picker rows"
     );
     let cut = screen(&app, 80, 15);
-    assert_count_and_wrapped_footer(&cut);
+    assert_count_and_controls_without_footer(&cut);
     insta::assert_snapshot!("trim-cut", cut);
 }
 
-fn assert_count_and_wrapped_footer(text: &str) {
+fn assert_count_and_controls_without_footer(text: &str) {
     for entry in [
+        "Type to search",
+        "0 models",
+        "⟳ refresh all",
         "opencode",
         "1 model needs workspace: run `fiber login opencode`",
-        "↑↓ move",
-        "←→ levels",
-        "Enter choose",
-        "Ctrl+S session",
-        "Ctrl+R refresh",
-        "Esc close",
     ] {
         assert!(text.contains(entry), "missing {entry:?}: {text}");
     }
+    assert!(!text.contains("↑↓ move"), "wrapped footer remains: {text}");
 }
 
 /// A far focus resets to a nonzero window offset (`docs/tui.md`, "The model picker").

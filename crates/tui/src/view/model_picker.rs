@@ -977,9 +977,8 @@ fn compact_model_rows(view: &PickerView, priced: bool, fit: usize) -> Option<Vec
 
 /// The picker footer, which yields whole when a short list needs its rows.
 fn picker_footer(view: &PickerView, width: u16, height: u16) -> Option<Row> {
-    let items = items(view);
-    let display = display_rows(view, false);
-    (short_model_fit(view, width, height).is_none() || compact_count_only(view, &items, &display))
+    short_model_fit(view, width, height)
+        .is_none()
         .then(|| overlay::legend(&view.footer))
 }
 
@@ -1082,13 +1081,7 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
     let priced = overlay::inner(overlay::fit_width(PREFER, PREFER, footer.as_ref(), width))
         >= PRICE_MIN_INNER;
     let short_fit = short_model_fit(view, width, height);
-    let count_only =
-        short_fit.is_some() && compact_count_only(view, &items(view), &display_rows(view, false));
-    let controls = if count_only {
-        model_fit(view, width, height) >= 2
-    } else {
-        short_fit.is_none_or(|_| footerless_fit(view, height) >= 2)
-    };
+    let controls = short_fit.is_none_or(|_| footerless_fit(view, height) >= 2);
     let list = if let Some(fit) = short_fit {
         let mut list = compact_model_rows(view, priced, fit).unwrap_or_default();
         if controls {
