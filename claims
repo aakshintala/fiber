@@ -855,3 +855,11 @@ crates/worktree/src/lib.rs:309-309	fiber-5506	plan	2026-12-04T16:45:24Z	roundhou
 crates/worktree/src/lib.rs:327-328	fiber-5506	plan	2026-12-04T16:45:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
 crates/worktree/src/list.rs:26-27	fiber-5506	plan	2026-12-04T16:45:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
 crates/worktree/tests/fixtures/fake-git-hang/git	fiber-5506	plan	2026-12-04T16:45:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/main/src/switch/read.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/main/src/switch/read_tests.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/main/src/resume.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/main/src/session_command.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/hub/src/spawn.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/hub/src/spawn_tests.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/main/src/model_host.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/main/src/model_host_tests.rs	fiber-5509	plan	2026-12-04T16:50:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
