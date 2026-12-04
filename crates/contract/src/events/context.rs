@@ -192,6 +192,10 @@ pub fn group_notices(notices: Vec<Notice>, lead: impl Fn(&Notice, usize) -> Stri
 /// What the default [`group_notices`] lead counts for the codes one pass
 /// raises in bulk: the plural the lead sentence names.
 const BULK_LEADS: &[(ErrorCode, &str)] = &[
+    (
+        ErrorCode::SkillDirIgnored,
+        "skill directories are no longer read",
+    ),
     (ErrorCode::SkillShadowed, "skills are shadowed"),
     (ErrorCode::ExtensionShadowed, "extensions are shadowed"),
     (ErrorCode::SkillInvalid, "skills are invalid"),
@@ -381,9 +385,9 @@ pub struct SkillListed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillSource {
-    /// The repository's `.fiber/skills/` or `.agents/skills/`.
+    /// The repository's `.agents/skills/`.
     Repository,
-    /// Fiber home's `skills/` or `~/.agents/skills/`.
+    /// The person's `~/.agents/skills/`.
     Personal,
     /// An installed extension.
     Extension,

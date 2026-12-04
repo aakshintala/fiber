@@ -922,15 +922,28 @@ impl App {
         self.model_picker.is_open()
     }
 
+    /// The area the swapped picker draws in: the whole screen at home,
+    /// or the visible conversation over a session.
+    fn picker_area(&self) -> ratatui::layout::Rect {
+        let (width, height) = self.screen_size();
+        if self.session().is_none() {
+            ratatui::layout::Rect::new(0, 0, width, height)
+        } else {
+            crate::view::placement(self)
+                .map(|layout| layout.conversation(self))
+                .unwrap_or_default()
+        }
+    }
+
     /// The model picker's draw height below its one-row swapped-view
     /// header, matching the `area.height - 1` passed by `swapped::draw`.
     fn model_picker_area_height(&self) -> u16 {
-        let area = if self.session().is_none() {
-            usize::from(self.screen.height())
-        } else {
-            self.conversation_area_height()
-        };
-        u16::try_from(area).unwrap_or(u16::MAX).saturating_sub(1)
+        self.picker_area().height.saturating_sub(1)
+    }
+
+    /// The model picker's draw width, matching `below.width` in `swapped::draw`.
+    fn model_picker_area_width(&self) -> u16 {
+        self.picker_area().width
     }
 
     /// Keeps the model-picker top within the current rendered body and
@@ -940,11 +953,12 @@ impl App {
         let Some(view) = self.model_picker_view() else {
             return;
         };
+        let width = self.model_picker_area_width();
         let height = self.model_picker_area_height();
         let top = if reset {
-            crate::view::model_picker::focus_window_top(&view, height)
+            crate::view::model_picker::focus_window_top(&view, width, height)
         } else {
-            crate::view::model_picker::keep_focus_visible_top(&view, height)
+            crate::view::model_picker::keep_focus_visible_top(&view, width, height)
         };
         if let Some(open) = self.model_picker.open.as_mut() {
             open.top = top;
@@ -957,8 +971,9 @@ impl App {
         let Some(view) = self.model_picker_view() else {
             return super::Effect::None;
         };
+        let width = self.model_picker_area_width();
         let height = self.model_picker_area_height();
-        let (top, focus) = crate::view::model_picker::picker_wheel_window(&view, up, height);
+        let (top, focus) = crate::view::model_picker::picker_wheel_window(&view, up, width, height);
         if let Some(open) = self.model_picker.open.as_mut() {
             open.top = top;
         }
@@ -1016,10 +1031,11 @@ impl App {
             Key::PageUp | Key::PageDown => {
                 // A page is the windowed models less one: the overlay's
                 // body height in models.
+                let width = self.model_picker_area_width();
                 let height = self.model_picker_area_height();
                 let step = self
                     .model_picker_view()
-                    .map(|view| crate::view::model_picker::page_step(&view, height))
+                    .map(|view| crate::view::model_picker::page_step(&view, width, height))
                     .unwrap_or(usize::from(height));
                 self.model_picker.move_page(key, step);
                 self.keep_model_picker_top(false);

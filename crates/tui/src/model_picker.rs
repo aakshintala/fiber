@@ -1284,9 +1284,6 @@ impl ModelPicker {
                 let mut footer = vec![("↑↓", "move"), ("←→", "levels"), ("Enter", "choose")];
                 // The Tab entry names what Tab does next, as the count
                 // row's toggle does: hidden with no scope to show.
-                // debt: the full picker footer has no narrow-width variant;
-                // add one when a screen test shows it does not fit at a
-                // supported terminal width.
                 if !self.scoped.is_empty() {
                     footer.push((
                         "Tab",

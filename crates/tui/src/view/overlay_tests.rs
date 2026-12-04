@@ -505,6 +505,125 @@ fn bar_marks_the_focused_row() {
 }
 
 #[test]
+fn an_overwide_footer_entry_gets_its_own_cut_row() {
+    let entry = "x".repeat(41);
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: Vec::new(),
+        footer: Some(hint(&format!("ok · {entry}"))),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 30, 20);
+    let (buf, slab, _) = drawn(&framed, area, Place::Centre);
+    assert_eq!(slab.width, 30);
+    let inner_left = slab.x + 2;
+    let inner_right = slab.right() - 2;
+    let footer_rows: Vec<_> = (slab.y + 1..slab.bottom() - 1)
+        .filter_map(|y| {
+            let text: String = (inner_left..inner_right)
+                .map(|x| buf[(x, y)].symbol().to_owned())
+                .collect();
+            (!text.trim().is_empty()).then_some((y, text))
+        })
+        .collect();
+    assert_eq!(footer_rows.len(), 2, "{footer_rows:?}");
+    assert_eq!(footer_rows[0].1.trim_end(), "ok");
+    assert_eq!(footer_rows[1].1, "x".repeat(26));
+    for (y, _) in &footer_rows {
+        assert_eq!(buf[(inner_right, *y)].symbol(), " ");
+        assert_eq!(buf[(inner_right + 1, *y)].symbol(), " ");
+    }
+    assert!(matches!(buf[(slab.x, slab.y)].symbol(), "▄" | "┌"));
+    assert!(matches!(
+        buf[(slab.right() - 1, slab.y)].symbol(),
+        "▄" | "┐"
+    ));
+    assert!(matches!(
+        buf[(slab.x, slab.bottom() - 1)].symbol(),
+        "▀" | "└"
+    ));
+    assert!(matches!(
+        buf[(slab.right() - 1, slab.bottom() - 1)].symbol(),
+        "▀" | "┘"
+    ));
+}
+
+#[test]
+fn a_long_footer_widens_past_the_preferred_overlay_width() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&"x".repeat(98))),
+        prefer: 96,
+    };
+    let (_, slab, _) = drawn(&framed, Rect::new(0, 0, 160, 24), Place::Centre);
+    assert_eq!(slab.width, 102);
+}
+
+#[test]
+fn wrapped_footer_rows_start_at_the_body_text_column() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&format!("first · {}", "x".repeat(40)))),
+        prefer: 71,
+    };
+    let (buf, slab, _) = drawn(&framed, Rect::new(0, 0, 40, 20), Place::Centre);
+    let text_x = slab.x + 2;
+    let (body_y, _) = super::body_rows(&framed, Rect::new(0, 0, 40, 20), Place::Centre).1[0];
+    let footer_rows: Vec<_> = (slab.y..slab.bottom())
+        .filter(|y| {
+            (text_x..slab.right() - 2)
+                .any(|x| buf[(x, *y)].symbol() == "f" || buf[(x, *y)].symbol() == "x")
+        })
+        .collect();
+    assert_eq!(footer_rows.len(), 2);
+    assert_eq!(buf[(text_x, body_y)].symbol(), "r");
+    assert_eq!(buf[(text_x, footer_rows[0])].symbol(), "f");
+    assert_eq!(buf[(text_x, footer_rows[1])].symbol(), "x");
+}
+
+#[test]
+fn a_short_area_drops_all_wrapped_footer_rows_with_their_gap() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(&format!("a · {}", "x".repeat(40)))),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 40, 6);
+    let (buf, slab, _) = drawn(&framed, area, Place::Centre);
+    assert_eq!(slab.height, 5);
+    let shown = rows(&buf).join("\n");
+    assert!(shown.contains("row"), "{shown}");
+    assert!(!shown.contains('a'), "{shown}");
+    assert!(!shown.contains('x'), "{shown}");
+}
+
+#[test]
+fn layout_height_counts_every_wrapped_footer_row() {
+    let footer = |text: &str| super::Overlay {
+        title: None,
+        close: None,
+        body: vec![one_row()],
+        footer: Some(hint(text)),
+        prefer: 71,
+    };
+    let area = Rect::new(0, 0, 40, 20);
+    let (_, one, _) = drawn(&footer("ok"), area, Place::Centre);
+    let (_, two, _) = drawn(
+        &footer(&format!("first · {}", "x".repeat(40))),
+        area,
+        Place::Centre,
+    );
+    assert_eq!(one.height + 1, two.height);
+}
+
+#[test]
 fn the_right_end_keeps_priority_when_cut() {
     let framed = super::Overlay {
         title: None,

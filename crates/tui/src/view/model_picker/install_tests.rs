@@ -384,11 +384,11 @@ fn the_page_step_counts_rows_and_an_error_takes_two() {
     let installable: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut picker = picker(&[], &installable);
     // 12 rows less the chrome, the two rows above the list and the
-    // "No models" status line.
-    assert_eq!(page_step(&view_of(&picker), 12), 3);
+    // "No models" status line. At 160 columns the footer fits on one row.
+    assert_eq!(page_step(&view_of(&picker), 160, 12), 3);
     fail_with(&mut picker, "prov1", "boom");
     // The failed row and its error take two of the three.
-    assert_eq!(page_step(&view_of(&picker), 12), 2);
+    assert_eq!(page_step(&view_of(&picker), 160, 12), 2);
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn outcome_lines_reserve_their_rows_and_never_hide_the_focus() {
     let names: Vec<String> = (1..=8).map(|n| format!("prov{n}")).collect();
     let installable: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut picker = picker(&[], &installable);
-    let bare = model_fit(&view_of(&picker), 30);
+    let bare = model_fit(&view_of(&picker), 160, 30);
     install(
         &mut picker,
         "prov1",
@@ -404,7 +404,7 @@ fn outcome_lines_reserve_their_rows_and_never_hide_the_focus() {
         vec![missing("prov1")],
     );
     // The outcome line, its three summary lines and the credential line.
-    assert_eq!(model_fit(&view_of(&picker), 30), bare - 5);
+    assert_eq!(model_fit(&view_of(&picker), 160, 30), bare - 5);
     for _ in 0..7 {
         picker.move_row(1);
     }
