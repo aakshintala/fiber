@@ -1,0 +1,69 @@
+#!/bin/sh
+set -eu
+
+command=
+subcommand=
+skip=0
+for arg do
+    if [ "$skip" -eq 1 ]; then
+        skip=0
+        continue
+    fi
+    case "$arg" in
+        -c|-C) skip=1 ;;
+        -c*|-C*) ;;
+        *)
+            if [ -z "$command" ]; then
+                command=$arg
+            elif [ -z "$subcommand" ]; then
+                subcommand=$arg
+                break
+            fi
+            ;;
+    esac
+done
+
+last=
+for arg do
+    last=$arg
+done
+
+stall() {
+    marker=$1
+    shift
+    exec sh -c 'while :; do :; done' "$marker" "$@" "$marker"
+}
+
+case "$command:$subcommand" in
+    rev-parse:*) exec git "$@" ;;
+    status:*)
+        case "$last" in
+            *hang-run*) stall "fiber-5506-run-$last" "$@" ;;
+            *)
+                printf 'fake-git-hang: unexpected status arguments: %s\n' "$last" >&2
+                exit 97
+                ;;
+        esac
+        ;;
+    worktree:add) exec git "$@" ;;
+    worktree:remove)
+        case "$last" in
+            *hang-remove*|*hang-rollback*)
+                stall "fiber-5506-worktree-remove-$last" "$@"
+                ;;
+            *) exec git "$@" ;;
+        esac
+        ;;
+    branch:-D)
+        case "$last" in
+            *hang-branch-delete*)
+                stall "fiber-5506-branch-delete-$last" "$@"
+                ;;
+            *) exec git "$@" ;;
+        esac
+        ;;
+    *)
+        printf 'fake-git-hang: unexpected command: %s %s\n' "$command" "$subcommand" >&2
+        exit 97
+        ;;
+esac
