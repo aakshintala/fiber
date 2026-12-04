@@ -858,3 +858,8 @@ crates/tui/src/convert.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-
 crates/tui/src/convert_tests.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
 crates/cli/src/hub_service.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
 crates/cli/src/hub_service_tests.rs	fiber-5508	grant	2026-12-04T15:03:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/main/src/reviewer_evidence.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/main/tests/extension_host/reviewer_evidence.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/tui/src/event_loop.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/main/src/hub_command.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
+crates/cli/src/update.rs	fiber-5508	grant	2026-12-04T15:08:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
