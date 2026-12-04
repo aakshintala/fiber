@@ -1135,3 +1135,5 @@ crates/main/Cargo.toml	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plu
 crates/main/src/case/run.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 crates/main/tests/loop_job_cancel.rs	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
 Cargo.lock	fiber-5455	grant	2026-12-04T11:19:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-part2-loop-main-edges	
+crates/loop/src/status.rs	fiber-5491	grant	2026-12-04T11:43:00Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5491-macos-git-branch-probe	
+crates/loop/src/status_tests.rs	fiber-5491	grant	2026-12-04T11:43:00Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5491-macos-git-branch-probe	
