@@ -65,23 +65,14 @@ fn messages_waiting_together_start_one_turn_in_arrival_order() {
     session.inbox.send(steer("three")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let input: Vec<&str> = lines[3].payload["input"]
         .as_array()
@@ -178,23 +169,14 @@ fn a_call_that_sent_media_records_input_media() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let usage = lines
         .iter()
@@ -216,26 +198,30 @@ fn a_message_sent_during_the_final_reply_continues_the_turn() {
     assert_eq!(
         durable(&lines),
         [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "steering_queue",
-            "step_started",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "steering_queue",
+            ][..],
+            support::STEP,
+            &[
+                "steering_queue",
+                "steering_applied",
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED
         ]
+        .concat()
+        .into_iter()
         .map(EventKind::from_name)
+        .collect::<Vec<_>>()
     );
     let steering = lines
         .iter()
@@ -517,24 +503,28 @@ fn a_tool_call_with_no_tool_fails_unknown_tool_and_the_turn_continues() {
     assert_eq!(
         durable(&lines),
         [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED
         ]
+        .concat()
+        .into_iter()
         .map(EventKind::from_name)
+        .collect::<Vec<_>>()
     );
     let arguments = lines
         .iter()
@@ -1211,37 +1201,32 @@ fn queued_steers_are_each_applied_in_order_and_listed_while_queued() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_queue",
-            "steering_queue",
-            "steering_applied",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "steering_queue",
+                "steering_queue",
+                "steering_queue",
+                "steering_applied",
+                "steering_applied",
+            ][..],
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let queues: Vec<Vec<&str>> = lines
         .iter()
@@ -1284,37 +1269,32 @@ fn a_dropped_steer_leaves_the_queue_listing() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "steering_queue",
-            "steering_queue",
-            "steering_queue",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::STEP,
+            &[
+                "steering_queue",
+                "steering_queue",
+                "steering_queue",
+                "steering_queue",
+                "steering_applied",
+            ][..],
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let queues: Vec<Vec<&str>> = lines
         .iter()
@@ -1343,23 +1323,14 @@ fn a_reply_reporting_searches_records_their_count() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let usage = lines
         .iter()
@@ -1371,23 +1342,14 @@ fn a_reply_reporting_searches_records_their_count() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let usage = lines
         .iter()
@@ -1419,23 +1381,14 @@ fn a_reply_carrying_an_inline_cost_records_it_instead_of_the_declared_price() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let usages: Vec<_> = lines
         .iter()
@@ -2016,25 +1969,23 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
         assert_eq!(outcome, Some(TurnOutcome::Interrupted));
     });
     let cut = session.lines();
-    assert_eq!(
-        kinds(&cut),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &cut,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ][..],
+            support::ENDED,
+        ],
     );
     assert_eq!(cut.last().unwrap().payload["outcome"], "interrupted");
     // No stop reached the registry: neither the delegates nor the job.

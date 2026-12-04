@@ -844,7 +844,9 @@ On a screen too short for every row, the list scrolls in the rows left
 between the count row and the footer, and it always shows at least one
 model with its provider's heading: the session's model when the picker
 opens, the focused model after ↓ or a click. Where even that does not fit,
-the list keeps it and the footer goes first.
+the list keeps it and the footer goes first. A list with no model to keep
+keeps one provider heading with its left-out count row the same way: the
+footer goes first.
 
 After the model sections and their left-out count rows, the choosing picker
 lists each installed provider with provider data but no credential, one row
@@ -3049,7 +3051,8 @@ inside its view.
   inside an entry. When it doesn't fit on one row even at the widest the
   overlay may be, it wraps onto further rows, each aligned left with the
   body. It breaks only at a " · ", which is dropped at the break, and fills
-  each row before starting the next. **Not built yet: see #4689.**
+  each row before starting the next. An entry wider than the row gets a row
+  of its own, cut to fit. **Not built yet: see #5433.**
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄

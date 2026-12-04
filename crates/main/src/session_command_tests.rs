@@ -24,7 +24,7 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
     use contract::SessionId;
     use contract::events::{Event, SessionStarted, Variables, VariablesSource};
 
-    let root = fakes::TempDir::new("main-empty-handover-assembly");
+    let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "main-empty-handover-assembly");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     let sessions = root.path().join("sessions");

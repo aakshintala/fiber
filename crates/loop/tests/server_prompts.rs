@@ -40,19 +40,12 @@ fn take(rx: &mpsc::Receiver<Answer>) -> Answer {
 
 fn plain() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()

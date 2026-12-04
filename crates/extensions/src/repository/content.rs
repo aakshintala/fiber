@@ -29,8 +29,7 @@ use crate::install::io as io_error;
 
 // debt: a file opened after its path was resolved and checked inside the
 // repository can be swapped for a link to outside in the window between the
-// two, by a concurrent local writer; fixed when a measured need arises to
-// defend a repository against a concurrent local writer.
+// two, by a concurrent local writer; fixed by #5477.
 // debt: a file changed within the same modification-time tick and byte length
 // as when it was hashed is taken as unchanged; fixed when a miss is measured.
 

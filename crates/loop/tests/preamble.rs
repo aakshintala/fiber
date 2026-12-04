@@ -253,23 +253,14 @@ fn trigger_at_is_absent_when_automatic_compaction_is_off() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let built = lines
         .iter()
@@ -288,23 +279,14 @@ fn trigger_at_follows_the_configured_tokens() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let built = lines
         .iter()
@@ -339,23 +321,14 @@ fn an_extension_section_is_logged_and_sent_after_the_instruction_files() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let opening = lines
         .iter()
@@ -414,23 +387,14 @@ fn a_section_whose_files_are_all_missing_has_no_entry() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let opening = lines
         .iter()
@@ -461,23 +425,14 @@ fn over_budget_ends_the_section_with_the_prune_line_and_under_does_not() {
         session.inbox.send(delivery("hi")).unwrap();
         session.turn();
         let lines = session.lines();
-        assert_eq!(
-            kinds(&lines),
-            [
-                "session_started",
-                "preamble_built",
-                "opening_message",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-            ]
-            .map(EventKind::from_name)
+        support::assert_kinds(
+            &lines,
+            &[
+                support::OPENING,
+                support::STEP,
+                support::REPLY,
+                support::ENDED,
+            ],
         );
         let text = opening_text(&session);
         if over {
@@ -500,23 +455,14 @@ fn a_five_minute_input_reaches_the_preamble_and_the_requests() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let built = lines
         .iter()
@@ -541,23 +487,14 @@ fn a_thinking_level_is_recorded_and_sent_on_every_request() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let built = lines
         .iter()
@@ -597,19 +534,11 @@ fn two_tools() -> Vec<std::sync::Arc<dyn contract::tool::Tool>> {
     ]
 }
 
-const TURN_KINDS: [&str; 12] = [
-    "session_started",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
+const TURN_KINDS: &[&[&str]] = &[
+    support::OPENING,
+    support::STEP,
+    support::REPLY,
+    support::ENDED,
 ];
 
 /// The turn's event kinds and its notices' payloads, for a window of
@@ -637,8 +566,13 @@ fn definitions_over_ten_percent_of_the_window_write_tool_definitions_large() {
     // Four bytes a token: a window one token under 2.5 x bytes puts the
     // definitions just over 10%.
     let (kinds, notices) = tool_turn((bytes * 10).div_ceil(4) - 1);
-    let mut expected = TURN_KINDS.to_vec();
-    expected.insert(3, "notice");
+    let mut expected: Vec<String> = TURN_KINDS
+        .iter()
+        .flat_map(|segment| segment.iter())
+        .copied()
+        .map(str::to_owned)
+        .collect();
+    expected.insert(3, "notice".to_owned());
     assert_eq!(kinds, expected);
     assert_eq!(notices.len(), 1);
     let notice = notices.first().unwrap();
@@ -674,8 +608,13 @@ fn an_oversize_notice_on_a_deferring_model_without_a_search_factory_says_deferra
         .map(|kind| kind.name().to_owned())
         .collect();
     stream.sort_unstable();
-    let mut expected = TURN_KINDS.to_vec();
-    expected.push("notice");
+    let mut expected: Vec<String> = TURN_KINDS
+        .iter()
+        .flat_map(|segment| segment.iter())
+        .copied()
+        .map(str::to_owned)
+        .collect();
+    expected.push("notice".to_owned());
     expected.sort_unstable();
     assert_eq!(stream, expected);
     let notices: Vec<Value> = lines
@@ -697,7 +636,15 @@ fn an_oversize_notice_on_a_deferring_model_without_a_search_factory_says_deferra
 fn definitions_at_exactly_ten_percent_of_the_window_write_no_notice() {
     let bytes = definition_bytes(two_tools());
     let (kinds, notices) = tool_turn((bytes * 10).div_ceil(4));
-    assert_eq!(kinds, TURN_KINDS);
+    assert_eq!(
+        kinds,
+        TURN_KINDS
+            .iter()
+            .flat_map(|segment| segment.iter())
+            .copied()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    );
     assert!(notices.is_empty());
 }
 
@@ -707,7 +654,7 @@ fn a_budget_reaches_preamble_built() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(kinds(&lines), TURN_KINDS.map(EventKind::from_name));
+    support::assert_kinds(&lines, TURN_KINDS);
     let built = lines
         .into_iter()
         .find(|line| line.kind() == EventKind::PreambleBuilt)
@@ -721,7 +668,7 @@ fn budget_is_absent_when_none_is_set() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(kinds(&lines), TURN_KINDS.map(EventKind::from_name));
+    support::assert_kinds(&lines, TURN_KINDS);
     let built = lines
         .into_iter()
         .find(|line| line.kind() == EventKind::PreambleBuilt)

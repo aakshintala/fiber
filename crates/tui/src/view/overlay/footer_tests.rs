@@ -1,0 +1,175 @@
+//! Tests for shared overlay footer fitting.
+
+use ratatui::style::{Modifier, Style};
+use ratatui::text::Span;
+
+use super::{height, rows, width};
+use crate::view::overlay::{Row, hint, legend};
+
+fn text(row: &Row) -> String {
+    row.spans.iter().map(|span| span.content.as_ref()).collect()
+}
+
+#[test]
+fn separators_split_across_spans_without_losing_cell_styles() {
+    let key = Style::new().add_modifier(Modifier::BOLD);
+    let label = Style::new().add_modifier(Modifier::DIM);
+    let footer = Row {
+        spans: vec![
+            Span::styled("a ".to_owned(), key),
+            Span::styled("· b".to_owned(), label),
+        ],
+        right: Vec::new(),
+        targets: Vec::new(),
+        barred: false,
+    };
+    let fitted = rows(&footer, 1);
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(fitted[0].spans[0].style, key);
+    assert_eq!(fitted[1].spans[0].style, label);
+}
+
+#[test]
+fn empty_entries_from_leading_trailing_and_repeated_separators_make_no_rows() {
+    let footer = hint(" · a · · b · ");
+    assert_eq!(
+        rows(&footer, 2).iter().map(text).collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+}
+
+#[test]
+fn a_fitting_footer_keeps_its_spans_and_styles_unchanged() {
+    let footer = legend(&[("↑↓", "move"), ("Esc", "close")]);
+    let fitted = rows(&footer, 80);
+    assert_eq!(fitted.len(), 1);
+    assert_eq!(fitted[0].spans, footer.spans);
+    assert_eq!(fitted[0].right, footer.right);
+    assert_eq!(fitted[0].targets, footer.targets);
+    assert_eq!(fitted[0].barred, footer.barred);
+}
+
+#[test]
+fn the_separator_stays_at_the_boundary_and_drops_at_a_break() {
+    let footer = hint("a · b");
+    assert_eq!(
+        rows(&footer, 5).iter().map(text).collect::<Vec<_>>(),
+        ["a · b"]
+    );
+    assert_eq!(
+        rows(&footer, 4).iter().map(text).collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+}
+
+#[test]
+fn a_separator_inside_one_span_splits_and_keeps_legend_styles() {
+    let footer = legend(&[("A", "first"), ("B", "second")]);
+    let fitted = rows(&footer, 7);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["A first", "B second"]
+    );
+    let key = fitted[0]
+        .spans
+        .iter()
+        .find(|span| span.content == "A")
+        .expect("the first key");
+    let label = fitted[0]
+        .spans
+        .iter()
+        .find(|span| span.content == "first")
+        .expect("the first label");
+    assert!(key.style.add_modifier.contains(Modifier::BOLD));
+    assert!(label.style.add_modifier.contains(Modifier::DIM));
+}
+
+#[test]
+fn a_kept_separator_keeps_its_dim_style_when_a_later_entry_wraps() {
+    let footer = legend(&[("A", "a"), ("B", "b"), ("C", "c")]);
+    let fitted = rows(&footer, 9);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["A a · B b", "C c"]
+    );
+    let separator = fitted[0]
+        .spans
+        .iter()
+        .find(|span| span.content == " · ")
+        .expect("the separator within the first row");
+    assert!(separator.style.add_modifier.contains(Modifier::DIM));
+}
+
+#[test]
+fn an_overwide_entry_gets_a_row_to_itself() {
+    let footer = hint("a · 123456 · b");
+    assert_eq!(
+        rows(&footer, 4).iter().map(text).collect::<Vec<_>>(),
+        ["a", "123456", "b"]
+    );
+}
+
+#[test]
+fn footer_height_counts_wrapped_rows_at_the_area_and_width_caps() {
+    let footer = hint("a · b");
+    assert_eq!(height(&footer, 9), 1);
+    assert_eq!(height(&footer, 8), 2);
+    assert_eq!(height(&hint(&format!("{} · y", "x".repeat(143))), 200), 2);
+}
+
+#[test]
+fn footer_width_widens_to_fit_within_the_screen_and_frame_caps() {
+    let footer = hint(&"x".repeat(98));
+    assert_eq!(width(&footer, 160), 102);
+    assert_eq!(width(&footer, 100), 100);
+    assert_eq!(width(&hint(&"x".repeat(200)), 160), 150);
+}
+
+#[test]
+fn trailing_alignment_spaces_do_not_wrap_a_visible_one_row_footer() {
+    let mut footer = legend(&[("↑↓", "move"), ("Enter", "log in"), ("Esc", "close")]);
+    footer.spans.push(Span::raw(" ".repeat(22)));
+    assert_eq!(height(&footer, 58), 1);
+    let fitted = rows(&footer, 54);
+    assert_eq!(fitted.len(), 1);
+    assert_eq!(fitted[0].spans, footer.spans);
+}
+
+#[test]
+fn the_right_entry_contributes_to_the_preferred_footer_width() {
+    let mut footer = hint(&"x".repeat(36));
+    footer.right = vec![Span::raw("R".to_owned())];
+
+    assert_eq!(width(&footer, 160), 42);
+}
+
+#[test]
+fn a_wrapping_footer_keeps_its_right_entry_on_the_last_row() {
+    let mut footer = hint("a · b · c");
+    footer.right = vec![Span::raw("R".to_owned())];
+
+    let fitted = rows(&footer, 5);
+
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a · b", "c"]);
+    assert!(fitted[0].right.is_empty());
+    assert_eq!(fitted[1].right, footer.right);
+}
+
+#[test]
+fn a_span_boundary_keeps_a_variation_selector_with_its_source_width() {
+    let footer = Row {
+        spans: vec![Span::raw("❤".to_owned()), Span::raw("️ · b".to_owned())],
+        right: Vec::new(),
+        targets: Vec::new(),
+        barred: false,
+    };
+    let inner =
+        u16::try_from(crate::format::width("❤").saturating_add(crate::format::width("️ · b")))
+            .unwrap_or(u16::MAX);
+    assert!(crate::format::width("❤️ · b") > usize::from(inner));
+
+    assert_eq!(
+        rows(&footer, inner).iter().map(text).collect::<Vec<_>>(),
+        ["❤️ · b"]
+    );
+}
