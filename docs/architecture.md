@@ -47,7 +47,7 @@ ephemeral event where it is display-only.
 | Module | Job |
 |---|---|
 | `contract` | The vocabulary every other module speaks: what an event looks like, what a command looks like, and what a tool, a provider and a hook must each be able to do, and the clock seam and the `Cancel` trait, re-exported from `support`. It contains no behaviour beyond checking that a value fits the vocabulary, and pure conversions of its own values, such as a wall time to milliseconds or to a UTC date. Parsing a command line (`CommandLine::deserialize`) and matching an answer to an interaction (`Interaction::fit`) count as checking that a value fits. |
-| `support` | Shared mechanisms with no domain knowledge: clock and cancellation seams; process clocks, deadlines and process groups; process ancestry and socket identity; locks, admission and stoppable reads; line framing and counted reads; text and pacing utilities; stable project keys; lowercase hex and SHA-256; id generation; atomic file writes; and scrubbed `git` commands. |
+| `support` | Shared mechanisms with no domain knowledge: clock traits, process and manual clocks, deadlines and clock waits; the cancel signal and trait; process groups, ancestry and socket identity; poison-tolerant locks, admission and stoppable reads; line framing and counted body reads; one-line text and pacing; stable project keys; lowercase hex, percent-decoding and SHA-256; id generation, atomic writes and scrubbed `git` commands. |
 | `log` | Owns the session directory. The only thing that opens `events.jsonl`, holds the lock, mints `seq` and decides fsync order. Also hands events to whoever is watching. |
 | `diag` | The diagnostics leaf: the writer behind the per-process files in `logs/`, the operation timer (`diag::timed`) every timed place goes through, and the usage, rate and allocation folds. `log` re-exports its paths, and `tui` depends on it instead of on `log`. |
 | `loop` | Runs turns and steps (`docs/loop.md`). The only thing that decides what happens next. |
@@ -89,13 +89,15 @@ depends only on `contract`. `diag` depends only on `contract`. `log` depends
 on `contract` and `diag`. `provider`, `tools`, `mcp`, `jobs` and
 `extensions` depend on `contract` and never on `loop`, on each other, or on
 `tui`. `extensions` also depends on `config`, for what an extension reads
-while it runs; `tools` also depends on `config` for protected-path state
-and reviewer notes. `extensions` depends on `log`'s reading API to replay
-session logs to watchers at session end. `support` implements stable
-project keys; `log::project_key` forwards to that helper, which extension
-package loading and `doors` worktree layout use. `loop`
+while it runs; `tools` also depends on `config`, for where a project's
+protected-path state lives in Fiber home. `tools` also uses `config` for
+reviewer notes. `extensions` also depends on `log`'s reading side, to replay
+the log to watchers at session end and to derive the project key.
+`support` implements stable project keys; `log::project_key` forwards to
+that helper, which extension package loading and `doors` worktree layout
+use. `loop`
 depends on `contract`, `log` and the three seams, and never on `tui`, `doors`
-or `main`. `hub` and `doors` depend on `contract` and `log` for session-log reads;
+or `main`. `hub` and `doors` depend on `contract` and on `log`'s reading side.
 `hub` also uses `log` to open and append archive events and to hold and
 delete session logs, while `doors` uses its hold and read APIs when
 managing worktrees. `cli` uses `log` for project and session selection,
@@ -103,9 +105,9 @@ feedback and pruning. File opening, appending, locking and deletion remain
 implemented in `log`; `hub` and `doors` never depend on `loop`, `provider`,
 `tools`, `mcp`, `jobs` or `extensions`. `tui` depends on `contract` and on `diag`, which holds the
 diagnostic writer, and never on `loop`, `provider`, `tools`, `mcp`, `jobs`,
-`extensions` or `log`. `doors` also depends on `config` for project worktree layout, the run
-directory, and hub settings and credentials, and on `net` for remote hub
-connections.
+`extensions` or `log`. `doors` also depends on `config` and `net` for the hub client.
+It uses `config` for project worktree layout, the run directory, and hub
+settings and credentials, and `net` for remote hub connections.
 `cli` depends on `contract`, `log`, `config`, `doors` and
 `extensions`, and never on `loop`. `worktree` depends only on `contract`, and
 `jobs`, `doors` and `cli` may depend on it. `net` depends only on `contract`
