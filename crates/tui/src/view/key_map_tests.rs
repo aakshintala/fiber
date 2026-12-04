@@ -93,7 +93,7 @@ fn a_wrapped_footer_keeps_the_fitting_bindings() {
     let barred = (0..24)
         .filter(|y| (0..24).any(|x| buf[(x, *y)].bg == Role::Accent.color()))
         .count();
-    // The first row is focused (`docs/tui.md`, "The key map").
+    // The first row is focused (`docs/tui.md`, "Bindings").
     assert!(barred > 0, "the focused binding draws:\n{shown}");
 }
 
