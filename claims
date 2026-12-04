@@ -1058,3 +1058,5 @@ crates/support/src/git.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-p
 crates/support/src/clock.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
 crates/support/src/git_tests.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
 crates/jobs/src/delegate.rs	fiber-5504	plan	2026-12-04T14:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
+crates/tools/src/image.rs	fiber-5507	grant	2026-12-04T14:41:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5507-image-drain-cancel	
+crates/tools/src/image_tests.rs	fiber-5507	grant	2026-12-04T14:41:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5507-image-drain-cancel	
