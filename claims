@@ -959,10 +959,6 @@ docs/invocation.md:501-501	fiber-5415	plan	2026-12-04T10:39:55Z	roundhouse-7010-
 docs/invocation.md:503-503	fiber-5415	plan	2026-12-04T10:39:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md:314-315	fiber-5415	plan	2026-12-04T10:39:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md:1105-1114	fiber-5415	plan	2026-12-04T10:39:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
-crates/main/tests/commands/change_workspace.rs:806-807	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
-crates/main/tests/commands/change_workspace.rs:1214-1214	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
-crates/main/tests/commands/change_workspace.rs:1215-1216	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
-crates/main/tests/commands/change_workspace.rs:1578-1579	fiber-3797	plan	2026-12-04T10:42:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
 crates/tui/src/view.rs	fiber-5108	plan	2026-12-04T10:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 .github/workflows/ci.yml:52-53	fiber-5465	plan	2026-12-04T10:59:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
 .github/workflows/ci.yml:834-835	fiber-5465	plan	2026-12-04T10:59:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
