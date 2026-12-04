@@ -532,7 +532,6 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 name = "contract"
 version = "0.0.0"
 dependencies = [
- "fakes",
  "serde",
  "serde_json",
  "support",
@@ -3193,7 +3192,6 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "support"
 version = "0.0.0"
 dependencies = [
- "fakes",
  "libc",
  "ring",
  "rustix",

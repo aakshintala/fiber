@@ -527,19 +527,16 @@ fn a_directory_scanned_before_a_compaction_sends_its_file_once_in_the_new_contex
     let second = session.lines();
     let mut expected = vec!["turn_started"];
     expected.extend(step_of(1));
-    expected.extend([
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "instruction_file",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ]);
+    expected.extend(
+        [
+            &["tool_call_started", "tool_call_completed"],
+            support::STEP,
+            &["instruction_file"],
+            support::REPLY,
+            support::ENDED,
+        ]
+        .concat(),
+    );
     assert_eq!(
         kinds(&second),
         expected

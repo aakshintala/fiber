@@ -2170,22 +2170,23 @@ fn a_summary_retry_is_one_turn_with_two_billed_attempts() {
     accepted(answer_of(answer));
     let lines = log::read(&session.dir).unwrap();
     let tail = &lines[before..];
-    assert_eq!(
-        kinds(tail),
-        [
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "rewound"
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        tail,
+        &[
+            &["turn_started"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
+            &["rewound"],
+        ],
     );
     assert_eq!(
         tail[0].payload["input"],
@@ -3746,31 +3747,33 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
     );
     let _child = run_turn(child, &tx, "continue");
     let lines = log::read(child_log.dir()).unwrap();
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed"
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            &["session_started", "turn_started"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "usage_recorded",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            &["tool_call_completed"],
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            support::ENDED,
+        ],
     );
     assert_eq!(reviewer.requests().len(), 1);
     let resolved = lines

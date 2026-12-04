@@ -1,0 +1,18 @@
+#!/bin/sh
+case "$FIBER_LOOP_BRANCH_STUB_MODE" in
+    held_stdout)
+        printf '%s\n' 'branch-from-stub'
+        printf '%s\n' "$$" > "$FIBER_LOOP_BRANCH_PIPE_HOLDER_READY"
+        perl -e 'setpgrp(0,0); open my $f, ">", $ARGV[0] or die $!; print {$f} "$$\n"; close $f; open my $s, ">", $ARGV[1] or die $!; print {$s} "ready\n"; close $s; sleep 600' "$FIBER_LOOP_BRANCH_PIPE_HOLDER_READY" "$FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED" &
+        IFS= read -r _ < "$FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED"
+        exit 0
+        ;;
+    never_exits)
+        printf '%s\n' "$$" > "$FIBER_LOOP_BRANCH_NEVER_EXITS_READY"
+        exec sleep 600
+        ;;
+    *)
+        printf 'unknown git fixture mode: %s\n' "$FIBER_LOOP_BRANCH_STUB_MODE" >&2
+        exit 2
+        ;;
+esac

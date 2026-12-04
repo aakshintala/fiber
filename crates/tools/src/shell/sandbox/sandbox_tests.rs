@@ -1326,6 +1326,8 @@ fn macos_profile_denies_registered_git_metadata_only() {
     let repo = fakes::git::repo("fiber-macos-registered-git");
     let module = add_registered_submodule(repo.path());
     let other = linked(repo.path(), "wt-config");
+    let repo_root = std::fs::canonicalize(repo.path()).expect("repository root resolves");
+    let other_root = std::fs::canonicalize(&other).expect("worktree root resolves");
     let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
     let pointer = std::fs::read_to_string(other.join(".git")).expect("worktree pointer reads");
     let worktree_gitdir =
@@ -1351,8 +1353,8 @@ fn macos_profile_denies_registered_git_metadata_only() {
         module.join("config"),
         module.join("hooks"),
         module.join("config.worktree"),
-        repo.path().join("submodule/.git"),
-        other.join("submodule/.git"),
+        repo_root.join("submodule/.git"),
+        other_root.join("submodule/.git"),
     ];
     for path in registered {
         assert!(
@@ -1382,6 +1384,7 @@ fn macos_profile_handles_missing_submodule_metadata() {
     let fixture = MacosFixture::new();
     let repo = fakes::git::repo("fiber-macos-missing-git-metadata");
     let module = add_registered_submodule(repo.path());
+    let repo_root = std::fs::canonicalize(repo.path()).expect("repository root resolves");
     let common = std::fs::canonicalize(repo.path().join(".git")).expect("common git dir resolves");
     std::fs::remove_dir_all(common.join("modules")).expect("remove optional module metadata");
 
@@ -1393,7 +1396,7 @@ fn macos_profile_handles_missing_submodule_metadata() {
         .map(|(_, path)| path.as_str())
         .collect();
     for path in [
-        repo.path().join("submodule/.git"),
+        repo_root.join("submodule/.git"),
         module.join("config"),
         module.join("hooks"),
         module.join("config.worktree"),
@@ -1409,12 +1412,14 @@ fn macos_profile_handles_missing_submodule_metadata() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_profile_grants_roots_denies_and_names_no_paths() {
-    let mut fixture = MacosFixture::new();
-    std::fs::create_dir_all(fixture.workspace.join(".git")).expect("create git dir");
-    let secret = fixture.dir.path().join("secret");
+    let dir = fixture();
+    let settings = workspace_settings(dir.path());
+    let repo = fakes::git::repo("fiber-macos-profile-roots");
+    let secret = dir.path().join("secret");
     std::fs::write(&secret, "secret").expect("write secret");
-    fixture.settings.deny_read.push(secret.clone());
-    let prepared = prepare(&fixture.settings, &fixture.workspace, None).expect("a profile builds");
+    let mut settings = settings;
+    settings.deny_read.push(secret.clone());
+    let prepared = prepare(&settings, repo.path(), None).expect("a profile builds");
     let profile = &prepared.profile;
     for rule in [
         "(deny default)",
@@ -1437,7 +1442,7 @@ fn macos_profile_grants_roots_denies_and_names_no_paths() {
     ] {
         assert!(profile.contains(rule), "the profile carries {rule}");
     }
-    let workspace = std::fs::canonicalize(&fixture.workspace).expect("resolve workspace");
+    let workspace = std::fs::canonicalize(repo.path()).expect("resolve workspace");
     let temp = std::fs::canonicalize(std::env::temp_dir()).expect("resolve temp");
     let tmp = std::fs::canonicalize("/tmp").expect("resolve /tmp");
     assert_eq!(
@@ -1576,18 +1581,19 @@ fn macos_profile_denies_a_link_and_its_target() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_profile_protects_a_checkout_gitdir() {
-    let fixture = MacosFixture::new();
-    let gitdir = fixture.workspace.join(".git");
-    std::fs::create_dir_all(&gitdir).expect("create git dir");
-    let prepared = prepare(&fixture.settings, &fixture.workspace, None).expect("a profile builds");
-    let resolved = std::fs::canonicalize(&fixture.workspace).expect("resolve workspace");
+    let repo = fakes::git::repo("fiber-macos-checkout-gitdir");
+    let dir = fixture();
+    let settings = workspace_settings(dir.path());
+    let prepared = prepare(&settings, repo.path(), None).expect("a profile builds");
+    let resolved = std::fs::canonicalize(repo.path()).expect("resolve workspace");
+    let gitdir = resolved.join(".git");
     assert_eq!(
         MacosFixture::binding(&prepared, "FIBER_GITDIR"),
-        resolved.join(".git").to_str().expect("utf8")
+        gitdir.to_str().expect("utf8")
     );
     assert_eq!(
         MacosFixture::binding(&prepared, "FIBER_COMMONDIR"),
-        resolved.join(".git").to_str().expect("utf8")
+        gitdir.to_str().expect("utf8")
     );
 }
 
@@ -2283,6 +2289,8 @@ fn baseline_covers_registered_submodule_and_worktree_git_metadata_only() {
     let repo = fakes::git::repo("fiber-protected-registered-git");
     let module = add_registered_submodule(repo.path());
     let other = linked(repo.path(), "wt-config");
+    let repo_root = std::fs::canonicalize(repo.path()).expect("repository root resolves");
+    let other_root = std::fs::canonicalize(&other).expect("worktree root resolves");
     let pointer = std::fs::read_to_string(other.join(".git")).expect("worktree pointer reads");
     let worktree_gitdir =
         super::pointer_gitdir(&other, &pointer).expect("worktree gitdir resolves");
@@ -2304,8 +2312,8 @@ fn baseline_covers_registered_submodule_and_worktree_git_metadata_only() {
         module.join("config.worktree"),
         common.join("config.worktree"),
         worktree_gitdir.join("config.worktree"),
-        repo.path().join("submodule/.git"),
-        other.join("submodule/.git"),
+        repo_root.join("submodule/.git"),
+        other_root.join("submodule/.git"),
     ];
     for path in registered {
         assert!(
@@ -2346,7 +2354,8 @@ fn gitlink_paths_must_be_nonempty_and_relative() {
 fn baseline_discovers_registered_nested_metadata_by_worktree_backpointer() {
     let repo = fakes::git::repo("fiber-protected-registered-backpointer");
     let module = add_registered_submodule(repo.path());
-    let pointer = repo.path().join("submodule/.git");
+    let repo_root = std::fs::canonicalize(repo.path()).expect("repository root resolves");
+    let pointer = repo_root.join("submodule/.git");
     std::fs::remove_file(&pointer).expect("remove the submodule worktree pointer");
 
     let nested = module.join("modules/registered");
@@ -2377,6 +2386,8 @@ fn registered_git_metadata_denies_missing_named_paths() {
     let repo = fakes::git::repo("fiber-protected-missing-module-metadata");
     let module = add_registered_submodule(repo.path());
     let other = linked(repo.path(), "wt-missing-module-metadata");
+    let repo_root = std::fs::canonicalize(repo.path()).expect("repository root resolves");
+    let other_root = std::fs::canonicalize(&other).expect("worktree root resolves");
     let pointer = std::fs::read_to_string(other.join(".git")).expect("worktree pointer reads");
     let worktree_gitdir =
         super::pointer_gitdir(&other, &pointer).expect("worktree gitdir resolves");
@@ -2391,8 +2402,8 @@ fn registered_git_metadata_denies_missing_named_paths() {
         module.join("config.worktree"),
         common.join("config.worktree"),
         worktree_gitdir.join("config.worktree"),
-        repo.path().join("submodule/.git"),
-        other.join("submodule/.git"),
+        repo_root.join("submodule/.git"),
+        other_root.join("submodule/.git"),
     ];
     for path in &expected {
         assert!(
@@ -4114,6 +4125,338 @@ mod protected_mutant_regressions {
         assert_eq!(process_group(None), Some(current_group));
         assert_eq!(process_group(Some(current)), Some(target_group));
         assert_eq!(parent_pid(), Some(expected_parent));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_identity_lookup_fails_closed_when_dot_git_lookup_crosses_a_regular_file() {
+        let dir = fakes::TempDir::new("fiber-protected-dot-git-enotdir");
+        let regular_file = dir.path().join("regular-file");
+        std::fs::write(&regular_file, b"not a directory").expect("regular-file component");
+        let workspace = regular_file.join("workspace");
+        let dot_git = workspace.join(".git");
+
+        let error = std::fs::symlink_metadata(&dot_git).expect_err(".git lookup crosses a file");
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::NotADirectory,
+            "the fixture makes the .git lookup fail with ENOTDIR"
+        );
+        assert!(
+            baseline::identity(&workspace).is_err(),
+            "ENOTDIR while looking for .git must not become a workspace identity"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_identity_lookup_fails_closed_for_a_symlink_dot_git_entry() {
+        use std::os::unix::fs::symlink;
+
+        let dir = fakes::TempDir::new("fiber-protected-dot-git-symlink");
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace");
+        let pointer = dir.path().join("git-pointer");
+        std::fs::write(&pointer, "gitdir: missing-gitdir\n").expect("pointer contents");
+        let dot_git = workspace.join(".git");
+        symlink(&pointer, &dot_git).expect("symlink .git entry");
+        assert!(
+            std::fs::symlink_metadata(&dot_git)
+                .expect(".git entry metadata")
+                .file_type()
+                .is_symlink(),
+            "the fixture is a non-regular .git entry"
+        );
+
+        assert!(
+            baseline::identity(&workspace).is_err(),
+            "a symlink .git entry must remain fail-closed when Git cannot use it"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_pointer_target_with_head_keeps_identity_on_git_failure() {
+        use std::os::unix::fs::symlink;
+
+        let dir = fakes::TempDir::new("fiber-protected-pointer-head");
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace");
+        let gitdir = dir.path().join("gitdir");
+        std::fs::create_dir(&gitdir).expect("gitdir");
+        std::fs::write(gitdir.join("HEAD"), b"not-a-ref\n").expect("present but invalid HEAD");
+        let gitdir_link = dir.path().join("gitdir-link");
+        symlink(&gitdir, &gitdir_link).expect("gitdir symlink");
+        std::fs::write(
+            workspace.join(".git"),
+            format!("gitdir: {}\n", gitdir_link.display()),
+        )
+        .expect("write pointer to gitdir");
+
+        assert!(
+            baseline::identity(&workspace).is_err(),
+            "a pointer target with HEAD remains a repository marker after Git fails"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_pointer_directory_target_with_head_keeps_identity_on_git_failure() {
+        let dir = fakes::TempDir::new("fiber-protected-pointer-directory-head");
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace");
+        let gitdir = dir.path().join("gitdir");
+        std::fs::create_dir(&gitdir).expect("directory gitdir");
+        std::fs::write(gitdir.join("HEAD"), b"not-a-ref\n").expect("present but invalid HEAD");
+        std::fs::write(
+            workspace.join(".git"),
+            format!("gitdir: {}\n", gitdir.display()),
+        )
+        .expect("write pointer to directory gitdir");
+
+        assert!(
+            baseline::identity(&workspace).is_err(),
+            "a directory pointer target with HEAD remains a repository marker after Git fails"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_pointer_head_lookup_fails_closed_below_a_regular_file() {
+        let dir = fakes::TempDir::new("fiber-protected-head-enotdir");
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace");
+        let regular_file = dir.path().join("regular-file");
+        std::fs::write(&regular_file, b"not a directory").expect("regular-file component");
+        let gitdir = regular_file.join("gitdir");
+        std::fs::write(
+            workspace.join(".git"),
+            format!("gitdir: {}\n", gitdir.display()),
+        )
+        .expect("write pointer below regular file");
+
+        let error = std::fs::metadata(&gitdir).expect_err("gitdir lookup crosses a file");
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::NotADirectory,
+            "the fixture makes the gitdir lookup fail with ENOTDIR"
+        );
+        assert!(
+            baseline::identity(&workspace).is_err(),
+            "ENOTDIR while looking for HEAD must not become a workspace identity"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn permission_denied_git_pointer_head_lookup_fails_identity_discovery() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        assert!(
+            !rustix::process::geteuid().is_root(),
+            "this test requires a non-root user: root bypasses file modes"
+        );
+
+        let repo = fakes::git::repo("fiber-protected-pointer-head-permission");
+        let workspace = repo.path();
+        let gitdir = workspace.join("gitdir");
+        std::fs::rename(workspace.join(".git"), &gitdir).expect("move repository gitdir");
+        let original_mode = std::fs::metadata(&gitdir)
+            .expect("gitdir metadata")
+            .permissions()
+            .mode()
+            & 0o7777;
+        std::fs::write(gitdir.join("HEAD"), b"not-a-ref\n").expect("create HEAD");
+        std::fs::write(
+            workspace.join(".git"),
+            format!("gitdir: {}\n", gitdir.display()),
+        )
+        .expect("write pointer to repository gitdir");
+
+        std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o600))
+            .expect("remove gitdir search permission");
+        let head_lookup = std::fs::symlink_metadata(gitdir.join("HEAD"));
+        let identity = baseline::identity(workspace);
+        std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(original_mode))
+            .expect("restore original gitdir mode");
+
+        assert_eq!(
+            head_lookup
+                .expect_err("HEAD lookup through the unreadable gitdir")
+                .kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "the fixture makes HEAD lookup fail with EACCES"
+        );
+        assert!(
+            identity.is_err(),
+            "PermissionDenied while looking for HEAD must fail identity discovery"
+        );
+    }
+
+    #[test]
+    fn workspace_identity_is_used_when_git_cannot_find_a_repository() {
+        fn assert_workspace_identity_and_empty_metadata(workspace: &Path, label: &str) {
+            let identity = baseline::identity(workspace)
+                .unwrap_or_else(|error| panic!("{label}: identity lookup failed: {error}"));
+            assert_eq!(
+                identity.path,
+                std::fs::canonicalize(workspace).expect("resolve workspace"),
+                "{label}: workspace identity"
+            );
+            let metadata = baseline::registered_git_metadata(workspace)
+                .unwrap_or_else(|error| panic!("{label}: metadata lookup failed: {error}"));
+            assert!(metadata.is_empty(), "{label}: no registered Git metadata");
+        }
+
+        let plain = fakes::TempDir::new("fiber-protected-no-repository");
+        let plain_workspace = plain.path().join("workspace");
+        std::fs::create_dir(&plain_workspace).expect("create workspace");
+        assert_workspace_identity_and_empty_metadata(&plain_workspace, "no Git entry");
+
+        let invalid = fakes::TempDir::new("fiber-protected-invalid-gitfile");
+        let invalid_workspace = invalid.path().join("workspace");
+        std::fs::create_dir(&invalid_workspace).expect("create workspace");
+        std::fs::write(invalid_workspace.join(".git"), "gitdir: /missing/gitdir\n")
+            .expect("write invalid Git pointer");
+        assert_workspace_identity_and_empty_metadata(&invalid_workspace, "invalid gitfile");
+
+        let malformed = fakes::TempDir::new("fiber-protected-malformed-gitfile");
+        let malformed_workspace = malformed.path().join("workspace");
+        std::fs::create_dir(&malformed_workspace).expect("create workspace");
+        std::fs::write(malformed_workspace.join(".git"), "not a Git pointer\n")
+            .expect("write malformed pointer");
+        assert_workspace_identity_and_empty_metadata(&malformed_workspace, "malformed gitfile");
+
+        let non_directory = fakes::TempDir::new("fiber-protected-non-directory-gitdir");
+        let non_directory_workspace = non_directory.path().join("workspace");
+        std::fs::create_dir(&non_directory_workspace).expect("create workspace");
+        std::fs::write(
+            non_directory_workspace.join(".git"),
+            "gitdir: not-a-git-directory\n",
+        )
+        .expect("write invalid Git pointer");
+        std::fs::write(
+            non_directory_workspace.join("not-a-git-directory"),
+            b"not a directory",
+        )
+        .expect("write non-directory target");
+        assert_workspace_identity_and_empty_metadata(
+            &non_directory_workspace,
+            "gitfile target is not a directory",
+        );
+
+        let non_repository = fakes::TempDir::new("fiber-protected-non-repository-gitdir");
+        let plain_gitdir = non_repository.path().join("plain");
+        std::fs::create_dir(&plain_gitdir).expect("create plain target");
+        let pointed_workspace = non_repository.path().join("workspace");
+        std::fs::create_dir(&pointed_workspace).expect("create workspace");
+        std::fs::write(
+            pointed_workspace.join(".git"),
+            format!("gitdir: {}\n", plain_gitdir.display()),
+        )
+        .expect("write pointer to plain directory");
+        assert_workspace_identity_and_empty_metadata(
+            &pointed_workspace,
+            "existing non-Git directory is not a repository",
+        );
+
+        let root_pointer = fakes::TempDir::new("fiber-protected-root-git-pointer");
+        let root_pointer_workspace = root_pointer.path().join("workspace");
+        std::fs::create_dir(&root_pointer_workspace).expect("create workspace");
+        std::fs::write(root_pointer_workspace.join(".git"), "gitdir: /\n")
+            .expect("write pointer to filesystem root");
+        assert_workspace_identity_and_empty_metadata(
+            &root_pointer_workspace,
+            "filesystem root is not a repository",
+        );
+
+        let invalid_common = fakes::TempDir::new("fiber-protected-invalid-common-dir");
+        let gitdir = invalid_common.path().join("real-gitdir");
+        std::fs::create_dir(&gitdir).expect("create gitdir");
+        std::fs::write(gitdir.join("commondir"), "/\n").expect("write invalid common dir");
+        let invalid_common_workspace = invalid_common.path().join("workspace");
+        std::fs::create_dir(&invalid_common_workspace).expect("create workspace");
+        std::fs::write(
+            invalid_common_workspace.join(".git"),
+            format!("gitdir: {}\n", gitdir.display()),
+        )
+        .expect("write pointer to gitdir without HEAD");
+        assert_workspace_identity_and_empty_metadata(
+            &invalid_common_workspace,
+            "gitdir without HEAD is not a repository",
+        );
+
+        use std::os::unix::fs::PermissionsExt as _;
+        let unreadable = fakes::TempDir::new("fiber-protected-unreadable-gitdir");
+        let unreadable_workspace = unreadable.path().join("workspace");
+        let unreadable_gitdir = unreadable_workspace.join(".git");
+        std::fs::create_dir_all(&unreadable_gitdir).expect("create gitdir");
+        std::fs::set_permissions(&unreadable_gitdir, std::fs::Permissions::from_mode(0o000))
+            .expect("make git metadata unreadable");
+        let identity = baseline::identity(&unreadable_workspace);
+        std::fs::set_permissions(&unreadable_gitdir, std::fs::Permissions::from_mode(0o700))
+            .expect("restore gitdir permissions");
+        assert!(
+            identity.is_err(),
+            "unreadable Git metadata does not become a workspace identity"
+        );
+
+        let unreadable_pointer = fakes::TempDir::new("fiber-protected-unreadable-gitfile");
+        let unreadable_pointer_workspace = unreadable_pointer.path().join("workspace");
+        std::fs::create_dir(&unreadable_pointer_workspace).expect("create workspace");
+        let pointer = unreadable_pointer_workspace.join(".git");
+        std::fs::write(&pointer, "gitdir: /missing/gitdir\n").expect("write pointer");
+        std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o000))
+            .expect("make pointer unreadable");
+        let identity = baseline::identity(&unreadable_pointer_workspace);
+        std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o600))
+            .expect("restore pointer permissions");
+        assert!(
+            identity.is_err(),
+            "an unreadable Git pointer does not become a workspace identity"
+        );
+    }
+
+    #[test]
+    fn unusable_repository_head_fails_identity_discovery() {
+        let repo = fakes::git::repo("fiber-protected-unusable-head");
+        std::fs::write(repo.path().join(".git/HEAD"), "garbage\n").expect("break repository HEAD");
+
+        assert!(
+            baseline::identity(repo.path()).is_err(),
+            "a Git entry rejected as not a repository must not become a workspace identity"
+        );
+        assert!(
+            baseline::registered_git_metadata(repo.path()).is_err(),
+            "metadata discovery must fail closed instead of returning no protected paths"
+        );
+    }
+
+    #[test]
+    fn repository_directory_without_head_fails_identity_discovery() {
+        let repo = fakes::git::repo("fiber-protected-missing-head");
+        std::fs::remove_file(repo.path().join(".git/HEAD")).expect("remove repository HEAD");
+
+        assert!(
+            baseline::identity(repo.path()).is_err(),
+            "a Git directory without HEAD must not become a workspace identity"
+        );
+        assert!(
+            baseline::registered_git_metadata(repo.path()).is_err(),
+            "metadata discovery must fail closed instead of returning no protected paths"
+        );
+
+        #[cfg(target_os = "macos")]
+        {
+            let fiber_home = super::fixture();
+            let settings = super::workspace_settings(fiber_home.path());
+            let error = super::prepare(&settings, repo.path(), None)
+                .expect_err("profile construction must fail closed without repository HEAD");
+            assert!(
+                error.to_string().contains("Git metadata discovery failed"),
+                "profile construction reports the failed Git discovery: {error}"
+            );
+        }
     }
 
     #[test]

@@ -114,9 +114,12 @@ everything, and nothing depends on `main`.
 (`docs/testing.md`, "Fakes" and "Jigs"). `fakes` depends only on `support` in the workspace.
 `fakes-contract` holds the contract-dependent fakes and re-exports the free
 helpers. `fakes-contract` depends on `contract`, `support` and `fakes`.
-Neither helper crate is a module. Product crates may take either as a
-test-only dependency, never a normal one; no release binary contains either.
-The normal helper dependency points only from `fakes-contract` to `fakes`.
+Neither helper crate is a module. Product crates other than `support` and
+`contract` may take either as a test-only dependency, never a normal one; no
+release binary contains either. The tests in `support` use its own test-only
+utilities, and the contract tests use `support::deadline::Deadline`; neither crate
+depends on a helper crate. The normal helper dependency points only from
+`fakes-contract` to `fakes`.
 Callers needing domain fakes alias package `fakes-contract` under dependency
 key `fakes`.
 

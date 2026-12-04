@@ -43,7 +43,7 @@ const SKILL1: &[&str] = &[
     "tool_call_completed",
 ];
 /// One reply calling two skills.
-const SKILL2: &[&str] = &[
+const SKILL2_REPLY: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "tool_call_arguments_delta",
@@ -52,13 +52,15 @@ const SKILL2: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const SKILL2_RUNS: &[&str] = &[
     "tool_call_started",
     "tool_call_started",
     "tool_call_completed",
     "tool_call_completed",
 ];
 /// One reply calling three skills.
-const SKILL3: &[&str] = &[
+const SKILL3_REPLY: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "tool_call_arguments_delta",
@@ -69,6 +71,8 @@ const SKILL3: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const SKILL3_RUNS: &[&str] = &[
     "tool_call_started",
     "tool_call_started",
     "tool_call_started",
@@ -98,13 +102,15 @@ const COMPACTION_NOTE: &[&str] = &[
     "compaction_completed",
 ];
 /// Three durable skill calls as the log keeps them: no streamed deltas.
-const DURABLE_SKILL3: &[&str] = &[
+const DURABLE_SKILL3_REPLY: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "tool_call_requested",
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const DURABLE_SKILL3_RUNS: &[&str] = &[
     "tool_call_started",
     "tool_call_started",
     "tool_call_started",
@@ -347,7 +353,8 @@ fn loaded_skills_are_sent_again_once_each_in_first_load_order_after_the_note() {
         &[
             OPENING,
             STEP,
-            SKILL3,
+            SKILL3_REPLY,
+            SKILL3_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message"],
@@ -511,7 +518,8 @@ fn a_skill_whose_file_is_gone_is_not_sent_and_the_new_listing_omits_it() {
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message", "notice"],
@@ -580,7 +588,8 @@ fn a_skill_whose_file_is_gone_is_not_sent_and_the_new_listing_omits_it() {
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["opening_message", "notice"],
@@ -700,7 +709,8 @@ fn a_skill_file_that_became_a_link_into_the_credentials_directory_is_not_sent() 
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message", "notice"],
@@ -762,7 +772,8 @@ fn a_skill_the_permission_layer_refuses_is_left_out_with_a_notice() {
         &[
             OPENING,
             STEP,
-            SKILL2,
+            SKILL2_REPLY,
+            SKILL2_RUNS,
             STEP,
             COMPACTION_NOTE,
             &["skills_resent", "opening_message", "notice"],
@@ -948,7 +959,8 @@ fn a_skill_sent_again_is_sent_at_the_next_compaction_until_its_file_is_gone() {
         &[
             OPENING,
             STEP,
-            SKILL3,
+            SKILL3_REPLY,
+            SKILL3_RUNS,
             STEP,
             REPLY,
             ENDED,
@@ -1014,7 +1026,8 @@ fn a_crash_after_compaction_completed_sends_the_skills_with_the_next_opening() {
         &[
             OPENING,
             STEP,
-            DURABLE_SKILL3,
+            DURABLE_SKILL3_REPLY,
+            DURABLE_SKILL3_RUNS,
             STEP,
             DURABLE_NOTE,
             &["preamble_built", "skills_resent", "opening_message"],
@@ -1075,7 +1088,8 @@ fn a_crash_after_skills_resent_writes_only_the_opening() {
         &[
             OPENING,
             STEP,
-            DURABLE_SKILL3,
+            DURABLE_SKILL3_REPLY,
+            DURABLE_SKILL3_RUNS,
             STEP,
             DURABLE_NOTE,
             &["skills_resent", "preamble_built", "opening_message"],
