@@ -1027,10 +1027,10 @@ fn completion_pages_skip_the_range_row_and_leave_a_short_list_in_place() {
     type_text(&mut app, "/re");
 
     let completions = app.completions().expect("the slash panel shows");
-    let selectable = match completions.rows {
-        Rows::Slash(rows) => rows.len(),
-        rows => panic!("a slash completion list, not {rows:?}"),
+    let Rows::Slash(rows) = &completions.rows else {
+        panic!("expected slash completion rows");
     };
+    let selectable = rows.len();
     assert_eq!(completions.total, selectable);
     assert_eq!(app.completion_page_rows(), 15);
 

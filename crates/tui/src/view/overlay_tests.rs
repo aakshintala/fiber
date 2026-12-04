@@ -1080,8 +1080,38 @@ fn a_fixed_body_row_stays_above_the_scrolling_window() {
 
 #[test]
 fn a_scrolled_fixed_only_window_marks_both_clipped_ends() {
-    let framed = super::Overlay {
+    let area = Rect::new(0, 0, 80, 3);
+    let fully_fixed = super::Overlay {
         title: None,
+        close: None,
+        body: vec![Row {
+            spans: vec![Span::raw("fixed row")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }],
+        footer: None,
+        prefer: 71,
+    };
+    let mut fixed_buf = Buffer::empty(area);
+    let fixed_slab = super::draw_from_fixed_body(
+        &mut fixed_buf,
+        area,
+        &fully_fixed,
+        Place::Centre,
+        0,
+        1,
+        &mut Vec::new(),
+    );
+    let (_, fixed_rows) = super::body_rows_from_fixed_body(&fully_fixed, area, Place::Centre, 0, 1);
+    assert_eq!(fixed_rows.len(), 1);
+    assert_eq!(
+        fixed_buf[(fixed_slab.right() - 1, fixed_rows[0].0)].symbol(),
+        " "
+    );
+
+    let framed = super::Overlay {
+        title: Some(("Title".to_owned(), None)),
         close: None,
         body: (0..4)
             .map(|at| Row {
@@ -1094,17 +1124,44 @@ fn a_scrolled_fixed_only_window_marks_both_clipped_ends() {
         footer: None,
         prefer: 71,
     };
-    let area = Rect::new(0, 0, 80, 3);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     let slab =
         super::draw_from_fixed_body(&mut buf, area, &framed, Place::Centre, 1, 1, &mut targets);
     let (_, placed) = super::body_rows_from_fixed_body(&framed, area, Place::Centre, 1, 1);
 
-    assert_eq!(placed.len(), 1);
+    assert_eq!(placed.len(), 1, "the title makes keep zero");
+    assert_eq!(placed[0].1, 0);
     assert!(placed[0].0 < area.bottom());
     assert_eq!(buf[(slab.right() - 2, placed[0].0)].symbol(), "↑");
     assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), "↓");
+
+    // The fallback needs an unfinished body; equality must not add a marker.
+    let mut no_overflow = super::Layout {
+        slab: area,
+        placed: vec![(super::Slot::FixedBody(0), 1)],
+        footer_rows: Vec::new(),
+        markers: Vec::new(),
+    };
+    super::mark_overflow(&mut no_overflow, &fully_fixed, 1, 0);
+    assert!(no_overflow.markers.is_empty());
+
+    // With a scrollable body, a window containing only its fixed row marks below.
+    let mut clipped_below = super::Layout {
+        slab: area,
+        placed: vec![(super::Slot::FixedBody(0), 1)],
+        footer_rows: Vec::new(),
+        markers: Vec::new(),
+    };
+    super::mark_overflow(&mut clipped_below, &framed, 1, 0);
+    assert_eq!(
+        clipped_below
+            .markers
+            .iter()
+            .map(|marker| (marker.symbol, marker.y, marker.right_offset))
+            .collect::<Vec<_>>(),
+        [('↓', 1, 1)]
+    );
 }
 
 #[test]
