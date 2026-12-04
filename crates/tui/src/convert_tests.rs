@@ -112,6 +112,90 @@ fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
 }
 
 #[test]
+fn drains_pipes_after_the_converter_leader_exits() {
+    let dir = fakes::TempDir::new("fiber-convert-drain");
+    let png = dir.path().join("out.png");
+    std::fs::write(&png, PNG).unwrap();
+    let leader_ready = fakes::children::Ready::new(dir.path());
+    let descendant_dir = dir.path().join("descendant");
+    std::fs::create_dir(&descendant_dir).unwrap();
+    let descendant_ready = fakes::children::Ready::new(&descendant_dir);
+    let release_descendant = dir.path().join("release-descendant");
+    let release_leader = dir.path().join("release-leader");
+    // The leader waits for release while its descendant holds stdout open.
+    let body = format!(
+        r#"cat "$1"
+parent=$$
+(
+  while kill -0 "$parent" 2>/dev/null; do sleep 0.01; done
+  echo $$ > "$2"
+  while [ ! -e "$3" ]; do sleep 0.01; done
+) 2>/dev/null &
+echo $$ > {leader_ready}
+while [ ! -e "$4" ]; do sleep 0.01; done
+exit 0
+"#,
+        leader_ready = fakes::shell_quote(leader_ready.path())
+    );
+    let script = fakes::script(dir.path(), "convert", &body);
+    let argv = argv(
+        &script,
+        &[
+            &png,
+            descendant_ready.path(),
+            &release_descendant,
+            &release_leader,
+        ],
+    );
+    let fake_clock = FakeClock::with_sleep(Sleep::Waits);
+    let clock: Arc<dyn Clock> = fake_clock.clone();
+    let deadline = fake_clock.origin() + CONVERTER_READ_BOUND;
+    let (out, rx) = mpsc::channel();
+    spawn_with_clock(
+        &argv,
+        convert(b"jpeg-bytes"),
+        &out,
+        OUTPUT_CAP,
+        CONVERTER_READ_BOUND,
+        &clock,
+    );
+
+    let pids = leader_ready.wait(Deadline::after(MUST_SUCCEED_WITHIN));
+    let group = *pids
+        .first()
+        .expect("the converter writes its process group");
+    let watchdog = fakes::Watchdog::group(group);
+    fake_clock
+        .mark_parked(deadline, Deadline::after(MUST_SUCCEED_WITHIN))
+        .expect("the converter parks while the leader is waiting");
+    std::fs::write(&release_leader, b"").unwrap();
+    descendant_ready.wait(Deadline::after(MUST_SUCCEED_WITHIN));
+    // A fresh park after the descendant sees the leader exit proves the loop
+    // did not treat one finished stream as the whole conversion.
+    let after_exit = fake_clock
+        .mark_parked(deadline, Deadline::after(MUST_SUCCEED_WITHIN))
+        .expect("the converter still waits after its leader exits");
+    assert!(
+        fake_clock.await_any_parked_since(&after_exit, Deadline::after(MUST_SUCCEED_WITHIN)),
+        "the converter rechecks while its descendant holds stdout"
+    );
+    assert!(
+        matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the converter waits for the descendant's stdout handle to close"
+    );
+    std::fs::write(&release_descendant, b"").unwrap();
+    assert_eq!(
+        completion(&rx, &Deadline::after(MUST_SUCCEED_WITHIN)),
+        Ok(base64::engine::general_purpose::STANDARD.encode(PNG))
+    );
+    assert!(
+        fakes::group_empties(group, Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
+        "the descendant that held stdout exits with the converter group"
+    );
+    watchdog.stand_down(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
+}
+
+#[test]
 fn output_cap_is_32_mib() {
     assert_eq!(OUTPUT_CAP, 32 * 1024 * 1024);
 }
