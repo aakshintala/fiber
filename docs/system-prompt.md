@@ -326,7 +326,9 @@ Claude Code need no copy.
 Fiber raises a `skill_dir_ignored` notice for a directory with `SKILL.md`
 under `.fiber/skills/` or `skills/` in Fiber home. The notice names its path
 and destination. Fiber groups several such directories into one notice and
-raises it once per session while they remain.
+raises it once per session while they remain. Fiber checks the Fiber-home
+skills place only when the prompt inputs name it. Without that input, Fiber
+does not inspect the place or raise a notice for it.
 
 When two skills share a name, the more specific source wins: the repository,
 then personal, then an extension, then built-in. One `skill_shadowed` notice

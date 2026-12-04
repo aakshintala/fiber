@@ -361,7 +361,11 @@ fn fiber_home_skills_are_not_checked_when_the_input_is_absent() {
 
     let found = discover(&inputs, &tree.top());
 
+    // Fiber-home skills are checked only when prompt inputs name them:
+    // `docs/system-prompt.md`, "Skills".
     assert!(found.skills.is_empty());
+    // Without that input, Fiber raises no notice for the place:
+    // `docs/system-prompt.md`, "Skills".
     assert!(found.notices.is_empty(), "{:?}", messages(&found));
 }
 
