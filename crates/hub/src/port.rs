@@ -496,7 +496,7 @@ fn spawn(hub: &Hub, name: &'static str, run: impl FnOnce() + Send + 'static) -> 
 /// down.
 fn read_lines(web: &Arc<Web>, read: BufReader<TcpStream>, mut bridge: UnixStream) {
     let mut read = read;
-    let mut frames = frame::Reader::new(usize::MAX);
+    let mut frames = frame::Reader::new(support::framing::MAX_LINE);
     loop {
         match frames.next(&mut read) {
             Incoming::Text(message) => {
