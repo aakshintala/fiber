@@ -1059,7 +1059,7 @@ impl Shared {
             );
         }
         // debt: cap abandoned VMs per session if leaked threads or locks show
-        // (docs/performance.md).
+        // (`docs/performance.md`, "Budgets").
         self.emit_abandoned_notice(name, &target.to_string());
         unsent = self.abandon(StopReason::Stopped);
         (

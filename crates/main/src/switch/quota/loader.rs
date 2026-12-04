@@ -2,14 +2,13 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Duration;
 
 use config::{Config, ProviderData, Secret};
-#[cfg(test)]
 use contract::ErrorCode;
-use contract::events::QuotaInfo;
-use extensions::{CredentialPair, LuaProvider, QuotaEntry};
+use contract::events::{QuotaCredit, QuotaInfo, QuotaWindow};
+use contract::shapes::{Failure, True};
+use extensions::{CredentialPair, LuaProvider, Quota, QuotaEntry, WindowUse};
 
 use super::super::*;
 use super::super::{Reloadable, StartLock, Switching};
-use super::fetch::{apply_outcome, failed, info, silent};
 use super::*;
 
 /// How long the fetch path waits for a cold loader to check every
@@ -51,6 +50,124 @@ pub(super) struct Held {
 pub(super) struct Silent {
     pub(super) provider: String,
     pub(super) credential: String,
+}
+
+type LoadRows = (Vec<Label>, Vec<QuotaInfo>, Vec<Silent>);
+
+fn failed(provider: &str, label: &str) -> QuotaInfo {
+    QuotaInfo {
+        provider: provider.into(),
+        credential: label.into(),
+        windows: None,
+        credit: None,
+        unreachable: Some(True),
+        reason: Some("provider or credential could not be read".into()),
+    }
+}
+
+/// One provider's loader outcome folded into the held rows, under one hold:
+/// a loaded provider's labels, failures and silent labels all at once. A
+/// shutdown (`Closing`) stops the loader with later providers unchecked;
+/// any other failed read records that provider's labels as failed and
+/// continues, while the other labels still answer (`docs/tools.md`,
+/// "Fetching"). Returns whether to keep loading, with the just-held
+/// labels to fetch.
+fn apply_outcome(
+    state: &mut Held,
+    provider: &str,
+    labels: &[String],
+    outcome: Result<LoadRows, Failure>,
+) -> (bool, Vec<Label>) {
+    match outcome {
+        Ok((held, failed, silent)) => {
+            state.labels.extend(held.clone());
+            state.failed.extend(failed);
+            state.silent.extend(silent);
+            (true, held)
+        }
+        Err(failure) if failure.code == ErrorCode::Closing => (false, Vec::new()),
+        Err(_) => {
+            state
+                .failed
+                .extend(labels.iter().map(|label| failed(provider, label)));
+            (true, Vec::new())
+        }
+    }
+}
+
+/// Labels of a provider that registers no `quota()`: named without reading
+/// any key.
+fn silent(provider: &str, labels: &[String]) -> Vec<Silent> {
+    labels
+        .iter()
+        .map(|label| Silent {
+            provider: provider.to_owned(),
+            credential: label.clone(),
+        })
+        .collect()
+}
+
+/// Converts one cached or fetched quota entry to its answer row.
+pub(super) fn info(provider: &str, label: &str, entry: QuotaEntry) -> Option<QuotaInfo> {
+    let unreachable_fields = |last: Option<(Quota, Duration)>, reason| {
+        (last.map(|(value, _)| value), Some(True), reason)
+    };
+    let (value, unreachable, reason) = match entry {
+        QuotaEntry::Reported(value) => (Some(value), None, None),
+        QuotaEntry::Unreachable { last } => unreachable_fields(last, None),
+        QuotaEntry::UnreachableWithReason { last, reason } => {
+            unreachable_fields(last, Some(reason))
+        }
+        QuotaEntry::NoQuota => return None,
+    };
+    let Some(value) = value else {
+        let reason = reason?;
+        return Some(QuotaInfo {
+            provider: provider.into(),
+            credential: label.into(),
+            windows: None,
+            credit: None,
+            unreachable,
+            reason: Some(reason),
+        });
+    };
+    let mut info = QuotaInfo {
+        provider: provider.into(),
+        credential: label.into(),
+        windows: None,
+        credit: None,
+        unreachable,
+        reason,
+    };
+    match value {
+        Quota::Windows(windows) => {
+            if windows.is_empty() {
+                return None;
+            }
+            info.windows = Some(
+                windows
+                    .into_iter()
+                    .map(|window| {
+                        let (percent_used, reset, resets_at) = match window.used {
+                            WindowUse::Percent { used, resets_at } => {
+                                (Some(used), None, resets_at.map(contract::clock::wall_ms))
+                            }
+                            WindowUse::Reset => (None, Some(True), None),
+                        };
+                        QuotaWindow {
+                            name: window.name,
+                            percent_used,
+                            reset,
+                            resets_at,
+                            window_ms: window.window_ms,
+                        }
+                    })
+                    .collect(),
+            );
+        }
+        Quota::Credit { remaining, limit } => info.credit = Some(QuotaCredit { remaining, limit }),
+    }
+    Some(info)
 }
 
 pub(super) struct Store {
@@ -521,8 +638,8 @@ struct NotifyLoaded<'a>(&'a Store);
 impl Drop for NotifyLoaded<'_> {
     // Exempted: without the notify the 50ms poll still ends the loader
     // wait, so no consumer-visible behaviour changes; pinning the prompt
-    // wake would need a real-clock timing assertion, which docs/testing.md
-    // ("Waits and timeouts") bans, and the wait's own budget bounds it.
+    // wake would need a real-clock timing assertion, which
+    // (`docs/testing.md`, "Waits and timeouts") bans, and the wait's own budget bounds it.
     #[cfg_attr(false, mutants::skip)]
     fn drop(&mut self) {
         self.0.loaded.notify_all();
@@ -543,27 +660,4 @@ impl Drop for Loaded<'_> {
 mod tests;
 
 #[cfg(test)]
-mod spawn_tests {
-    use crate::switch::tests::{fixture, switching};
-
-    #[test]
-    fn a_failed_quota_loader_spawn_retries_but_a_successful_one_does_not() {
-        let fixture = fixture("fiber-quota-spawn-retry");
-        let switching = switching(&fixture, &[]);
-        let store = switching.quota_store();
-        let failed = store.answer_with_spawn(|_| Err(std::io::Error::other("spawn refused")));
-        assert!(failed.0.is_empty());
-        assert_eq!(failed.1, 80.0);
-        assert!(!store.state.lock().unwrap().started);
-
-        let mut starts = 0;
-        store.answer_with_spawn(|store| {
-            starts += 1;
-            store.load();
-            Ok(())
-        });
-        assert_eq!(starts, 1, "the next command retries the failed spawn");
-        assert!(store.state.lock().unwrap().started);
-        store.answer_with_spawn(|_| panic!("a successful loader is started only once"));
-    }
-}
+mod spawn_tests;

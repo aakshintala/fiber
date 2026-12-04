@@ -560,9 +560,9 @@ impl Loop {
     /// Keeps the unhandled snapshot registered while any command starts
     /// synchronous work. Nested busy drains must not take its remainder,
     /// but the reconnect collector must still see it.
-    // debt: replace raw receives in `recv_until` and `recv_bounded` once every
-    // wait uses leased `Queue::pending` admission; until then, no new starting
-    // consumer without a `Queue::pending` batch.
+    // debt: replace raw receives in `recv_until` and `recv_bounded` once both
+    // register waiting deliveries through `crate::inbox::queue::Queue::pending`.
+    // Until then, no new starting consumer without a registered admission batch.
     fn admit_idle_batch(
         &mut self,
         deliveries: impl IntoIterator<Item = Delivery>,
