@@ -797,3 +797,4 @@ crates/main/src/delegates_tests.rs:783-784	fiber-5504	plan	2026-12-04T19:06:16Z	
 crates/main/src/delegates_tests.rs:792-792	fiber-5504	plan	2026-12-04T19:06:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/main/src/delegates_tests.rs:811-812	fiber-5504	plan	2026-12-04T19:06:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/main/src/delegates_tests.rs:2694-2695	fiber-5504	plan	2026-12-04T19:06:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
+crates/tui/src/home_view_tests.rs	fiber-5108	grant	2026-12-04T19:12:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
