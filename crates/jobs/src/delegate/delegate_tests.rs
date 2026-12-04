@@ -1468,7 +1468,7 @@ fn a_refused_model_never_asks_for_the_credential() {
 }
 
 #[test]
-fn a_start_held_past_the_sweep_is_refused_closed_with_no_bind_no_job_no_launch() {
+fn a_start_held_past_the_sweep_is_refused_closed_with_a_bind_no_job_no_launch() {
     let rig = rig();
     let mut spawned = tool(&rig);
     let (reached_tx, reached_rx) = mpsc::channel();
@@ -1501,7 +1501,11 @@ fn a_start_held_past_the_sweep_is_refused_closed_with_no_bind_no_job_no_launch()
     let error = result.expect_err("the held start is refused");
     assert!(matches!(&error, crate::JobsError::ExtensionStartsClosed));
     assert_eq!(error.code(), contract::ErrorCode::Closing);
-    assert!(bound.is_empty(), "bind never ran");
+    assert_eq!(
+        bound.len(),
+        1,
+        "binding precedes the closed admission check"
+    );
     assert!(
         contract::jobs::Jobs::running(rig.registry.as_ref()).is_empty(),
         "no job was recorded"
@@ -1512,22 +1516,34 @@ fn a_start_held_past_the_sweep_is_refused_closed_with_no_bind_no_job_no_launch()
 #[test]
 fn a_close_waits_for_a_start_holding_the_gate_then_lists_it() {
     let rig = rig();
-    let spawned = Arc::new(tool(&rig));
+    let mut spawn = tool(&rig);
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let block_first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let should_block = Arc::clone(&block_first);
+    let release = Arc::clone(&release_rx);
+    let launch = Arc::clone(&spawn.wiring.launch);
+    spawn.wiring.launch = Arc::new(move |launched| {
+        if should_block.swap(false, Ordering::SeqCst) {
+            let _sent = entered_tx.send(());
+            let _released = release.lock().unwrap().recv();
+        }
+        launch(launched)
+    });
+    let spawned = Arc::new(spawn);
     let (result_tx, result_rx) = mpsc::channel();
     let starter = Arc::clone(&spawned);
     std::thread::spawn(move || {
         let mut bound = Vec::new();
         let result = starter.start_extension("a", &arguments("fiber:fake/m"), &mut |id| {
             bound.push(id.clone());
-            let _sent = entered_tx.send(());
-            let _released = release_rx.recv();
         });
         let _sent = result_tx.send((result.map(|id| id.0), bound));
     });
     let wait = Deadline::after(DEADLINE);
-    wait.recv(&entered_rx).expect("bind holds the gate");
+    wait.recv(&entered_rx)
+        .expect("the admitted start reached its launcher");
     // The close takes the same gate, so it cannot return yet.
     let closed_registry = Arc::clone(&rig.registry);
     let (closed_tx, closed_rx) = mpsc::channel();
@@ -1601,7 +1617,11 @@ fn a_closed_start_at_the_cap_is_refused_closed_not_full() {
         .expect_err("the closed start is refused");
     assert!(matches!(&error, crate::JobsError::ExtensionStartsClosed));
     assert_eq!(error.code(), contract::ErrorCode::Closing);
-    assert!(bound.is_empty(), "bind never ran");
+    assert_eq!(
+        bound.len(),
+        1,
+        "binding precedes the closed admission check"
+    );
     assert_eq!(
         contract::jobs::Jobs::running(rig.registry.as_ref()).len(),
         10,

@@ -876,6 +876,54 @@ fn delegate_worktree_creation_maps_nonrepository_and_git_failure_codes() {
     );
 }
 
+#[test]
+fn refused_extension_start_discards_its_created_worktree() {
+    let rig = service_rig(0);
+    let workspace = fakes::git::repo("delegate-refused-worktree");
+    let session = SessionId("s_0123456789abcdef".into());
+    let (created, shared) = doors::create_delegate_worktree(
+        workspace.path(),
+        rig.delegates.home.as_path(),
+        &session,
+        &std::process::Command::output,
+    )
+    .unwrap();
+    let end = jobs::EndWorktree {
+        path: created.path,
+        branch: created.branch,
+        base: Some(created.base),
+        remove: true,
+    };
+    let path = end.path.clone();
+    let branch = end.branch.clone();
+    let guard = jobs::WorktreeGuard::new(move || drop(shared));
+    let create_end = end.clone();
+    let create_guard = guard.clone();
+    let mut spawn = rig.delegates.tool();
+    spawn.wiring.create = Arc::new(
+        #[allow(
+            clippy::result_large_err,
+            reason = "the jobs boundary returns its typed error by value"
+        )]
+        move |_, _| Ok((create_end.clone(), create_guard.clone())),
+    );
+    contract::jobs::Jobs::close_extension_starts(spawn.wiring.registry.as_ref());
+
+    let mut bound = Vec::new();
+    let error = spawn
+        .start_extension(
+            "fiber.test/x",
+            &isolated_arguments(workspace.path()),
+            &mut |id| bound.push(id.clone()),
+        )
+        .unwrap_err();
+
+    assert!(matches!(error, jobs::JobsError::ExtensionStartsClosed));
+    assert_eq!(bound.len(), 1, "the extension id is bound before creation");
+    assert!(!path.exists(), "the refused start's worktree is removed");
+    assert!(!fakes::git::branch_exists(workspace.path(), &branch));
+}
+
 fn isolated_arguments(workspace: &std::path::Path) -> serde_json::Map<String, serde_json::Value> {
     let mut arguments = arguments();
     arguments.insert("isolation".to_owned(), json!("worktree"));
@@ -901,7 +949,9 @@ fn started_delegate(output: &contract::tool::Output) -> contract::events::Delega
         .iter()
         .find_map(|record| match record {
             contract::jobs::JobRecord::DelegateStarted(started) => Some(started.clone()),
-            _ => None,
+            contract::jobs::JobRecord::Started(_)
+            | contract::jobs::JobRecord::DelegateFinished(_)
+            | contract::jobs::JobRecord::Completed(_) => None,
         })
         .expect("a successful start records delegate_started")
 }
@@ -2825,18 +2875,24 @@ fn gate_operations_proceed_while_delegate_worktree_creation_is_blocked() {
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let release_rx = Arc::new(Mutex::new(release_rx));
     let mut blocked = rig.delegates.tool();
-    blocked.wiring.create = Arc::new(move |_, _| {
-        let _sent = entered_tx.send(());
-        let _released = release_rx.lock().unwrap().recv().unwrap();
-        Err(jobs::JobsError::DelegateWorktree {
-            failure: contract::shapes::Failure {
-                code: ErrorCode::IoFailed,
-                message: "test worktree creation failure".to_owned(),
-                retry_after_ms: None,
-                provider: None,
-            },
-        })
-    });
+    blocked.wiring.create = Arc::new(
+        #[allow(
+            clippy::result_large_err,
+            reason = "the jobs boundary returns its typed error by value"
+        )]
+        move |_, _| {
+            let _sent = entered_tx.send(());
+            release_rx.lock().unwrap().recv().unwrap();
+            Err(jobs::JobsError::DelegateWorktree {
+                failure: contract::shapes::Failure {
+                    code: ErrorCode::IoFailed,
+                    message: "test worktree creation failure".to_owned(),
+                    retry_after_ms: None,
+                    provider: None,
+                },
+            })
+        },
+    );
     let first_arguments = isolated_arguments(rig._dir.path());
     let (first_tx, first_rx) = std::sync::mpsc::channel();
     let first = std::thread::spawn(move || {
@@ -2912,10 +2968,6 @@ fn gate_operations_proceed_while_delegate_worktree_creation_is_blocked() {
         .jobs
         .iter()
         .any(|record| matches!(record, contract::jobs::JobRecord::DelegateStarted(_)));
-    let resumed_started = resume_output
-        .jobs
-        .iter()
-        .any(|record| matches!(record, contract::jobs::JobRecord::DelegateStarted(_)));
     await_idle(&rig);
 
     assert!(first_output.error.is_some(), "the blocked creation fails");
@@ -2925,7 +2977,13 @@ fn gate_operations_proceed_while_delegate_worktree_creation_is_blocked() {
     assert!(second_output.error.is_none(), "{second_output:?}");
     assert!(second_started, "{second_output:?}");
     assert!(resume_output.error.is_none(), "{resume_output:?}");
-    assert!(resumed_started, "{resume_output:?}");
+    assert!(
+        resume_output.content.iter().any(|part| matches!(
+            part,
+            contract::shapes::ContentPart::Text { text } if text.contains("Resumed delegate")
+        )),
+        "{resume_output:?}"
+    );
 }
 
 /// `retain(&[])` stops the running child and returns 1; `cancel` with
