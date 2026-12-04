@@ -259,6 +259,58 @@ fn loop_ask_times_out_at_the_deadline_and_drops_a_late_reply() {
 }
 
 #[test]
+fn loop_ask_rejects_a_reply_routed_exactly_at_its_deadline() {
+    let clock = fakes::clock::FakeClock::new();
+    let clock_for_router: Arc<dyn Clock> = clock.clone();
+    let router = Router::with_clock(clock_for_router);
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let lines = read(hub);
+    let (tx, rx) = mpsc::channel();
+    let (line, result, registered, routed) = thread::scope(|scope| {
+        let _detach = DetachOnDrop(Arc::clone(&router));
+        let worker = Arc::clone(&router);
+        scope.spawn(move || {
+            tx.send(worker.ask(configure(), Caller::Loop)).unwrap_or(());
+        });
+        let line = Deadline::start().recv(&lines);
+        let routed = if let Ok(line) = &line {
+            let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
+            // Queue the reply before fake time moves; the waiter checks its
+            // receipt time at the deadline.
+            clock.advance_when_parked_then(
+                Some(until),
+                None,
+                LOOP_ASK_TIMEOUT,
+                &Deadline::start(),
+                || {
+                    assert!(
+                        router.route(&answer(line["id"].as_str().unwrap(), "command_accepted"))
+                    );
+                },
+            );
+            true
+        } else {
+            false
+        };
+        (
+            line,
+            Deadline::start().recv(&rx),
+            router.registered(),
+            routed,
+        )
+    });
+    line.expect("the loop ask reached the hub");
+    assert!(routed, "the reply was routed at the deadline boundary");
+    assert_eq!(registered, 0, "the request is removed after the answer");
+    assert_eq!(
+        result,
+        Ok(Err(AskError::Lost)),
+        "Caller::Loop rejects a reply when its deadline has been reached"
+    );
+}
+
+#[test]
 fn detach_under_an_outer_lock_returns_before_retrying_outside_it() {
     let deadline = Deadline::start();
     let router = Router::new();
