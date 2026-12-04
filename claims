@@ -813,7 +813,3 @@ crates/tui/src/swapped_tests.rs:1165-1166	fiber-5197	plan	2026-12-04T21:33:10Z	r
 crates/tui/src/swapped_tests.rs:1168-1168	fiber-5197	plan	2026-12-04T21:33:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-04T21:33:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/main/tests/hub_daemon/shutdown.rs	fiber-3167	grant	2026-12-04T21:55:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3167-shutdown-kind-list-flake	
-crates/tui/src/screen_tests.rs	fiber-5366	grant	2026-12-04T22:31:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
-crates/tui/src/look.rs	fiber-5366	grant	2026-12-04T22:31:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
-crates/tui/src/screen.rs	fiber-5366	grant	2026-12-04T22:31:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
-crates/tui/src/look_tests.rs	fiber-5366	grant	2026-12-04T22:31:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
