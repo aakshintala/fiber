@@ -170,14 +170,14 @@ pub(super) fn assert_session_order(lines: &[Value]) {
     if let Some(session_started) = session_started {
         assert_eq!(
             session_started, 0,
-            "`session_started` must be first (`docs/events.md:298-299`, `docs/events.md:352`)"
+            "`session_started` must be first (`docs/events.md` lines 298-299 and 352)"
         );
     }
     if let Some(fiber_exited) = position("fiber_exited") {
         assert_eq!(
             fiber_exited,
             lines.len() - 1,
-            "`fiber_exited` must be last (`docs/events.md:309`)"
+            r#"`fiber_exited` must be last (`docs/events.md`, "`fiber_exited`")"#
         );
     }
     if let Some(preamble_built) = position("preamble_built") {
@@ -188,7 +188,7 @@ pub(super) fn assert_session_order(lines: &[Value]) {
             if let Some(start) = start {
                 assert!(
                     start < preamble_built,
-                    "`{kind}` must precede `preamble_built` (`docs/events.md:1063-1064`)"
+                    "`{kind}` must precede `preamble_built` (`docs/events.md` lines 1063-1064)"
                 );
             }
         }

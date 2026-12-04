@@ -585,7 +585,7 @@ fn ask_resume_recreates_a_removed_worktree_at_the_new_head() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
-    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
@@ -650,7 +650,7 @@ fn a_clean_recreated_worktree_is_removed_again() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
-    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
@@ -696,7 +696,7 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
-    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
@@ -996,7 +996,7 @@ fn ask_resume_of_a_kept_worktree_runs_in_it() {
         String::from_utf8_lossy(&second.stderr)
     );
     let second_lines = lines(&second);
-    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
+    // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(second_lines[0]["kind"], "fiber_started");
     assert_eq!(second_lines[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
