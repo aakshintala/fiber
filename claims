@@ -822,3 +822,7 @@ crates/tui/src/swapped_tests.rs:1163-1164	fiber-5197	plan	2026-12-04T22:42:29Z	r
 crates/tui/src/swapped_tests.rs:1165-1166	fiber-5197	plan	2026-12-04T22:42:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/swapped_tests.rs:1168-1168	fiber-5197	plan	2026-12-04T22:42:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-04T22:42:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/tui/src/screen_tests.rs	fiber-5366	plan	2026-12-04T23:08:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/look.rs	fiber-5366	plan	2026-12-04T23:08:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen.rs	fiber-5366	plan	2026-12-04T23:08:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/look_tests.rs	fiber-5366	plan	2026-12-04T23:08:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
