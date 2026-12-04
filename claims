@@ -692,3 +692,4 @@ crates/tools/src/image_tests.rs:1164-1164	fiber-5524	plan	2026-12-04T19:45:12Z	r
 crates/tools/src/image_tests.rs:1168-1173	fiber-5524	plan	2026-12-04T19:45:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
 crates/tools/src/image_tests.rs:1177-1179	fiber-5524	plan	2026-12-04T19:45:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
 docs/tools.md:341-342	fiber-5524	plan	2026-12-04T19:45:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
+crates/doors/tests/doors.rs	fiber-5455	grant	2026-12-04T19:49:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
