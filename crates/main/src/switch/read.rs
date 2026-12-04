@@ -24,6 +24,9 @@ use support::group::GROUP_POLL;
 /// Why a read ends once shutdown has started.
 const CLOSING: &str = "The session is shutting down.";
 
+/// Bound for creating an isolated worktree, including its Git hooks.
+pub(crate) const COMMAND_BOUND: Duration = Duration::from_secs(30);
+
 /// The reads of one session: whether shutdown cancelled them, who waits on
 /// one, and the process group of every credential command they started.
 /// The session's worktree creation runs its `git worktree add` through a
@@ -324,7 +327,12 @@ impl Reads {
     /// group and collects its output, through the shared spawn step below.
     /// A command cancelled before it starts, or killed by a cancel, is
     /// `Interrupted`.
-    pub(crate) fn command(&self, command: &mut Command) -> io::Result<Output> {
+    pub(crate) fn command(
+        &self,
+        command: &mut Command,
+        _timeout: Duration,
+        _clock: &dyn Clock,
+    ) -> io::Result<Output> {
         let child = self.spawn(command)?;
         // Held only when a test armed a pause, so the leader stays a
         // zombie and its group stays listed until the test releases it.
