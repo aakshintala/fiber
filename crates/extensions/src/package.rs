@@ -222,7 +222,8 @@ impl Package {
     }
 
     /// The manifest `Package::load` read.
-    pub fn manifest(&self) -> &config::Manifest {
+    #[allow(dead_code, reason = "the hooks unit test reads this accessor")]
+    pub(crate) fn manifest(&self) -> &config::Manifest {
         &self.manifest
     }
 
@@ -544,7 +545,7 @@ impl Package {
     /// to a package without a registry is not a registration.
     #[allow(
         dead_code,
-        reason = "answered by the transport once processes register; asserted by tests"
+        reason = "unit tests exercise package registration through the package seam"
     )]
     pub(crate) fn register(
         &self,

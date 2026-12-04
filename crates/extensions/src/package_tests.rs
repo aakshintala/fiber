@@ -555,13 +555,19 @@ fn load_process_starts_manifest_program_inside_package() {
     )
     .expect("write manifest");
 
-    let started = Package::load_process_provider_with(
-        PackageOptions {
-            dir,
-            clock: fakes::clock::FakeClock::new(),
+    let started = fakes::within(
+        "the process extension's ready reply",
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            Package::load_process_provider_with(
+                PackageOptions {
+                    dir,
+                    clock: fakes::clock::FakeClock::new(),
+                },
+                super::package::ProcessProviderMode::Sessionless,
+                None,
+            )
         },
-        super::package::ProcessProviderMode::Sessionless,
-        None,
     )
     .expect("an in-package slash-relative program starts");
     let package = started.package;

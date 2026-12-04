@@ -5,8 +5,13 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::time::Duration;
 
 use contract::ErrorCode;
+use support::clock::Clock;
+
+/// The shared bound for Git commands in worktree operations.
+pub const DELEGATE_WORKTREE_BOUND: Duration = Duration::from_secs(120);
 
 /// What can go wrong inspecting, removing or creating a worktree.
 #[derive(Debug, thiserror::Error)]
@@ -108,6 +113,7 @@ fn inspect_with(program: &str, path: &Path) -> Result<Inspection, Error> {
     }
     let out = run(
         program,
+        &support::clock::System,
         path,
         path,
         &[
@@ -136,6 +142,7 @@ fn inspect_with(program: &str, path: &Path) -> Result<Inspection, Error> {
     }
     let out = run(
         program,
+        &support::clock::System,
         path,
         path,
         &["symbolic-ref", "--quiet", "--short", "HEAD"],
@@ -162,6 +169,7 @@ fn inspect_with(program: &str, path: &Path) -> Result<Inspection, Error> {
     // otherwise hide a modified tracked file.
     let out = run(
         program,
+        &support::clock::System,
         path,
         path,
         &[
@@ -183,6 +191,7 @@ fn inspect_with(program: &str, path: &Path) -> Result<Inspection, Error> {
     let exclude = format!("--exclude={branch}");
     let out = run(
         program,
+        &support::clock::System,
         path,
         path,
         &[
@@ -226,6 +235,7 @@ pub struct IgnoredEntry {
 pub fn ignored(path: &Path) -> Result<Vec<IgnoredEntry>, Error> {
     let out = run(
         "git",
+        &support::clock::System,
         path,
         path,
         &[
@@ -274,7 +284,18 @@ pub enum Removed {
 /// Removes the worktree at `path` and its branch, through `git` run from
 /// the common directory.
 pub fn remove(path: &Path, inspected: &Inspected, force: bool) -> Result<Removed, Error> {
-    let mut remove = support::git::command("git");
+    remove_with("git", &support::clock::System, path, inspected, force)
+}
+
+/// Removes with an injected git program and clock, for bounded-wait tests.
+pub(crate) fn remove_with(
+    program: &str,
+    clock: &dyn Clock,
+    path: &Path,
+    inspected: &Inspected,
+    force: bool,
+) -> Result<Removed, Error> {
+    let mut remove = support::git::command(program);
     remove
         .arg("-C")
         .arg(&inspected.common_dir)
@@ -284,16 +305,26 @@ pub fn remove(path: &Path, inspected: &Inspected, force: bool) -> Result<Removed
         remove.arg("--force");
     }
     remove.arg(path);
-    let out = support::git::output(&mut remove).map_err(|source| spawn_failed(path, source))?;
+    let out = support::git::output_bounded(&mut remove, DELEGATE_WORKTREE_BOUND, clock)
+        .map_err(|source| command_failed(path, "worktree remove", source))?;
     if !out.status.success() {
         return Err(git_failed(path, "worktree remove", &out));
     }
-    let mut branch = support::git::command("git");
+    let mut branch = support::git::command(program);
     branch
         .arg("-C")
         .arg(&inspected.common_dir)
         .args(["branch", "-D", &inspected.branch]);
-    let out = support::git::output(&mut branch).map_err(|source| spawn_failed(path, source))?;
+    let out = match support::git::output_bounded(&mut branch, DELEGATE_WORKTREE_BOUND, clock) {
+        Ok(out) => out,
+        Err(source) => match command_failed(path, "branch -D", source) {
+            error @ Error::Git { .. } => return Ok(Removed::BranchKept(error)),
+            error @ Error::GitMissing
+            | error @ Error::NotARepository { .. }
+            | error @ Error::Exists { .. }
+            | error @ Error::Io { .. } => return Err(error),
+        },
+    };
     if out.status.success() {
         Ok(Removed::Whole)
     } else {
@@ -303,10 +334,18 @@ pub fn remove(path: &Path, inspected: &Inspected, force: bool) -> Result<Removed
 
 /// Runs a `git` read for `path` in `dir`: stdin is null, and no lock is
 /// taken. A spawn failure of kind `NotFound` means `git` is missing.
-fn run(program: &str, dir: &Path, path: &Path, args: &[&str]) -> Result<Output, Error> {
+fn run(
+    program: &str,
+    clock: &dyn Clock,
+    dir: &Path,
+    path: &Path,
+    args: &[&str],
+) -> Result<Output, Error> {
     let mut command = support::git::command(program);
     command.arg("-C").arg(dir).args(args);
-    support::git::output(&mut command).map_err(|source| spawn_failed(path, source))
+    let command_name = args.first().copied().unwrap_or("git");
+    support::git::output_bounded(&mut command, DELEGATE_WORKTREE_BOUND, clock)
+        .map_err(|source| command_failed(path, command_name, source))
 }
 
 /// A `git` command that failed: its stderr, or how it exited when stderr
@@ -322,6 +361,20 @@ fn git_failed(path: &Path, command: &str, out: &Output) -> Error {
         path: path.to_owned(),
         command: command.to_owned(),
         stderr,
+    }
+}
+
+/// A bounded `git` command failure: timeouts name the command, while other
+/// spawn failures keep the existing error mapping.
+fn command_failed(path: &Path, command: &str, source: io::Error) -> Error {
+    if source.kind() == io::ErrorKind::TimedOut {
+        Error::Git {
+            path: path.to_owned(),
+            command: command.to_owned(),
+            stderr: source.to_string(),
+        }
+    } else {
+        spawn_failed(path, source)
     }
 }
 

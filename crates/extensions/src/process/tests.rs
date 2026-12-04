@@ -1430,6 +1430,14 @@ fn an_unstopped_reader_end_stays_an_error() {
 }
 
 #[test]
+fn transport_limits_keep_their_byte_counts() {
+    assert_eq!(transport::STDERR_TAIL, 64 * 1024);
+    let limits = Limits::default();
+    assert_eq!(limits.max_queued, 16 * 1024 * 1024);
+    assert_eq!(limits.writer_queue, 64);
+}
+
+#[test]
 fn full_stderr_drains_and_keeps_its_tail() {
     // Two megabytes on stderr with stdout closed: the drain keeps the
     // child moving, and keeps the tail naming the failure.
