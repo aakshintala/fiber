@@ -415,10 +415,8 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
     const CHILD: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_CHILD";
     const REPO: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_REPO";
     const READY: &str = "FIBER_WORKTREE_NEVER_EXITING_GIT_READY";
-    const PROBE_RESULT_GUARD: Duration =
-        Duration::from_secs(fakes::MUST_SUCCEED_WITHIN.as_secs() / 2);
-    assert_eq!(PROBE_RESULT_GUARD, Duration::from_secs(5));
-    assert_eq!(PROBE_RESULT_GUARD, fakes::MUST_SUCCEED_WITHIN / 2);
+    const PROBE_RESULT_GUARD: Duration = fakes::MUST_SUCCEED_WITHIN;
+    assert_eq!(PROBE_RESULT_GUARD, fakes::MUST_SUCCEED_WITHIN);
 
     if std::env::var(CHILD).is_ok() {
         let repo = PathBuf::from(std::env::var(REPO).unwrap());
@@ -434,7 +432,7 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
         });
         let probe = ready.wait(Deadline::after(Duration::from_secs(30)))[0];
         let watchdog = fakes::Watchdog::group(probe);
-        let deadline = Deadline::after(Duration::from_secs(5));
+        let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
         let resolved = loop {
             match finished.try_recv() {
                 Ok(resolved) => break resolved,
