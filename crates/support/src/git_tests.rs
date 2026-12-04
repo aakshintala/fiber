@@ -292,8 +292,6 @@ fn bounded_output_result(
     clock: &Manual,
     result: &mpsc::Receiver<std::io::Result<std::process::Output>>,
 ) -> std::io::Result<std::process::Output> {
-    const POLL: Duration = Duration::from_millis(10);
-
     let deadline = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     loop {
         match result.try_recv() {
@@ -301,12 +299,25 @@ fn bounded_output_result(
             Err(mpsc::TryRecvError::Disconnected) => panic!("bounded-output worker disconnected"),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        let pause = POLL.min(deadline.left());
-        assert!(!pause.is_zero(), "bounded-output worker did not finish");
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
-            Ok(_) | Err(Miss::NoPark) => {}
-            Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
+        let now = clock.now();
+        if let Some(until) = clock.parked().into_iter().flatten().next() {
+            let advance = until.saturating_duration_since(now);
+            if advance.is_zero() {
+                std::thread::yield_now();
+                continue;
+            }
+            let pause = Duration::from_millis(10).min(deadline.left());
+            assert!(!pause.is_zero(), "bounded-output worker did not finish");
+            match clock.try_advance_when_parked(Some(until), None, advance, pause) {
+                Ok(_) | Err(Miss::NoPark) => {}
+                Err(miss) => panic!("bounded-output worker parked unexpectedly: {miss}"),
+            }
+        } else {
+            assert!(
+                !deadline.left().is_zero(),
+                "bounded-output worker did not finish"
+            );
+            std::thread::yield_now();
         }
     }
 }
@@ -417,6 +428,63 @@ fn bounded_output_returns_while_an_escaping_child_holds_stdout() {
     );
     outside_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     leader_watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+/// An immediately exiting command is polled after one millisecond, not the old ten.
+#[test]
+fn bounded_output_uses_a_short_first_poll() {
+    use std::io::Write;
+
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let expected = clock.now() + Duration::from_millis(1);
+    let (release, child_input) = UnixStream::pair().unwrap();
+    let mut command = Command::new("sh");
+    command
+        .args([
+            "-c",
+            "read -r _; printf 'git stdout\\n'; printf 'git stderr\\n' >&2",
+        ])
+        .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let worker_clock = Arc::clone(&clock);
+    let (finished, result) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        drop(finished.send(output_bounded(
+            &mut command,
+            fakes::MUST_SUCCEED_WITHIN,
+            worker_clock.as_ref(),
+        )));
+    });
+
+    // Margin: 250 ms for observing the 1 ms poll, leaving 249 ms after its deadline.
+    let first_poll = clock.await_parked(
+        expected,
+        crate::deadline::Deadline::after(Duration::from_millis(250)),
+    );
+    let parked = clock.parked().into_iter().flatten().next();
+    let mut release = release;
+    release.write_all(b"\n").unwrap();
+    if let Some(until) = parked {
+        let advance = until.saturating_duration_since(clock.now());
+        clock.advance_when_parked(
+            Some(until),
+            None,
+            advance,
+            &crate::deadline::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        );
+    }
+    let output = bounded_output_result(&clock, &result).unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"git stdout\n");
+    assert_eq!(output.stderr, b"git stderr\n");
+    fakes::within(
+        "the bounded-output worker",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || worker.join().unwrap(),
+    );
+    assert!(
+        first_poll,
+        "the bounded command slept for a full 10 ms quantum"
+    );
 }
 
 /// A bounded command timeout kills descendants as well as its leader.
@@ -590,19 +658,23 @@ fn output_directory_stops_after_32_collisions() {
     assert_eq!(attempts, 32);
 }
 
-/// Dropping output files removes the private directory that holds them.
+/// Output files use the temp directory directly and are removed on drop.
 #[test]
-fn output_files_remove_their_private_directory_on_drop() {
+fn output_files_do_not_create_a_private_directory() {
     let (files, stdout, stderr) = OutputFiles::create().unwrap();
-    let directory = files.directory.clone();
-    assert!(directory.is_dir());
-    assert!(files.stdout.is_file());
-    assert!(files.stderr.is_file());
+    let temp_dir = std::env::temp_dir();
+    let stdout_path = files.stdout.clone();
+    let stderr_path = files.stderr.clone();
+    assert_eq!(stdout_path.parent(), Some(temp_dir.as_path()));
+    assert_eq!(stderr_path.parent(), Some(temp_dir.as_path()));
+    assert!(stdout_path.is_file());
+    assert!(stderr_path.is_file());
 
     drop(stdout);
     drop(stderr);
     drop(files);
-    assert!(!directory.exists());
+    assert!(!stdout_path.exists());
+    assert!(!stderr_path.exists());
 }
 
 /// Bare-repository detection requires every marker and accepts dangling symlinks.
