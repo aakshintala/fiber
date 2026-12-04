@@ -22,7 +22,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::deadline::Deadline;
-use crate::deadline::test_support::Watchdog;
+use crate::test_support::Watchdog;
 use rustix::process::Signal;
 
 use super::{

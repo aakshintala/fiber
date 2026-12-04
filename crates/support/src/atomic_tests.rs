@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use super::*;
-use crate::deadline::test_support::TempDir;
+use crate::test_support::TempDir;
 
 #[test]
 fn rename_unsupported_classifies_unsupported_and_other_errors() {

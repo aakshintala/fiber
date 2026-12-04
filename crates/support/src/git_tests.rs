@@ -29,7 +29,7 @@ use super::{
 };
 use crate::clock::{Clock, Manual, Miss, Sleep};
 use crate::deadline::Deadline;
-use crate::deadline::test_support::{MUST_SUCCEED_WITHIN, TempDir, Watchdog};
+use crate::test_support::{MUST_SUCCEED_WITHIN, TempDir, Watchdog, group_empties};
 use rustix::process::Signal;
 
 /// Creates the markers Git needs for a repository-path test.
@@ -119,16 +119,6 @@ fn kill_group(group: u32) {
         "process group {group} is alive before its kill"
     );
     crate::group::signal(group, Signal::KILL).unwrap();
-}
-
-fn group_empties(group: u32, deadline: Deadline) -> bool {
-    while crate::group::alive(group) {
-        if deadline.left().is_zero() {
-            return false;
-        }
-        thread::yield_now();
-    }
-    true
 }
 
 #[test]

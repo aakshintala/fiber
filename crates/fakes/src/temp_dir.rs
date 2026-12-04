@@ -35,6 +35,8 @@ const COMMAND_LINE_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT: AtomicU64 = AtomicU64::new(0);
 static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
+// debt: ceiling two TempDir implementations, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// A temporary directory, owned by the caller.
 ///
 /// Drop removes it, including a nested directory left mode `0o000` or

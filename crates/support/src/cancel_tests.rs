@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::deadline::Deadline;
-use crate::deadline::test_support::MUST_SUCCEED_WITHIN;
+use crate::test_support::MUST_SUCCEED_WITHIN;
 
 use super::{Cancel, Token};
 use crate::clock::Wake;

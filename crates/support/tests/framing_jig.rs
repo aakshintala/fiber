@@ -8,100 +8,21 @@
     clippy::indexing_slicing,
     reason = "test helpers; a failure is the test's"
 )]
-use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 use rustix::process::Signal;
+
+#[path = "support/mod.rs"]
+mod test_support;
 use support::deadline::Deadline;
+use test_support::{MUST_SUCCEED_WITHIN, TempDir, Watchdog, group_empties};
 
-const MUST_SUCCEED_WITHIN: Duration = Duration::from_secs(10);
 const JIG_START_WITHIN: Duration = Duration::from_secs(50);
-
-// debt: P3 support-fixture duplication, remove when #4972 adds shared integration test support.
-/// A unique temporary directory removed when the fixture is dropped.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(prefix: &str) -> Self {
-        let path = std::env::temp_dir().join(support::mint(prefix));
-        std::fs::create_dir(&path)
-            .unwrap_or_else(|error| panic!("creating {}: {error}", path.display()));
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        match std::fs::remove_dir_all(&self.0) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) if std::thread::panicking() => {}
-            Err(error) => panic!("removing {}: {error}", self.0.display()),
-        }
-    }
-}
-
-/// A watchdog that kills a test's process group if the test unwinds.
-struct Watchdog {
-    child: Child,
-    stdin: ChildStdin,
-}
-
-impl Watchdog {
-    fn group(group: u32) -> Self {
-        if support::group::refused(group) || i32::try_from(group).is_err() {
-            panic!("refusing invalid watchdog process group {group}");
-        }
-        let mut command = Command::new("sh");
-        let mut child = match command
-            .args([
-                "-c",
-                "[ \"$1\" -gt 1 ] || exit 2; read -r line || kill -s KILL -- \"-$1\"",
-                "framing-jig-watchdog",
-            ])
-            .arg(group.to_string())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(error) => {
-                let _killed = support::group::signal(group, Signal::KILL);
-                panic!("starting process-group watchdog for {group}: {error}");
-            }
-        };
-        let stdin = child.stdin.take().expect("watchdog stdin is piped");
-        Self { child, stdin }
-    }
-
-    fn stand_down(self, deadline: Deadline) {
-        let Self {
-            mut child,
-            mut stdin,
-        } = self;
-        writeln!(stdin).expect("watchdog accepts its stand-down line");
-        drop(stdin);
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || {
-            let _sent = done.send(child.wait());
-        });
-        deadline
-            .recv(&finished)
-            .expect("watchdog exits within its deadline")
-            .expect("watchdog wait succeeds");
-    }
-}
 
 /// Restores the leak-scan nonce and nextest identity to a cleared child env.
 fn child_env() -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
@@ -125,6 +46,8 @@ fn example_executable() -> PathBuf {
     path
 }
 
+// debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
+// copy is needed; consolidate without restoring support's fakes dev edge.
 /// Refuses a framing jig older than any source listed in its Cargo dep-info.
 fn assert_jig_fresh(binary: &Path) {
     let Some(stale) = stale_evidence(binary) else {
@@ -137,6 +60,8 @@ fn assert_jig_fresh(binary: &Path) {
     );
 }
 
+// debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
+// copy is needed; consolidate without restoring support's fakes dev edge.
 fn stale_evidence(binary: &Path) -> Option<PathBuf> {
     let mut dep_info_name = binary.file_name()?.to_owned();
     dep_info_name.push(".d");
@@ -172,6 +97,8 @@ fn stale_evidence(binary: &Path) -> Option<PathBuf> {
     None
 }
 
+// debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
+// copy is needed; consolidate without restoring support's fakes dev edge.
 fn dep_info_dependencies(text: &str) -> Option<Vec<String>> {
     let rule = text
         .lines()
@@ -189,6 +116,8 @@ fn dep_info_dependencies(text: &str) -> Option<Vec<String>> {
     Some(dependencies)
 }
 
+// debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
+// copy is needed; consolidate without restoring support's fakes dev edge.
 fn make_words(input: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -214,16 +143,6 @@ fn make_words(input: &str) -> Vec<String> {
         words.push(word);
     }
     words
-}
-
-fn group_empties(group: u32, deadline: Deadline) -> bool {
-    while support::group::alive(group) {
-        if deadline.left().is_zero() {
-            return false;
-        }
-        thread::yield_now();
-    }
-    true
 }
 
 fn warm_up(path: &Path) {

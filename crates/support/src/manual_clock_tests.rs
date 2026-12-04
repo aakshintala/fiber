@@ -1,6 +1,6 @@
 //! Tests for the manual clock and its clock-driven waits.
 
-use crate::deadline::test_support::MUST_SUCCEED_WITHIN;
+use crate::test_support::MUST_SUCCEED_WITHIN;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Condvar, Mutex, PoisonError, mpsc};
 use std::thread;

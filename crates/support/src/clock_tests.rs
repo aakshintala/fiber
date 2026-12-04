@@ -3,7 +3,7 @@
 //! test-local [`TestClock`]; every result receive goes through
 //! `Deadline::after(..).recv(..)`, and no test sleeps.
 
-use crate::deadline::test_support::MUST_SUCCEED_WITHIN;
+use crate::test_support::MUST_SUCCEED_WITHIN;
 use std::sync::{Arc, Condvar, Mutex, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};

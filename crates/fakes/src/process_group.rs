@@ -127,6 +127,8 @@ fn signal_named(name: &str) -> io::Result<Option<Signal>> {
     }
 }
 
+// debt: ceiling two group-emptiness helpers, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// Waits up to what remains of `deadline` on the wall clock for process group `group` to
 /// empty, and returns whether it did. One probe right after the group's
 /// leader exits is a race: a transient child, such as a `cat` in a command

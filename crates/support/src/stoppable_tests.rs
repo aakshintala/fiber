@@ -5,7 +5,7 @@
 //! case calls `shutdown`, which proves the end does not depend on its
 //! wakeup: each passes with `shutdown` removed from the stop path.
 
-use crate::deadline::test_support::MUST_SUCCEED_WITHIN;
+use crate::test_support::MUST_SUCCEED_WITHIN;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
