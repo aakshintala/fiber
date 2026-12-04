@@ -97,6 +97,28 @@ fn failure_of(state: &Arc<(Mutex<State>, Condvar)>) -> Option<Failure> {
     support::lock(&state.0).failure.clone()
 }
 
+/// Starts a test drain with the same reading acknowledgement as `spawn`.
+fn drained_started(id: &SessionId, child: Child) -> Spawned {
+    let reading = support::lock(&DRAIN_READING)
+        .take_if(|(wanted, _)| *wanted == *id)
+        .map(|(_, sender)| sender);
+    let mut initial = State::default();
+    initial.reading = reading;
+    let state = Arc::new((Mutex::new(initial), Condvar::new()));
+    let child = Arc::new(Mutex::new(child));
+    let drain_child = Arc::clone(&child);
+    let drain_state = Arc::clone(&state);
+    thread::Builder::new()
+        .name("hub-test-drain".to_owned())
+        .spawn(move || drain(&drain_child, &drain_state))
+        .unwrap();
+    Spawned {
+        id: id.clone(),
+        child,
+        state,
+    }
+}
+
 #[test]
 fn exited_is_none_while_the_session_runs() {
     let spawned = Spawned {
@@ -520,6 +542,62 @@ fn kill_returns_while_the_drain_still_holds_the_pipe_open() {
     await_true("the drain to reap the killed child", move || {
         spawned.exited().is_some()
     });
+}
+
+/// Killing a drained session stops the stdout wait even when an escaped
+/// descendant keeps the pipe open after the leader exits.
+#[test]
+fn wait_exited_after_kill_returns_error_within_bound() {
+    let root = fakes::TempDir::new("hub-drain-foreign-stdout");
+    let id = SessionId("s_0123456789abcd01".to_owned());
+    let escaped = root.path().join("escaped");
+    let marker = "hub-drain-foreign-stdout-holder";
+    let foreign = fakes::Watchdog::matching(marker);
+    let (reading_tx, reading_rx) = mpsc::channel();
+    *DRAIN_READING.lock().unwrap() = Some((id.clone(), reading_tx));
+    let script = format!(
+        "sleep 600 &\n\
+         perl -MPOSIX -e 'POSIX::setsid() or die $!; open(my $F, \">\", $ARGV[0]) or die $!; print $F \"ready\\n\"; close $F; sleep 600; # {marker}' '{}' &\n\
+         while [ ! -e '{}' ]; do :; done\n\
+         exit 0\n",
+        escaped.display(),
+        escaped.display()
+    );
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let spawned = drained_started(&id, command.spawn().unwrap());
+    let pid = support::lock(&spawned.child).id();
+    let group = fakes::Watchdog::group(pid);
+    Deadline::after(WAIT).recv_or_fail(&reading_rx, "the drain to begin reading stdout");
+    let leader = Arc::clone(&spawned.child);
+    await_true("the session leader to exit", move || {
+        support::lock(&leader)
+            .try_wait()
+            .is_ok_and(|status| status.is_some())
+    });
+    spawned.kill();
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::Builder::new()
+        .name("hub-test-exit".to_owned())
+        .spawn(move || {
+            done_tx.send(spawned.wait_exited()).unwrap_or(());
+        })
+        .unwrap();
+    let failure = Deadline::after(WAIT)
+        .recv_or_fail(&done_rx, "the killed drain to finish")
+        .expect("the stopped drain has an error verdict");
+    assert_eq!(failure.code, ErrorCode::IoFailed);
+    group.stand_down(fakes::Deadline::after(WAIT));
+    drop(foreign);
+    assert!(
+        fakes::matching_exits(marker, fakes::Deadline::after(WAIT)),
+        "the foreign stdout holder is gone"
+    );
 }
 
 #[test]
