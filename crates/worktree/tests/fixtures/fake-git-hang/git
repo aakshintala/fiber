@@ -3,14 +3,19 @@ set -eu
 
 command=
 subcommand=
+git_dir=
+last_option=
 skip=0
 for arg do
     if [ "$skip" -eq 1 ]; then
+        if [ "$last_option" = "-C" ]; then
+            git_dir=$arg
+        fi
         skip=0
         continue
     fi
     case "$arg" in
-        -c|-C) skip=1 ;;
+        -c|-C) skip=1; last_option=$arg ;;
         -c*|-C*) ;;
         *)
             if [ -z "$command" ]; then
@@ -29,16 +34,15 @@ for arg do
 done
 
 stall() {
-    marker=$1
-    shift
-    exec sh -c 'while :; do :; done' "$marker" "$@" "$marker"
+    printf '%s\n' "$$" > "$git_dir/.fake-git-hang.pid"
+    exec sleep 600
 }
 
 case "$command:$subcommand" in
     rev-parse:*) exec git "$@" ;;
     status:*)
         case "$last" in
-            *hang-run*) stall "fiber-5506-run-$last" "$@" ;;
+            *hang-run*) stall ;;
             *)
                 printf 'fake-git-hang: unexpected status arguments: %s\n' "$last" >&2
                 exit 97
@@ -48,9 +52,7 @@ case "$command:$subcommand" in
     worktree:add) exec git "$@" ;;
     worktree:remove)
         case "$last" in
-            *hang-remove*|*hang-rollback*)
-                stall "fiber-5506-worktree-remove-$last" "$@"
-                ;;
+            *hang-remove*|*hang-rollback*) stall ;;
             *)
                 if [ -n "${FIBER_FAKE_GIT_DELAY:-}" ]; then
                     sleep "$FIBER_FAKE_GIT_DELAY"
@@ -61,9 +63,7 @@ case "$command:$subcommand" in
         ;;
     branch:-D)
         case "$last" in
-            *hang-branch-delete*)
-                stall "fiber-5506-branch-delete-$last" "$@"
-                ;;
+            *hang-branch-delete*) stall ;;
             *) exec git "$@" ;;
         esac
         ;;

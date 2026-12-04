@@ -42,6 +42,8 @@ const RERUN_WITHIN: Duration = Duration::from_secs(30);
 /// parent's wait (`docs/testing.md`, "Waits and timeouts").
 const RERUN_OUTER: Duration = Duration::from_secs(60);
 
+const HANG_PID_FILE: &str = ".fake-git-hang.pid";
+
 /// Re-run bounds keep their margins: the child's budget is below the
 /// parent's wait, the wait stays inside half of nextest's per-test timeout,
 /// and the outer wrapper is at least twice the wait.
@@ -882,29 +884,118 @@ fn fake_git_hang_with_delay(dir: &Path) -> String {
     wrapper.to_string_lossy().into_owned()
 }
 
-fn bounded_result<T>(clock: &Manual, result: &mpsc::Receiver<T>, what: &str) -> T {
-    let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+fn finish_bounded<T>(answer: T, watchdog: &mut Option<Watchdog>) -> T {
+    if let Some(watchdog) = watchdog.take() {
+        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    }
+    answer
+}
+
+fn receive_bounded<T>(
+    deadline: Deadline,
+    result: &mpsc::Receiver<T>,
+    watchdog: &mut Option<Watchdog>,
+    poll: Duration,
+    what: &str,
+) -> Option<T> {
+    match deadline.within(poll).recv(result) {
+        Ok(answer) => Some(finish_bounded(answer, watchdog)),
+        Err(mpsc::RecvTimeoutError::Timeout) => None,
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("{what} worker disconnected"),
+    }
+}
+
+fn bounded_result<T>(clock: &Manual, result: &mpsc::Receiver<T>, what: &str, pid_file: &Path) -> T {
+    let deadline = Deadline::after(Duration::from_secs(20));
+    let mut watchdog = None;
+    let mut last_move = None;
     loop {
         match result.try_recv() {
-            Ok(answer) => return answer,
+            Ok(answer) => return finish_bounded(answer, &mut watchdog),
             Err(mpsc::TryRecvError::Disconnected) => panic!("{what} worker disconnected"),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        let Some(until) = clock.parked().into_iter().flatten().next() else {
-            assert!(!deadline.left().is_zero(), "{what} worker did not finish");
-            std::thread::yield_now();
+        assert!(!deadline.left().is_zero(), "{what} worker did not finish");
+        if watchdog.is_none()
+            && let Some(pid) = fs::read_to_string(pid_file)
+                .ok()
+                .and_then(|contents| contents.trim().parse::<u32>().ok())
+        {
+            watchdog = Some(Watchdog::group(pid));
+        }
+        if watchdog.is_some()
+            && let Some(mark) = &last_move
+        {
+            clock.await_any_parked_since(mark, deadline.within(Duration::from_millis(10)));
+        }
+        let parked = clock.parked().into_iter().flatten().next();
+        let poll = parked
+            .map(|until| until.saturating_duration_since(clock.now()))
+            .unwrap_or(Duration::ZERO);
+        if watchdog.is_none() {
+            let receive_poll = if poll.is_zero() {
+                Duration::from_millis(10)
+            } else {
+                poll
+            };
+            if let Some(answer) =
+                receive_bounded(deadline, result, &mut watchdog, receive_poll, what)
+            {
+                return answer;
+            }
+            let Some(until) = parked else {
+                continue;
+            };
+            if poll.is_zero() {
+                continue;
+            }
+            let advance = poll.min(deadline.left());
+            if advance.is_zero() {
+                continue;
+            }
+            match clock.try_advance_when_parked(Some(until), None, advance, advance) {
+                Ok(mark) => last_move = Some(mark),
+                Err(Miss::NoPark) => {}
+                Err(miss) => panic!("{what} worker parked unexpectedly: {miss:?}"),
+            }
+            continue;
+        }
+        let Some(until) = parked else {
+            if last_move.is_none()
+                && let Some(answer) = receive_bounded(
+                    deadline,
+                    result,
+                    &mut watchdog,
+                    Duration::from_millis(1),
+                    what,
+                )
+            {
+                return answer;
+            }
             continue;
         };
         let poll = until.saturating_duration_since(clock.now());
         if poll.is_zero() {
-            assert!(!deadline.left().is_zero(), "{what} worker did not finish");
-            std::thread::yield_now();
+            if last_move.is_none()
+                && let Some(answer) = receive_bounded(
+                    deadline,
+                    result,
+                    &mut watchdog,
+                    Duration::from_millis(1),
+                    what,
+                )
+            {
+                return answer;
+            }
             continue;
         }
-        let pause = poll.min(deadline.left());
-        assert!(!pause.is_zero(), "{what} worker did not finish");
-        match clock.try_advance_when_parked(Some(until), None, poll, pause) {
-            Ok(_) | Err(Miss::NoPark) => {}
+        let advance = poll.min(deadline.left());
+        if advance.is_zero() {
+            continue;
+        }
+        match clock.try_advance_when_parked(Some(until), None, advance, advance) {
+            Ok(mark) => last_move = Some(mark),
+            Err(Miss::NoPark) => {}
             Err(miss) => panic!("{what} worker parked unexpectedly: {miss:?}"),
         }
     }
@@ -915,8 +1006,8 @@ fn run_with_fake_git_and_clock(
     clock: Arc<Manual>,
     dir: PathBuf,
     path: PathBuf,
-    marker: String,
 ) -> Result<Output, Error> {
+    let pid_file = dir.join(HANG_PID_FILE);
     std::thread::scope(|scope| {
         let (finished, result) = mpsc::channel();
         let worker_clock = Arc::clone(&clock);
@@ -925,10 +1016,7 @@ fn run_with_fake_git_and_clock(
             let output = crate::run(&program, worker_clock.as_ref(), &dir, &path, &args);
             finished.send(output).unwrap_or(());
         });
-        let watchdog = Watchdog::matching(&marker);
-        let output = bounded_result(&clock, &result, "worktree git read");
-        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
-        output
+        bounded_result(&clock, &result, "worktree git read", &pid_file)
     })
 }
 
@@ -937,8 +1025,8 @@ fn remove_with_fake_git_and_clock(
     clock: Arc<Manual>,
     path: PathBuf,
     inspected: Inspected,
-    marker: String,
 ) -> Result<Removed, Error> {
+    let pid_file = inspected.common_dir.join(HANG_PID_FILE);
     std::thread::scope(|scope| {
         let (finished, result) = mpsc::channel();
         let worker_clock = Arc::clone(&clock);
@@ -947,10 +1035,7 @@ fn remove_with_fake_git_and_clock(
                 crate::remove_with(&program, worker_clock.as_ref(), &path, &inspected, false);
             finished.send(removed).unwrap_or(());
         });
-        let watchdog = Watchdog::matching(&marker);
-        let removed = bounded_result(&clock, &result, "worktree removal");
-        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
-        removed
+        bounded_result(&clock, &result, "worktree removal", &pid_file)
     })
 }
 
@@ -982,13 +1067,11 @@ fn a_hung_worktree_git_read_is_bounded() {
         || {
             let home = repo("worktree-hang-read");
             let path = home.path().join("hang-run");
-            let marker = "fiber-5506-run-hang-run".to_owned();
             let result = run_with_fake_git_and_clock(
                 fake_git_hang(),
                 Manual::with_sleep(Sleep::Waits),
                 home.path().to_owned(),
                 path.clone(),
-                marker,
             );
             let error = result.expect_err("the hanging read times out");
             assert_git_timeout(error, &path, "status");
@@ -1006,13 +1089,11 @@ fn a_hung_worktree_remove_is_bounded_and_keeps_the_tree() {
             let path = home.path().join("wt-hang-remove");
             create(home.path(), &path, "fiber/hang-remove", &direct).unwrap();
             let inspected = worktree_of(inspect(&path).unwrap());
-            let marker = format!("fiber-5506-worktree-remove-{}", path.display());
             let result = remove_with_fake_git_and_clock(
                 fake_git_hang(),
                 Manual::with_sleep(Sleep::Waits),
                 path.clone(),
                 inspected,
-                marker,
             );
             let error = result.expect_err("the hanging removal times out");
             assert_git_timeout(error, &path, "worktree remove");
@@ -1028,19 +1109,17 @@ fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
         "a_hung_branch_delete_keeps_the_branch_after_removing_the_tree",
         Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
         || {
-            let mut timed_out = Vec::new();
+            let mut timed_out = 0;
             for attempt in 0..10 {
                 let home = repo(&format!("worktree-hang-branch-delete-{attempt}"));
                 let path = home.path().join("wt");
                 create(home.path(), &path, "fiber/hang-branch-delete", &direct).unwrap();
                 let inspected = worktree_of(inspect(&path).unwrap());
-                let marker = format!("fiber-5506-branch-delete-{}", inspected.branch);
                 let result = remove_with_fake_git_and_clock(
                     fake_git_hang_with_delay(home.path()),
                     Manual::with_sleep(Sleep::Waits),
                     path.clone(),
                     inspected,
-                    marker,
                 );
                 match result {
                     Ok(Removed::BranchKept(error)) => {
@@ -1050,11 +1129,9 @@ fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
                             "the worktree was removed before branch deletion"
                         );
                         assert!(branch_exists(home.path(), "fiber/hang-branch-delete"));
-                        assert!(
-                            timed_out.is_empty(),
-                            "the delayed real worktree remove timed out on {}/10 attempts: {}",
-                            timed_out.len(),
-                            timed_out.join("; ")
+                        assert_eq!(
+                            timed_out, 0,
+                            "the delayed real worktree remove timed out on {timed_out}/10 attempts"
                         );
                         return;
                     }
@@ -1067,7 +1144,7 @@ fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
                         assert_eq!(actual_path, path);
                         assert_eq!(command, "worktree remove");
                         assert_eq!(stderr, "git command did not finish before its bound");
-                        timed_out.push(format!("attempt {attempt}: {command}: {stderr}"));
+                        timed_out += 1;
                         assert!(path.is_dir(), "a timed-out removal keeps the worktree");
                         assert!(branch_exists(home.path(), "fiber/hang-branch-delete"));
                     }
@@ -1075,9 +1152,7 @@ fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
                 }
             }
             panic!(
-                "the delayed real worktree remove timed out on {}/10 attempts: {}",
-                timed_out.len(),
-                timed_out.join("; ")
+                "the delayed real worktree remove timed out on {timed_out}/10 attempts: git command did not finish before its bound"
             );
         },
     );
@@ -1093,8 +1168,8 @@ fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
             let launch = home.path().to_owned();
             let path = home.path().join("wt-hang-rollback");
             let branch = "fiber/rollback";
-            let marker = format!("fiber-5506-worktree-remove-{}", path.display());
             let program = fake_git_hang();
+            let pid_file = launch.join(HANG_PID_FILE);
             let clock = Manual::with_sleep(Sleep::Waits);
             let (finished, result) = mpsc::channel();
             let worker_clock = Arc::clone(&clock);
@@ -1119,9 +1194,7 @@ fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
                     );
                     finished.send(result).unwrap_or(());
                 });
-                let watchdog = Watchdog::matching(&marker);
-                let result = bounded_result(&clock, &result, "worktree rollback");
-                watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+                let result = bounded_result(&clock, &result, "worktree rollback", &pid_file);
                 match result {
                     Err(Error::Io { source, .. }) => {
                         assert_eq!(source.kind(), io::ErrorKind::Interrupted);
