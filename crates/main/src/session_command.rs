@@ -1942,7 +1942,7 @@ impl StartupFlights {
 /// request. It has no session history or exited row to publish.
 fn provisional_close(session: Session, log: Arc<Log>, dir: &Path, keeper: &crate::keeper::Host) {
     keeper.send_shutdown();
-    let _close_result = session.close(Arc::clone(&log));
+    let _close_result = session.close(Arc::clone(&log), |_| {});
     drop(log);
     std::fs::remove_dir_all(dir).unwrap_or(());
 }
