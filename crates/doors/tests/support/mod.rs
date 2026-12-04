@@ -274,7 +274,7 @@ impl Opened {
         } = self;
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
-            session.close(log).unwrap_or(());
+            session.close(log, ignore_directory_decision).unwrap_or(());
             if let Ok(()) = tx.send(()) {}
         });
         Deadline::after(DEADLINE).recv(&rx).expect("close returned");
@@ -288,11 +288,14 @@ impl Opened {
 pub(crate) fn close_within(session: Session, log: Arc<Log>) {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session.close(log, ignore_directory_decision).unwrap_or(());
         if let Ok(()) = tx.send(()) {}
     });
     Deadline::after(DEADLINE).recv(&rx).expect("close returned");
 }
+
+/// The ordinary test close has no work at the directory-decision boundary.
+pub(crate) fn ignore_directory_decision(_: bool) {}
 
 /// The next line the client reads, within [`DEADLINE`].
 pub(crate) fn next(client: &Client) -> Value {

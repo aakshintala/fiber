@@ -619,9 +619,9 @@ pruning"). A worktree's lock file coordinates a resume's recreation, an end-of-r
 (`docs/invocation.md`, "Processes"), mode 0600 in a 0700 directory. The hub, a
 delegate's parent and session messages connect to it; every other client
 reaches it through the hub. `run/hub` is the hub's own socket, which local
-clients connect to; the hub that binds it removes a stale one first. The process
-holding that session's `session.lock` owns the session socket while it holds
-the lock: no other process unlinks it. Before binding, `bind` in
+clients connect to; the hub that binds it removes a stale one first. The
+process that binds a session socket owns its path until it unlinks it at exit;
+no other process unlinks it. Before binding, `bind` in
 `crates/doors/src/socket.rs` connects first: a socket the connect reaches is
 live, and binding fails with `session_held`. A failed connect removes the path
 only when `replaceable` in the same file agrees: a refusal or a missing path is
@@ -634,13 +634,17 @@ setting the socket to mode 0600 fails, `bind` attempts the unlink and returns
 the error, and the unlink itself can fail; and when the stdout-printer thread
 fails to start, `open_in` in `crates/doors/src/session.rs` unlinks the
 just-bound socket and returns the `io_failed` error. At exit,
-`Session::close` in the same file unlinks the socket while still holding
-`session.lock`, so a held lock does not imply a socket exists. Removing a
-socket path is implemented twice: `remove_socket` in
-`crates/doors/src/socket.rs` and a separate private `remove_socket` in
-`crates/hub/src/listen.rs` for the hub's own socket. It sits at the top of Fiber home
-because macOS limits a socket's path to 103 bytes (`sun_path[104]` in
-`sys/un.h`; binding at 104 fails, probed on Darwin 25.6.0), and a path under
+`Session::close` in the same file runs the caller's step under `session.lock`,
+then releases the lock, stops readers, unlinks the socket path and drops its
+listener. A `bind` after the release either connects to the still-live listener
+before unlink and fails with `session_held`, or binds after unlink; the old
+close does not touch the replacement path. The hub emits `session_left` only
+after the connections close, when the lock is free and the socket path is
+already unlinked. Removing a socket path is implemented twice: `remove_socket`
+in `crates/doors/src/socket.rs` and a separate private `remove_socket` in
+`crates/hub/src/listen.rs` for the hub's own socket. It sits at the top of
+Fiber home because macOS limits a socket's path to 103 bytes (`sun_path[104]`
+in `sys/un.h`; binding at 104 fails, probed on Darwin 25.6.0), and a path under
 `projects/<key>/sessions/<id>/` exceeds that. Linux allows 107 (`unix(7)`, not
 measured here). A `FIBER_HOME` long enough to break the limit is a startup
 error naming the variable.

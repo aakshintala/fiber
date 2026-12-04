@@ -332,7 +332,7 @@ fn retire(plan: &mut Plan, name: &str) -> Result<(), Error> {
 /// directory for fetching, keeping `clock` for its commit.
 fn empty<'c>(home: &Path, clock: &'c dyn Clock) -> Result<Plan<'c>, Error> {
     let lock = lock(home, clock)?;
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-fetch", 0o777)?;
+    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-fetch", 0o700)?;
     Ok(Plan {
         root: String::new(),
         roots: BTreeSet::new(),

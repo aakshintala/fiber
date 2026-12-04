@@ -106,7 +106,7 @@ fn stdout_stop_control_drain_propagates_writer_errors_without_stopping_session()
             .expect("the session log remains usable after its copy fails");
         opened
             .session
-            .close(opened.log)
+            .close(opened.log, support::ignore_directory_decision)
             .expect("the session closes normally after the copy fails");
     }
 }
@@ -232,6 +232,8 @@ pub(crate) enum Probe {
     /// The writer reached past the log's end and reads its next line
     /// there: after this point a pushed line arrives past the end.
     WriterPastEnd,
+    /// `close` unlinked the socket path and is about to drop its listener.
+    SocketUnlinkedBeforeListenerDrop,
     /// `close` has queued its `STOP` for the printer.
     PrinterStopQueued,
     /// A wait for the driver shells is about to block on one still running.
@@ -848,7 +850,9 @@ fn close_joins_a_reader_that_is_still_connected() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     {
@@ -1278,7 +1282,9 @@ fn a_blocked_writer_holds_close_until_the_grace_passes() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -2063,7 +2069,9 @@ fn a_shell_registered_after_close_is_cancelled() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     assert!(
@@ -2819,7 +2827,9 @@ fn close_cancels_a_running_driver_shell_and_waits_for_its_answer() {
     let (done_tx, done) = mpsc::channel();
     let gate = Arc::clone(&session.gate);
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         done_tx.send(()).unwrap();
     });
     Deadline::after(DEADLINE)
@@ -2926,7 +2936,8 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
         | Probe::CloseLocked
         | Probe::CommandReserved
         | Probe::WriterParkedAtStop
-        | Probe::WriterPastEnd => {}
+        | Probe::WriterPastEnd
+        | Probe::SocketUnlinkedBeforeListenerDrop => {}
     }));
     let socket = opened.socket.clone();
     let mut connected = None;
@@ -2945,7 +2956,9 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
     let session = opened.session;
     let log = opened.log;
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     Deadline::after(DEADLINE)
@@ -4074,6 +4087,211 @@ fn close_keeps_a_session_whose_log_holds_an_offer_and_no_turn() {
     assert!(!kept_after_close(Vec::new()));
 }
 
+const SESSION_SOCKET_ORDER_DOC: &str = concat!(
+    "`docs/state.md`, \"Sockets\": At exit, `Session::close` in the same file runs the ",
+    "caller's step under `session.lock`, then releases the lock, stops readers, unlinks ",
+    "the socket path and drops its listener.",
+);
+
+fn assert_close_order(doc_line: &str, holds: bool, fact: &str) {
+    assert!(holds, "{doc_line}: {fact}");
+}
+
+#[test]
+fn close_step_runs_after_keep_decision_under_lock_before_socket_closure() {
+    let opened = Opened::open(Vec::new());
+    opened
+        .log
+        .append(
+            &Event::TurnStarted(contract::events::TurnStarted { input: Vec::new() }),
+            None,
+            None,
+        )
+        .unwrap();
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let callback_dir = dir.clone();
+    let callback_socket = socket.clone();
+    let session = opened.session;
+    let log = opened.log;
+    let (step_tx, step_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let closer = thread::spawn(move || {
+        let result = session.close(log, move |kept| {
+            let lock_busy = matches!(::log::try_hold(&callback_dir), Ok(::log::Hold::Busy));
+            let _ignored = step_tx.send((
+                kept,
+                callback_dir.exists(),
+                callback_socket.exists(),
+                lock_busy,
+            ));
+        });
+        let _ignored = done_tx.send(result);
+    });
+    let step = Deadline::after(DEADLINE)
+        .recv(&step_rx)
+        .expect("close runs its step");
+    let result = Deadline::after(DEADLINE)
+        .recv(&done_rx)
+        .expect("close returns");
+    closer.join().expect("the close thread exits");
+    result.expect("close succeeds");
+
+    assert!(step.0, "the prompted directory is kept");
+    assert!(step.1, "the directory remains when the step runs");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        step.2,
+        "the session socket remains when the caller step runs",
+    );
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        step.3,
+        "the session lock is held while the caller step runs",
+    );
+    assert!(matches!(::log::try_hold(&dir), Ok(::log::Hold::Held(_))));
+    assert!(!socket.exists(), "the socket closes after the step");
+}
+
+#[test]
+fn close_step_reports_an_unprompted_directory_removed_before_socket_closure() {
+    let opened = Opened::open(Vec::new());
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let recent = opened.home.join("recent.jsonl");
+    let callback_dir = dir.clone();
+    let callback_socket = socket.clone();
+    let callback_recent = recent.clone();
+    let session = opened.session;
+    let log = opened.log;
+    let (step_tx, step_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let closer = thread::spawn(move || {
+        let result = session.close(log, move |kept| {
+            let _ignored = step_tx.send((
+                kept,
+                callback_dir.exists(),
+                callback_socket.exists(),
+                callback_recent.exists(),
+            ));
+        });
+        let _ignored = done_tx.send(result);
+    });
+    let step = Deadline::after(DEADLINE)
+        .recv(&step_rx)
+        .expect("close runs its step");
+    let result = Deadline::after(DEADLINE)
+        .recv(&done_rx)
+        .expect("close returns");
+    closer.join().expect("the close thread exits");
+    result.expect("close succeeds");
+
+    assert!(!step.0, "the unprompted directory is removed");
+    assert!(!step.1, "the directory is gone when the step runs");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        step.2,
+        "the socket remains until after the caller step",
+    );
+    assert!(!step.3, "the removed session has no recent row");
+    assert!(!dir.exists());
+    assert!(!recent.exists());
+    assert!(!socket.exists());
+}
+
+#[test]
+fn close_unlinks_before_listener_drop_and_preserves_a_replacement_session() {
+    let opened = Opened::open(Vec::new());
+    keep_dir(&opened.log);
+    let home = opened.home.clone();
+    let id = opened.id.clone();
+    let dir = opened.dir.clone();
+    let socket = opened.socket.clone();
+    let gate = Arc::clone(&opened.session.gate);
+    let (unlinked_tx, unlinked_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Mutex::new(release_rx);
+    *super::lock(&gate.probe) = Some(Arc::new(move |point| {
+        if point != Probe::SocketUnlinkedBeforeListenerDrop {
+            return;
+        }
+        if let Ok(()) = unlinked_tx.send(()) {}
+        released(&release_rx, "the socket-unlinked close probe");
+    }));
+
+    let (closed_tx, closed_rx) = mpsc::channel();
+    let old_session = opened.session;
+    let old_log = opened.log;
+    let closer = thread::spawn(move || {
+        let result = old_session.close(old_log, support::ignore_directory_decision);
+        if let Ok(()) = closed_tx.send(result) {}
+    });
+    Deadline::after(DEADLINE)
+        .recv(&unlinked_rx)
+        .expect("close unlinks the socket before dropping its listener");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        !socket.exists(),
+        "the old socket path is gone before the old listener is dropped",
+    );
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        matches!(log::try_hold(&dir), Ok(log::Hold::Held(_))),
+        "the log lock is released before the socket is unlinked",
+    );
+
+    let replacement_sessions = home.join("replacement-sessions");
+    let replacement_dir = replacement_sessions.join(&id.0);
+    let replacement_clock = FakeClock::new();
+    let replacement_timed: Arc<dyn Clock> = replacement_clock;
+    let replacement_log = Arc::new(
+        Log::create(
+            &replacement_sessions,
+            id.clone(),
+            Arc::clone(&replacement_timed),
+        )
+        .unwrap(),
+    );
+    let replacement = Session::open(
+        &home,
+        &replacement_dir,
+        &replacement_log,
+        Arc::clone(&replacement_timed),
+        Vec::new(),
+        Box::new(io::sink()),
+    )
+    .unwrap();
+    assert!(
+        socket.exists(),
+        "the replacement session binds the same path"
+    );
+
+    release_tx.send(()).unwrap();
+    Deadline::after(DEADLINE)
+        .recv(&closed_rx)
+        .expect("the old close resumes and returns")
+        .expect("the old close succeeds");
+    closer.join().expect("the old close thread exits");
+    assert_close_order(
+        SESSION_SOCKET_ORDER_DOC,
+        socket.exists(),
+        "the old close leaves the replacement socket untouched",
+    );
+
+    replacement
+        .run(Vec::new(), Arc::new(|| false), |_inbox| {
+            let client = Client::connect(&socket).expect("the replacement socket accepts a client");
+            client
+                .send(&support::subscribe_line("c_replacement", "full"))
+                .unwrap();
+            let answer = support::response(&client, "c_replacement");
+            assert_eq!(support::kind(&answer), "command_accepted", "{answer}");
+            Ok(())
+        })
+        .expect("the replacement session runs");
+    close_within(replacement, replacement_log);
+}
+
 fn tool_info(name: &str, bytes: u64) -> contract::events::ToolInfo {
     contract::events::ToolInfo {
         name: name.into(),
@@ -4311,7 +4529,9 @@ fn the_state_setter_does_nothing_once_close_begins() {
     let log = opened.log;
     let (done_tx, done) = mpsc::channel();
     thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         let _ignored = done_tx.send(());
     });
     Deadline::after(DEADLINE)
@@ -5132,7 +5352,9 @@ fn close_prints_durable_lines_dropped_before_stop() {
     let (done_tx, done_rx) = mpsc::channel();
     let closing = Arc::clone(&log);
     thread::spawn(move || {
-        session.close(closing).unwrap_or(());
+        session
+            .close(closing, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     drop(log);
@@ -5324,7 +5546,8 @@ fn message_and_close_race_in_both_lock_orders() {
             | Probe::SubscribeSeeded
             | Probe::SubscribeAcknowledged
             | Probe::WriterParkedAtStop
-            | Probe::WriterPastEnd => {}
+            | Probe::WriterPastEnd
+            | Probe::SocketUnlinkedBeforeListenerDrop => {}
         }));
         let socket = opened.socket.clone();
         opened
@@ -5416,7 +5639,8 @@ fn message_and_close_race_in_both_lock_orders() {
             | Probe::SubscribeSeeded
             | Probe::SubscribeAcknowledged
             | Probe::WriterParkedAtStop
-            | Probe::WriterPastEnd => {}
+            | Probe::WriterPastEnd
+            | Probe::SocketUnlinkedBeforeListenerDrop => {}
         }));
         let socket = opened.socket.clone();
         opened
@@ -6279,7 +6503,9 @@ fn acks_for<'a>(lines: &'a [Value], id: &str) -> Vec<&'a Value> {
 fn close_on_thread(session: Session, log: Arc<Log>) -> (thread::ThreadId, mpsc::Receiver<()>) {
     let (done_tx, done) = mpsc::channel();
     let closer = thread::spawn(move || {
-        session.close(log).unwrap_or(());
+        session
+            .close(log, support::ignore_directory_decision)
+            .unwrap_or(());
         if let Ok(()) = done_tx.send(()) {}
     });
     (closer.thread().id(), done)
@@ -6557,7 +6783,8 @@ fn quiesce_answers_a_dispatching_prompt_closing_before_cut() {
         | Probe::MessageLocked
         | Probe::CloseLocked
         | Probe::WriterParkedAtStop
-        | Probe::WriterPastEnd => {}
+        | Probe::WriterPastEnd
+        | Probe::SocketUnlinkedBeforeListenerDrop => {}
     }));
     let clock = Arc::clone(&opened.clock);
     // The fake clock never moves before the reader finishes, so this is
