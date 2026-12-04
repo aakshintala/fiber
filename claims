@@ -1050,3 +1050,10 @@ crates/main/src/delegates.rs	fiber-5504	grant	2026-12-04T14:26:53Z	roundhouse-70
 crates/main/src/delegates_tests.rs	fiber-5504	grant	2026-12-04T14:26:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/tui/src/remote/router.rs	fiber-5505	grant	2026-12-04T14:30:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5505-loop-ask-deadline	
 crates/tui/src/remote/router_tests.rs	fiber-5505	grant	2026-12-04T14:30:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5505-loop-ask-deadline	
+crates/worktree/src/lib.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/worktree/src/create.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/worktree/src/create_tests.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/worktree/tests/fixtures/fake-git-hang/git	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/support/src/git.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/support/src/clock.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
+crates/support/src/git_tests.rs	fiber-5506	plan	2026-12-04T14:33:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5506-worktree-git-bound	
