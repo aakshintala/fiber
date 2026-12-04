@@ -728,3 +728,9 @@ docs/invocation.md:501-501	fiber-5415	plan	2026-12-04T18:21:36Z	roundhouse-7010-
 docs/invocation.md:503-503	fiber-5415	plan	2026-12-04T18:21:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md:314-315	fiber-5415	plan	2026-12-04T18:21:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md:1105-1114	fiber-5415	plan	2026-12-04T18:21:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/tui/src/swapped.rs	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/tui/src/swapped_tests.rs	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/tui/src/changed_files_view.rs	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/tui/src/changed_files_view_tests.rs	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/tui/src/snapshots	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+docs/tui.md	fiber-5197	grant	2026-12-04T18:41:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
