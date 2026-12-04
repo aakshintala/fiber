@@ -908,9 +908,247 @@ fn a_crash_leaves_the_job_to_the_keeper_and_the_resume_delivers_it() {
         .stand_down(setup.deadline.cleanup_phase());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_resume_with_an_empty_handover_starts_without_restoring() {
+    let mut setup = configured();
+    setup.deadline = Deadline::after(Duration::from_secs(20));
+
+    let seed = run(&setup, &["ask", "seed"]);
+    assert!(
+        seed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+    let seeded = complete_lines(&String::from_utf8(seed.stdout).unwrap());
+    let id = seeded[0]["session_id"].as_str().unwrap().to_owned();
+    let dir = session_dir(&setup, &id);
+    let sessions = dir.parent().unwrap();
+    let held = log::Log::open_as(
+        sessions,
+        contract::SessionId(id.clone()),
+        Arc::new(support::SystemClock),
+        "keeper 4242",
+    )
+    .unwrap();
+    assert_eq!(log::lock_label(&dir).as_deref(), Some("keeper 4242"));
+
+    // The fake keeper holds the log through Identify and Handover. The
+    // relay exposes the empty wire reply, and the request channel lets the
+    // test release the lock only after takeover reaches the keeper.
+    let (original, listener) = doors::bind(&setup.home(), &dir).unwrap();
+    let mut relay = Relay::start(original);
+    let (handover_request, requested) = mpsc::channel();
+    let (send_reply, reply) = mpsc::channel();
+    let (finished_send, finished) = mpsc::channel();
+    let fake_id = id.clone();
+    let deadline = setup.deadline;
+    let fake_keeper = thread::spawn(move || {
+        let outcome = (|| -> Result<(), String> {
+            let (mut stream, _) = listener
+                .accept()
+                .map_err(|error| format!("accepting the relayed resume: {error}"))?;
+            let mut reader = BufReader::new(
+                stream
+                    .try_clone()
+                    .map_err(|error| format!("cloning the fake keeper stream: {error}"))?,
+            );
+            let send_reply = |stream: &mut UnixStream,
+                              response: &contract::keeper::FromKeeper,
+                              what: &str|
+             -> Result<(), String> {
+                let mut bytes = serde_json::to_vec(response)
+                    .map_err(|error| format!("encoding {what}: {error}"))?;
+                bytes.push(b'\n');
+                support::write_line(stream, deadline, &bytes, what)
+                    .map_err(|error| format!("writing {what}: {error}"))
+            };
+
+            let identify = support::read_line(&mut reader, deadline, "resume Identify")
+                .map_err(|error| format!("reading Identify: {error}"))
+                .and_then(|line| line.ok_or_else(|| "resume ended before Identify".to_owned()))?;
+            let identify: Value = serde_json::from_str(&identify)
+                .map_err(|error| format!("parsing Identify: {error}"))?;
+            if identify["identify"].as_str() != Some(fake_id.as_str()) {
+                return Err(format!("unexpected Identify: {identify}"));
+            }
+            send_reply(
+                &mut stream,
+                &contract::keeper::FromKeeper::Identity {
+                    session_id: contract::SessionId(fake_id.clone()),
+                },
+                "keeper identity",
+            )?;
+
+            let handover = support::read_line(&mut reader, deadline, "resume Handover")
+                .map_err(|error| format!("reading Handover: {error}"))
+                .and_then(|line| line.ok_or_else(|| "resume ended before Handover".to_owned()))?;
+            let handover: Value = serde_json::from_str(&handover)
+                .map_err(|error| format!("parsing Handover: {error}"))?;
+            if handover["handover"].as_bool() != Some(true) {
+                return Err(format!("unexpected Handover: {handover}"));
+            }
+            handover_request
+                .send(())
+                .map_err(|_| "the test stopped waiting for Handover".to_owned())?;
+            reply
+                .recv()
+                .map_err(|_| "the test did not release the empty handover".to_owned())?;
+            send_reply(
+                &mut stream,
+                &contract::keeper::FromKeeper::Handover {
+                    running: Vec::new(),
+                },
+                "empty keeper handover",
+            )?;
+
+            loop {
+                let line = support::read_line(&mut reader, deadline, "resume adoption")
+                    .map_err(|error| format!("reading adoption: {error}"))?;
+                let Some(line) = line else {
+                    break;
+                };
+                let request: Value = serde_json::from_str(&line)
+                    .map_err(|error| format!("parsing adoption: {error}"))?;
+                if request["adopted"].as_bool() != Some(true) {
+                    return Err(format!("unexpected post-handover request: {request}"));
+                }
+                send_reply(
+                    &mut stream,
+                    &contract::keeper::FromKeeper::AdoptDone(true),
+                    "empty keeper adoption acknowledgement",
+                )?;
+            }
+            Ok(())
+        })();
+        match finished_send.send(outcome) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+
+    let workspace = setup.workspace();
+    let args = [
+        "session",
+        "--id",
+        id.as_str(),
+        "--workspace",
+        workspace.to_str().unwrap(),
+        "--resume",
+        "--model",
+        "scripted/s.json",
+    ];
+    let mut command = setup.fiber(&args);
+    command.current_dir(&workspace);
+    let (mut child, session_watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let session_guard = KillGroup(group);
+    let session_lines = stdout(&mut child);
+
+    setup
+        .deadline
+        .recv_or_fail(&requested, "resume to request the handover");
+    assert_eq!(
+        log::lock_label(&dir).as_deref(),
+        Some("keeper 4242"),
+        "takeover reaches the keeper while it still holds the log"
+    );
+    drop(held);
+    send_reply
+        .send(())
+        .expect("the fake keeper waits for the log release");
+    relay.release();
+
+    let mut identify = None;
+    let mut handover = None;
+    let (reply_raw, reply_jobs) = loop {
+        match setup
+            .deadline
+            .recv_or_fail(&relay.events, "the empty handover reply")
+        {
+            RelayEvent::Identify { raw } => identify = Some(raw),
+            RelayEvent::Handover { raw } => handover = Some(raw),
+            RelayEvent::HandoverReply { raw, jobs } => break (raw, jobs),
+            RelayEvent::AdoptedHeld { .. }
+            | RelayEvent::AdoptDone { .. }
+            | RelayEvent::Output { .. }
+            | RelayEvent::Exit { .. } => {}
+        }
+    };
+    assert_eq!(
+        identify.as_deref(),
+        Some(format!(r#"{{"identify":"{id}"}}"#).as_str())
+    );
+    assert_eq!(handover.as_deref(), Some(r#"{"handover":true}"#));
+    assert_eq!(reply_raw, r#"{"handover":{"running":[]}}"#);
+    assert!(reply_jobs.is_empty(), "the relay observed no running jobs");
+    event(&session_lines, "fiber_started", setup.deadline);
+    let resumed_pid = group.to_string();
+    let resumed_dir = dir.clone();
+    fakes::wait_until(
+        "the resumed process to hold the log",
+        setup.deadline.start_wait(),
+        move || log::lock_label(&resumed_dir).as_deref() == Some(resumed_pid.as_str()),
+    );
+    let after_resume = log_lines(&setup, &id);
+    assert!(
+        after_resume
+            .iter()
+            .any(|line| line["kind"] == "fiber_started"),
+        "the resumed process starts: {after_resume:?}"
+    );
+    assert!(
+        !after_resume
+            .iter()
+            .any(|line| line["kind"] == "job_started"),
+        "the empty handover restores no job: {after_resume:?}"
+    );
+
+    let fake_outcome = setup.deadline.recv_or_fail(
+        &finished,
+        "the fake keeper to see EOF after an empty handover",
+    );
+    assert!(
+        fake_outcome.is_ok(),
+        "fake keeper outcome: {fake_outcome:?}"
+    );
+    assert!(fake_keeper.join().is_ok(), "fake keeper thread joins");
+
+    let serving = Serving {
+        child: Some(child),
+        group,
+        watchdog: Some(session_watchdog),
+        socket: setup.session_socket(&id),
+        link: None,
+        deadline: setup.deadline,
+        guard: Some(session_guard),
+    };
+    serving.close();
+    relay.shutdown();
+    assert!(
+        relay
+            .finish(setup.deadline.cleanup_phase(), "the empty-handover relay")
+            .is_ok(),
+        "the relay finishes"
+    );
+    let counts = relay.shared.counts.lock().unwrap();
+    assert_eq!(
+        (
+            counts.identify,
+            counts.handover,
+            counts.handover_reply,
+            counts.adopted,
+            counts.adopt_done,
+            counts.exit
+        ),
+        (1, 1, 1, 0, 0, 0),
+        "an empty handover starts without restoring jobs"
+    );
+}
+
 #[test]
 fn a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending() {
-    let fixture = bound_fixture();
+    let mut fixture = bound_fixture();
+    fixture.setup.deadline = Deadline::after(Duration::from_secs(20));
     let crashed = crash(&fixture, None);
     let setup = &fixture.setup;
     let id = fixture.id.as_str();

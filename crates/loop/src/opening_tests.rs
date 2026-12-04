@@ -770,11 +770,11 @@ fn a_repository_in_git_reads_its_top_levels_skills_from_a_subdirectory() {
     let workspace = root.join("sub");
     write(&root.join(".git/HEAD"), "ref: refs/heads/main\n");
     write(
-        &root.join(".fiber/skills/top/SKILL.md"),
+        &root.join(".agents/skills/top/SKILL.md"),
         "---\nname: top\ndescription: d\n---\n",
     );
     write(
-        &workspace.join(".fiber/skills/nested/SKILL.md"),
+        &workspace.join(".agents/skills/nested/SKILL.md"),
         "---\nname: nested\ndescription: d\n---\n",
     );
     let fake = clock();

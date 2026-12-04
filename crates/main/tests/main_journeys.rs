@@ -3136,14 +3136,14 @@ fn wrapped_rows(line: &str, room: usize) -> usize {
     rows
 }
 
-/// One shadow pair's overlay paths with the lengths discovery logs:
-/// `/.agents/skills/<name>/SKILL.md` beside the home copy under
-/// `/h/skills/<name>/SKILL.md`, both under the canonical root.
+/// One shadow pair's overlay paths with the lengths discovery logs: the
+/// personal `/.agents/skills/<name>/SKILL.md` beside the Repository copy
+/// under `/w/.agents/skills/<name>/SKILL.md`, both under the canonical root.
 fn shadowed_paths(name: &str, root_len: usize) -> (String, String) {
     let root = "r".repeat(root_len);
     (
         format!("{root}/.agents/skills/{name}/SKILL.md"),
-        format!("{root}/h/skills/{name}/SKILL.md"),
+        format!("{root}/w/.agents/skills/{name}/SKILL.md"),
     )
 }
 
@@ -3155,8 +3155,8 @@ fn shadowed_paths(name: &str, root_len: usize) -> (String, String) {
 fn overlay_text(root_len: usize) -> String {
     let message = |index: usize| {
         let name = format!("dup{index:02}");
-        let (agents, home) = shadowed_paths(&name, root_len);
-        format!("Skill {name} at {agents} is shadowed by {home}, which is used.")
+        let (personal, repository) = shadowed_paths(&name, root_len);
+        format!("Skill {name} at {personal} is shadowed by {repository}, which is used.")
     };
     let bullets: Vec<String> = (0..25)
         .map(|index| format!("- {}", message(index)))

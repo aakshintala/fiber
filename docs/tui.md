@@ -1890,6 +1890,7 @@ and an expiry wakes the loop even with no input.
 | `reviewer_setup` | event | Fades 10 s after it shows. |
 | `session_held` | event | Fades 10 s after it shows. |
 | `session_not_found` | event | Fades 10 s after it shows. |
+| `skill_dir_ignored` | event | Fades 10 s after it shows. |
 | `skill_invalid` | event | Fades 10 s after it shows. |
 | `skill_shadowed` | event | Fades 10 s after it shows. |
 | `skills_large` | event | Fades 10 s after it shows. |
