@@ -4118,49 +4118,62 @@ mod protected_mutant_regressions {
 
     #[test]
     fn workspace_identity_is_used_when_git_cannot_find_a_repository() {
+        fn assert_workspace_identity_and_empty_metadata(workspace: &Path, label: &str) {
+            let identity = baseline::identity(workspace)
+                .unwrap_or_else(|error| panic!("{label}: identity lookup failed: {error}"));
+            assert_eq!(
+                identity.path,
+                std::fs::canonicalize(workspace).expect("resolve workspace"),
+                "{label}: workspace identity"
+            );
+            let metadata = baseline::registered_git_metadata(workspace)
+                .unwrap_or_else(|error| panic!("{label}: metadata lookup failed: {error}"));
+            assert!(metadata.is_empty(), "{label}: no registered Git metadata");
+        }
+
         let plain = fakes::TempDir::new("fiber-protected-no-repository");
         let plain_workspace = plain.path().join("workspace");
         std::fs::create_dir(&plain_workspace).expect("create workspace");
-        let identity = baseline::identity(&plain_workspace).expect("no repository uses workspace");
-        assert_eq!(
-            identity.path,
-            std::fs::canonicalize(&plain_workspace).expect("resolve workspace")
-        );
-        assert!(
-            baseline::registered_git_metadata(&plain_workspace)
-                .expect("no repository has no registered metadata")
-                .is_empty()
-        );
+        assert_workspace_identity_and_empty_metadata(&plain_workspace, "no Git entry");
 
         let invalid = fakes::TempDir::new("fiber-protected-invalid-gitfile");
         let invalid_workspace = invalid.path().join("workspace");
         std::fs::create_dir(&invalid_workspace).expect("create workspace");
         std::fs::write(invalid_workspace.join(".git"), "gitdir: /missing/gitdir\n")
             .expect("write invalid Git pointer");
-        let identity =
-            baseline::identity(&invalid_workspace).expect("invalid pointer uses workspace");
-        assert_eq!(
-            identity.path,
-            std::fs::canonicalize(&invalid_workspace).expect("resolve workspace")
-        );
-        assert!(
-            baseline::registered_git_metadata(&invalid_workspace)
-                .expect("invalid pointer has no registered metadata")
-                .is_empty()
-        );
+        assert_workspace_identity_and_empty_metadata(&invalid_workspace, "invalid gitfile");
 
-        let empty = fakes::TempDir::new("fiber-protected-empty-gitdir");
-        let empty_workspace = empty.path().join("workspace");
-        std::fs::create_dir_all(empty_workspace.join(".git")).expect("create empty Git dir");
-        let identity = baseline::identity(&empty_workspace).expect("empty Git dir uses workspace");
-        assert_eq!(
-            identity.path,
-            std::fs::canonicalize(&empty_workspace).expect("resolve workspace")
+        let non_directory = fakes::TempDir::new("fiber-protected-non-directory-gitdir");
+        let non_directory_workspace = non_directory.path().join("workspace");
+        std::fs::create_dir(&non_directory_workspace).expect("create workspace");
+        std::fs::write(
+            non_directory_workspace.join(".git"),
+            "gitdir: not-a-git-directory\n",
+        )
+        .expect("write invalid Git pointer");
+        std::fs::write(
+            non_directory_workspace.join("not-a-git-directory"),
+            b"not a directory",
+        )
+        .expect("write non-directory target");
+        assert_workspace_identity_and_empty_metadata(
+            &non_directory_workspace,
+            "gitfile target is not a directory",
+        );
+    }
+
+    #[test]
+    fn unusable_repository_head_fails_identity_discovery() {
+        let repo = fakes::git::repo("fiber-protected-unusable-head");
+        std::fs::write(repo.path().join(".git/HEAD"), "garbage\n").expect("break repository HEAD");
+
+        assert!(
+            baseline::identity(repo.path()).is_err(),
+            "a Git entry rejected as not a repository must not become a workspace identity"
         );
         assert!(
-            baseline::registered_git_metadata(&empty_workspace)
-                .expect("empty Git dir has no registered metadata")
-                .is_empty()
+            baseline::registered_git_metadata(repo.path()).is_err(),
+            "metadata discovery must fail closed instead of returning no protected paths"
         );
     }
 

@@ -27,10 +27,10 @@ pub(crate) struct Identity {
 /// Resolves the identity of `workspace` with one `git rev-parse`, through
 /// the scrubbed git command, so the caller's environment cannot redirect
 /// the discovery. Outside a repository the workspace itself is the
-/// identity. An unusable `.git` entry that Git reports as no repository
-/// also uses the workspace identity. Other Git failures with a reachable
-/// `.git` entry remain errors, so broken metadata cannot silently omit
-/// protected paths.
+/// identity. A `.git` pointer whose target is missing, or that Git reports
+/// as pointing to no valid repository, also uses the workspace identity.
+/// Other Git failures with a reachable `.git` entry remain errors, so broken
+/// metadata cannot silently omit protected paths.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     let mut command = support::git::command("git");
     command.arg("-C").arg(workspace).args([
@@ -54,10 +54,14 @@ pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     }
 }
 
-/// The workspace itself when Git reports no repository or no `.git` entry
-/// is reachable; other failures with a Git entry remain errors.
+/// The workspace itself when no `.git` entry is reachable, a gitfile target
+/// is unusable, or Git says that gitfile points to no valid repository;
+/// other failures with a Git entry remain errors.
 fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
-    if has_git_entry(workspace) && !is_no_repository_error(cause) {
+    if has_git_entry(workspace)
+        && !is_invalid_gitfile_error(cause)
+        && !has_missing_gitfile_target(workspace)
+    {
         return Err(format!(
             "the project identity of {} could not be read: {cause}",
             workspace.display()
@@ -71,14 +75,55 @@ fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
     })
 }
 
-/// Git diagnostics that mean no project identity can be resolved.
-fn is_no_repository_error(cause: &str) -> bool {
-    cause.starts_with("fatal: not a git repository")
-        || cause.starts_with("fatal: gitfile does not point to a valid repository")
+/// Whether Git says a gitfile points to no valid repository.
+fn is_invalid_gitfile_error(cause: &str) -> bool {
+    cause.starts_with("fatal: gitfile does not point to a valid repository")
 }
 
-/// Whether `workspace` or any ancestor holds a `.git` entry: errors other
-/// than Git's no-repository diagnostics mean discovery is incomplete.
+/// Whether the nearest `.git` entry is a gitfile whose target cannot exist
+/// as a git directory. Git versions differ in how they report this case.
+fn has_missing_gitfile_target(workspace: &Path) -> bool {
+    let base = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.to_path_buf());
+    for ancestor in base.ancestors() {
+        let pointer = ancestor.join(".git");
+        let metadata = match std::fs::symlink_metadata(&pointer) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => return false,
+        };
+        if !metadata.file_type().is_file() {
+            return false;
+        }
+        let Ok(text) = std::fs::read_to_string(pointer) else {
+            return false;
+        };
+        let Some(declared) = text
+            .strip_prefix("gitdir: ")
+            .and_then(|text| text.lines().next())
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+        else {
+            return false;
+        };
+        let declared = PathBuf::from(declared);
+        let target = if declared.is_absolute() {
+            declared
+        } else {
+            ancestor.join(declared)
+        };
+        return match std::fs::metadata(target) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+            Ok(metadata) => !metadata.is_dir(),
+            Err(_) => false,
+        };
+    }
+    false
+}
+
+/// Whether `workspace` or any ancestor holds a `.git` entry: with one,
+/// errors other than an invalid gitfile mean discovery is incomplete.
 fn has_git_entry(workspace: &Path) -> bool {
     let base = workspace
         .canonicalize()
