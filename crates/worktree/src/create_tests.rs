@@ -14,14 +14,16 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use contract::ErrorCode;
+use support::clock::{Clock, Manual, Miss, Sleep};
 
 use super::*;
 use crate::{Error, Inspected, Inspection, Removed, ignored, inspect, remove};
-use fakes::Deadline;
 use fakes::git::{branch_exists, git, repo};
+use fakes::{Deadline, Watchdog};
 
 /// One budget for the whole wait: setup, the code under test and the
 /// assertions run on one thread under one deadline (`docs/testing.md`,
@@ -350,6 +352,7 @@ fn a_missing_git_is_git_missing() {
             let home = repo("worktree-create-nogit");
             let err = create_with(
                 "fiber-no-such-git",
+                &support::clock::System,
                 home.path(),
                 &home.path().join("wt"),
                 "fiber/x",
@@ -371,6 +374,7 @@ fn a_git_that_cannot_execute_is_an_io_error() {
             let home = repo("worktree-create-noexec");
             let err = create_with(
                 home.path().to_str().unwrap(),
+                &support::clock::System,
                 home.path(),
                 &home.path().join("wt"),
                 "fiber/x",
@@ -855,6 +859,263 @@ fn a_canonicalize_failure_after_a_successful_add_rolls_back() {
             assert!(matches!(err, Error::Io { .. }), "{err:?}");
             assert!(!exists(&path), "no path remains");
             assert!(!branch_exists(home.path(), "fiber/x"), "no branch remains");
+        },
+    );
+}
+
+fn fake_git_hang() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/fake-git-hang/git")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn bounded_result<T>(clock: &Manual, result: &mpsc::Receiver<T>, what: &str) -> T {
+    const POLL: Duration = Duration::from_millis(10);
+
+    let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    loop {
+        match result.try_recv() {
+            Ok(answer) => return answer,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("{what} worker disconnected"),
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        let pause = POLL.min(deadline.left());
+        assert!(!pause.is_zero(), "{what} worker did not finish");
+        let expected = clock.now() + POLL;
+        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
+            Ok(_) | Err(Miss::NoPark) => {}
+            Err(miss) => panic!("{what} worker parked unexpectedly: {miss:?}"),
+        }
+    }
+}
+
+fn run_with_fake_git_and_clock(
+    program: String,
+    clock: Arc<Manual>,
+    dir: PathBuf,
+    path: PathBuf,
+    marker: String,
+) -> Result<Output, Error> {
+    std::thread::scope(|scope| {
+        let (finished, result) = mpsc::channel();
+        let worker_clock = Arc::clone(&clock);
+        scope.spawn(move || {
+            let args = ["status", "--porcelain", "hang-run"];
+            let output = crate::run(&program, worker_clock.as_ref(), &dir, &path, &args);
+            let _ = finished.send(output);
+        });
+        let watchdog = Watchdog::matching(&marker);
+        let output = bounded_result(&clock, &result, "worktree git read");
+        watchdog.stand_down(Deadline::after(BUDGET));
+        output
+    })
+}
+
+fn remove_with_fake_git_and_clock(
+    program: String,
+    clock: Arc<Manual>,
+    path: PathBuf,
+    inspected: Inspected,
+    marker: String,
+) -> Result<Removed, Error> {
+    std::thread::scope(|scope| {
+        let (finished, result) = mpsc::channel();
+        let worker_clock = Arc::clone(&clock);
+        scope.spawn(move || {
+            let removed =
+                crate::remove_with(&program, worker_clock.as_ref(), &path, &inspected, false);
+            let _ = finished.send(removed);
+        });
+        let watchdog = Watchdog::matching(&marker);
+        let removed = bounded_result(&clock, &result, "worktree removal");
+        watchdog.stand_down(Deadline::after(BUDGET));
+        removed
+    })
+}
+
+fn assert_git_timeout(error: Error, path: &Path, command: &str) {
+    match error {
+        Error::Git {
+            path: actual_path,
+            command: actual_command,
+            stderr,
+        } => {
+            assert_eq!(actual_path, path);
+            assert_eq!(actual_command, command);
+            assert_eq!(stderr, "git command did not finish before its bound");
+        }
+        other => panic!("expected a bounded {command} git error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_hung_worktree_git_read_is_bounded() {
+    fakes::within(
+        "a_hung_worktree_git_read_is_bounded",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-hang-read");
+            let path = home.path().join("hang-run");
+            let marker = "fiber-5506-run-hang-run".to_owned();
+            let result = run_with_fake_git_and_clock(
+                fake_git_hang(),
+                Manual::with_sleep(Sleep::Waits),
+                home.path().to_owned(),
+                path.clone(),
+                marker,
+            );
+            let error = result.expect_err("the hanging read times out");
+            assert_git_timeout(error, &path, "status");
+        },
+    );
+}
+
+#[test]
+fn a_hung_worktree_remove_is_bounded_and_keeps_the_tree() {
+    fakes::within(
+        "a_hung_worktree_remove_is_bounded_and_keeps_the_tree",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-hang-remove");
+            let path = home.path().join("wt-hang-remove");
+            create(home.path(), &path, "fiber/hang-remove", &direct).unwrap();
+            let inspected = worktree_of(inspect(&path).unwrap());
+            let marker = format!("fiber-5506-worktree-remove-{}", path.display());
+            let result = remove_with_fake_git_and_clock(
+                fake_git_hang(),
+                Manual::with_sleep(Sleep::Waits),
+                path.clone(),
+                inspected,
+                marker,
+            );
+            let error = result.expect_err("the hanging removal times out");
+            assert_git_timeout(error, &path, "worktree remove");
+            assert!(path.is_dir(), "a timed-out removal keeps the worktree");
+            assert!(branch_exists(home.path(), "fiber/hang-remove"));
+        },
+    );
+}
+
+#[test]
+fn a_hung_branch_delete_keeps_the_branch_after_removing_the_tree() {
+    fakes::within(
+        "a_hung_branch_delete_keeps_the_branch_after_removing_the_tree",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-hang-branch-delete");
+            let path = home.path().join("wt");
+            create(home.path(), &path, "fiber/hang-branch-delete", &direct).unwrap();
+            let inspected = worktree_of(inspect(&path).unwrap());
+            let marker = format!("fiber-5506-branch-delete-{}", inspected.branch);
+            let result = remove_with_fake_git_and_clock(
+                fake_git_hang(),
+                Manual::with_sleep(Sleep::Waits),
+                path.clone(),
+                inspected,
+                marker,
+            );
+            match result.expect("the worktree removal succeeded") {
+                Removed::BranchKept(error) => {
+                    assert_git_timeout(error, &path, "branch -D");
+                }
+                Removed::Whole => panic!("the hanging branch was reported removed"),
+            }
+            assert!(
+                !path.exists(),
+                "the worktree was removed before branch deletion"
+            );
+            assert!(branch_exists(home.path(), "fiber/hang-branch-delete"));
+        },
+    );
+}
+
+#[test]
+fn a_hung_rollback_returns_the_original_add_error_within_the_bound() {
+    fakes::within(
+        "a_hung_rollback_returns_the_original_add_error_within_the_bound",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-hang-rollback");
+            let launch = home.path().to_owned();
+            let path = home.path().join("wt-hang-rollback");
+            let branch = "fiber/rollback";
+            let marker = format!("fiber-5506-worktree-remove-{}", path.display());
+            let program = fake_git_hang();
+            let clock = Manual::with_sleep(Sleep::Waits);
+            let (finished, result) = mpsc::channel();
+            let worker_clock = Arc::clone(&clock);
+            let worker_path = path.clone();
+            std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    let fail_after_add = |command: &mut Command| {
+                        let output = command.output()?;
+                        assert!(output.status.success(), "the fixture made the worktree");
+                        Err(io::Error::new(
+                            io::ErrorKind::Interrupted,
+                            "original add failure",
+                        ))
+                    };
+                    let result = create_with(
+                        &program,
+                        worker_clock.as_ref(),
+                        &launch,
+                        &worker_path,
+                        &branch,
+                        &fail_after_add,
+                    );
+                    let _ = finished.send(result);
+                });
+                let watchdog = Watchdog::matching(&marker);
+                let result = bounded_result(&clock, &result, "worktree rollback");
+                watchdog.stand_down(Deadline::after(BUDGET));
+                match result {
+                    Err(Error::Io { source, .. }) => {
+                        assert_eq!(source.kind(), io::ErrorKind::Interrupted);
+                        assert_eq!(source.to_string(), "original add failure");
+                    }
+                    other => panic!("expected the original add failure, got {other:?}"),
+                }
+            });
+            assert!(path.is_dir(), "the timed-out rollback leaves its worktree");
+            assert!(branch_exists(home.path(), &branch));
+        },
+    );
+}
+
+#[test]
+fn a_failing_add_still_rolls_back_its_worktree_and_branch() {
+    fakes::within(
+        "a_failing_add_still_rolls_back_its_worktree_and_branch",
+        Deadline::after(BUDGET),
+        || {
+            let home = repo("worktree-bounded-rollback-cleanup");
+            let path = home.path().join("wt");
+            let err = create_with(
+                &fake_git_hang(),
+                &support::clock::System,
+                home.path(),
+                &path,
+                "fiber/cleanup",
+                &|command| {
+                    let output = command.output()?;
+                    assert!(output.status.success(), "the fixture made the worktree");
+                    Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "original add failure",
+                    ))
+                },
+            )
+            .unwrap_err();
+            match err {
+                Error::Io { source, .. } => {
+                    assert_eq!(source.kind(), io::ErrorKind::Interrupted);
+                    assert_eq!(source.to_string(), "original add failure");
+                }
+                other => panic!("expected the original add failure, got {other:?}"),
+            }
+            assert!(!path.exists(), "rollback removed the added worktree");
+            assert!(!branch_exists(home.path(), "fiber/cleanup"));
         },
     );
 }
