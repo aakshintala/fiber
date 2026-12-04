@@ -740,3 +740,6 @@ crates/main/tests/delegation/ask_worktree.rs	fiber-5503	grant	2026-12-04T18:44:2
 crates/main/tests/support/mod.rs	fiber-5503	grant	2026-12-04T18:44:23Z	test/5503-ask-kinds-wrapper:/srv/lanes/fiber-worktrees/test/5503-ask-kinds-wrapper	
 crates/doors/src/lib.rs	fiber-5455	plan	2026-12-04T18:45:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
 crates/doors/tests/support/mod.rs	fiber-5455	plan	2026-12-04T18:45:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5455-drop-single-use-edges	
+crates/tools/src/image.rs	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
+crates/tools/src/image_tests.rs	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
+docs/tools.md	fiber-5524	grant	2026-12-04T18:47:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5524-image-drain-after-exit	
