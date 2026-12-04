@@ -79,7 +79,7 @@ const ASK_EARLY_ATTEMPT: &[&str] = &[
 ];
 const ASK_RETRY: &[&str] = &["retry_scheduled"];
 const ASK_TEXT_MESSAGE_START: &[&str] = &["assistant_message_started"];
-const FAILED_TURN_KINDS: &[&[&str]] = &[
+const ONE_STEP_TURN_KINDS: &[&[&str]] = &[
     ASK_SESSION_START,
     ASK_TURN_START,
     ASK_FAILED_MODEL_STEP,
@@ -686,10 +686,27 @@ fn a_failed_turn_exits_1_with_the_turns_error() {
     assert_eq!(run.code, Some(1));
     support::assert_kinds_multiset(
         &run.lines,
-        &FAILED_TURN_KINDS.concat(),
+        &ONE_STEP_TURN_KINDS.concat(),
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     let turn = &run.lines[9]["payload"];
     assert_eq!(turn["outcome"], "failed");
@@ -1812,6 +1829,23 @@ fn assert_weather(run: &TextRun) {
         None,
         support::COUNT_DOC,
     );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
+    );
     let call = run
         .lines
         .iter()
@@ -1972,10 +2006,27 @@ fn muse_installed_by_path_completes_a_turn_on_metas_recorded_stream() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     support::assert_kinds_multiset(
         &run.lines,
-        &FAILED_TURN_KINDS.concat(),
+        &ONE_STEP_TURN_KINDS.concat(),
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 0);
@@ -2064,6 +2115,23 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
         None,
         support::COUNT_DOC,
     );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
+    );
     let resolved = run
         .lines
         .iter()
@@ -2134,6 +2202,23 @@ fn anthropic_installed_by_path_completes_a_turn_on_its_recorded_streams() {
         None,
         support::COUNT_DOC,
     );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
+    );
     assert_eq!(run.last()["payload"]["text"], "Hello, lovely human!");
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
@@ -2182,6 +2267,23 @@ fn openai_installed_by_path_completes_a_turn_and_sends_store_false() {
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     assert_eq!(run.last()["payload"]["text"], "7");
     let requests = server.requests();
@@ -2294,6 +2396,23 @@ fn gemini_installed_by_path_completes_a_turn_on_its_recorded_streams() {
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     assert_eq!(
         run.last()["payload"]["text"],
@@ -2409,6 +2528,23 @@ fn an_openrouter_stream_closed_early_records_its_generation_at_once() {
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     // The package's provider file ran and `fiber.provider` took `cost`:
     // the package loaded, and no notice says it failed.
@@ -3702,10 +3838,27 @@ fn a_sign_error_keeps_the_token_out_of_every_line() {
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
     support::assert_kinds_multiset(
         &run.lines,
-        &FAILED_TURN_KINDS.concat(),
+        &ONE_STEP_TURN_KINDS.concat(),
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(run.lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(run.lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        run.lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < run
+                .lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 1);

@@ -158,6 +158,22 @@ fn ask_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
     assert_eq!(workspace, expected.to_str().unwrap());
     assert_eq!(branch, format!("fiber/{id}"));
     support::assert_kinds_multiset(&lines, &support::HELLO_KINDS, &[], None, support::COUNT_DOC);
+    // `docs/events.md:352` promises `session_started` is the first session line.
+    assert_eq!(lines.first().unwrap()["kind"], "session_started");
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `session_started`.
+    assert!(
+        lines
+            .iter()
+            .position(|line| line["kind"] == "session_started")
+            .unwrap()
+            < lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
+    );
     // The session directory is under the same project key.
     assert!(
         home.join("projects")
@@ -589,6 +605,7 @@ fn ask_resume_recreates_a_removed_worktree_at_the_new_head() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
+    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
@@ -597,6 +614,20 @@ fn ask_resume_recreates_a_removed_worktree_at_the_new_head() {
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(resumed.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `fiber_started` on resume.
+    assert!(
+        resumed
+            .iter()
+            .position(|line| line["kind"] == "fiber_started")
+            .unwrap()
+            < resumed
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     assert_eq!(
         fs::read_to_string(first.path.join("note.txt")).unwrap(),
@@ -652,6 +683,7 @@ fn a_clean_recreated_worktree_is_removed_again() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
+    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
@@ -660,6 +692,20 @@ fn a_clean_recreated_worktree_is_removed_again() {
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(resumed.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `fiber_started` on resume.
+    assert!(
+        resumed
+            .iter()
+            .position(|line| line["kind"] == "fiber_started")
+            .unwrap()
+            < resumed
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     // Removed against the new base: the path, the branch and the lock
     // file are gone again, which a strong log hold would have kept.
@@ -696,6 +742,7 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
         String::from_utf8_lossy(&out.stderr)
     );
     let resumed = lines(&out);
+    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
@@ -704,6 +751,20 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(resumed.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `fiber_started` on resume.
+    assert!(
+        resumed
+            .iter()
+            .position(|line| line["kind"] == "fiber_started")
+            .unwrap()
+            < resumed
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     // Never recreated and never removed: the path and branch stand at
     // the original base, not the new HEAD.
@@ -994,6 +1055,7 @@ fn ask_resume_of_a_kept_worktree_runs_in_it() {
         String::from_utf8_lossy(&second.stderr)
     );
     let second_lines = lines(&second);
+    // `docs/events.md:298-299` promises `fiber_started` is first when a process resumes.
     assert_eq!(second_lines[0]["kind"], "fiber_started");
     assert_eq!(second_lines[0]["payload"]["resumed"], true);
     support::assert_kinds_multiset(
@@ -1002,6 +1064,20 @@ fn ask_resume_of_a_kept_worktree_runs_in_it() {
         &[],
         None,
         support::COUNT_DOC,
+    );
+    // `docs/events.md:309` promises `fiber_exited` is the process's last line.
+    assert_eq!(second_lines.last().unwrap()["kind"], "fiber_exited");
+    // `docs/events.md:1063-1064` promises `preamble_built` follows `fiber_started` on resume.
+    assert!(
+        second_lines
+            .iter()
+            .position(|line| line["kind"] == "fiber_started")
+            .unwrap()
+            < second_lines
+                .iter()
+                .position(|line| line["kind"] == "preamble_built")
+                .unwrap(),
+        "docs/events.md:1063-1064",
     );
     assert!(Path::new(&workspace).exists());
     assert!(branch_exists(setup.deadline, &setup.workspace(), &branch));
