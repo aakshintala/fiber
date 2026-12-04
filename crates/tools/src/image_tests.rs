@@ -914,6 +914,139 @@ fn run_to_end_on_thread(
     (spawned_rx, done_rx, worker)
 }
 
+fn advance_past_two_seconds<T>(clock: &Manual, done: &mpsc::Receiver<T>) -> Option<T> {
+    let deadline = Deadline::after(WAIT);
+    let mut result = None;
+    for _ in 0..41 {
+        let expected = clock.now() + POLL;
+        loop {
+            let pause = POLL.min(deadline.left());
+            assert!(!pause.is_zero(), "the slow child reaches its result");
+            match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
+                Ok(_) => break,
+                Err(Miss::NoPark) => match done.try_recv() {
+                    Ok(value) => {
+                        result = Some(value);
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => {}
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        panic!("the slow child worker reports its result")
+                    }
+                },
+                Err(miss) => panic!("unexpected fake-clock park: {miss}"),
+            }
+        }
+        if result.is_some() {
+            break;
+        }
+    }
+    result
+}
+
+fn release_slow_child(gate: &mut std::fs::File) {
+    use std::io::Write as _;
+    gate.write_all(b"continue\n").unwrap();
+}
+
+fn slow_process_past_two_seconds(dir: &TempDir) -> ProcessResult {
+    let ready = fakes::children::Ready::new(dir.path());
+    let gate_path = dir.path().join("process-gate");
+    fakes::fifo(&gate_path);
+    let mut gate = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate_path)
+        .unwrap();
+    let fiber = stub(
+        dir.path(),
+        &format!(
+            "cat >/dev/null\necho $$ > {}\nread -r _ < {}\nprintf '{{\"file\":\"%s.png\",\"mime_type\":\"image/png\",\"width\":1,\"height\":1}}\\n' \"$4\"",
+            fakes::shell_quote(ready.path()),
+            fakes::shell_quote(&gate_path),
+        ),
+    );
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock: Arc<dyn Clock> = clock.clone();
+    let child = ImageChild::new(fiber, dir.path().join("artifacts")).with_clock(worker_clock);
+    let (spawned, done, worker) = process_on_thread(child, b"small".to_vec(), CancelToken::new());
+    let group = Deadline::after(WAIT)
+        .recv(&spawned)
+        .expect("the image child spawn is reported");
+    let watchdog = Watchdog::group(group);
+    assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
+    let result = advance_past_two_seconds(&clock, &done);
+    if result.is_none() {
+        release_slow_child(&mut gate);
+    }
+    let result = result.unwrap_or_else(|| {
+        Deadline::after(WAIT)
+            .recv(&done)
+            .expect("the slow image child returns")
+    });
+    assert!(
+        group_empties(group, Deadline::after(WAIT)),
+        "the slow image child exits"
+    );
+    watchdog.stand_down(Deadline::after(WAIT));
+    worker.join().unwrap();
+    result
+}
+
+fn slow_run_to_end_past_two_seconds(dir: &TempDir) -> RunResult {
+    let ready = fakes::children::Ready::new(dir.path());
+    let gate_path = dir.path().join("run-to-end-gate");
+    fakes::fifo(&gate_path);
+    let mut gate = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate_path)
+        .unwrap();
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(format!(
+        "echo $$ > {}; read -r _ < {}; printf '{{\"file\":\"slow.png\",\"mime_type\":\"image/png\",\"width\":1,\"height\":1}}\\n'",
+        fakes::shell_quote(ready.path()),
+        fakes::shell_quote(&gate_path),
+    ));
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let (spawned, done, worker) = run_to_end_on_thread(command, CancelToken::new(), clock.clone());
+    let group = Deadline::after(WAIT)
+        .recv(&spawned)
+        .expect("the child spawn is reported");
+    let watchdog = Watchdog::group(group);
+    assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
+    let result = advance_past_two_seconds(&clock, &done);
+    if result.is_none() {
+        release_slow_child(&mut gate);
+    }
+    let result = result.unwrap_or_else(|| {
+        Deadline::after(WAIT)
+            .recv(&done)
+            .expect("the slow child returns")
+    });
+    assert!(
+        group_empties(group, Deadline::after(WAIT)),
+        "the slow child exits"
+    );
+    watchdog.stand_down(Deadline::after(WAIT));
+    worker.join().unwrap();
+    result
+}
+
+#[test]
+fn slow_child_past_two_seconds_succeeds() {
+    let process = slow_process_past_two_seconds(&workspace());
+    let run_to_end = slow_run_to_end_past_two_seconds(&workspace());
+    let succeeded = process.is_ok();
+    let run_to_end_succeeded =
+        matches!(run_to_end, Some(Ok(ref output)) if output.status.success());
+    assert_eq!(
+        (succeeded, run_to_end_succeeded),
+        (true, true),
+        "process: {process:?}; run_to_end: {run_to_end:?}"
+    );
+}
+
 fn completed_drain(bytes: &[u8]) -> super::Drain {
     let (reader, mut writer) = std::io::pipe().unwrap();
     std::io::Write::write_all(&mut writer, bytes).unwrap();
