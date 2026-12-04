@@ -839,3 +839,6 @@ crates/main/src/delegates_tests.rs:783-784	fiber-5504	plan	2026-12-04T20:06:39Z	
 crates/main/src/delegates_tests.rs:792-792	fiber-5504	plan	2026-12-04T20:06:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/main/src/delegates_tests.rs:811-812	fiber-5504	plan	2026-12-04T20:06:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
 crates/main/src/delegates_tests.rs:2694-2695	fiber-5504	plan	2026-12-04T20:06:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5504-start-gate-worktree	
+crates/main/tests/screen_looks/rail_look.rs	fiber-4929	grant	2026-12-04T20:19:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
+crates/main/tests/support/mod.rs	fiber-4929	grant	2026-12-04T20:19:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
+crates/main/tests/support/pty.rs	fiber-4929	grant	2026-12-04T20:19:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
