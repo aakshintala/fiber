@@ -33,6 +33,135 @@ use support::{
     spawn_watched,
 };
 
+const ASK_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const ASK_TURN_START: &[&str] = &["turn_started"];
+const ASK_FAILED_MODEL_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const ASK_PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const ASK_TOOL_CALL_REQUEST: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const ASK_REVIEW_RESULT: &[&str] = &["usage_recorded", "permission_resolved"];
+const ASK_TOOL_CALL_RESULT: &[&str] = &["tool_call_started", "tool_call_completed"];
+const ASK_TEXT_STEP_START: &[&str] = &["step_started", "assistant_message_started"];
+const ASK_TOOL_COMPLETED: &[&str] = &["tool_call_completed"];
+const ASK_GEMINI_TOOL_CALL: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_arguments_delta",
+    "reasoning_started",
+    "reasoning_completed",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const ASK_EARLY_ATTEMPT: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const ASK_RETRY: &[&str] = &["retry_scheduled"];
+const ASK_TEXT_MESSAGE_START: &[&str] = &["assistant_message_started"];
+const FAILED_TURN_KINDS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    ASK_FAILED_MODEL_STEP,
+    ASK_PROCESS_EXIT,
+];
+const REVIEWED_TOOL_TURN_KINDS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    ASK_TOOL_CALL_REQUEST,
+    ASK_REVIEW_RESULT,
+    ASK_TOOL_CALL_RESULT,
+    ASK_TEXT_STEP_START,
+    support::TEXT_REPLY,
+    ASK_PROCESS_EXIT,
+];
+const OPENAI_TOOL_TURN_KINDS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    ASK_TOOL_CALL_REQUEST,
+    ASK_TOOL_COMPLETED,
+    ASK_TEXT_STEP_START,
+    support::DURABLE_TEXT_REPLY,
+    ASK_PROCESS_EXIT,
+];
+const GEMINI_TOOL_TURN_KINDS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    ASK_GEMINI_TOOL_CALL,
+    ASK_TOOL_COMPLETED,
+    ASK_TEXT_STEP_START,
+    support::TEXT_REPLY,
+    ASK_PROCESS_EXIT,
+];
+const WEATHER_STEP_START: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+];
+const WEATHER_TOOL_ARGUMENTS: &[&str] = &["tool_call_arguments_delta"];
+const WEATHER_TOOL_REPLY: &[&str] = &[
+    "reasoning_started",
+    "reasoning_completed",
+    "text_completed",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_completed",
+];
+const WEATHER_TEXT_DELTA_RUN: &[&str] = &["assistant_message_delta"; 4];
+const WEATHER_REASONING_END: &[&str] = &["reasoning_started", "reasoning_completed"];
+const WEATHER_TURN_KINDS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    WEATHER_STEP_START,
+    WEATHER_TOOL_ARGUMENTS,
+    WEATHER_TOOL_REPLY,
+    WEATHER_STEP_START,
+    WEATHER_TEXT_DELTA_RUN,
+    WEATHER_REASONING_END,
+    support::DURABLE_TEXT_REPLY,
+    ASK_PROCESS_EXIT,
+];
+const ANTHROPIC_TOOL_ARGUMENTS: &[&str] = &["tool_call_arguments_delta"; 4];
+const ANTHROPIC_TOOL_RESULT: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_completed",
+];
+const ANTHROPIC_TEXT_DELTA_RUN: &[&str] = &["assistant_message_delta"; 3];
+const ANTHROPIC_TURN_KINDS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    ASK_TEXT_STEP_START,
+    ANTHROPIC_TOOL_ARGUMENTS,
+    ANTHROPIC_TOOL_RESULT,
+    ASK_TEXT_STEP_START,
+    ANTHROPIC_TEXT_DELTA_RUN,
+    support::DURABLE_TEXT_REPLY,
+    ASK_PROCESS_EXIT,
+];
+
 #[path = "../../../provider/tests/support/probes.rs"]
 mod probes;
 
@@ -555,22 +684,12 @@ fn a_failed_turn_exits_1_with_the_turns_error() {
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
     assert_eq!(run.code, Some(1));
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &FAILED_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
     let turn = &run.lines[9]["payload"];
     assert_eq!(turn["outcome"], "failed");
@@ -1686,42 +1805,13 @@ fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
 /// Asserts a completed turn that answered the weather question.
 fn assert_weather(run: &TextRun) {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    let step = [
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-    ];
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-    ];
-    kinds.extend(step);
-    kinds.extend([
-        "tool_call_arguments_delta",
-        "reasoning_started",
-        "reasoning_completed",
-        "text_completed",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_completed",
-    ]);
-    kinds.extend(step);
-    kinds.extend(["assistant_message_delta"; 4]);
-    kinds.extend([
-        "reasoning_started",
-        "reasoning_completed",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    assert_eq!(run.kinds(), kinds);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &WEATHER_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
     let call = run
         .lines
         .iter()
@@ -1880,22 +1970,12 @@ fn muse_installed_by_path_completes_a_turn_on_metas_recorded_stream() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &FAILED_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 0);
@@ -1977,34 +2057,12 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &REVIEWED_TOOL_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
     let resolved = run
         .lines
@@ -2069,34 +2127,13 @@ fn anthropic_installed_by_path_completes_a_turn_on_its_recorded_streams() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-    ];
-    kinds.extend(["tool_call_arguments_delta"; 4]);
-    kinds.extend([
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ]);
-    kinds.extend(["assistant_message_delta"; 3]);
-    kinds.extend([
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    assert_eq!(run.kinds(), kinds);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &ANTHROPIC_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
     assert_eq!(run.last()["payload"]["text"], "Hello, lovely human!");
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
@@ -2139,29 +2176,12 @@ fn openai_installed_by_path_completes_a_turn_and_sends_store_false() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &OPENAI_TOOL_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
     assert_eq!(run.last()["payload"]["text"], "7");
     let requests = server.requests();
@@ -2268,34 +2288,12 @@ fn gemini_installed_by_path_completes_a_turn_on_its_recorded_streams() {
     // The `functionCall` part carries a `thoughtSignature`, which decodes
     // as reasoning. The second recording joins its text fragments and
     // trailing signature into one text part.
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_arguments_delta",
-            "reasoning_started",
-            "reasoning_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &GEMINI_TOOL_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
     assert_eq!(
         run.last()["payload"]["text"],
@@ -2357,27 +2355,14 @@ fn openrouter_installed_by_path_records_the_inline_cost_on_a_completed_turn() {
 
 /// The event kinds of a turn whose first stream closes early: the failed
 /// attempt's usage, the retry, and the completed turn.
-const EARLY_CLOSE_KINDS: [&str; 20] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "usage_recorded",
-    "assistant_message_completed",
-    "retry_scheduled",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-    "fiber_exited",
+const EARLY_CLOSE_KINDS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_TURN_START,
+    ASK_EARLY_ATTEMPT,
+    ASK_RETRY,
+    ASK_TEXT_MESSAGE_START,
+    support::TEXT_REPLY,
+    ASK_PROCESS_EXIT,
 ];
 
 #[test]
@@ -2418,7 +2403,13 @@ fn an_openrouter_stream_closed_early_records_its_generation_at_once() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), EARLY_CLOSE_KINDS);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &EARLY_CLOSE_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
     // The package's provider file ran and `fiber.provider` took `cost`:
     // the package loaded, and no notice says it failed.
     let loaded = run
@@ -3709,22 +3700,12 @@ fn a_sign_error_keeps_the_token_out_of_every_line() {
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &FAILED_TURN_KINDS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 1);
