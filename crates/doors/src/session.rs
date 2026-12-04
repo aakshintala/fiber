@@ -92,6 +92,7 @@ const DEFAULT_QUOTA_NOTICE_AT: f64 = 80.0;
 /// What every connection thread shares. The session holds it strongly; the
 /// log is weak, so [`Session::close`] is what releases the lock.
 pub(crate) struct Gate {
+    pub(crate) stop_pid: Option<support::peer::Pid>,
     pub(crate) log: Weak<Log>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) session_id: SessionId,
@@ -212,6 +213,19 @@ pub(crate) struct Gate {
     pub(crate) conns: Conns,
 }
 
+/// How this session process is related to the hub that receives its socket
+/// connections.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionStartMode {
+    /// The hub spawned this process; its parent is the receiving hub.
+    HubSpawned,
+    /// A keeper spawned this process; the keeper's parent is the receiving hub.
+    KeeperHosted,
+    /// This process has no receiving-hub boundary, as with `fiber ask` and
+    /// the case runner's child.
+    Unbounded,
+}
+
 /// Replaces (`Some`) or removes (`None`) the `tools` answer's entry for a
 /// name: [`Session::declarer`].
 pub type Declare = Arc<dyn Fn(&str, Option<ToolInfo>) + Send + Sync>;
@@ -246,7 +260,34 @@ impl Session {
         out: Box<dyn Write + Send>,
         timing: Option<Timing>,
     ) -> Result<Self, SessionError> {
-        let opened = open_in(home, dir, log, clock, tools, out, timing);
+        Self::open_with_timing_and_mode(
+            home,
+            dir,
+            log,
+            clock,
+            tools,
+            out,
+            timing,
+            SessionStartMode::Unbounded,
+        )
+    }
+
+    /// Opens a new session with an explicit process-tree boundary and timer.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "keep the established open inputs while adding an explicit process-tree boundary"
+    )]
+    pub fn open_with_timing_and_mode(
+        home: &Path,
+        dir: &Path,
+        log: &Arc<Log>,
+        clock: Arc<dyn Clock>,
+        tools: Vec<ToolInfo>,
+        out: Box<dyn Write + Send>,
+        timing: Option<Timing>,
+        start_mode: SessionStartMode,
+    ) -> Result<Self, SessionError> {
+        let opened = open_in(home, dir, log, clock, tools, out, timing, start_mode);
         if opened.is_err() {
             fs::remove_dir_all(dir).unwrap_or(());
         }
@@ -265,7 +306,16 @@ impl Session {
         tools: Vec<ToolInfo>,
         out: Box<dyn Write + Send>,
     ) -> Result<Self, SessionError> {
-        open_in(home, dir, log, clock, tools, out, None)
+        open_in(
+            home,
+            dir,
+            log,
+            clock,
+            tools,
+            out,
+            None,
+            SessionStartMode::Unbounded,
+        )
     }
 
     /// Opens the door side of a resumed session with the session's
@@ -282,7 +332,34 @@ impl Session {
         out: Box<dyn Write + Send>,
         timing: Option<Timing>,
     ) -> Result<Self, SessionError> {
-        open_in(home, dir, log, clock, tools, out, timing)
+        Self::resume_with_timing_and_mode(
+            home,
+            dir,
+            log,
+            clock,
+            tools,
+            out,
+            timing,
+            SessionStartMode::Unbounded,
+        )
+    }
+
+    /// Opens a resumed session with an explicit process-tree boundary and timer.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "keep the established resume inputs while adding an explicit process-tree boundary"
+    )]
+    pub fn resume_with_timing_and_mode(
+        home: &Path,
+        dir: &Path,
+        log: &Arc<Log>,
+        clock: Arc<dyn Clock>,
+        tools: Vec<ToolInfo>,
+        out: Box<dyn Write + Send>,
+        timing: Option<Timing>,
+        start_mode: SessionStartMode,
+    ) -> Result<Self, SessionError> {
+        open_in(home, dir, log, clock, tools, out, timing, start_mode)
     }
 
     /// Sends `first` on the inbox, then serves clients until `run` returns.
@@ -1153,6 +1230,10 @@ impl Wake for Gate {
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one open path carries the session resources, timing and explicit process-tree boundary"
+)]
 fn open_in(
     home: &Path,
     dir: &Path,
@@ -1161,6 +1242,7 @@ fn open_in(
     tools: Vec<ToolInfo>,
     out: Box<dyn Write + Send>,
     timing: Option<Timing>,
+    start_mode: SessionStartMode,
 ) -> Result<Session, SessionError> {
     // The stamp comes from the session clock before binding, so the
     // helper takes no start read of its own; without a callable the
@@ -1185,7 +1267,14 @@ fn open_in(
         let rate = Arc::clone(&rate);
         log.subscribe(Arc::new(move |_, event| lock(&rate).fold(event)))
     };
+    let process_read = support::peer::KernelProcessRead;
+    let stop_pid = crate::client::session_socket_stop_pid(
+        start_mode,
+        support::peer::Pid(std::process::id()),
+        &process_read,
+    );
     let gate = Arc::new(Gate {
+        stop_pid,
         log: Arc::downgrade(log),
         clock: Arc::clone(&clock),
         session_id,

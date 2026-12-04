@@ -209,6 +209,14 @@ impl StartupAdmission {
             (true, true) => Self::Delegate,
         }
     }
+
+    fn session_start_mode(self) -> doors::SessionStartMode {
+        match self {
+            Self::Serve => doors::SessionStartMode::HubSpawned,
+            Self::Ask => doors::SessionStartMode::Unbounded,
+            Self::Delegate => doors::SessionStartMode::KeeperHosted,
+        }
+    }
 }
 
 /// Whether the session may answer an approval: the base run's
@@ -882,7 +890,7 @@ pub(crate) fn assemble_session(
             diag.attach(&id);
             let keeper = Arc::clone(&session_servers.keeper);
             let _keeper_completions = keeper.observe(&log);
-            let session = match Session::resume_with_timing(
+            let session = match Session::resume_with_timing_and_mode(
                 &home,
                 dir.path(),
                 &log,
@@ -890,6 +898,7 @@ pub(crate) fn assemble_session(
                 infos,
                 Box::new(io::stdout()),
                 timing,
+                startup_admission.session_start_mode(),
             ) {
                 Ok(session) => session,
                 Err(e) => {
@@ -1468,7 +1477,12 @@ pub(crate) fn assemble_session(
             };
             let keeper = Arc::clone(&session_servers.keeper);
             let _keeper_completions = keeper.observe(&log);
-            let session = match Session::open_with_timing(
+            let start_mode = if case_inputs.is_some() {
+                doors::SessionStartMode::Unbounded
+            } else {
+                startup_admission.session_start_mode()
+            };
+            let session = match Session::open_with_timing_and_mode(
                 &home,
                 dir.path(),
                 &log,
@@ -1476,6 +1490,7 @@ pub(crate) fn assemble_session(
                 infos,
                 event_output,
                 timing,
+                start_mode,
             ) {
                 Ok(session) => session,
                 Err(e) => {

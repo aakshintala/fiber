@@ -981,9 +981,10 @@ mod attribution_tests {
     )]
 
     use super::super::{
-        Attribution, FromSessionRefusal, attribute_peer_until, from_session_message,
-        owning_hub_pid, unreadable_target_message,
+        Attribution, FromSessionRefusal, attribute_peer, from_session_message,
+        session_socket_stop_pid, unreadable_target_message,
     };
+    use crate::session::SessionStartMode;
 
     fn ask_argv() -> Vec<Vec<u8>> {
         ["/path/to/fiber", "ask", "--prompt=hi"]
@@ -1029,7 +1030,7 @@ mod attribution_tests {
 
     #[test]
     fn ask_argv_on_the_caller_walk_marks_the_session_process_pid() {
-        let attribution = attribute_peer_until(
+        let attribution = attribute_peer(
             Ok(support::peer::Pid(10)),
             &fakes::process_read::ProcessReadScript::scripted(host_walk(ask_argv())),
             None,
@@ -1045,8 +1046,55 @@ mod attribution_tests {
     }
 
     #[test]
+    fn caller_walk_stops_at_its_owning_hub() {
+        let attribution = attribute_peer(
+            Ok(support::peer::Pid(10)),
+            &fakes::process_read::ProcessReadScript::scripted(host_walk(ask_argv())),
+            Some(support::peer::Pid(1)),
+        );
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribution
+        else {
+            panic!("the session below its hub belongs to this hub");
+        };
+        assert_eq!(session_process_pids, vec![support::peer::Pid(20)]);
+    }
+
+    #[test]
+    fn session_socket_boundary_uses_its_explicit_start_mode() {
+        const SESSION: support::peer::Pid = support::peer::Pid(40);
+        const KEEPER: support::peer::Pid = support::peer::Pid(50);
+        const HUB: support::peer::Pid = support::peer::Pid(60);
+        let read = fakes::process_read::ProcessReadScript::scripted(PeerScript {
+            parents: [(SESSION, KEEPER), (KEEPER, HUB)].into_iter().collect(),
+            unreadable_argv: [KEEPER].into_iter().collect(),
+            ..Default::default()
+        });
+        assert_eq!(
+            session_socket_stop_pid(SessionStartMode::HubSpawned, SESSION, &read),
+            Some(KEEPER)
+        );
+        assert_eq!(
+            session_socket_stop_pid(SessionStartMode::KeeperHosted, SESSION, &read),
+            Some(HUB)
+        );
+
+        let unbounded = fakes::process_read::ProcessReadScript::scripted(PeerScript::default());
+        assert_eq!(
+            session_socket_stop_pid(SessionStartMode::Unbounded, SESSION, &unbounded),
+            None
+        );
+        let fakes::process_read::ProcessReadScript::Scripted(reads) = unbounded else {
+            panic!("the process read stays scripted");
+        };
+        assert!(support::lock(&reads.parent_reads).is_empty());
+    }
+
+    #[test]
     fn extension_case_argv_on_the_caller_walk_marks_the_session_process_pid() {
-        let attribution = attribute_peer_until(
+        let attribution = attribute_peer(
             Ok(support::peer::Pid(10)),
             &fakes::process_read::ProcessReadScript::scripted(host_walk(extension_case_argv())),
             None,
@@ -1073,61 +1121,6 @@ mod attribution_tests {
         .iter()
         .map(|word| word.as_bytes().to_vec())
         .collect()
-    }
-
-    #[test]
-    fn owning_hub_pid_uses_the_parent_or_a_keepers_parent() {
-        let session = support::peer::Pid(10);
-        let hub = support::peer::Pid(30);
-        let init = support::peer::Pid(1);
-        let direct = fakes::process_read::ProcessReadScript::scripted(PeerScript {
-            current: support::peer::EffectiveUid(1000),
-            parents: [(session, hub), (hub, init), (init, support::peer::Pid(0))]
-                .into_iter()
-                .collect(),
-            euids: [session, hub, init]
-                .into_iter()
-                .map(|pid| (pid, support::peer::EffectiveUid(1000)))
-                .collect(),
-            argvs: [
-                (hub, vec![b"fiber".to_vec(), b"hub".to_vec()]),
-                (init, vec![b"/sbin/init".to_vec()]),
-            ]
-            .into_iter()
-            .collect(),
-            ..Default::default()
-        });
-        assert_eq!(
-            owning_hub_pid(session, &direct),
-            Some(hub),
-            "a direct parent is the hub even when its argv looks like a wrapper"
-        );
-
-        let keeper = support::peer::Pid(20);
-        let hosted = fakes::process_read::ProcessReadScript::scripted(PeerScript {
-            current: support::peer::EffectiveUid(1000),
-            parents: [
-                (session, keeper),
-                (keeper, hub),
-                (hub, init),
-                (init, support::peer::Pid(0)),
-            ]
-            .into_iter()
-            .collect(),
-            euids: [session, keeper, hub, init]
-                .into_iter()
-                .map(|pid| (pid, support::peer::EffectiveUid(1000)))
-                .collect(),
-            argvs: [
-                (keeper, vec![b"/path/fiber-keeper".to_vec()]),
-                (hub, vec![b"/path/fiber-hub".to_vec()]),
-                (init, vec![b"/sbin/init".to_vec()]),
-            ]
-            .into_iter()
-            .collect(),
-            ..Default::default()
-        });
-        assert_eq!(owning_hub_pid(session, &hosted), Some(hub));
     }
 
     /// `docs/permissions.md`, "Sessions on the sockets": a session above
@@ -1163,11 +1156,12 @@ mod attribution_tests {
             .collect(),
             ..Default::default()
         });
-        let stop = owning_hub_pid(session, &read).expect("the session has a hub parent");
+        let stop = session_socket_stop_pid(SessionStartMode::HubSpawned, session, &read)
+            .expect("the session has a hub parent");
         let Attribution::Local {
             session_process_pids,
             ..
-        } = attribute_peer_until(Ok(peer), &read, Some(stop))
+        } = attribute_peer(Ok(peer), &read, Some(stop))
         else {
             panic!("a complete peer walk remains local");
         };
@@ -1205,7 +1199,7 @@ mod attribution_tests {
         let Attribution::Local {
             session_process_pids,
             ..
-        } = attribute_peer_until(
+        } = attribute_peer(
             Ok(support::peer::Pid(10)),
             &fakes::process_read::ProcessReadScript::scripted(read),
             None,
@@ -1244,7 +1238,7 @@ mod attribution_tests {
             ..Default::default()
         };
         assert_eq!(
-            attribute_peer_until(
+            attribute_peer(
                 Ok(support::peer::Pid(10)),
                 &fakes::process_read::ProcessReadScript::scripted(unreadable),
                 None,
@@ -1277,7 +1271,7 @@ mod attribution_tests {
             ..Default::default()
         };
         assert_eq!(
-            attribute_peer_until(
+            attribute_peer(
                 Ok(support::peer::Pid(10)),
                 &fakes::process_read::ProcessReadScript::scripted(unreadable),
                 None,
@@ -1360,10 +1354,7 @@ mod refusal_tests {
 
     use std::sync::Arc;
 
-    use super::super::{
-        Attribution, RefusalWalk, attribute_peer_until, owning_hub_pid,
-        session_command_refusal_until,
-    };
+    use super::super::{Attribution, RefusalWalk, attribute_peer, session_command_refusal_inner};
 
     use contract::RequestId;
     use contract::SessionId;
@@ -1624,17 +1615,14 @@ mod refusal_tests {
         })
     }
 
-    fn refusal_walk<'a>(
-        read: &'a dyn support::peer::ProcessRead,
-        lifeline: Option<&'a crate::signals::LifelineQuery>,
-        handover_peers: &'a [support::peer::Pid],
-    ) -> RefusalWalk<'a> {
-        RefusalWalk {
-            read,
-            lifeline,
-            handover_peers,
-            stop_pid: None,
-        }
+    fn refuse_with_walk(
+        attribution: &Attribution,
+        command: &Command,
+        target: &SessionId,
+        target_pid: support::peer::Pid,
+        walk: RefusalWalk<'_>,
+    ) -> Option<super::super::Refused> {
+        session_command_refusal_inner(attribution, command, target, target_pid, walk)
     }
 
     fn refused(
@@ -1643,73 +1631,93 @@ mod refusal_tests {
         target: &SessionId,
         read: &dyn support::peer::ProcessRead,
     ) -> Option<super::super::Refused> {
-        session_command_refusal_until(
+        refuse_with_walk(
             attribution,
             command,
             target,
             TARGET_PID,
-            refusal_walk(read, None, &[]),
+            RefusalWalk {
+                read,
+                lifeline: None,
+                handover_peers: &[],
+                stop_pid: None,
+            },
         )
     }
 
-    /// `docs/permissions.md`, "Sessions on the sockets": foreign sessions
-    /// above this socket's owning hub do not own its target.
     #[test]
-    fn session_socket_target_walk_stops_at_the_recorded_hub() {
-        let keeper = support::peer::Pid(770);
-        let hub = support::peer::Pid(760);
-        let foreign = support::peer::Pid(750);
-        let script = fakes::process_read::ProcessReadScript::scripted(Script {
+    fn session_socket_walk_stops_at_the_receiving_hub() {
+        const HUB: support::peer::Pid = support::peer::Pid(200);
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (TARGET_PID, keeper),
-                (keeper, hub),
-                (hub, foreign),
-                (foreign, support::peer::Pid(1)),
+                (TARGET_PID, HUB),
+                (HUB, HOST),
+                (HOST, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            euids: [TARGET_PID, keeper, hub, foreign, support::peer::Pid(1)]
+            euids: [HUB, HOST, support::peer::Pid(1)]
                 .into_iter()
                 .map(|pid| (pid, support::peer::EffectiveUid(1000)))
                 .collect(),
             argvs: [
-                (keeper, vec![b"/path/fiber-keeper".to_vec()]),
-                (hub, vec![b"/path/fiber-hub".to_vec()]),
-                (foreign, session_argv(OTHER)),
+                (HUB, vec![b"/path/to/fiber".to_vec(), b"hub".to_vec()]),
+                (HOST, session_argv(OWNED)),
                 (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()
             .collect(),
             ..Default::default()
         });
-        let stop_pid = owning_hub_pid(TARGET_PID, &script).expect("the keeper has a hub parent");
-        let attribution = local(PEER, &[foreign]);
-        let refused = session_command_refusal_until(
-            &attribution,
-            &steer(),
-            &other_id(),
-            TARGET_PID,
-            RefusalWalk {
-                read: &script,
-                lifeline: None,
-                handover_peers: &[],
-                stop_pid: Some(stop_pid),
-            },
+        assert!(
+            refuse_with_walk(
+                &local(PEER, &[HOST]),
+                &steer(),
+                &other_id(),
+                TARGET_PID,
+                RefusalWalk {
+                    read: &read,
+                    lifeline: None,
+                    handover_peers: &[],
+                    stop_pid: Some(HUB),
+                },
+            )
+            .is_none(),
+            "the outer session is above the receiving hub"
         );
-        assert!(refused.is_none());
+        assert!(
+            refuse_with_walk(
+                &local(PEER, &[HOST]),
+                &steer(),
+                &other_id(),
+                TARGET_PID,
+                RefusalWalk {
+                    read: &read,
+                    lifeline: None,
+                    handover_peers: &[],
+                    stop_pid: None,
+                },
+            )
+            .is_some(),
+            "without a hub boundary the outer session remains on the walk"
+        );
     }
 
     #[test]
     fn a_caller_below_a_handed_over_keeper_is_refused_on_the_resumed_socket() {
-        let read = fakes::process_read::ProcessReadScript::default();
-        let refused = session_command_refusal_until(
+        let refused = refuse_with_walk(
             &local(PEER, &[HOST]),
             &steer(),
             &owned_id(),
             TARGET_PID,
-            refusal_walk(&read, None, &[HOST]),
+            RefusalWalk {
+                read: &fakes::process_read::ProcessReadScript::default(),
+                lifeline: None,
+                handover_peers: &[HOST],
+                stop_pid: None,
+            },
         )
         .expect("the old keeper peer remains a refusal source");
         assert_eq!(refused.code, contract::ErrorCode::FromSession);
@@ -1740,55 +1748,80 @@ mod refusal_tests {
                 keeper.write_all(&reply).expect("query reply");
             }
         });
-        let allowed_with_live_keeper = session_command_refusal_until(
+        let allowed_with_live_keeper = refuse_with_walk(
             &local(PEER, &[PEER]),
             &steer(),
             &other_id(),
             TARGET_PID,
-            refusal_walk(&script, Some(&query), &[]),
+            RefusalWalk {
+                read: &script,
+                lifeline: Some(&query),
+                handover_peers: &[],
+                stop_pid: None,
+            },
         );
         assert!(
             allowed_with_live_keeper.is_none(),
             "a live matching keeper query grants the exception"
         );
-        let allowed_without_session_caller = session_command_refusal_until(
+        let allowed_without_session_caller = refuse_with_walk(
             &local(PEER, &[]),
             &steer(),
             &other_id(),
             TARGET_PID,
-            refusal_walk(&script, None, &[]),
+            RefusalWalk {
+                read: &script,
+                lifeline: None,
+                handover_peers: &[],
+                stop_pid: None,
+            },
         );
         assert!(
             allowed_without_session_caller.is_none(),
             "a caller with no session process remains allowed"
         );
-        let shell = session_command_refusal_until(
+        let shell = refuse_with_walk(
             &local(support::peer::Pid(441), &[PEER, parent]),
             &steer(),
             &other_id(),
             TARGET_PID,
-            refusal_walk(&script, None, &[]),
+            RefusalWalk {
+                read: &script,
+                lifeline: None,
+                handover_peers: &[],
+                stop_pid: None,
+            },
         );
         assert!(shell.is_some(), "a shell under the keeper stays refused");
 
-        let mismatched_query = session_command_refusal_until(
+        let mismatched_query = refuse_with_walk(
             &local(PEER, &[PEER]),
             &steer(),
             &other_id(),
             TARGET_PID,
-            refusal_walk(&script, Some(&query), &[]),
+            RefusalWalk {
+                read: &script,
+                lifeline: Some(&query),
+                handover_peers: &[],
+                stop_pid: None,
+            },
         );
         let mismatched_query =
             mismatched_query.expect("a mismatched live keeper reply fails closed");
         assert_eq!(mismatched_query.code, contract::ErrorCode::FromSession);
         server.join().expect("keeper query server");
         assert!(
-            session_command_refusal_until(
+            refuse_with_walk(
                 &local(PEER, &[PEER]),
                 &steer(),
                 &other_id(),
                 TARGET_PID,
-                refusal_walk(&script, None, &[]),
+                RefusalWalk {
+                    read: &script,
+                    lifeline: None,
+                    handover_peers: &[],
+                    stop_pid: None,
+                },
             )
             .is_some(),
             "without a live keeper query the keeper-parent exception fails closed"
@@ -2172,7 +2205,7 @@ mod refusal_tests {
             ..Default::default()
         });
         assert_eq!(
-            attribute_peer_until(Ok(PEER), &read, None),
+            attribute_peer(Ok(PEER), &read, None),
             Attribution::Incomplete {
                 peer_pid: Some(PEER),
                 pid: Some(UNREADABLE),
@@ -2185,7 +2218,7 @@ mod refusal_tests {
         ));
         let kept = error.to_string();
         assert_eq!(
-            attribute_peer_until(Err(error), &read, None),
+            attribute_peer(Err(error), &read, None),
             Attribution::Incomplete {
                 peer_pid: None,
                 pid: None,
@@ -2206,7 +2239,7 @@ mod refusal_tests {
                 .collect(),
             ..Default::default()
         });
-        let attribution = attribute_peer_until(Ok(PEER), &read, None);
+        let attribution = attribute_peer(Ok(PEER), &read, None);
         let script = plain_target();
         let refused = refused(&attribution, &steer(), &other_id(), &script)
             .expect("an unreadable owner fails closed");

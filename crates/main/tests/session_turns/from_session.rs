@@ -2137,7 +2137,7 @@ fn root_ancestor_prompt_to_another_session_is_accepted() {
     finish(hub, client, guard, &[&session], &[&sub]);
 }
 
-/// A child of the shell that launched an ask cannot steer it through the ask's socket.
+/// A child of the shell that launched `fiber ask` cannot steer its socket.
 #[test]
 fn shell_that_is_its_asks_parent_is_outside_the_socket_boundary() {
     const PROBE: &str = r#"import json, subprocess, sys, threading

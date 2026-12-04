@@ -169,15 +169,7 @@ fn serve_connection(
     let Some(direct) = stream.get_ref().try_clone().ok() else {
         return;
     };
-    let attribution = match (peer, hub_pid) {
-        (peer, Some(stop_pid)) => attribute_peer_until(peer, read.as_ref(), Some(stop_pid)),
-        (Err(error), None) => attribute_peer_until(Err(error), read.as_ref(), None),
-        (Ok(peer_pid), None) => Attribution::Incomplete {
-            peer_pid: Some(peer_pid),
-            pid: None,
-            peer_error: None,
-        },
-    };
+    let attribution = attribute_peer(peer, read_for(&gate).as_ref(), gate.stop_pid);
     let mut conn = Conn {
         id,
         gate,
@@ -282,7 +274,7 @@ pub(crate) fn dispatch(conn: &mut Conn, line: CommandLine, name: &str) {
     if let Some(attribution) = conn.attribution.as_ref() {
         let read = read_for(&conn.gate);
         let handover_peers = conn.gate.handover_peers();
-        if let Some(refused) = session_command_refusal_until(
+        if let Some(refused) = session_command_refusal_inner(
             attribution,
             &line.command,
             &conn.gate.session_id,
@@ -291,7 +283,7 @@ pub(crate) fn dispatch(conn: &mut Conn, line: CommandLine, name: &str) {
                 read: read.as_ref(),
                 lifeline: conn.gate.lifeline_query.get(),
                 handover_peers: &handover_peers,
-                stop_pid: recorded_hub_pid(read.as_ref()),
+                stop_pid: conn.gate.stop_pid,
             },
         ) {
             reject(conn, Some(id), refused.code, &refused.message);
@@ -1154,36 +1146,21 @@ pub(crate) fn read_for(_gate: &Gate) -> Arc<dyn support::peer::ProcessRead + Sen
     Arc::new(support::peer::KernelProcessRead)
 }
 
-// ADR 0009 gives each session its own process, so this cache is per session.
-#[cfg(not(test))]
-static RECORDED_HUB_PID: std::sync::OnceLock<Option<support::peer::Pid>> =
-    std::sync::OnceLock::new();
-
-fn recorded_hub_pid(read: &dyn support::peer::ProcessRead) -> Option<support::peer::Pid> {
-    #[cfg(test)]
-    {
-        owning_hub_pid(support::peer::Pid(std::process::id()), read)
-    }
-    #[cfg(not(test))]
-    {
-        *RECORDED_HUB_PID
-            .get_or_init(|| owning_hub_pid(support::peer::Pid(std::process::id()), read))
-    }
-}
-
-/// The hub that owns a session socket: its parent, or the keeper's parent
-/// when this session was started by a keeper. The kernel parent chain, not an
-/// argv lookalike, identifies the hub.
-pub(crate) fn owning_hub_pid(
+/// The receiving-hub boundary selected by the in-process start mode. The
+/// mode, not process arguments, determines whether to use the parent, the
+/// keeper's parent, or no boundary.
+pub(crate) fn session_socket_stop_pid(
+    mode: crate::session::SessionStartMode,
     session_pid: support::peer::Pid,
     read: &dyn support::peer::ProcessRead,
 ) -> Option<support::peer::Pid> {
-    let parent = read.parent(session_pid).ok()?;
-    let parent_argv = read.argv(parent).ok()?;
-    if contract::session_process::is_keeper_process(&parent_argv) {
-        read.parent(parent).ok()
-    } else {
-        Some(parent)
+    match mode {
+        crate::session::SessionStartMode::HubSpawned => read.parent(session_pid).ok(),
+        crate::session::SessionStartMode::KeeperHosted => read
+            .parent(session_pid)
+            .ok()
+            .and_then(|keeper| read.parent(keeper).ok()),
+        crate::session::SessionStartMode::Unbounded => None,
     }
 }
 
@@ -1192,7 +1169,7 @@ pub(crate) fn owning_hub_pid(
 /// the walk. A failed peer credential or walk reads as
 /// [`Attribution::Incomplete`], never as remote. The accepted socket peer's
 /// own arguments are never read: only strict ancestors are walked.
-pub(crate) fn attribute_peer_until(
+pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
     stop_pid: Option<support::peer::Pid>,
@@ -1243,7 +1220,7 @@ struct RefusalWalk<'a> {
     stop_pid: Option<support::peer::Pid>,
 }
 
-fn session_command_refusal_until(
+fn session_command_refusal_inner(
     attribution: &Attribution,
     command: &Command,
     target: &contract::SessionId,

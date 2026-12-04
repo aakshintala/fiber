@@ -132,11 +132,12 @@ impl ProcessRead for KernelProcessRead {
 /// or matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessWalk {
-    /// The first strict ancestor, or the stop pid when it is the parent.
-    /// `None` when the target has no parent or a requested stop is not reached.
+    /// The first strict ancestor, or `None` when the target has no parent,
+    /// its parent is the requested stop pid, or a complete walk misses it.
     pub parent_pid: Option<Pid>,
-    /// The second strict ancestor, or the stop pid when it is the grandparent.
-    /// `None` when fewer than two ancestors exist or a requested stop is not reached.
+    /// The second strict ancestor, or `None` when fewer than two ancestors
+    /// were included before PID 1 or the requested stop pid, or a complete
+    /// walk misses that stop.
     pub grandparent_pid: Option<Pid>,
     /// Whether the same-owner direct parent is a keeper; false when a
     /// requested stop is not reached.
@@ -257,8 +258,10 @@ fn ancestors_until(
 /// so a foreign-owned ancestor contributes nothing and its arguments are
 /// never read. An unreadable owner, parent, or same-owner argument vector
 /// names its pid. The accepted socket peer's own arguments are never read:
-/// only strict ancestors are walked. When `stop_pid` is set, the walk ends
-/// before reading that process; matches count only if the walk reaches it.
+/// only strict ancestors are walked.
+/// Walks strict ancestors until the optional hub process, without reading the
+/// stop process. A complete walk that misses a requested stop returns no
+/// process metadata or matches.
 pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
@@ -274,15 +277,16 @@ where
         .current_euid()
         .map_err(|_| IncompleteWalk { pid: peer_pid })?;
     let (ancestors, reached_stop) = ancestors_until(peer_pid, read, stop_pid)?;
-    let parent_pid = match ancestors.first() {
-        Some(ancestor) => Some(ancestor.pid),
-        None => stop_pid,
-    };
-    let grandparent_pid = match ancestors.get(1) {
-        Some(ancestor) => Some(ancestor.pid),
-        None if ancestors.len() == 1 => stop_pid,
-        None => None,
-    };
+    if stop_pid.is_some() && !reached_stop {
+        return Ok(ProcessWalk {
+            parent_pid: None,
+            grandparent_pid: None,
+            parent_is_keeper: false,
+            matched_pids: Vec::new(),
+        });
+    }
+    let parent_pid = ancestors.first().map(|ancestor| ancestor.pid);
+    let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid);
     let mut matched_pids = Vec::new();
     let mut parent_is_keeper = false;
     for (index, ancestor) in ancestors.into_iter().enumerate() {

@@ -1246,7 +1246,7 @@ impl TwoKeepers {
 }
 
 #[test]
-fn a_reparented_old_keeper_reply_is_not_refused_from_session() {
+fn a_reparented_old_keeper_reply_is_refused_from_session() {
     let helper = std::env::current_exe().expect("the binary test knows its executable");
     let two = two_keepers_with(
         |marker, ready, _gate| {
@@ -1332,10 +1332,8 @@ fn a_reparented_old_keeper_reply_is_not_refused_from_session() {
         },
     );
     let answer: Value = serde_json::from_str(&fs::read_to_string(result_path).unwrap()).unwrap();
-    // RULING-5398-2: the crashed session's old keeper no longer reaches the
-    // resumed hub, so the hub does not refuse its reply as session-owned.
     assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "not_subscribed", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
     assert_eq!(
         answer["payload"]["command_id"], "c_old_keeper_reply",
         "{answer}"

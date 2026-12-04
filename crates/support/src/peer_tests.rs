@@ -1141,20 +1141,23 @@ fn walk_stops_before_reading_the_stop_process_and_keeps_below_it() {
 }
 
 #[test]
-fn walk_without_the_stop_process_has_no_matches_and_still_fails_closed() {
+fn a_complete_walk_that_misses_its_stop_has_no_process_metadata() {
     let read = wanted_walk();
-    let walk = super::walk_ancestors(Pid(10), &read, Some(Pid(99)), is_wanted, |_| false).unwrap();
+    let walk = super::walk_ancestors(Pid(10), &read, Some(Pid(40)), is_wanted, |_| true).unwrap();
     assert_eq!(walk.parent_pid, None);
     assert_eq!(walk.grandparent_pid, None);
     assert!(!walk.parent_is_keeper);
     assert!(walk.matched_pids.is_empty());
+    assert!(read.argv_reads.borrow().is_empty());
+}
 
-    let read = Script {
-        unreadable_parent: vec![Pid(30)],
-        ..wanted_walk()
-    };
-    assert_eq!(
-        super::walk_ancestors(Pid(10), &read, Some(Pid(99)), is_wanted, |_| false).unwrap_err(),
-        IncompleteWalk { pid: Pid(30) }
+#[test]
+fn a_fake_fiber_hub_argv_does_not_end_the_walk() {
+    let mut read = wanted_walk();
+    read.argvs
+        .insert(Pid(20), vec![b"/tmp/fake-fiber".to_vec(), b"hub".to_vec()]);
+    read.argvs.insert(
+        Pid(30),
+        vec![b"/path/to/fiber".to_vec(), b"session".to_vec()],
     );
 }

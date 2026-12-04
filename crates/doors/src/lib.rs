@@ -54,7 +54,7 @@ pub use isolation::{
 };
 pub use notes::gather;
 pub use notes::{ReadOnlyOutcome, ReadOnlySummary};
-pub use session::{Declare, McpLogin, Replacement, ServersRefresh, Session};
+pub use session::{Declare, McpLogin, Replacement, ServersRefresh, Session, SessionStartMode};
 pub use session_error::SessionError;
 pub use sessions::SessionSockets;
 pub use sessions::SocketClass;

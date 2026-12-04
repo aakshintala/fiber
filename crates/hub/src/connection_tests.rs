@@ -4362,7 +4362,7 @@ mod session_refusal_tests {
 
     use serde_json::{Value, json};
 
-    use super::{Attribution, PeerScript, Temp, attribute_peer};
+    use super::{Attribution, DEADLINE, PeerScript, Temp, attribute_peer};
     use crate::fake::FakeStarter;
     use crate::relay::{Kept, Relay, Replayed};
 
@@ -4590,10 +4590,11 @@ mod session_refusal_tests {
             reply_with("c_1", labels_args("r_1")),
             &session_caller(&[CALLER_HOST]),
         );
+        peer.set_read_timeout(Some(DEADLINE)).unwrap();
         let mut forwarded = String::new();
         std::io::BufReader::new(peer)
             .read_line(&mut forwarded)
-            .unwrap();
+            .expect("the hub forwards the reply");
         let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
         assert_eq!(sent["command"], "reply");
         assert!(sent.get("session_id").is_none());
@@ -5768,8 +5769,141 @@ mod session_refusal_tests {
         }
     }
 
-    /// `docs/permissions.md`, "Sessions on the sockets": the session host
-    /// counts because this same walk reaches its owning hub above it.
+    #[test]
+    fn foreign_hub_session_above_the_receiving_hub_is_not_attributed() {
+        let hub = support::peer::Pid(std::process::id());
+        let foreign = support::peer::Pid(30);
+        let peer = support::peer::Pid(10);
+        let own = support::peer::Pid(20);
+        let read = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (peer, own),
+                (own, hub),
+                (hub, foreign),
+                (foreign, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [peer, own, hub, foreign, support::peer::Pid(1)]
+                .into_iter()
+                .map(|pid| (pid, support::peer::EffectiveUid(1000)))
+                .collect(),
+            argvs: [
+                (own, ask_argv()),
+                (foreign, ask_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer(
+            Ok(peer),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+        );
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribution
+        else {
+            panic!("a complete caller walk remains local");
+        };
+        assert_eq!(session_process_pids, vec![own]);
+    }
+
+    #[test]
+    fn prompt_from_a_foreign_hub_session_is_forwarded() {
+        let hub = support::peer::Pid(std::process::id());
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, hub),
+                (hub, CALLER_HOST),
+                (CALLER_HOST, support::peer::Pid(1)),
+                (TARGET, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [PEER, hub, CALLER_HOST, TARGET, support::peer::Pid(1)]
+                .into_iter()
+                .map(|pid| (pid, support::peer::EffectiveUid(1000)))
+                .collect(),
+            argvs: [
+                (CALLER_HOST, host_argv()),
+                (TARGET, vec![b"/sbin/init".to_vec()]),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let (mut peer, _tx) =
+            rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
+        let read = crate::connection::read_for(&rig.hub);
+        let attribution = attribute_peer(Ok(PEER), read.as_ref());
+        assert!(matches!(
+            attribution,
+            Attribution::Local {
+                peer_pid,
+                ref session_process_pids,
+            } if peer_pid == PEER && session_process_pids.is_empty()
+        ));
+        rig.relay("c_foreign", OWNED, prompt("c_foreign"), &attribution);
+        peer.set_read_timeout(Some(DEADLINE)).unwrap();
+        let mut forwarded = String::new();
+        std::io::BufReader::new(&mut peer)
+            .read_line(&mut forwarded)
+            .expect("the hub forwards the prompt");
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "prompt");
+    }
+
+    #[test]
+    fn fake_fiber_hub_wrapper_does_not_hide_own_session() {
+        let hub = support::peer::Pid(std::process::id());
+        let wrapper = support::peer::Pid(888);
+        let read = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, wrapper),
+                (wrapper, CALLER_HOST),
+                (CALLER_HOST, hub),
+                (hub, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [PEER, wrapper, CALLER_HOST, hub, support::peer::Pid(1)]
+                .into_iter()
+                .map(|pid| (pid, support::peer::EffectiveUid(1000)))
+                .collect(),
+            argvs: [
+                (wrapper, vec![b"fiber".to_vec(), b"hub".to_vec()]),
+                (CALLER_HOST, host_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer(
+            Ok(PEER),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+        );
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribution
+        else {
+            panic!("the complete walk remains local");
+        };
+        assert_eq!(session_process_pids, vec![CALLER_HOST]);
+    }
+
     #[test]
     fn ask_argv_on_the_caller_walk_marks_the_session_process_pid() {
         let attribution = attribute_peer(

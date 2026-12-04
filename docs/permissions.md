@@ -855,16 +855,20 @@ command, `fiber ask`, the case runner's child, or that session's
 `fiber-keeper` executable.
 Which session it is, Fiber reads from the process tree, never from the arguments.
 Every session process on the walk counts, including a Fiber delegate's keeper,
-as long as the session it hosts belongs to this hub. For a hub socket, the
-boundary is the receiving hub's pid. For a session socket, Fiber records the
-session's parent pid at startup, or the keeper's parent pid for a
-keeper-hosted session. The walk stops before reading that boundary process.
-A session process counts only when the same walk reaches the boundary above
-it. A session of another hub does not count. A Fiber run inside a session
-starts its own hub, and the outer session is not part of that hub's sessions.
-When the walk passes no session of this hub, the connection is not from inside
-a session. The kernel's process tree is the record; no marker file, environment
-variable or pid table is kept.
+as long as the session it hosts belongs to this hub. For a session's socket,
+that means the session's own hub. A session of another hub does not count: a
+Fiber run inside a session starts its own hub, and the outer session is not
+part of that hub's sessions. When the walk finds no session process for this
+hub, the connection is not from a session. The hub socket walk stops at the
+receiving hub's process.
+
+A session socket uses the session's start mode to set its boundary. A
+hub-spawned session stops at its parent. A keeper-hosted session stops at the
+keeper's parent. Other start modes set no stop pid, including `fiber ask` and
+the case runner's child process. Fiber does not read or count the stop pid.
+When set, session processes above it belong to another hub.
+The kernel's process tree is the record; no marker file, environment variable
+or pid table is kept.
 
 A connection that comes from inside a session is refused `from_session`
 when it:
@@ -901,11 +905,7 @@ EOF or a read error keeps the existing SIGHUP shutdown path
 write, every later query on that lifeline fails closed too. This lets the
 owning session's `delegate_message` reach its delegate without giving a shell
 a steering exception. A resumed session checks retained handover keepers
-using the live peer set on every direct-socket refusal. After a crash and
-resume, an old-keeper command can still send `prompt`, `steer`, `reply` or
-`sandbox` to the resumed session through the hub until that command ends.
-Refusals 1 and 3 apply only when its walk reaches the resumed hub; a
-reparented keeper outside that ancestry is not session-owned for that hub.
+using the live peer set on every direct-socket refusal.
 
 Sessions started through the hub's `start`, including those the delegate CLI
 starts, stay allowed when they are unrelated to the caller's process tree.
