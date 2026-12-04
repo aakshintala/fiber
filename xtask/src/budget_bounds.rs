@@ -4,7 +4,7 @@
 //! cannot read — a shared name like `fakes::deadline::BUDGET`, or a computed
 //! `Duration` — fails the same way: only the known short bounds (`WAIT`,
 //! `DEADLINE`, `MUST_SUCCEED_WITHIN`, `WHOLE_SUBSYSTEM_WITHIN`,
-//! `RERUN_WITHIN`, `PROBE_RESULT_GUARD`, `Duration::ZERO`) and direct literals
+//! `Duration::ZERO`) and direct literals
 //! below 60 s pass unruled. Only lines changed against the merge base are
 //! scanned, as
 //! Rust tokens like `must-succeed` does (comments never count); unchanged
@@ -32,8 +32,6 @@ const SHORT_BOUND_NAMES: &[&str] = &[
     "DEADLINE",
     "MUST_SUCCEED_WITHIN",
     "WHOLE_SUBSYSTEM_WITHIN",
-    "RERUN_WITHIN",
-    "PROBE_RESULT_GUARD",
     "Duration::ZERO",
 ];
 
@@ -328,7 +326,7 @@ fn const_site(trees: &[TokenTree], i: usize, scan: &Scan) -> Option<Site> {
 /// and the one-wait bounds are short. An xtask test pins them to their consts.
 fn known_ms(name: &str) -> Option<bool> {
     match name {
-        "WAITS" | "BUDGET" | "CLEANUP" | "MAX" | "RERUN_OUTER" => Some(true),
+        "WAITS" | "BUDGET" | "CLEANUP" | "MAX" => Some(true),
         "ZERO" => Some(false),
         name if SHORT_BOUND_NAMES.contains(&name) => Some(false),
         _ => None,
