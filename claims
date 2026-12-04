@@ -829,3 +829,5 @@ docs/testing/screens.md:24-24	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-70
 docs/tui.md:2318-2318	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 docs/tui.md:2832-2833	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 docs/tui.md:3060-3061	fiber-5108	plan	2026-12-04T20:00:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
+crates/main/tests/support/pty.rs	fiber-4929	grant	2026-12-04T20:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
+crates/main/tests/support/mod.rs	fiber-4929	grant	2026-12-04T20:02:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
