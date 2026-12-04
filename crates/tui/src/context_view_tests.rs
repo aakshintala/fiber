@@ -578,7 +578,7 @@ fn without_a_rate_the_view_draws_one_fill_and_says_when_to_break_down() {
                 .iter()
                 .map(|(text, _, _)| text.as_str())
                 .collect::<String>()),
-        Some("  ██▁▁▁▁▁▁▁│".to_owned())
+        Some("  ██▁▁▁▁▁│".to_owned())
     );
     assert_eq!(frame.below, ["Breakdown after a request without images."]);
     assert!(
