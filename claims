@@ -684,3 +684,8 @@ crates/main/tests/tool_calls/jobs_wait_output_tail.rs:105-105	fiber-4832	plan	20
 crates/main/tests/tool_calls/jobs_wait_output_tail.rs:110-113	fiber-4832	plan	2026-12-04T00:23:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
 crates/main/tests/tool_calls/jobs_wait_output_tail.rs:127-130	fiber-4832	plan	2026-12-04T00:23:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
 crates/main/tests/tool_calls/jobs_wait_output_tail.rs:133-134	fiber-4832	plan	2026-12-04T00:23:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4832-jobs-wait-tail-flake	
+crates/config/src/layout.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
+crates/config/src/lib.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
+crates/loop/src/prompt.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
+crates/main/src/parts.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
+crates/main/src/parts_tests.rs	fiber-5116	plan	2026-12-04T00:35:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5116-import-to-agents-skills	5441
