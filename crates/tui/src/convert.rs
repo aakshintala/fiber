@@ -212,10 +212,11 @@ fn run(
         if let Some(task) = stderr_task.take() {
             drop(task.join());
         }
-        if let Some(task) = stdin_task.take() {
-            if task.join().is_err() && failure.is_none() {
-                failure = Some("the converter could not be read".to_owned());
-            }
+        if let Some(task) = stdin_task.take()
+            && task.join().is_err()
+            && failure.is_none()
+        {
+            failure = Some("the converter could not be read".to_owned());
         }
         if let Some(failure) = failure {
             return Err(failure);

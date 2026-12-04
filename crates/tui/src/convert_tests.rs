@@ -72,7 +72,7 @@ fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
     let dir = fakes::TempDir::new("fiber-convert-bound");
     let ready = fakes::children::Ready::new(dir.path());
     let script = format!(
-        "echo $$ > {}; /bin/sleep 3600\n",
+        "echo $$ > {}; /bin/sleep 3600 & wait\n",
         fakes::shell_quote(ready.path())
     );
     let argv = vec![

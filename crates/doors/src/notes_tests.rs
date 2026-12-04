@@ -451,7 +451,7 @@ fn a_hung_remote_listing_returns_no_items_at_its_bound() {
     let workspace = repo(root.path(), "work");
     let ready = fakes::children::Ready::new(root.path());
     let script = format!(
-        "echo $$ > {}; /bin/sleep 3600\n",
+        "echo $$ > {}; /bin/sleep 3600 & wait\n",
         fakes::shell_quote(ready.path())
     );
     let command = shell_remote(script);

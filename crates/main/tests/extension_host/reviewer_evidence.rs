@@ -227,7 +227,7 @@ fn evidence_json_matches_gather_with_credentials_removed() {
     let key = log::project_key(&worktree::project(&workspace));
     seed_logs(&home, &key, workspace.to_str().unwrap());
     let dir = log::session_dir(&home, &key, &SessionId("cli".to_owned()));
-    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let clock: Arc<dyn contract::clock::Clock> = Arc::new(fakes::clock::SystemClock);
     let shell = tools::Shell::new(workspace.clone(), Arc::clone(&clock));
 
     let output = run(&setup, &workspace);
