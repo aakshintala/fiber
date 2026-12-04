@@ -11,7 +11,7 @@
 use std::collections::VecDeque;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
@@ -451,26 +451,165 @@ enum Slot {
 }
 
 /// The footer's rows at the overlay's inner width.
-fn footer_rows(overlay: &Overlay, slab_width: u16) -> Vec<Row> {
-    overlay
-        .footer
-        .as_ref()
+fn footer_rows(footer: Option<&Row>, slab_width: u16) -> Vec<Row> {
+    footer
         .map(|footer| self::footer::rows(footer, inner(slab_width)))
         .unwrap_or_default()
 }
 
-/// The slab an overlay takes and its rows' screen rows: the stack the
-/// draw keeps, with each kept slot's row. Shared by the draw and the
-/// selection noting, so a drag maps the same rows the frame drew.
+/// The laid-out slab, stack, fitted footer and visible overflow markers.
+struct Layout {
+    slab: Rect,
+    placed: Vec<(Slot, u16)>,
+    footer_rows: Vec<Row>,
+    markers: Vec<Marker>,
+}
+
+/// A dim overflow indicator in a body row's trailing pad.
+struct Marker {
+    y: u16,
+    symbol: char,
+    barred: bool,
+    right_offset: u16,
+}
+
+/// The overflow-only scroll labels; choices already use Up and Down to move.
+fn scroll_legend(overlay: &Overlay) -> Row {
+    if overlay.body.iter().any(|row| row.barred) {
+        legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll")])
+    } else {
+        legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll"), ("↑↓", "scroll")])
+    }
+}
+
+/// The slab and visible rows with one offset. Overflow is measured before
+/// adding the scroll legend; the final window includes its fitted rows.
 fn layout(
     overlay: &Overlay,
     area: Rect,
     place: Place,
     width_footer: Option<&Row>,
-) -> (Rect, Vec<(Slot, u16)>) {
+    top: usize,
+) -> Layout {
     if area.is_empty() {
-        return (Rect::new(area.x, area.y, 0, 0), Vec::new());
+        return Layout {
+            slab: Rect::new(area.x, area.y, 0, 0),
+            placed: Vec::new(),
+            footer_rows: Vec::new(),
+            markers: Vec::new(),
+        };
     }
+    let base_layout = layout_once(
+        overlay,
+        area,
+        place,
+        width_footer,
+        overlay.footer.as_ref(),
+        0,
+    );
+    let visible = base_layout
+        .placed
+        .iter()
+        .filter(|(slot, _)| matches!(slot, Slot::Body(_)))
+        .count();
+    if visible >= overlay.body.len() {
+        return layout_once(
+            overlay,
+            area,
+            place,
+            width_footer,
+            overlay.footer.as_ref(),
+            top,
+        );
+    }
+
+    let scrolling = scroll_legend(overlay);
+    let draw_footer = append_footer(overlay.footer.as_ref(), &scrolling);
+    let measured_footer = width_footer.map(|footer| append_footer(Some(footer), &scrolling));
+    let width_footer = measured_footer.as_ref().or(width_footer);
+    let mut layout = layout_once(overlay, area, place, width_footer, Some(&draw_footer), top);
+    let body: Vec<(usize, u16)> = layout
+        .placed
+        .iter()
+        .filter_map(|(slot, y)| match slot {
+            Slot::Body(at) => Some((*at, *y)),
+            _ => None,
+        })
+        .collect();
+    let above = body.first().filter(|(at, _)| *at > 0);
+    let below = body
+        .last()
+        .filter(|(at, _)| at.saturating_add(1) < overlay.body.len());
+    if let (Some((up_at, up_y)), Some((down_at, down_y))) = (above, below)
+        && up_y == down_y
+    {
+        let barred = overlay.body[*up_at].barred;
+        layout.markers.push(Marker {
+            y: *up_y,
+            symbol: '↑',
+            barred,
+            right_offset: 2,
+        });
+        layout.markers.push(Marker {
+            y: *down_y,
+            symbol: '↓',
+            barred,
+            right_offset: 1,
+        });
+    } else {
+        if let Some((at, y)) = above {
+            layout.markers.push(Marker {
+                y: *y,
+                symbol: '↑',
+                barred: overlay.body[*at].barred,
+                right_offset: 1,
+            });
+        }
+        if let Some((at, y)) = below {
+            layout.markers.push(Marker {
+                y: *y,
+                symbol: '↓',
+                barred: overlay.body[*at].barred,
+                right_offset: 1,
+            });
+        }
+    }
+    layout
+}
+
+/// Appends scroll labels while preserving the original footer measurement.
+fn append_footer(footer: Option<&Row>, scrolling: &Row) -> Row {
+    let mut spans = footer
+        .map(|footer| footer.spans.clone())
+        .unwrap_or_default();
+    if !spans.is_empty() && !scrolling.spans.is_empty() {
+        spans.push(Span::styled(
+            " · ".to_owned(),
+            Style::new().add_modifier(Modifier::DIM),
+        ));
+    }
+    spans.extend(scrolling.spans.clone());
+    Row {
+        spans,
+        right: footer
+            .map(|footer| footer.right.clone())
+            .unwrap_or_default(),
+        targets: footer
+            .map(|footer| footer.targets.clone())
+            .unwrap_or_default(),
+        barred: footer.is_some_and(|footer| footer.barred),
+    }
+}
+
+/// One layout pass with a known footer and offset.
+fn layout_once(
+    overlay: &Overlay,
+    area: Rect,
+    place: Place,
+    width_footer: Option<&Row>,
+    footer: Option<&Row>,
+    top: usize,
+) -> Layout {
     // The content's width is the widest row's, the left text and its
     // right end a column apart when both show.
     let row_width = |spans: &[Span<'static>], right: &[Span<'static>]| {
@@ -497,24 +636,21 @@ fn layout(
     }
     let slab_w = match place {
         Place::Dock => area.width,
-        Place::Centre | Place::Across { .. } | Place::Under { .. } => fit_width(
-            content,
-            overlay.prefer,
-            width_footer.or(overlay.footer.as_ref()),
-            area.width,
-        ),
+        Place::Centre | Place::Across { .. } | Place::Under { .. } => {
+            fit_width(content, overlay.prefer, width_footer.or(footer), area.width)
+        }
     };
-    let footer_rows = footer_rows(overlay, slab_w);
-    // The full stack, then chrome gives way until it fits: body rows from
-    // the bottom, the footer and its gap, the title's gap, the pad rows
-    // with the bottom one first, and the top edge before the bottom one.
-    // The title stays while the area holds a row, so heights 1 and 2 keep
-    // it with no edges and the ▀ edge.
+    let footer_rows = footer_rows(footer, slab_w);
+    // The full stack, then chrome gives way until it fits: body rows,
+    // the footer and its gap, the title's gap, the pad rows with the
+    // bottom one first, and the top edge before the bottom one. The title
+    // stays while the area holds a row, so heights 1 and 2 keep it with
+    // no edges and the ▀ edge.
     let mut stack: Vec<Slot> = vec![Slot::EdgeTop, Slot::PadTop];
     if overlay.title.is_some() {
         stack.push(Slot::Title);
     }
-    if overlay.title.is_some() && (!overlay.body.is_empty() || overlay.footer.is_some()) {
+    if overlay.title.is_some() && (!overlay.body.is_empty() || footer.is_some()) {
         stack.push(Slot::TitleGap);
     }
     for at in 0..overlay.body.len() {
@@ -529,9 +665,10 @@ fn layout(
     stack.push(Slot::PadBottom);
     stack.push(Slot::EdgeBottom);
     let stack_height = |stack: &[Slot]| u16::try_from(stack.len()).unwrap_or(u16::MAX);
-    // Body rows from the bottom first, then each chrome kind once
-    // in a fixed order while the stack is too tall, so the give-way
-    // ends after a fixed number of steps by construction.
+    // Keep as many body rows as the available height allows before
+    // giving way to footer and frame chrome. The offset selects within
+    // that actual window and is clamped after each layout (including a
+    // resize).
     let keep = usize::from(overlay.title.is_none());
     let bodies = stack
         .iter()
@@ -541,14 +678,11 @@ fn layout(
         stack_height(&stack).saturating_sub(area.height),
     ));
     let keep_bodies = bodies - drop;
-    let mut seen = 0;
-    stack.retain(|slot| {
-        if matches!(slot, Slot::Body(_)) {
-            seen += 1;
-            seen <= keep_bodies
-        } else {
-            true
-        }
+    let start = top.min(bodies.saturating_sub(keep_bodies));
+    let end = start.saturating_add(keep_bodies);
+    stack.retain(|slot| match slot {
+        Slot::Body(at) => *at >= start && *at < end,
+        _ => true,
     });
     if stack_height(&stack) > area.height {
         stack.retain(|slot| !matches!(slot, Slot::Footer(_) | Slot::FootGap));
@@ -570,7 +704,12 @@ fn layout(
     }
     let slab_h = stack_height(&stack);
     if slab_h == 0 {
-        return (Rect::new(area.x, area.y, 0, 0), Vec::new());
+        return Layout {
+            slab: Rect::new(area.x, area.y, 0, 0),
+            placed: Vec::new(),
+            footer_rows,
+            markers: Vec::new(),
+        };
     }
     let (slab_x, slab_y) = match place {
         Place::Centre => (
@@ -591,12 +730,17 @@ fn layout(
     };
     let slab = Rect::new(slab_x, slab_y, slab_w, slab_h);
     let mut y = slab_y;
-    let mut out = Vec::with_capacity(stack.len());
+    let mut placed = Vec::with_capacity(stack.len());
     for slot in stack {
-        out.push((slot, y));
+        placed.push((slot, y));
         y = y.saturating_add(1);
     }
-    (slab, out)
+    Layout {
+        slab,
+        placed,
+        footer_rows,
+        markers: Vec::new(),
+    }
 }
 
 /// `spans` cut to `room` columns and joined: the drawn cells as text.
@@ -702,7 +846,17 @@ pub(crate) fn note_overlay(
 /// their body indices: what a drag maps through
 /// (`docs/tui.md`, "Selection and copy"). The draw keeps the same rows.
 pub(crate) fn body_rows(overlay: &Overlay, area: Rect, place: Place) -> (Rect, Vec<(u16, usize)>) {
-    body_rows_with_width_footer(overlay, area, place, None)
+    body_rows_from(overlay, area, place, 0)
+}
+
+/// The slab and body rows at `top`, with the same offset as the draw.
+pub(crate) fn body_rows_from(
+    overlay: &Overlay,
+    area: Rect,
+    place: Place,
+    top: usize,
+) -> (Rect, Vec<(u16, usize)>) {
+    body_rows_with_width_footer_from(overlay, area, place, None, top)
 }
 
 /// The slab and body rows when a footer sizes the slab without being drawn.
@@ -712,16 +866,27 @@ pub(crate) fn body_rows_with_width_footer(
     place: Place,
     width_footer: Option<&Row>,
 ) -> (Rect, Vec<(u16, usize)>) {
-    let (slab, placed) = layout(overlay, area, place, width_footer);
+    body_rows_with_width_footer_from(overlay, area, place, width_footer, 0)
+}
+
+/// The width-footer layout and body rows at `top`, matching the draw.
+pub(crate) fn body_rows_with_width_footer_from(
+    overlay: &Overlay,
+    area: Rect,
+    place: Place,
+    width_footer: Option<&Row>,
+    top: usize,
+) -> (Rect, Vec<(u16, usize)>) {
+    let layout = layout(overlay, area, place, width_footer, top);
     let mut rows = Vec::new();
-    for (slot, y) in placed {
+    for (slot, y) in layout.placed {
         if let Slot::Body(at) = slot
             && overlay.body.get(at).is_some()
         {
             rows.push((y, at));
         }
     }
-    (slab, rows)
+    (layout.slab, rows)
 }
 
 /// Draws `overlay` in `area` of `buf` at `place`: the slab tint and both
@@ -735,7 +900,19 @@ pub(crate) fn draw(
     place: Place,
     targets: &mut Vec<Target>,
 ) -> Rect {
-    draw_with_width_footer(buf, area, overlay, place, None, targets)
+    draw_from(buf, area, overlay, place, 0, targets)
+}
+
+/// Draws `overlay` at `top`, with its title, fitted footer and visible body rows.
+pub(crate) fn draw_from(
+    buf: &mut Buffer,
+    area: Rect,
+    overlay: &Overlay,
+    place: Place,
+    top: usize,
+    targets: &mut Vec<Target>,
+) -> Rect {
+    draw_with_width_footer_from(buf, area, overlay, place, None, top, targets)
 }
 
 /// Draws an overlay whose footer sizes the slab but is not drawn.
@@ -747,16 +924,31 @@ pub(crate) fn draw_with_width_footer(
     width_footer: Option<&Row>,
     targets: &mut Vec<Target>,
 ) -> Rect {
+    draw_with_width_footer_from(buf, area, overlay, place, width_footer, 0, targets)
+}
+
+/// Draws an overlay with a width-measuring footer and one shared body offset.
+pub(crate) fn draw_with_width_footer_from(
+    buf: &mut Buffer,
+    area: Rect,
+    overlay: &Overlay,
+    place: Place,
+    width_footer: Option<&Row>,
+    top: usize,
+    targets: &mut Vec<Target>,
+) -> Rect {
     // The slab and its kept rows come from the shared layout, so the
     // selection notes the rows the frame draws.
-    let (slab, placed) = layout(overlay, area, place, width_footer);
+    let layout = layout(overlay, area, place, width_footer, top);
+    let slab = layout.slab;
     if slab.is_empty() {
         return Rect::new(area.x, area.y, 0, 0);
     }
+    let placed = &layout.placed;
     let stack: Vec<Slot> = placed.iter().map(|(slot, _)| *slot).collect();
     let (slab_x, slab_y, slab_w) = (slab.x, slab.y, slab.width);
     let inner_w = inner(slab_w);
-    let footer_rows = footer_rows(overlay, slab_w);
+    let footer_rows = &layout.footer_rows;
     // The tint covers the slab's text rows, with only the edges the
     // height stack kept: a trimmed edge row would draw above or below
     // the slab, outside the area.
@@ -795,7 +987,7 @@ pub(crate) fn draw_with_width_footer(
             }
         }
     }
-    for (slot, row_y) in &placed {
+    for (slot, row_y) in placed {
         let row_y = *row_y;
         let line = match slot {
             Slot::Title => overlay
@@ -863,6 +1055,27 @@ pub(crate) fn draw_with_width_footer(
             Rect::new(slab_x, text_top, slab_w, text_bottom - text_top),
             edges,
         );
+    }
+    // The marker occupies the trailing pad rather than body text, so the
+    // row's text, copy span and click targets keep their original columns.
+    for marker in &layout.markers {
+        let x = slab.right().saturating_sub(marker.right_offset);
+        if area.contains(Position::new(x, marker.y))
+            && buf.area.contains(Position::new(x, marker.y))
+        {
+            let mut style = Style::new()
+                .bg(if marker.barred {
+                    Role::Accent.color()
+                } else {
+                    Role::Surface.color()
+                })
+                .add_modifier(Modifier::DIM);
+            if marker.barred {
+                style = style.fg(crate::look::BAR_TEXT).add_modifier(Modifier::BOLD);
+            }
+            let symbol = marker.symbol.to_string();
+            buf[(x, marker.y)].set_symbol(&symbol).set_style(style);
+        }
     }
     slab.intersection(area)
 }
