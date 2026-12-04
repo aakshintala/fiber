@@ -756,3 +756,5 @@ crates/extensions/src/lua_provider.rs	fiber-5210	plan	2026-12-04T20:56:38Z	round
 crates/extensions/src/providers.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/within.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/deadline.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
+crates/jobs/src/delegate/run.rs	fiber-5531	grant	2026-12-04T21:07:13Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5531-runner-started-flake	
+crates/jobs/src/delegate/run_tests.rs	fiber-5531	grant	2026-12-04T21:07:13Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/5531-runner-started-flake	
