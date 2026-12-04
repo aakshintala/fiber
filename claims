@@ -1068,3 +1068,4 @@ crates/extensions/src/repository/store_tests.rs:10-11	fiber-5477	plan	2026-12-04
 crates/extensions/src/repository/store_tests.rs:99-100	fiber-5477	plan	2026-12-04T13:10:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 crates/extensions/src/repository/store_tests.rs:344-345	fiber-5477	plan	2026-12-04T13:10:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
 docs/dependencies.md:146-146	fiber-5477	plan	2026-12-04T13:10:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5477-held-root-descriptor	
+crates/main/tests/commands/change_workspace.rs	fiber-5492	grant	2026-12-04T13:27:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5492-lock-wait-bound	
