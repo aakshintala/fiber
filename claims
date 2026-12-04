@@ -1867,3 +1867,10 @@ crates/tools/src/shell/sandbox/protected/baseline.rs:74-75	fiber-5464	plan	2026-
 crates/tools/src/shell/sandbox/sandbox_tests.rs:4118-4119	fiber-5464	plan	2026-12-04T04:34:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5464-macos-sandbox-git-discovery	
 crates/jobs/src/delegate/run.rs	fiber-5364	grant	2026-12-04T04:40:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
 crates/jobs/src/delegate/run_tests.rs	fiber-5364	grant	2026-12-04T04:40:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5364-runner-report-timeline	
+crates/main/src/switch/quota.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+crates/main/src/switch/quota/loader.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+crates/main/src/switch/quota/fetch.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+crates/main/src/switch/quota_tests.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+crates/extensions/src/providers.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+crates/extensions/src/lua/hub.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
+crates/loop/src/inbox.rs	fiber-5458	grant	2026-12-04T04:44:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/chore/5458-debt-triggers	
