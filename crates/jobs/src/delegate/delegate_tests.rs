@@ -1471,6 +1471,76 @@ fn a_refused_model_never_asks_for_the_credential() {
 fn a_start_held_past_the_sweep_is_refused_closed_with_a_bind_no_job_no_launch() {
     let rig = rig();
     let mut spawned = tool(&rig);
+    let temp = fakes::TempDir::new("fiber-delegate-refused-worktree");
+    let repository = temp.path().join("repository");
+    let worktrees = temp.path().join("worktrees");
+    std::fs::create_dir_all(&repository).unwrap();
+    std::fs::create_dir_all(&worktrees).unwrap();
+    fakes::git::git(&repository, &["init", "--quiet"]);
+    std::fs::write(repository.join("file.txt"), "first").unwrap();
+    fakes::git::git(&repository, &["add", "."]);
+    fakes::git::git(&repository, &["commit", "--quiet", "-m", "first"]);
+
+    let created = Arc::new(Mutex::new(None::<(PathBuf, String)>));
+    let created_by_factory = Arc::clone(&created);
+    let repository_for_factory = repository.clone();
+    let worktrees_for_factory = worktrees.clone();
+    spawned.wiring.create = Arc::new(
+        #[allow(
+            clippy::result_large_err,
+            reason = "the jobs boundary returns its typed error by value"
+        )]
+        move |workspace, id| {
+            assert_eq!(workspace, repository_for_factory);
+            let path = worktrees_for_factory.join(&id.0);
+            let branch = format!("fiber/{}", id.0);
+            let path_text = path.to_string_lossy().into_owned();
+            let base = fakes::git::git(&repository_for_factory, &["rev-parse", "HEAD"]);
+            fakes::git::git(
+                &repository_for_factory,
+                &[
+                    "worktree", "add", "--quiet", "-b", &branch, &path_text, "HEAD",
+                ],
+            );
+            *created_by_factory.lock().unwrap() = Some((path.clone(), branch.clone()));
+            Ok((
+                super::EndWorktree {
+                    path,
+                    branch,
+                    base: Some(base),
+                    remove: true,
+                },
+                super::WorktreeGuard::new(|| {}),
+            ))
+        },
+    );
+    let repository_for_finish = repository.clone();
+    spawned.wiring.finish = Arc::new(move |end| {
+        assert!(end.remove);
+        assert!(
+            end.path.exists(),
+            "the refused worktree exists before finish"
+        );
+        assert!(fakes::git::branch_exists(
+            &repository_for_finish,
+            &end.branch
+        ));
+        let path = end.path.to_string_lossy().into_owned();
+        fakes::git::git(
+            &repository_for_finish,
+            &["worktree", "remove", "--force", &path],
+        );
+        fakes::git::git(&repository_for_finish, &["branch", "-D", &end.branch]);
+        contract::events::FinishedWorktree {
+            worktree: contract::shapes::Worktree {
+                path: end.path.to_string_lossy().into_owned(),
+                branch: end.branch,
+                repository: None,
+            },
+            dirty: false,
+        }
+    });
+
     let (reached_tx, reached_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let held_release = std::sync::Mutex::new(release_rx);
@@ -1479,12 +1549,16 @@ fn a_start_held_past_the_sweep_is_refused_closed_with_a_bind_no_job_no_launch() 
         let _released = held_release.lock().unwrap().recv();
         Ok(None)
     });
+    let mut args = arguments("fiber:fake/m");
+    args.insert("isolation".into(), serde_json::json!("worktree"));
+    args.insert(
+        "workspace".into(),
+        serde_json::json!(repository.to_string_lossy()),
+    );
     let (result_tx, result_rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut bound = Vec::new();
-        let result = spawned.start_extension("a", &arguments("fiber:fake/m"), &mut |id| {
-            bound.push(id.clone())
-        });
+        let result = spawned.start_extension("a", &args, &mut |id| bound.push(id.clone()));
         let _sent = result_tx.send((result.map(|id| id.0), bound));
     });
     let wait = Deadline::after(DEADLINE);
@@ -1511,6 +1585,16 @@ fn a_start_held_past_the_sweep_is_refused_closed_with_a_bind_no_job_no_launch() 
         "no job was recorded"
     );
     assert_eq!(rig.launch_count.load(Ordering::SeqCst), 0);
+    let (path, branch) = created
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("worktree creation completed before refusal");
+    assert!(!path.exists(), "the refused worktree path is gone");
+    assert!(
+        !fakes::git::branch_exists(&repository, &branch),
+        "the refused worktree branch is gone"
+    );
 }
 
 #[test]
