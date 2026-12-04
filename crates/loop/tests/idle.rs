@@ -27,7 +27,7 @@ use contract::{CommandId, RequestId};
 use fakes::Deadline;
 use fakes::Scripted;
 
-use support::{DEADLINE, Session, calls_reply, delivery, ignore, kinds, shell, spawn_run};
+use support::{DEADLINE, Session, calls_reply, delivery, ignore, shell, spawn_run};
 
 fn arm(session: &mut Session, after: Option<Duration>) {
     session.looped = Some(session.looped.take().unwrap().idle_exit(after));
