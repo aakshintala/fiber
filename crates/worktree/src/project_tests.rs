@@ -24,7 +24,7 @@ use fakes::git::git;
 use support::clock::{Clock, Miss, Sleep};
 
 /// A re-run child's own bound: it expires before the parent's shared wait.
-const CHILD_BUDGET: Duration = Duration::from_secs(5);
+const CHILD_BUDGET: Duration = fakes::MUST_SUCCEED_WITHIN;
 
 /// The outer wait around a test that re-runs a child: at least twice the
 /// parent's wait (`docs/testing.md`, "Waits and timeouts").
@@ -33,8 +33,8 @@ const RERUN_OUTER: Duration = Duration::from_secs(60);
 /// Re-run bounds keep their margins: the parent wait is at least twice the
 /// child's budget, and the outer wrapper is at least twice the parent wait.
 const _: () = assert!(
-    CHILD_BUDGET.as_secs() * 2 <= fakes::MUST_SUCCEED_WITHIN.as_secs()
-        && RERUN_OUTER.as_secs() >= 2 * fakes::MUST_SUCCEED_WITHIN.as_secs()
+    CHILD_BUDGET.as_secs() * 2 <= fakes::WHOLE_SUBSYSTEM_WITHIN.as_secs()
+        && RERUN_OUTER.as_secs() >= 2 * fakes::WHOLE_SUBSYSTEM_WITHIN.as_secs()
 );
 
 #[test]
@@ -94,7 +94,7 @@ fn project_ignores_a_hostile_git_environment() {
                     ("FIBER_WORKTREE_PROJECT_ENV_CHILD", "1"),
                     ("FIBER_WORKTREE_PROJECT_ENV_REPO", repo.to_str().unwrap()),
                 ],
-                Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
             );
             assert!(
                 out.status.success(),
@@ -184,7 +184,7 @@ PATH=${PATH#*:} exec git "$@"
                     ("GIT_OPTIONAL_LOCKS", "9"),
                     ("GIT_TERMINAL_PROMPT", "ask"),
                 ],
-                Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
                 |_| {},
             );
             assert!(
@@ -315,46 +315,46 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
         let repo = PathBuf::from(std::env::var(REPO).unwrap());
         let ready_path = PathBuf::from(std::env::var(READY).unwrap());
         let token = std::env::var(TOKEN).unwrap();
-        let ready = Ready::at(&ready_path, &|| Duration::from_secs(30));
+        let ready = Ready::at(&ready_path, &|| fakes::MUST_SUCCEED_WITHIN);
         let expected = fs::canonicalize(&repo).unwrap();
         let pre = fakes::Watchdog::matching(&token);
         let (done, finished) = std::sync::mpsc::channel();
         let resolver = std::thread::spawn(move || {
             done.send(resolve_project(&repo)).unwrap_or(());
         });
-        let git_group = ready.wait(Deadline::after(Duration::from_secs(30)))[0];
-        let outside_group = ready.wait(Deadline::after(Duration::from_secs(30)))[0];
+        let git_group = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+        let outside_group = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
         let git_watchdog = fakes::Watchdog::group(git_group);
         let outside_watchdog = fakes::Watchdog::group(outside_group);
-        let resolved = Deadline::after(Duration::from_secs(30))
+        let resolved = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv_or_fail(&finished, "the git probe before holder cleanup");
 
         match fakes::kill_group(outside_group, "KILL") {
             Ok(_) | Err(_) => {}
         }
         assert!(
-            fakes::group_empties(outside_group, Deadline::after(Duration::from_secs(30))),
+            fakes::group_empties(outside_group, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
             "the escaping stdout holder is gone"
         );
         match fakes::kill_group(git_group, "KILL") {
             Ok(_) | Err(_) => {}
         }
         assert!(
-            fakes::group_empties(git_group, Deadline::after(Duration::from_secs(30))),
+            fakes::group_empties(git_group, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
             "the fake git group is gone"
         );
         assert_eq!(resolved.path, expected);
         assert!(!resolved.in_repository);
         fakes::within(
             "the resolver thread",
-            Deadline::after(Duration::from_secs(30)),
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
             move || {
                 resolver.join().unwrap();
             },
         );
-        outside_watchdog.stand_down(Deadline::after(Duration::from_secs(30)));
-        git_watchdog.stand_down(Deadline::after(Duration::from_secs(30)));
-        pre.stand_down(Deadline::after(Duration::from_secs(30)));
+        outside_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        git_watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        pre.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         return;
     }
 
@@ -398,7 +398,7 @@ fn a_git_probe_returns_fallback_when_an_outside_process_holds_stdout() {
                     (TOKEN, token_text),
                     ("PATH", path.as_str()),
                 ],
-                Deadline::after(Duration::from_secs(30)),
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
                 |_| {},
             );
             assert!(
@@ -420,7 +420,7 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
     if std::env::var(CHILD).is_ok() {
         let repo = PathBuf::from(std::env::var(REPO).unwrap());
         let ready_path = PathBuf::from(std::env::var(READY).unwrap());
-        let ready = Ready::at(&ready_path, &|| Duration::from_secs(30));
+        let ready = Ready::at(&ready_path, &|| fakes::MUST_SUCCEED_WITHIN);
         let expected = fs::canonicalize(&repo).unwrap();
         let clock = fakes::clock::FakeClock::with_sleep(Sleep::Waits);
         let clock_started = clock.now();
@@ -429,7 +429,7 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
         let resolver = thread::spawn(move || {
             drop(done.send(resolve_project_with_clock(&repo, resolver_clock.as_ref())));
         });
-        let probe = ready.wait(Deadline::after(Duration::from_secs(30)))[0];
+        let probe = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
         let watchdog = fakes::Watchdog::group(probe);
         let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
         let resolved = loop {
@@ -509,7 +509,7 @@ fn a_git_probe_that_never_exits_falls_back_to_the_launch_directory() {
                     ),
                     ("PATH", path.as_str()),
                 ],
-                Deadline::after(Duration::from_secs(30)),
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
                 |_| {},
             );
             assert!(
@@ -593,7 +593,7 @@ PATH=${PATH#*:} exec git "$@"
                     ("FIBER_PROJECT_GIT_LOG", log_text),
                     ("PATH", path.as_str()),
                 ],
-                Deadline::after(Duration::from_secs(30)), // ruling: #5187
+                Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN), // ruling: #5187
                 |_| {},
             );
             assert!(
