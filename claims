@@ -1816,3 +1816,4 @@ crates/loop/tests/turn_jig.rs:103-104	fiber-5157	plan	2026-12-04T08:16:27Z	round
 crates/loop/tests/usage.rs:304-332	fiber-5157	plan	2026-12-04T08:16:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part3-segments	
 crates/loop/tests/usage.rs:440-456	fiber-5157	plan	2026-12-04T08:16:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-part3-segments	
 crates/main/tests/commands/change_workspace.rs	fiber-3797	plan	2026-12-04T08:18:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3797-change-workspace-flake	
+xtask/src/main.rs	fiber-5465	grant	2026-12-04T08:21:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5465-macos-test-leg	
