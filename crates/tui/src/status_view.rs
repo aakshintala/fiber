@@ -80,6 +80,7 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
         entry("clients", status.map(|status| status.clients.to_string())),
     ];
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         chrome: None,
         title: "Status".to_owned(),

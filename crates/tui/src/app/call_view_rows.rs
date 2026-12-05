@@ -246,6 +246,7 @@ pub(in crate::app) fn build_frame(
     below: Vec<String>,
 ) -> Frame {
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         chrome: None,
         title: title.to_owned(),
