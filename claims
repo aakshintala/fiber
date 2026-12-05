@@ -970,3 +970,6 @@ crates/main/tests/hub_daemon/keeper.rs:2181-2182	fiber-4351	plan	2026-12-05T03:1
 crates/main/tests/hub_daemon/keeper.rs:2240-2240	fiber-4351	plan	2026-12-05T03:13:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4351-empty-handover-resume	
 crates/main/tests/hub_daemon/keeper.rs:2340-2341	fiber-4351	plan	2026-12-05T03:13:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4351-empty-handover-resume	
 crates/main/tests/hub_daemon/keeper.rs:2395-2396	fiber-4351	plan	2026-12-05T03:13:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4351-empty-handover-resume	
+crates/main/src/reload.rs	fiber-5415	plan	2026-12-05T03:31:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/main/src/reload_tests.rs	fiber-5415	plan	2026-12-05T03:31:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/tui/src/app/config_mcp_tests.rs	fiber-5415	plan	2026-12-05T03:31:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
