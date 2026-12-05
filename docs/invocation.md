@@ -1122,6 +1122,9 @@ Every client reaches sessions through the hub, the local terminal included.
   systemd on Linux) that never exits for being idle. With `--port`, it also
   listens on that port of `127.0.0.1`, and on no other address. `fiber update`
   restarts it through the service manager (`docs/releasing.md`).
+  Each `launchctl` or `systemctl` command that install, uninstall and
+  restart run is given 10 s; past that its process group is killed and the
+  command fails, naming the manager program.
   The service is named after Fiber home's path, at
   `~/Library/LaunchAgents/<name>.plist` on macOS and
   `~/.config/systemd/user/<name>.service` on Linux, so each Fiber home has

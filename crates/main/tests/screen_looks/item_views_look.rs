@@ -61,6 +61,35 @@ fn write_shared(setup: &Setup, command: &str) {
     .unwrap();
 }
 
+/// A two-request delegate script for the footer-close proof: its first
+/// tool call blocks on the held `head`, and its only remaining response
+/// is not needed while the item view is open. The parent script has only
+/// two responses too: spawn the delegate, then answer.
+fn footer_close_setup() -> (Setup, Hold) {
+    let setup = Setup::new();
+    let command = format!("head -n 1 {}", setup.workspace().join("hold").display());
+    write_json(
+        &setup.workspace().join("d.json"),
+        &json!({"steps": [
+            {"tool_calls": [{"name": "shell", "arguments": {"command": command}}],
+             "usage": {"input": 650000}},
+            {"text": ["Reviewed."]}
+        ]}),
+    );
+    write_json(
+        &setup.workspace().join("s.json"),
+        &json!({"steps": [
+            {"tool_calls": [{"name": "delegate_spawn", "arguments": {
+                "description": "review the parser", "prompt": "go",
+                "model": "fiber:scripted/d.json"}}], "usage": {"input": 1200}},
+            {"text": ["Done."]}
+        ]}),
+    );
+    write_shared(&setup, &command);
+    let hold = Hold::park(&setup, &command);
+    (setup, hold)
+}
+
 /// Only the delegate is held: the parent spawns one delegate whose
 /// blocking step runs `head -n 1 <hold>` in the background, then
 /// answers. The background move is immediate, so the panel row draws
@@ -239,6 +268,13 @@ fn turn_completed_after_done(sessions: &std::path::Path) -> bool {
             .iter()
             .skip(done + 1)
             .any(|event| event["kind"] == "turn_completed" && event["turn_id"] == turn_id)
+    })
+}
+
+/// Whether the delegate's first request has had its usage copied to the parent.
+fn delegate_usage_copied(sessions: &std::path::Path) -> bool {
+    session_events(sessions).iter().flatten().any(|event| {
+        event["kind"] == "usage_recorded" && !event["payload"]["origin_session_id"].is_null()
     })
 }
 
@@ -648,6 +684,59 @@ fn the_delegate_view_matches_the_doc() {
     });
     let cleanup = setup.deadline.cleanup_phase();
     finish_and_quit(run, hold, cleanup, "steering goes to ◆ review the parser");
+}
+
+#[test]
+fn the_item_views_esc_close_target_closes_them() {
+    let (setup, _hold) = footer_close_setup();
+    let mut run = start_run(&setup);
+    let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
+    fakes::wait_until("the parent turn's completion", setup.deadline, {
+        let sessions = sessions.clone();
+        move || turn_completed_after_done(&sessions)
+    });
+    fakes::wait_until("the delegate usage copied", setup.deadline, move || {
+        delegate_usage_copied(&sessions)
+    });
+    run.wait_screen("the parent reply and held delegate", |grid| {
+        grid.contents.contains("Done.") && grid.contents.contains("review the parser")
+    });
+
+    let top = "Delegate  ◆ review the parser";
+    let _opened = open_row(&mut run, "review the parser", top);
+    // The running delegate's working line reserves a row below the item
+    // view. Wait for it before reading the footer, because its first paint
+    // reflows the footer by one row.
+    let grid = run.wait_screen("the item's settled footer and working line", |grid| {
+        grid.rows[0].contains(top)
+            && grid.contents.contains("or click to interrupt")
+            && grid.rows.iter().any(|row| row.contains("Esc close"))
+    });
+    // settled: the wait above checked this item's final title, footer and working line.
+    assert!(!grid.rows[0].contains("Esc returns"));
+    let footer = row_with(&grid, "Esc close");
+    assert_bold(&grid, footer, "Esc");
+    assert_dim(&grid, footer, " close");
+    run.click_where("the item's Esc close footer", |grid| {
+        // settled: click_where resolves this target in the frame it will act on.
+        let y = grid.rows.iter().position(|row| row.contains("Esc close"))?;
+        let y = u16::try_from(y).ok()?;
+        Some((col_at(grid, y, "Esc close").saturating_add(4), y))
+    });
+    let closed = run.wait_screen("the parent conversation after footer close", |grid| {
+        grid.contents.contains("Done.") && !grid.contents.contains(top)
+    });
+    assert!(
+        // settled: the close wait above checked the final parent conversation.
+        !closed.contents.contains("no step for request"),
+        "the two-request delegate script was exhausted:\n{}",
+        // settled: this is the same final frame returned by the close wait.
+        closed.contents
+    );
+
+    run.write(b"\x03\x03\r");
+    let exited = run.wait();
+    assert_eq!(exited.status.code(), Some(0));
 }
 
 #[test]

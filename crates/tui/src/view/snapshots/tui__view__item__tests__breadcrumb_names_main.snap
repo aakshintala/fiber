@@ -2,7 +2,7 @@
 source: crates/tui/src/view/item_tests.rs
 expression: "rows.join(\"\\n\")"
 ---
-  Delegate  ◆ review the parser                                      Esc returns
+  Delegate  ◆ review the parser
  main › ◆ review the parser
  harness fiber · model test/model
  0 calls · elapsed 5s · session s_dddddddddddddddd
@@ -16,7 +16,7 @@ expression: "rows.join(\"\\n\")"
 ⋮
 ⋮
 ⋮
-
+ Esc close
  ⠋ review the parser
    fiber · test/model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄

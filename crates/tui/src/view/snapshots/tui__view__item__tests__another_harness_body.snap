@@ -2,7 +2,7 @@
 source: crates/tui/src/view/item_tests.rs
 expression: "rows.join(\"\\n\")"
 ---
-  Delegate  ◆ task j_1                                               Esc returns
+  Delegate  ◆ task j_1
  fix the parser › ◆ task j_1
  harness claude · model other/model
  — · elapsed 0s · session s_dddddddddddddddd
@@ -16,7 +16,7 @@ expression: "rows.join(\"\\n\")"
 ⋮
 ⋮
 ⋮
-
+ Esc close
  ● task j_1
    claude · other/model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
