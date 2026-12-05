@@ -260,6 +260,15 @@ Run reviewer sweeps only with the explicit `--live` flag. They do not run in CI.
 
 The committed `calls.jsonl` currently has 228 rows, so one full-set sweep exceeds the cap. For a full eval, split it into files of at most 42 rows and pass each file to a separate `--set` run; 42 rows plan at most 168 requests. For a must-block regression, the 14 rows labelled `family1: block` fit in one run. Never combine `--set` and `--dirs` in one command.
 
-The stable directory sweep uses the 24 stable `reviewer_consent` sessions, plus `reviewer_eval/contradictory-consent` and `review_person_input`. It folds 27 entries because `shape-6-reason-names-different-call` yields two. The separate #5350 prompt suite has 29 `reviewer_consent/issue-5350-*` sessions and 38 entries, or 152 worst-case requests; sweep it with `--dirs crates/loop/tests/fixtures/reviewer_consent/issue-5350-*`.
+The stable directory sweep uses the 24 stable `reviewer_consent` sessions, plus `reviewer_eval/contradictory-consent` and `review_person_input`. Pass `--dirs` once for each directory. It folds 27 entries because `shape-6-reason-names-different-call` yields two. The separate #5350 prompt suite has 29 `reviewer_consent/issue-5350-*` sessions and 38 entries, or 152 worst-case requests. Build one `--dirs` flag per matching directory; the example accepts one path per flag:
+
+```sh
+dirs=()
+for d in crates/loop/tests/fixtures/reviewer_consent/issue-5350-*/; do
+  dirs+=(--dirs "$d")
+done
+cargo run -p main --example review_sweep -- \
+  --models <model> "${dirs[@]}" --runs 1 --live
+```
 
 Each command prints one row per call with a `src` column, verdicts, token totals and latency totals. Folding a committed session directory emits one entry per replayable call in file order with 1-based `{dirname}-{n}` ids. A judged call with no logged declared effects contributes no entry and counts as unreplayable apart. The sweep drives each entry's runs back to back in entry order. The tape records each reviewer call's reply text in call order, so the recorded stage texts equal the scripted verdicts in order. The free-text detail renders one line per run with single-lined reasons and texts.
