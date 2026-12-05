@@ -878,4 +878,14 @@ crates/main/tests/extension_host/repository_offer.rs	fiber-5157	plan	2026-12-05T
 crates/main/tests/extension_host/repository_servers.rs	fiber-5157	plan	2026-12-05T00:33:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-extension-host-kinds	
 crates/main/tests/extension_host/skill.rs	fiber-5157	plan	2026-12-05T00:33:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-extension-host-kinds	
 crates/main/tests/extension_host/main.rs	fiber-5157	grant	2026-12-05T01:18:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-extension-host-kinds	
-crates/main/tests/screens/inline_images.rs	fiber-3504	grant	2026-12-05T01:34:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:29-35	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:55-71	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:222-226	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:376-376	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:379-379	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:401-401	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:405-405	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:477-477	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:481-481	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:540-540	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
+crates/main/tests/screens/inline_images.rs:543-543	fiber-3504	plan	2026-12-05T02:11:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
