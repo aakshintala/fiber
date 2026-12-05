@@ -1707,34 +1707,42 @@ fn a_depth_one_delegate_starts_depth_two_with_the_same_tools_but_no_grandchild()
     );
 }
 
+const DEPTH_REFUSAL_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const DEPTH_REFUSAL_CONTINUATION: &[&str] = &[
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const DEPTH_REFUSAL_END: &[&str] = &["turn_completed", "fiber_exited"];
+
 /// `forked` names a fork's refusal: the fork sends the logged preamble
 /// verbatim, so its log holds no `preamble_built` and no
 /// `opening_message`, unlike a spawned delegate's.
 fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str) {
-    let mut expected = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "usage_recorded",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ];
+    let mut expected = [
+        DEPTH_REFUSAL_START,
+        DEPTH_REFUSAL_CONTINUATION,
+        DEPTH_REFUSAL_END,
+    ]
+    .concat();
     if forked {
         expected.remove(4);
         expected.remove(3);
@@ -1842,32 +1850,39 @@ fn isolated_delegate_outside_a_repository_is_an_argument_error_without_a_child()
     // failed call's invalid_arguments error and the continuing turn. Ask
     // stdout carries ephemeral deltas without `seq`, so the set runs over
     // the durable lines.
+    const ISOLATED_VALIDATION_START: &[&str] = &[
+        "session_started",
+        "fiber_started",
+        "extensions_loaded",
+        "preamble_built",
+        "opening_message",
+        "turn_started",
+        "step_started",
+        "assistant_message_started",
+        "tool_call_requested",
+        "usage_recorded",
+    ];
+    const ISOLATED_VALIDATION_CONTINUATION: &[&str] = &[
+        "assistant_message_completed",
+        "usage_recorded",
+        "permission_resolved",
+        "tool_call_started",
+        "tool_call_completed",
+        "step_started",
+        "assistant_message_started",
+        "text_completed",
+        "usage_recorded",
+        "assistant_message_completed",
+    ];
+    const ISOLATED_VALIDATION_END: &[&str] = &["turn_completed", "fiber_exited"];
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
         &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+            ISOLATED_VALIDATION_START,
+            ISOLATED_VALIDATION_CONTINUATION,
+            ISOLATED_VALIDATION_END,
+        ]
+        .concat(),
         &[],
         None,
         COUNT_DOC,
@@ -1995,7 +2010,7 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
         // (`docs/events.md`, "Jobs").
         support::assert_kinds_multiset(
             &durable_lines(&without_copies(&lines)),
-            ROLE_PARENT_DURABLE,
+            &ROLE_PARENT_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -2023,7 +2038,7 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
         // as a set.
         support::assert_kinds_multiset(
             &durable_lines(&child_lines),
-            ROLE_CHILD_DURABLE,
+            &ROLE_CHILD_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -2645,7 +2660,7 @@ fn a_close_with_now_stops_the_delegate_and_exits_0() {
 /// against the fake provider per `docs/testing/fakes.md` ("Live calls and
 /// evals"); a real model's chunking varies. The turn and step interiors
 /// hold no promised order: the multiset pins their membership.
-const CRASH_PREFIX: &[&str] = &[
+const CRASH_PREFIX_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -2656,6 +2671,8 @@ const CRASH_PREFIX: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const CRASH_PREFIX_FIRST_DELEGATE: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -2665,6 +2682,8 @@ const CRASH_PREFIX: &[&str] = &[
     "tool_call_completed",
     "step_started",
     "assistant_message_started",
+];
+const CRASH_PREFIX_SECOND_DELEGATE: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
@@ -2674,6 +2693,8 @@ const CRASH_PREFIX: &[&str] = &[
     "job_started",
     "delegate_started",
     "tool_call_completed",
+];
+const CRASH_PREFIX_FINAL_REPLY: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "assistant_message_delta",
@@ -2681,6 +2702,12 @@ const CRASH_PREFIX: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const CRASH_PREFIX_SEGMENTS: &[&[&str]] = &[
+    CRASH_PREFIX_START,
+    CRASH_PREFIX_FIRST_DELEGATE,
+    CRASH_PREFIX_SECOND_DELEGATE,
+    CRASH_PREFIX_FINAL_REPLY,
 ];
 
 /// The crash boundary's open turn pair: a turn's end immediately before
@@ -2704,7 +2731,7 @@ const CRASH_END: &[&str] = &["step_started", "delegate_finished", "job_completed
 /// out the late delegate's, so each later boundary holds its own turns; the
 /// completions still race the parent's turn edges, so only the multiset of
 /// these with the crashed end is pinned.
-const CRASH_REST: &[&str] = &[
+const CRASH_REST_CRASHED_WAKE: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
@@ -2715,6 +2742,8 @@ const CRASH_REST: &[&str] = &[
     "usage_recorded",
     "turn_started",
     "step_started",
+];
+const CRASH_REST_SIBLING_WAKE: &[&str] = &[
     "delegate_finished",
     "job_completed",
     "assistant_message_started",
@@ -2725,6 +2754,8 @@ const CRASH_REST: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "steering_queue",
+];
+const CRASH_REST_STEERED_TURN: &[&str] = &[
     "steering_queue",
     "turn_started",
     "step_started",
@@ -2735,6 +2766,8 @@ const CRASH_REST: &[&str] = &[
     "usage_recorded",
     "permission_resolved",
     "tool_call_started",
+];
+const CRASH_REST_LATE_DELEGATE: &[&str] = &[
     "job_started",
     "delegate_started",
     "tool_call_completed",
@@ -2745,6 +2778,8 @@ const CRASH_REST: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const CRASH_REST_LATE_WAKE: &[&str] = &[
     "turn_completed",
     "usage_recorded",
     "turn_started",
@@ -2755,10 +2790,20 @@ const CRASH_REST: &[&str] = &[
     "assistant_message_delta",
     "assistant_message_delta",
     "text_completed",
+];
+const CRASH_REST_EXIT: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const CRASH_REST_SEGMENTS: &[&[&str]] = &[
+    CRASH_REST_CRASHED_WAKE,
+    CRASH_REST_SIBLING_WAKE,
+    CRASH_REST_STEERED_TURN,
+    CRASH_REST_LATE_DELEGATE,
+    CRASH_REST_LATE_WAKE,
+    CRASH_REST_EXIT,
 ];
 
 /// Asserts the crash stream's promised order and per-delegate identity:
@@ -2773,11 +2818,13 @@ const CRASH_REST: &[&str] = &[
 #[track_caller]
 fn assert_crash_ordered(lines: &[Value]) {
     let kinds: Vec<&str> = support::kinds(lines);
-    let mut expected: Vec<&str> = CRASH_PREFIX.to_vec();
-    if kinds.get(CRASH_PREFIX.len()..CRASH_PREFIX.len() + 2) == Some(CRASH_TURN_PAIR) {
+    let crash_prefix = CRASH_PREFIX_SEGMENTS.concat();
+    let crash_rest = CRASH_REST_SEGMENTS.concat();
+    let mut expected = crash_prefix.clone();
+    if kinds.get(crash_prefix.len()..crash_prefix.len() + 2) == Some(CRASH_TURN_PAIR) {
         expected.extend(CRASH_TURN_PAIR);
     }
-    expected.extend(CRASH_END.iter().chain(CRASH_REST));
+    expected.extend(CRASH_END.iter().copied().chain(crash_rest.iter().copied()));
     // The unpromised prefix, pair and remainder hold exactly these kinds
     // as a set: a duplicated, missing or extra kind fails here, while any
     // unpromised order passes.
@@ -2930,19 +2977,28 @@ fn crash_lines(kinds: &[&str]) -> Vec<Value> {
 /// the remainder's start still passes pushed one line later.
 #[test]
 fn assert_crash_ordered_pins_only_promised_order() {
-    let kinds_split: Vec<&str> = [CRASH_PREFIX, CRASH_TURN_PAIR, CRASH_END, CRASH_REST].concat();
+    let crash_prefix = CRASH_PREFIX_SEGMENTS.concat();
+    let crash_rest = CRASH_REST_SEGMENTS.concat();
+    let kinds_split: Vec<&str> = [
+        crash_prefix.as_slice(),
+        CRASH_TURN_PAIR,
+        CRASH_END,
+        crash_rest.as_slice(),
+    ]
+    .concat();
     // The builder emits one line per kind in order, so kind positions below
     // index the lines too: the fakes hold no unordered lines.
     let split = crash_lines(&kinds_split);
     assert_crash_ordered(&split);
-    let kinds_joined: Vec<&str> = [CRASH_PREFIX, CRASH_END, CRASH_REST].concat();
+    let kinds_joined: Vec<&str> =
+        [crash_prefix.as_slice(), CRASH_END, crash_rest.as_slice()].concat();
     assert_eq!(
         kinds_joined.len() + CRASH_TURN_PAIR.len(),
         kinds_split.len()
     );
     let joined = crash_lines(&kinds_joined);
     assert_crash_ordered(&joined);
-    let at = CRASH_PREFIX.len();
+    let at = crash_prefix.len();
     let end_at = at + CRASH_TURN_PAIR.len();
     // Unpromised remainder orders pass with the same multiset: the crashed
     // end after its wake message, and a parent turn edge beside the
@@ -2992,7 +3048,13 @@ fn assert_crash_ordered_pins_only_promised_order() {
         vec!["turn_started"],
         vec!["turn_started", "turn_completed"],
     ] {
-        let kinds: Vec<&str> = [CRASH_PREFIX, pair.as_slice(), CRASH_END, CRASH_REST].concat();
+        let kinds: Vec<&str> = [
+            crash_prefix.as_slice(),
+            pair.as_slice(),
+            CRASH_END,
+            crash_rest.as_slice(),
+        ]
+        .concat();
         cases.push(crash_lines(&kinds));
     }
     for end in [
@@ -3000,7 +3062,13 @@ fn assert_crash_ordered_pins_only_promised_order() {
         vec!["step_started", "job_completed", "delegate_finished"],
         vec!["delegate_finished", "job_completed"],
     ] {
-        let kinds: Vec<&str> = [CRASH_PREFIX, CRASH_TURN_PAIR, end.as_slice(), CRASH_REST].concat();
+        let kinds: Vec<&str> = [
+            crash_prefix.as_slice(),
+            CRASH_TURN_PAIR,
+            end.as_slice(),
+            crash_rest.as_slice(),
+        ]
+        .concat();
         cases.push(crash_lines(&kinds));
     }
     for (first, second) in [
@@ -3236,7 +3304,7 @@ fn a_crashed_delegate_ends_failed_while_its_sibling_completes() {
 
 /// An escalation parent fixture. Only its non-usage skeleton is ordered;
 /// copied and reviewer usage are checked as bounded multisets.
-const ESC_PARENT_ORDERED: &[&str] = &[
+const ESC_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -3247,6 +3315,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ESC_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -3257,6 +3327,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "assistant_message_delta",
+];
+const ESC_PARENT_NOTICE: &[&str] = &[
     "assistant_message_delta",
     "text_completed",
     "usage_recorded",
@@ -3267,6 +3339,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "jobs_pending_notified",
     "assistant_message_started",
     "assistant_message_delta",
+];
+const ESC_PARENT_WAKE: &[&str] = &[
     "assistant_message_delta",
     "text_completed",
     "usage_recorded",
@@ -3277,6 +3351,8 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "usage_recorded",
     "usage_recorded",
     "turn_started",
+];
+const ESC_PARENT_FINISH: &[&str] = &[
     "step_started",
     "delegate_finished",
     "job_completed",
@@ -3287,12 +3363,20 @@ const ESC_PARENT_ORDERED: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
+];
+const ESC_PARENT_EXIT: &[&str] = &["fiber_exited"];
+const ESC_PARENT_ORDERED_SEGMENTS: &[&[&str]] = &[
+    ESC_PARENT_START,
+    ESC_PARENT_SPAWN,
+    ESC_PARENT_NOTICE,
+    ESC_PARENT_WAKE,
+    ESC_PARENT_FINISH,
+    ESC_PARENT_EXIT,
 ];
 
 /// An escalation child fixture, with reviewer usage allowed on either
 /// side of the permission decision, not assigned a position by this list.
-const ESC_CHILD_ORDERED: &[&str] = &[
+const ESC_CHILD_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -3303,6 +3387,8 @@ const ESC_CHILD_ORDERED: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ESC_CHILD_DECISION: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "usage_recorded",
@@ -3313,9 +3399,10 @@ const ESC_CHILD_ORDERED: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
-    "turn_completed",
-    "fiber_exited",
 ];
+const ESC_CHILD_EXIT: &[&str] = &["turn_completed", "fiber_exited"];
+const ESC_CHILD_ORDERED_SEGMENTS: &[&[&str]] =
+    &[ESC_CHILD_START, ESC_CHILD_DECISION, ESC_CHILD_EXIT];
 
 fn assert_escalation_stream(lines: &[Value], expected: &[&str]) {
     // `docs/events.md`, "Process boundary": start/exit bound the process.
@@ -3436,7 +3523,7 @@ fn assert_escalation_calls(lines: &[Value], purposes: &[&str]) {
 
 #[test]
 fn escalation_copy_can_precede_the_independent_parent_turn_end() {
-    let mut lines = support::expected(ESC_PARENT_ORDERED);
+    let mut lines = support::expected(&ESC_PARENT_ORDERED_SEGMENTS.concat());
     for line in &mut lines {
         if [
             "job_started",
@@ -3450,48 +3537,58 @@ fn escalation_copy_can_precede_the_independent_parent_turn_end() {
         }
     }
     lines.swap(34, 35);
-    assert_escalation_stream(&lines, ESC_PARENT_ORDERED);
+    assert_escalation_stream(&lines, &ESC_PARENT_ORDERED_SEGMENTS.concat());
     // A reversed delegate pair fails: exact membership is not permission
     // to reverse the cited start relation.
     let mut reversed = lines.clone();
     reversed.swap(14, 15);
     assert!(
-        std::panic::catch_unwind(|| assert_escalation_stream(&reversed, ESC_PARENT_ORDERED))
-            .is_err()
+        std::panic::catch_unwind(|| {
+            assert_escalation_stream(&reversed, &ESC_PARENT_ORDERED_SEGMENTS.concat())
+        })
+        .is_err()
     );
     for usage in [9, 11, 22, 32, 34, 36, 37, 38, 47] {
         let mut missing = lines.clone();
         assert_eq!(missing.remove(usage)["kind"], "usage_recorded");
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&missing, ESC_PARENT_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&missing, &ESC_PARENT_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
         let mut duplicate = lines.clone();
         duplicate.insert(usage, lines[usage].clone());
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&duplicate, ESC_PARENT_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&duplicate, &ESC_PARENT_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
     }
 }
 
 #[test]
 fn escalation_review_usage_can_follow_the_permission_decision() {
-    let mut lines = support::expected(ESC_CHILD_ORDERED);
+    let mut lines = support::expected(&ESC_CHILD_ORDERED_SEGMENTS.concat());
     lines.swap(12, 13);
-    assert_escalation_stream(&lines, ESC_CHILD_ORDERED);
+    assert_escalation_stream(&lines, &ESC_CHILD_ORDERED_SEGMENTS.concat());
     for usage in [9, 11, 13, 18] {
         let mut missing = lines.clone();
         assert_eq!(missing.remove(usage)["kind"], "usage_recorded");
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&missing, ESC_CHILD_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&missing, &ESC_CHILD_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
         let mut duplicate = lines.clone();
         duplicate.insert(usage, lines[usage].clone());
         assert!(
-            std::panic::catch_unwind(|| assert_escalation_stream(&duplicate, ESC_CHILD_ORDERED))
-                .is_err()
+            std::panic::catch_unwind(|| {
+                assert_escalation_stream(&duplicate, &ESC_CHILD_ORDERED_SEGMENTS.concat())
+            })
+            .is_err()
         );
     }
 }
@@ -3537,7 +3634,7 @@ fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
     let running = Running::spawn(&setup, &["ask", "scan the tree"]);
     let (status, lines, stderr) = running.wait();
     assert_eq!(status.code(), Some(0), "stderr: {stderr}");
-    assert_escalation_stream(&lines, ESC_PARENT_ORDERED);
+    assert_escalation_stream(&lines, &ESC_PARENT_ORDERED_SEGMENTS.concat());
     assert_escalation_calls(&lines, &["stage_1"]);
     assert!(
         lines
@@ -3550,7 +3647,7 @@ fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
         .unwrap()
         .to_owned();
     let child_lines = read_lines(&ask_sessions(&setup).join(&child_id).join("events.jsonl"));
-    assert_escalation_stream(&child_lines, ESC_CHILD_ORDERED);
+    assert_escalation_stream(&child_lines, &ESC_CHILD_ORDERED_SEGMENTS.concat());
     assert_escalation_calls(&child_lines, &["stage_1", "stage_1"]);
     assert_eq!(
         lines
@@ -4708,7 +4805,7 @@ fn spawn_call_with_model_value(model: &Value) -> Value {
 
 /// The refused spawn's parent durable kinds, in order, pinned from a real
 /// run: two refused `delegate_spawn` calls, each reviewed and failed.
-const REFUSED_MODEL_DURABLE: &[&str] = &[
+const REFUSED_MODEL_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -4719,6 +4816,8 @@ const REFUSED_MODEL_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const REFUSED_MODEL_FIRST_CALL: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -4729,6 +4828,8 @@ const REFUSED_MODEL_DURABLE: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const REFUSED_MODEL_SECOND_CALL: &[&str] = &[
     "usage_recorded",
     "permission_resolved",
     "tool_call_started",
@@ -4739,7 +4840,13 @@ const REFUSED_MODEL_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
+];
+const REFUSED_MODEL_EXIT: &[&str] = &["fiber_exited"];
+const REFUSED_MODEL_DURABLE_SEGMENTS: &[&[&str]] = &[
+    REFUSED_MODEL_START,
+    REFUSED_MODEL_FIRST_CALL,
+    REFUSED_MODEL_SECOND_CALL,
+    REFUSED_MODEL_EXIT,
 ];
 
 #[test]
@@ -4782,7 +4889,7 @@ fn a_delegate_spawn_without_a_model_lists_the_roles_and_references() {
     );
     support::assert_kinds_multiset(
         &durable_lines(&lines),
-        REFUSED_MODEL_DURABLE,
+        &REFUSED_MODEL_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -4885,7 +4992,7 @@ fn delegate_models_omits_logged_out_provider_references() {
         .collect();
     // `docs/delegates.md`, "Choosing a model": one listing and two refused
     // spawns, each with its own tool completion; no delegate starts.
-    let mut expected = REFUSED_MODEL_DURABLE.to_vec();
+    let mut expected = REFUSED_MODEL_DURABLE_SEGMENTS.concat();
     expected.extend([
         "step_started",
         "assistant_message_started",
@@ -5105,7 +5212,7 @@ fn delegate_models_filter_returns_only_matching_references() {
 /// A role run's parent durable kinds, in order, pinned from a real run:
 /// the spawn turn, the ending notice while the delegate runs, and the
 /// wake turn carrying its finish.
-const ROLE_PARENT_DURABLE: &[&str] = &[
+const ROLE_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5116,6 +5223,8 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ROLE_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -5126,6 +5235,8 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const ROLE_PARENT_NOTICE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -5136,6 +5247,8 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const ROLE_PARENT_WAKE: &[&str] = &[
     "turn_completed",
     "turn_started",
     "step_started",
@@ -5146,12 +5259,19 @@ const ROLE_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
+];
+const ROLE_PARENT_EXIT: &[&str] = &["fiber_exited"];
+const ROLE_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    ROLE_PARENT_START,
+    ROLE_PARENT_SPAWN,
+    ROLE_PARENT_NOTICE,
+    ROLE_PARENT_WAKE,
+    ROLE_PARENT_EXIT,
 ];
 
 /// A role run's child durable kinds, in order, pinned from a real run:
 /// one reply completing, then the turn ends.
-const ROLE_CHILD_DURABLE: &[&str] = &[
+const ROLE_CHILD_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5162,17 +5282,20 @@ const ROLE_CHILD_DURABLE: &[&str] = &[
     "assistant_message_started",
     "text_completed",
     "usage_recorded",
+];
+const ROLE_CHILD_END: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const ROLE_CHILD_DURABLE_SEGMENTS: &[&[&str]] = &[ROLE_CHILD_START, ROLE_CHILD_END];
 
 /// The resumed run's parent durable kinds, in order, pinned from a real
 /// run: the spawn turn, the ending notice while the delegate runs, and
 /// the wake turn carrying its finish. A resume writes no
 /// `session_started` and no `opening_message`: the log already holds
 /// both.
-const RESUMED_PARENT_DURABLE: &[&str] = &[
+const RESUMED_PARENT_START: &[&str] = &[
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
@@ -5183,6 +5306,8 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
+];
+const RESUMED_PARENT_SPAWN: &[&str] = &[
     "permission_resolved",
     "tool_call_started",
     "job_started",
@@ -5193,6 +5318,8 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const RESUMED_PARENT_NOTICE: &[&str] = &[
     "turn_completed",
     "turn_started",
     "step_started",
@@ -5203,6 +5330,8 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "turn_started",
+];
+const RESUMED_PARENT_WAKE: &[&str] = &[
     "step_started",
     "delegate_finished",
     "job_completed",
@@ -5212,6 +5341,12 @@ const RESUMED_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const RESUMED_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    RESUMED_PARENT_START,
+    RESUMED_PARENT_SPAWN,
+    RESUMED_PARENT_NOTICE,
+    RESUMED_PARENT_WAKE,
 ];
 
 #[test]
@@ -5278,7 +5413,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     assert_eq!(status.code(), Some(0), "stderr: {stderr}");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
-        ROLE_PARENT_DURABLE,
+        &ROLE_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5291,7 +5426,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     let child_lines = read_lines(&ask_sessions(&setup).join(child_id).join("events.jsonl"));
     support::assert_kinds_multiset(
         &durable_lines(&child_lines),
-        ROLE_CHILD_DURABLE,
+        &ROLE_CHILD_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5321,7 +5456,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     assert_eq!(re_status.code(), Some(0), "stderr: {re_stderr}");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&re_lines)),
-        RESUMED_PARENT_DURABLE,
+        &RESUMED_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5334,7 +5469,7 @@ fn a_role_runs_its_reference_and_a_remap_applies_at_resume_without_changing_any_
     let re_child_lines = read_lines(&ask_sessions(&setup).join(re_child_id).join("events.jsonl"));
     support::assert_kinds_multiset(
         &durable_lines(&re_child_lines),
-        ROLE_CHILD_DURABLE,
+        &ROLE_CHILD_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5366,7 +5501,7 @@ const MARK: &str = "steer-marker-7f3a9c01";
 
 /// The delegate's durable kinds, in order, pinned from a real run: its
 /// first reply completes, the steered step follows, then the turn ends.
-const DELEGATE_DURABLE: &[&str] = &[
+const DELEGATE_FIRST_REPLY: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5376,6 +5511,8 @@ const DELEGATE_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const DELEGATE_STEERED_REPLY: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "step_started",
@@ -5387,9 +5524,10 @@ const DELEGATE_DURABLE: &[&str] = &[
     "turn_completed",
     "fiber_exited",
 ];
+const DELEGATE_DURABLE_SEGMENTS: &[&[&str]] = &[DELEGATE_FIRST_REPLY, DELEGATE_STEERED_REPLY];
 
 /// The parent's durable kinds, in order, pinned from a real run.
-const PARENT_DURABLE: &[&str] = &[
+const PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -5400,6 +5538,8 @@ const PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -5410,6 +5550,8 @@ const PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const PARENT_FINISH: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -5418,6 +5560,7 @@ const PARENT_DURABLE: &[&str] = &[
     "delegate_finished",
     "job_completed",
 ];
+const PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[PARENT_START, PARENT_SPAWN, PARENT_FINISH];
 
 /// Starts the parent's provider on server A and the delegate's on server B,
 /// and configures the parent's model and reviewer. Server B stays held, so
@@ -5844,11 +5987,11 @@ fn a_client_opens_a_running_delegate_through_the_hub_and_steers_it() {
         .find(|line| line["kind"] == "fiber_exited")
         .expect("the delegate's exit");
     assert_eq!(exited["payload"]["exit_code"], 0);
-    // The complete, ordered durable list, on the hub stream and in the
-    // delegate's log: a duplicated, missing or reordered event fails.
+    // The durable kind multiset, on the hub stream and in the delegate's
+    // log: a duplicated, missing or extra event fails.
     support::assert_kinds_multiset(
         &durable_lines(&delegate_lines),
-        DELEGATE_DURABLE,
+        &DELEGATE_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5860,7 +6003,7 @@ fn a_client_opens_a_running_delegate_through_the_hub_and_steers_it() {
     );
     support::assert_kinds_multiset(
         &durable_lines(&logged),
-        DELEGATE_DURABLE,
+        &DELEGATE_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -5910,7 +6053,7 @@ fn a_client_opens_a_running_delegate_through_the_hub_and_steers_it() {
     assert_eq!(finished["payload"]["text"], "after-steer");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&parent_lines)),
-        PARENT_DURABLE,
+        &PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6098,7 +6241,7 @@ fn a_fresh_hub_lists_the_parent_and_never_the_running_delegate() {
     );
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&folded)),
-        PARENT_DURABLE,
+        &PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6178,7 +6321,7 @@ fn install_pb_without_credential(setup: &support::Setup, url: &str) {
 /// (`_DRAIN`, before the assistant requests the wait). `Loop::step`
 /// drains the inbox before building the request, so whichever wins the
 /// race is a valid execution.
-const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
+const EARLY_FAILURE_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -6189,6 +6332,8 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const EARLY_FAILURE_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -6199,6 +6344,8 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "tool_call_requested",
+];
+const EARLY_FAILURE_WAIT: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "tool_call_started",
@@ -6209,6 +6356,8 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const EARLY_FAILURE_EXIT: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
@@ -6219,6 +6368,12 @@ const EARLY_FAILURE_PARENT_DURABLE_WAIT: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const EARLY_FAILURE_PARENT_DURABLE_WAIT_SEGMENTS: &[&[&str]] = &[
+    EARLY_FAILURE_START,
+    EARLY_FAILURE_SPAWN,
+    EARLY_FAILURE_WAIT,
+    EARLY_FAILURE_EXIT,
 ];
 
 /// The same run when the child's end reaches the inbox before the next
@@ -6489,7 +6644,7 @@ fn a_delegate_failing_before_session_reports_its_error_and_no_log_path() {
         .collect();
     support::assert_kinds_multiset(
         &durable_stdout,
-        EARLY_FAILURE_PARENT_DURABLE_WAIT,
+        &EARLY_FAILURE_PARENT_DURABLE_WAIT_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -6512,7 +6667,7 @@ fn a_delegate_failing_before_session_reports_its_error_and_no_log_path() {
 /// real run: the spawn turn through its receipt, the message call with no
 /// job records, the hello step ending the call's turn, the ending notice
 /// while the delegate still runs, and the wake carrying its finish.
-const STEER_PARENT_DURABLE: &[&str] = &[
+const STEER_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -6523,6 +6678,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const STEER_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -6533,6 +6690,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "tool_call_requested",
+];
+const STEER_PARENT_MESSAGE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
@@ -6543,6 +6702,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "text_completed",
     "usage_recorded",
+];
+const STEER_PARENT_NOTICE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "turn_started",
@@ -6553,6 +6714,8 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
+];
+const STEER_PARENT_FINISH: &[&str] = &[
     "turn_started",
     "step_started",
     "delegate_finished",
@@ -6563,6 +6726,13 @@ const STEER_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const STEER_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    STEER_PARENT_START,
+    STEER_PARENT_SPAWN,
+    STEER_PARENT_MESSAGE,
+    STEER_PARENT_NOTICE,
+    STEER_PARENT_FINISH,
 ];
 
 #[test]
@@ -6687,7 +6857,7 @@ fn delegate_message_steers_a_running_delegate_at_its_next_step_boundary() {
         // is open, so the durable lines are asserted as a multiset.
         support::assert_kinds_multiset(
             &durable_lines(&child_lines),
-            DELEGATE_DURABLE,
+            &DELEGATE_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -6738,7 +6908,7 @@ fn delegate_message_steers_a_running_delegate_at_its_next_step_boundary() {
         // is open, so the durable lines are asserted as a multiset.
         support::assert_kinds_multiset(
             &durable_lines(&without_copies(&lines)),
-            STEER_PARENT_DURABLE,
+            &STEER_PARENT_DURABLE_SEGMENTS.concat(),
             &[],
             None,
             COUNT_DOC,
@@ -6754,7 +6924,7 @@ const RESUME_MARK: &str = "resume-marker-9d2b4e77";
 /// The resumed run's child durable kinds, in order: one `session_started`,
 /// then the resumed run's lines, with no second `session_started` and no
 /// `opening_message`.
-const RESUMED_CHILD_DURABLE: &[&str] = &[
+const RESUMED_CHILD_REPLY: &[&str] = &[
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
@@ -6765,15 +6935,16 @@ const RESUMED_CHILD_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
 ];
+const RESUMED_CHILD_EXIT: &[&str] = &["fiber_exited"];
+const RESUMED_CHILD_DURABLE_SEGMENTS: &[&[&str]] = &[RESUMED_CHILD_REPLY, RESUMED_CHILD_EXIT];
 
 /// The parent's durable kinds for the resume run, in order, pinned from a
 /// real run: the spawn turn and the ending notice, the wake turn carrying
 /// the blank call's refusal and the resume, the run's own wake, and the
 /// exit. One `jobs_pending_notified`: the ending notice fires once per
 /// process, so the resume's wake turn carries none.
-const RESUME_PARENT_DURABLE: &[&str] = &[
+const RESUME_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -6784,6 +6955,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const RESUME_PARENT_FIRST_RUN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -6794,6 +6967,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const RESUME_PARENT_NOTICE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -6804,6 +6979,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
+];
+const RESUME_PARENT_FINISH: &[&str] = &[
     "turn_completed",
     "turn_started",
     "step_started",
@@ -6814,6 +6991,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
+];
+const RESUME_PARENT_BLANK_CALL: &[&str] = &[
     "permission_resolved",
     "tool_call_started",
     "tool_call_completed",
@@ -6824,6 +7003,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
+];
+const RESUME_PARENT_SECOND_RUN: &[&str] = &[
     "tool_call_started",
     "job_started",
     "delegate_started",
@@ -6834,6 +7015,8 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
+];
+const RESUME_PARENT_EXIT: &[&str] = &[
     "turn_started",
     "step_started",
     "delegate_finished",
@@ -6844,6 +7027,15 @@ const RESUME_PARENT_DURABLE: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const RESUME_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    RESUME_PARENT_START,
+    RESUME_PARENT_FIRST_RUN,
+    RESUME_PARENT_NOTICE,
+    RESUME_PARENT_FINISH,
+    RESUME_PARENT_BLANK_CALL,
+    RESUME_PARENT_SECOND_RUN,
+    RESUME_PARENT_EXIT,
 ];
 
 #[test]
@@ -7264,8 +7456,9 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
         .unwrap()
         .to_owned();
     let child_lines = read_lines(&ask_sessions(&setup).join(&delegate_id).join("events.jsonl"));
-    let mut expected = ROLE_CHILD_DURABLE.to_vec();
-    expected.extend(RESUMED_CHILD_DURABLE);
+    let mut expected = ROLE_CHILD_DURABLE_SEGMENTS.concat();
+    let resumed_child = RESUMED_CHILD_DURABLE_SEGMENTS.concat();
+    expected.extend(resumed_child);
     support::assert_kinds_multiset(
         &durable_lines(&child_lines),
         &expected,
@@ -7296,7 +7489,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     assert_eq!(finished[1]["payload"]["text"], "run-two-done");
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
-        RESUME_PARENT_DURABLE,
+        &RESUME_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -7307,7 +7500,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
 /// from a real run: one step with two calls, the reviewer's verdict for
 /// the message call, each call's start and completion in request order,
 /// then the hello step and the exit.
-const UNKNOWN_PARENT_DURABLE: &[&str] = &[
+const UNKNOWN_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -7318,6 +7511,8 @@ const UNKNOWN_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "tool_call_requested",
+];
+const UNKNOWN_PARENT_REFUSALS: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "usage_recorded",
@@ -7328,11 +7523,18 @@ const UNKNOWN_PARENT_DURABLE: &[&str] = &[
     "tool_call_completed",
     "step_started",
     "assistant_message_started",
+];
+const UNKNOWN_PARENT_EXIT: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
+];
+const UNKNOWN_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    UNKNOWN_PARENT_START,
+    UNKNOWN_PARENT_REFUSALS,
+    UNKNOWN_PARENT_EXIT,
 ];
 
 #[test]
@@ -7393,7 +7595,7 @@ fn delegate_message_to_a_job_this_session_never_started_fails_as_jobs_does() {
     assert!(child.requests().is_empty());
     support::assert_kinds_multiset(
         &durable_lines(&lines),
-        UNKNOWN_PARENT_DURABLE,
+        &UNKNOWN_PARENT_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -8888,7 +9090,7 @@ fn assert_continues<'a>(
 /// completing, then the turn ends. The fork sends the logged preamble
 /// verbatim, so its log holds no `preamble_built` and no
 /// `opening_message`, unlike a spawned delegate's.
-const FORK_DURABLE: &[&str] = &[
+const FORK_START_AND_REPLY: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -8899,8 +9101,9 @@ const FORK_DURABLE: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "fiber_exited",
 ];
+const FORK_EXIT: &[&str] = &["fiber_exited"];
+const FORK_DURABLE_SEGMENTS: &[&[&str]] = &[FORK_START_AND_REPLY, FORK_EXIT];
 
 /// A parent's `delegate_fork` call starts a fork of its calling turn: the
 /// fork's `session_started` carries `forked_from` with the parent and the
@@ -8972,7 +9175,7 @@ fn a_delegate_fork_starts_a_fork_of_the_calling_turn() {
     // order: a missing, duplicated or reordered event fails here.
     support::assert_kinds_multiset(
         &durable_lines(&fork_lines),
-        FORK_DURABLE,
+        &FORK_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -9113,7 +9316,7 @@ fn an_isolated_fork_records_and_holds_its_own_worktree_and_explains_its_workspac
     // is open, so the durable lines are asserted as a multiset.
     support::assert_kinds_multiset(
         &durable_lines(&fork_lines),
-        FORK_DURABLE,
+        &FORK_DURABLE_SEGMENTS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -9234,7 +9437,7 @@ const PORCH_DONE: &str = "porch-light-done-7f3a9c1e";
 
 /// The delegate's first run, pinned from a real run: its one `ask_user`
 /// call ends the turn `completed` with the questions, and the run exits.
-const ASK_CHILD_DURABLE: &[&str] = &[
+const ASK_CHILD_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -9245,17 +9448,20 @@ const ASK_CHILD_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ASK_CHILD_END: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
     "turn_completed",
     "fiber_exited",
 ];
+const ASK_CHILD_DURABLE_SEGMENTS: &[&[&str]] = &[ASK_CHILD_START, ASK_CHILD_END];
 
 /// A separate-notice fixture: the parent idles between both delegate
 /// runs. A notice may instead join a running turn at its next step
 /// (`docs/loop.md`, "One step"), without changing any tool result.
-const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
+const ASK_WAKE_PARENT_START: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -9266,6 +9472,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ASK_WAKE_PARENT_SPAWN: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "permission_resolved",
@@ -9276,6 +9484,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
+];
+const ASK_WAKE_PARENT_FIRST_FINISH: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
@@ -9286,6 +9496,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "tool_call_requested",
     "usage_recorded",
+];
+const ASK_WAKE_PARENT_INTERACTION: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "interaction_requested",
@@ -9296,6 +9508,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+];
+const ASK_WAKE_PARENT_SECOND_SPAWN: &[&str] = &[
     "usage_recorded",
     "permission_resolved",
     "tool_call_started",
@@ -9306,6 +9520,8 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "assistant_message_started",
     "text_completed",
     "usage_recorded",
+];
+const ASK_WAKE_PARENT_SECOND_FINISH: &[&str] = &[
     "assistant_message_completed",
     "turn_completed",
     "turn_started",
@@ -9316,7 +9532,16 @@ const ASK_WAKE_PARENT_DURABLE: &[&str] = &[
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
-    "turn_completed",
+];
+const ASK_WAKE_PARENT_EXIT: &[&str] = &["turn_completed"];
+const ASK_WAKE_PARENT_DURABLE_SEGMENTS: &[&[&str]] = &[
+    ASK_WAKE_PARENT_START,
+    ASK_WAKE_PARENT_SPAWN,
+    ASK_WAKE_PARENT_FIRST_FINISH,
+    ASK_WAKE_PARENT_INTERACTION,
+    ASK_WAKE_PARENT_SECOND_SPAWN,
+    ASK_WAKE_PARENT_SECOND_FINISH,
+    ASK_WAKE_PARENT_EXIT,
 ];
 
 /// Assert every startup, turn and step without fixing how many turns a
@@ -9450,7 +9675,7 @@ fn assert_wake_schedule(lines: &[Value]) {
 #[test]
 fn wake_schedule_accepts_a_notice_joining_the_running_turn() {
     for merged in [false, true] {
-        let mut lines = support::expected(ASK_WAKE_PARENT_DURABLE);
+        let mut lines = support::expected(&ASK_WAKE_PARENT_DURABLE_SEGMENTS.concat());
         for line in &mut lines {
             if [
                 "job_started",
@@ -9829,8 +10054,9 @@ fn delegate_admission_resumed_delegate_takes_a_message_and_exits_with_a_client_a
             .join(&delegate)
             .join("events.jsonl"),
     );
-    let mut expected = ASK_CHILD_DURABLE.to_vec();
-    expected.extend(&RESUMED_CHILD_DURABLE[..9]);
+    let mut expected = ASK_CHILD_DURABLE_SEGMENTS.concat();
+    let resumed_child = RESUMED_CHILD_DURABLE_SEGMENTS.concat();
+    expected.extend(&resumed_child[..9]);
     expected.extend([
         "steering_applied",
         "step_started",
@@ -10453,6 +10679,44 @@ fn a_reload_that_disables_the_extension_ends_its_delegate_cancelled() {
     assert!(status.success(), "stderr: {stderr}");
 }
 
+const ASK_END_CANCEL_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const ASK_END_CANCEL_TURN: &[&str] = &[
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "job_started",
+    "delegate_started",
+    "assistant_message_started",
+    "text_completed",
+];
+const ASK_END_CANCEL_EXIT: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "delegate_finished",
+    "job_completed",
+    "fiber_exited",
+];
+const ASK_END_CANCEL_DURABLE_SEGMENTS: &[&[&str]] = &[
+    ASK_END_CANCEL_START,
+    ASK_END_CANCEL_TURN,
+    ASK_END_CANCEL_EXIT,
+];
+
 #[test]
 fn an_ask_that_ends_while_its_command_delegate_runs_cancels_it_before_the_exit() {
     let setup = support::Setup::new();
@@ -10508,34 +10772,7 @@ fn an_ask_that_ends_while_its_command_delegate_runs_cancels_it_before_the_exit()
         &lines,
         turn_end,
         job_end,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "job_started",
-            "delegate_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "delegate_finished",
-            "job_completed",
-            "fiber_exited",
-        ],
+        &ASK_END_CANCEL_DURABLE_SEGMENTS.concat(),
     );
     support::assert_promised_order(
         &lines,
