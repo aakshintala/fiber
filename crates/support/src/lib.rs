@@ -35,6 +35,9 @@ pub mod deadline;
 /// Whole milliseconds in elapsed durations.
 pub mod duration;
 
+/// The normalized host and port of an HTTP(S) URL.
+pub mod url_host;
+
 /// The process-group guard, the process-wide list and the signals
 /// (`docs/testing.md`, "Running tests").
 pub mod group;
