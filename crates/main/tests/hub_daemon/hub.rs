@@ -364,13 +364,13 @@ fn a_session_left_running_is_killed_by_its_guard() {
 }
 
 #[test]
-fn a_session_stuck_in_setup_is_killed_by_its_guard() {
+fn a_start_is_accepted_while_mcp_setup_is_stuck_and_guard_kills_the_session() {
     let setup = Setup::new();
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    // An MCP server that never answers holds the session in setup, before
-    // its log and lock exist. Its command line carries a marker.
+    // An MCP server that never answers holds the session in MCP setup. Its
+    // command line carries a marker.
     let marker = format!("{workspace}/blocked-mcp");
     let fifo = setup.root.path().join("ready.fifo");
     fakes::fifo(&fifo);
@@ -380,7 +380,7 @@ fn a_session_stuck_in_setup_is_killed_by_its_guard() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "mcp": {"servers": {"blocked": {
             "command": "sh",
-            "args": ["-c", "echo $$ > \"$1\"; while read -r line; do :; done", marker, ready_path],
+            "args": ["-c", "IFS= read -r line || exit; echo $$ > \"$1\"; while read -r line; do :; done", marker, ready_path],
             "startup_timeout_ms": 600_000
         }}}}),
     );
@@ -391,20 +391,40 @@ fn a_session_stuck_in_setup_is_killed_by_its_guard() {
         "{{\"id\":\"c_start\",\"command\":\"start\",\"args\":{{\"workspace\":\"{workspace}\"}}}}"
     ));
     ready.wait(setup.deadline);
-    let sessions = log::sessions_dir(&setup.home(), &fs::canonicalize(&workspace).unwrap());
-    let locks = fs::read_dir(&sessions)
-        .map(|dirs| {
-            dirs.flatten()
-                .filter(|dir| dir.path().join("session.lock").exists())
-                .count()
-        })
-        .unwrap_or(0);
-    assert_eq!(locks, 0, "the session is still in setup: no lock yet");
+    let accepted = recv_answer(&client, "c_start", "the start acknowledgement");
+    assert_eq!(accepted["kind"], "command_accepted", "{accepted}");
+    assert_eq!(accepted["payload"]["command_id"], "c_start", "{accepted}");
+    let session_id = accepted["payload"]["result"]["session_id"]
+        .as_str()
+        .expect("the start answer has a session id");
+    let session = Socket::connect(setup.deadline, &setup.session_socket(session_id));
+    session.send(r#"{"id":"c_progress_sub","command":"subscribe","args":{"level":"summary"}}"#);
+    assert_eq!(
+        recv_answer(&session, "c_progress_sub", "the progress subscription")["kind"],
+        "command_accepted"
+    );
+    session.send(r#"{"id":"c_progress","command":"mcp_servers"}"#);
+    let progress = recv_answer(&session, "c_progress", "the MCP startup progress");
+    assert_eq!(progress["kind"], "command_accepted", "{progress}");
+    assert_eq!(
+        progress["payload"]["result"]["servers"][0]["name"],
+        "blocked"
+    );
+    assert_eq!(
+        progress["payload"]["result"]["servers"][0]["state"],
+        "starting"
+    );
+    drop(session);
     guard.stand_down_watchdog();
     drop(guard);
-    let rejected = recv_answer(&client, "c_start", "the start rejection");
-    assert_eq!(rejected["kind"], "command_rejected", "{rejected}");
     fakes::try_matching_exits(&workspace, setup.deadline).unwrap_or_else(|err| panic!("waited until the deadline for the stuck session and its server to die after the guard dropped: {err}"));
+    let dir =
+        log::sessions_dir(&setup.home(), &fs::canonicalize(&workspace).unwrap()).join(session_id);
+    wait_for_lock_released(
+        setup.deadline,
+        &dir,
+        "the guard-killed session to release its lock",
+    );
     drop(client);
     let hub = hub.lock().unwrap().take().expect("the starter ran");
     hub.kill_and_wait();
