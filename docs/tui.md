@@ -2335,7 +2335,9 @@ what it started keeps running. Large images go to the terminal in chunks (Images
   row in `accent`, cut from the left when long so the file name stays, and
   "no files match" dim when nothing does. The model reads the file itself if it needs it.
   `@foo` searches the files git tracks in the workspace's repository, so a huge
-  repository costs one listing, never a walk of the tree. `@` followed by `/`,
+  repository costs one listing, never a walk of the tree. The listing (`git
+  ls-files`) is given 10 s; past that the panel shows the error in its row.
+  `@` followed by `/`,
   `~/` or `../` searches the machine instead: the text up to its last `/` is the
   base directory (`~/` starts at home, `../` at the workspace) and the rest is
   the query. The base's own matching entries come first, directories first, then
@@ -3211,7 +3213,9 @@ Kitty's graphics protocol takes only PNG, so the loop converts (`fiber
 image --png /dev/stdin` with the decoded bytes streamed to its standard
 input): the terminal spawns one image child at a time and keeps that one
 worker on the loop (each completion frees it for the next queued
-conversion), and transmits only after converting. The child's standard
+conversion), and transmits only after converting. A conversion is given
+60 s: past that the child is stopped and the image fails with "the converter
+could not be read". The child's standard
 output must stay under the 32 MiB cap, or the child is killed and the
 image fails; refusal and other failures reuse the child's stderr, kept to
 16 KiB and trimmed of trailing whitespace, in the existing notice. The
