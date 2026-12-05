@@ -50,14 +50,6 @@ crates/extensions/src/hooks_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundh
 crates/extensions/src/search_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
 crates/extensions/src/runtime/queued.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
 crates/extensions/src/process/registry.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
-crates/main/src/sandbox_tests.rs:218-219	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
-crates/main/src/sandbox_tests.rs:237-238	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
-crates/main/src/sandbox_tests.rs:241-241	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
-crates/main/src/sandbox_tests.rs:255-256	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
-crates/main/src/settings.rs:373-378	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
-crates/main/src/settings.rs:384-389	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
-crates/main/tests/tool_calls/sandbox.rs:3207-3208	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
-crates/tools/src/shell/sandbox/sandbox_tests.rs:464-465	fiber-5385	plan	2026-12-05T16:08:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
 crates/loop/tests/support/mod.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/turn.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/preamble.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
