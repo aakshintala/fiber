@@ -545,3 +545,4 @@ crates/extensions/src/models_dev_tests.rs:5-6	fiber-5552	plan	2026-12-05T10:03:2
 crates/extensions/src/models_dev_tests.rs:324-325	fiber-5552	plan	2026-12-05T10:03:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 crates/main/src/parts.rs:577-578	fiber-5552	plan	2026-12-05T10:03:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 docs/invocation.md:180-180	fiber-5552	plan	2026-12-05T10:03:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
+crates/main/tests/tool_calls/	fiber-5157	plan	2026-12-05T10:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-tool-calls-segments	
