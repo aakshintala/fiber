@@ -222,7 +222,6 @@ docs/workflow.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/sr
 docs/tui.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 docs/testing.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 docs/testing/running.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/main/tests/tool_calls/	fiber-5157	plan	2026-12-05T10:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-tool-calls-segments	
 docs/permissions.md	fiber-5398	plan	2026-12-05T10:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/main/tests/session_turns/from_session.rs	fiber-5398	grant	2026-12-05T10:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 .github/workflows/release.yml	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
