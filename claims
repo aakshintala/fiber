@@ -679,3 +679,7 @@ crates/hub/src/start.rs:260-261	fiber-5585	plan	2026-12-05T13:00:49Z	roundhouse-
 crates/hub/src/start_tests.rs:767-768	fiber-5585	plan	2026-12-05T13:00:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5585-setup-guard-kill	
 crates/main/tests/hub_daemon/hub.rs:383-383	fiber-5585	plan	2026-12-05T13:00:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5585-setup-guard-kill	
 crates/main/tests/hub_daemon/hub.rs:402-403	fiber-5585	plan	2026-12-05T13:00:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5585-setup-guard-kill	
+crates/main/src/settings.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
+crates/main/src/sandbox_tests.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
+crates/main/tests/tool_calls/sandbox.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
