@@ -755,3 +755,6 @@ crates/main/src/configure.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-701
 crates/main/src/hub_command.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/main.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/configure/logout.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/extensions/src/models_dev.rs	fiber-5553	grant	2026-12-05T06:05:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5553-drop-catalog-sources	
+crates/extensions/src/models_dev_tests.rs	fiber-5553	grant	2026-12-05T06:05:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5553-drop-catalog-sources	
+crates/extensions/tests/models.rs	fiber-5553	grant	2026-12-05T06:05:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5553-drop-catalog-sources	
