@@ -321,3 +321,10 @@ crates/extensions/src/process.rs	fiber-4971	plan	2026-12-05T14:46:20Z	roundhouse
 crates/extensions/src/process_tests.rs	fiber-4971	plan	2026-12-05T14:46:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
 .github/workflows/release.yml	fiber-5542	grant	2026-12-05T14:52:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5542-nightly-release-cancelled	
 docs/ci.md	fiber-5542	grant	2026-12-05T14:52:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5542-nightly-release-cancelled	
+crates/extensions/src/runtime_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+crates/extensions/src/hooks/door_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+crates/extensions/src/extension_tools_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+crates/extensions/src/hooks_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+crates/extensions/src/search_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+crates/extensions/src/runtime/queued.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+crates/extensions/src/process/registry.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
