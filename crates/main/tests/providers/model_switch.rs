@@ -310,7 +310,7 @@ fn a_model_sent_between_turns_applies_at_the_next_turn_boundary() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -414,7 +414,7 @@ fn reasoning_stays_with_the_model_that_produced_it() {
     ])
     .unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -547,7 +547,7 @@ fn an_unknown_model_is_rejected_and_changes_nothing() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -606,7 +606,7 @@ fn an_unsupported_thinking_level_is_rejected() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -666,7 +666,7 @@ fn a_resume_restores_the_switched_model_and_level() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
     install_switch_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -928,7 +928,7 @@ fn switch_and_list(from: &str, to: &str, replies: [Response; 2]) -> Switched {
     let setup = Setup::new();
     let server = ProviderServer::start(replies).unwrap();
     install_hosted_provider(&setup, &server, from);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1170,7 +1170,7 @@ fn a_switch_to_an_unloaded_lua_provider_sends_its_token() {
                run = function() return { token = \"tok-lp\", expires_at = 4102444800 } end } })\n",
         ),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1244,7 +1244,7 @@ fn a_provider_only_package_waits_until_its_model_is_used() {
         )),
     );
     config::write_model_cache(&setup.home(), "lp", &data["models"]).unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1281,7 +1281,7 @@ fn a_command_source_runs_once_across_switches() {
         &server,
         &json!({"command": ["sh", "-c", format!("echo x >> '{}'; echo other-key", marker.display())]}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1353,7 +1353,7 @@ fn a_failed_read_is_rejected_with_its_code_and_read_again_later() {
         fixed.display()
     );
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1431,7 +1431,7 @@ fn sigterm_during_a_switchs_read_exits_143_and_kills_the_command() {
     let ready = Ready::new(setup.root.path());
     let script = format!("echo $$ > '{}'; exec sleep 30", ready.path().display());
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1496,7 +1496,7 @@ fn sigterm_while_a_switchs_read_is_held_exits_143_and_kills_the_command() {
         release.display()
     );
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1570,7 +1570,7 @@ fn sigterm_after_a_switchs_read_resolves_keeps_model_changed_and_exits_143() {
         release.display()
     );
     install_other(&setup, &server, &json!({"command": ["sh", "-c", script]}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1651,7 +1651,7 @@ fn the_file_a_switch_read_is_denied_after_its_link_moves() {
     let link = keys.join("link");
     std::os::unix::fs::symlink(keys.join("c"), &link).unwrap();
     install_other(&setup, &server, &json!({"file": link}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
     let client = running.connect(&setup.session_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1806,7 +1806,7 @@ fn a_credential_sent_between_turns_switches_the_label() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     install_labeled_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -1928,7 +1928,7 @@ fn a_credential_naming_no_label_is_rejected_and_changes_nothing() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     install_labeled_provider(&setup, &server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = start_session(&setup, &id, &[]);
 
     let client = running.connect(&setup.session_socket(&id));
@@ -2029,8 +2029,8 @@ fn a_credential_switch_changes_no_other_running_session() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
     install_labeled_provider(&setup, &server);
-    let first = doors::mint("s_");
-    let second = doors::mint("s_");
+    let first = ::support::mint("s_");
+    let second = ::support::mint("s_");
     let running = start_session(&setup, &first, &[]);
     let other = start_session(&setup, &second, &[]);
 

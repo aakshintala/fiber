@@ -1170,7 +1170,7 @@ fn a_disconnect_stops_a_writer_whose_queue_is_full() {
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1212,7 +1212,7 @@ fn an_acknowledgement_survives_a_lagged_queue() {
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1623,7 +1623,7 @@ fn a_full_subscribers_latest_status_survives_a_queue_saturated_after_registratio
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1678,7 +1678,7 @@ fn resume_keeps_the_session_directory_when_the_socket_cannot_bind() {
     let temp = fakes::TempDir::new("fd");
     let home = overlong_home(&temp);
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1709,7 +1709,7 @@ fn open_deletes_a_new_session_directory_when_the_socket_cannot_bind() {
     let temp = fakes::TempDir::new("fd");
     let home = overlong_home(&temp);
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1738,7 +1738,7 @@ fn resume_replaces_a_stale_socket_file() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1857,7 +1857,7 @@ fn open_leaves_a_symlink_to_a_live_socket_it_cannot_connect_to() {
     // Another session's path is a symlink to the hidden live socket: it is
     // no regular file, so nothing proves it stale.
     let home = opened.home.clone();
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let link = home.join("run").join(&id.0);
     std::os::unix::fs::symlink(&live, &link).unwrap();
     let sessions = home.join("projects/q/sessions");
@@ -1897,7 +1897,7 @@ fn close_after_resume_keeps_a_session_that_has_turns() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -4052,7 +4052,7 @@ fn kept_after_close(events: Vec<Event>) -> bool {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
@@ -4768,7 +4768,7 @@ fn print_ends_at_rewound_while_the_log_is_held() {
 
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h").join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
@@ -4847,7 +4847,7 @@ fn print_ends_at_moved_while_the_log_is_held() {
 
     let temp = fakes::TempDir::new("fd-moved");
     let sessions = temp.path().join("h").join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
@@ -5311,7 +5311,7 @@ fn close_prints_durable_lines_dropped_before_stop() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(crate::mint("s_"));
+    let id = contract::SessionId(::support::mint("s_"));
     let dir = sessions.join(&id.0);
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);

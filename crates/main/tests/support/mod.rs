@@ -2953,6 +2953,12 @@ pub(crate) fn assert_kinds_multiset(
     );
 }
 
+/// Asserts ask event kinds from named segments as a set with counts.
+#[track_caller]
+pub(crate) fn assert_ask_kinds(lines: &[Value], segments: &[&[&str]]) {
+    assert_kinds_multiset(lines, &segments.concat(), &[], None, COUNT_DOC);
+}
+
 /// Asserts an exact kind pair in every run of one job: runs are delimited
 /// in the full stream from each `job_started` carrying `job_id` through its
 /// matching `job_completed` (or the end of the stream when the run never

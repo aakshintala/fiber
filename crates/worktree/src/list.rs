@@ -24,6 +24,7 @@ pub fn list(dir: &Path) -> Result<Vec<Listed>, Error> {
 fn list_with(program: &str, dir: &Path) -> Result<Vec<Listed>, Error> {
     let out = run(
         program,
+        &support::clock::System,
         dir,
         dir,
         &["worktree", "list", "--porcelain", "-z"],

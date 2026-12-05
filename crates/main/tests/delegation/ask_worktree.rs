@@ -152,7 +152,7 @@ fn ask_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         .join(id);
     assert_eq!(workspace, expected.to_str().unwrap());
     assert_eq!(branch, format!("fiber/{id}"));
-    support::assert_kinds_multiset(&lines, &support::HELLO_KINDS, &[], None, support::COUNT_DOC);
+    support::assert_ask_kinds(&lines, &[support::HELLO_KINDS.as_slice()]);
     assert_session_order(&lines);
     // The session directory is under the same project key.
     assert!(
@@ -588,13 +588,7 @@ fn ask_resume_recreates_a_removed_worktree_at_the_new_head() {
     // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
-    support::assert_kinds_multiset(
-        &resumed,
-        &RESUMED_WORKTREE_WRITE.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&resumed, RESUMED_WORKTREE_WRITE);
     assert_session_order(&resumed);
     assert_eq!(
         fs::read_to_string(first.path.join("note.txt")).unwrap(),
@@ -653,13 +647,7 @@ fn a_clean_recreated_worktree_is_removed_again() {
     // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
-    support::assert_kinds_multiset(
-        &resumed,
-        &RESUMED_WORKTREE_TEXT.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&resumed, RESUMED_WORKTREE_TEXT);
     assert_session_order(&resumed);
     // Removed against the new base: the path, the branch and the lock
     // file are gone again, which a strong log hold would have kept.
@@ -699,13 +687,7 @@ fn ask_resume_of_a_kept_worktree_neither_recreates_nor_removes() {
     // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(resumed[0]["kind"], "fiber_started");
     assert_eq!(resumed[0]["payload"]["resumed"], true);
-    support::assert_kinds_multiset(
-        &resumed,
-        &RESUMED_WORKTREE_TEXT.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&resumed, RESUMED_WORKTREE_TEXT);
     assert_session_order(&resumed);
     // Never recreated and never removed: the path and branch stand at
     // the original base, not the new HEAD.
@@ -999,13 +981,7 @@ fn ask_resume_of_a_kept_worktree_runs_in_it() {
     // `docs/events.md` (lines 298-299) promises `fiber_started` is first when a process resumes.
     assert_eq!(second_lines[0]["kind"], "fiber_started");
     assert_eq!(second_lines[0]["payload"]["resumed"], true);
-    support::assert_kinds_multiset(
-        &second_lines,
-        &RESUMED_WORKTREE_TEXT.concat(),
-        &[],
-        None,
-        support::COUNT_DOC,
-    );
+    support::assert_ask_kinds(&second_lines, RESUMED_WORKTREE_TEXT);
     assert_session_order(&second_lines);
     assert!(Path::new(&workspace).exists());
     assert!(branch_exists(setup.deadline, &setup.workspace(), &branch));

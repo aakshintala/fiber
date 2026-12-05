@@ -52,7 +52,7 @@ struct Session {
 
 impl Session {
     fn start(setup: Setup, server: ProviderServer) -> Self {
-        let id = doors::mint("s_");
+        let id = ::support::mint("s_");
         Self::start_with_id(setup, server, &id)
     }
 
@@ -163,7 +163,7 @@ fn export_is_listed_with_no_vm_and_writes_the_transcript_to_the_default_path() {
         "line 1\nline 2\nline 3\nline 4\nline 5\n",
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let session = Session::start_with_id(setup, server, &id);
     assert_eq!(
         session.listed(EXPORT_NAME),
@@ -248,7 +248,7 @@ fn a_transcript_longer_than_one_page_is_paged_whole() {
         ProviderServer::start((0..150).map(|_| text_reply("ok")).collect::<Vec<_>>()).unwrap();
     setup.provider(&server);
     setup.install_export();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let session = Session::start_with_id(setup, server, &id);
     let mut asked = Vec::new();
     let mut highest = 0;
@@ -336,7 +336,7 @@ fn steering_and_a_failed_call_are_written() {
         "nudge",
         "fiber.command(\"nudge\", { timeout = 8000, description = \"Nudge.\", run = function() host.drive(\"prompt\", { content = {{ type = \"text\", text = \"extension said\" }} }) end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let session = Session::start_with_id(setup, server, &id);
     send(
         &session.client,
@@ -454,7 +454,7 @@ fn an_inner_tool_call_is_not_listed() {
         "peek",
         "fiber.command('peek', {timeout=5000,description='Peek.',run=function() local o=host.tool('read',{path='note.txt'}) host.status('peeked ' .. o.status) end})\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let session = Session::start_with_id(setup, server, &id);
     session.prompt("c_prompt", "hi");
     let peeked = session.run("c_peek", "peek", "");

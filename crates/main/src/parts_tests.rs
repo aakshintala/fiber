@@ -339,3 +339,66 @@ fn session_start_spawns_a_due_catalog_fetch() {
         Some(serde_json::to_vec(&json!({"acme": {"m": {"name": "live"}}})).unwrap())
     );
 }
+
+/// A provider whose base URLs carry a per-account placeholder still
+/// starts a session once a models.dev catalog is cached: the catalog
+/// merge re-admits each model against the manifest's templated URLs, so
+/// it runs before the placeholders fill.
+#[test]
+fn a_placeholder_provider_starts_with_a_cached_catalog() {
+    let temp = fakes::TempDir::new("fiber-session-placeholder-catalog");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let models = json!([
+        {"id":"m", "protocol":"openai-responses", "base_url":"https://{workspace}/v1", "context_window":1000}
+    ]);
+    let mut data = json!({"name":"acme", "models":models});
+    data["placeholders"] = json!({"workspace": {}});
+    data["models_dev"] = json!({"source":"acme"});
+    install_extension(
+        &home,
+        "extensions/acme-ext",
+        json!({"name":"acme-ext", "version":"v1.0.0", "fiber":"0.1.0", "api":extensions::API}),
+        &[("acme", data)],
+    );
+    std::fs::create_dir_all(home.join("config")).unwrap();
+    std::fs::write(
+        home.join("config/acme-ext.json"),
+        json!({"workspace":"acme.example.com"}).to_string(),
+    )
+    .unwrap();
+    config::store_credential(
+        &home,
+        "acme",
+        "default",
+        &config::Secret::new("test".into()),
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"acme/m"}).to_string(),
+    )
+    .unwrap();
+    config::write_models_dev(&home, br#"{"acme":{"m":{"name":"Acme M"}}}"#).unwrap();
+
+    let parts = parts_in(
+        home,
+        workspace,
+        Vec::new(),
+        None,
+        Labels::default(),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    )
+    .unwrap_or_else(|failure| panic!("the session starts: {}", failure.message));
+
+    assert_eq!(parts.model.reference, "acme/m");
+}

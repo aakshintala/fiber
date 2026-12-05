@@ -119,7 +119,7 @@ pub(crate) fn clone_sessions(
         .ok_or_else(|| format!("the {seed} row has no ts"))?;
     let mut ids = vec![seed.to_owned()];
     for index in 1..=copies {
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         copy_session(&sessions, seed, &id)?;
         let mut row = template.clone();
         let row = row
@@ -206,7 +206,7 @@ pub(crate) fn prepare_listing(
     let home = ctx.home.listing_with_keep_exited(SEED.script(), Some(0))?;
     let prepared = (|| {
         init_git(ctx, &home)?;
-        let seed = doors::mint("s_");
+        let seed = support::mint("s_");
         resume::generate(ctx, &home, &SEED, &seed, notes)?;
         expect(
             notes,

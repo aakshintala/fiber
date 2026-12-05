@@ -607,7 +607,7 @@ struct Session {
 
 impl Session {
     fn start(setup: Setup) -> Self {
-        let id = doors::mint("s_");
+        let id = ::support::mint("s_");
         let workspace = setup.workspace();
         let (mut child, watchdog) = spawn_watched(&mut setup.fiber(&[
             "session",
@@ -678,7 +678,7 @@ impl Session {
 
     fn prompt(&mut self) {
         self.client.send(
-            &json!({"id":doors::mint("c_"),"command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}})
+            &json!({"id": ::support::mint("c_"),"command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}})
                 .to_string(),
         );
         self.stream
@@ -727,7 +727,7 @@ impl Session {
 
     fn reload(&mut self) {
         self.client
-            .send(&json!({"id":doors::mint("c_"),"command":"reload"}).to_string());
+            .send(&json!({"id": ::support::mint("c_"),"command":"reload"}).to_string());
         self.stream
             .extend(until(&self.client, "reload preamble", |line| {
                 line["kind"] == "preamble_built" && line["payload"]["reason"] == "reload"

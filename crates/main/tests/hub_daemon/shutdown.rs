@@ -24,6 +24,12 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{Deadline, KillGroup, Setup, function_call, hello_item_done, stream};
 
+/// The documented variable-progress exception and `job_delta` definition.
+const IGNORE_JOB_DELTA_DOC: &str = r#"docs/testing.md, Event streams: A documented variable-progress kind, such as `job_delta`, may be excluded from the multiset only when its count is not under test.; `docs/events.md`, "`job_delta`": Ephemeral. Progress for clients, paced as `tool_call_delta` is."#;
+
+/// A shutdown stops each started job; a stopped job ends as cancelled.
+const SHUTDOWN_JOB_ORDER_DOC: &str = r#"`docs/tools.md`, "Background jobs": A shutdown stops every job.; `docs/tools.md`, "Background jobs": A stopped job ends `cancelled`."#;
+
 impl Setup {
     fn new_with_fs_root() -> Self {
         let deadline = Deadline::start();
@@ -326,7 +332,14 @@ fn is_status_line(line: &Value) -> bool {
 /// byte, are everything the session log gained past `before`, its bytes
 /// before the run; and the last is `fiber_exited` with `code` and no error
 /// or final message.
-fn assert_exited(setup: &Setup, ended: &Ended, code: i32, kinds: &[&str], before: &[u8]) {
+fn assert_exited(
+    setup: &Setup,
+    ended: &Ended,
+    code: i32,
+    kinds: &[&str],
+    ignore_job_delta: Option<&str>,
+    before: &[u8],
+) {
     assert_eq!(ended.code, Some(code), "stderr: {}", ended.stderr);
     // A signal carries no `error`, so nothing is printed on stderr.
     assert_eq!(ended.stderr, "");
@@ -335,7 +348,11 @@ fn assert_exited(setup: &Setup, ended: &Ended, code: i32, kinds: &[&str], before
         .iter()
         .map(|line| line["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(seen, kinds);
+    if let Some(doc) = ignore_job_delta {
+        support::assert_kinds_multiset(&ended.lines, kinds, &[], Some(doc), support::COUNT_DOC);
+    } else {
+        assert_eq!(seen, kinds);
+    }
     let last = ended.lines.last().expect("a line on stdout");
     assert_eq!(last["kind"], "fiber_exited", "{:?}", ended.lines);
     assert_eq!(last["payload"]["exit_code"], code);
@@ -431,6 +448,7 @@ fn held_ask(signal: &'static str, code: i32) {
             "turn_completed",
             "fiber_exited",
         ],
+        None,
         &[],
     );
     let completed: Vec<&Value> = ended
@@ -542,7 +560,22 @@ fn a_shutdown_stops_a_background_job_before_fiber_exited() {
             "job_completed",
             "fiber_exited",
         ],
+        Some(IGNORE_JOB_DELTA_DOC),
         &[],
+    );
+    let job_id = ended
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "job_started")
+        .expect("the background job started")["payload"]["job_id"]
+        .as_str()
+        .expect("the started job has an id");
+    support::assert_promised_order(
+        &ended.lines,
+        job_id,
+        ("job_started", "job_completed"),
+        support::Relation::After,
+        SHUTDOWN_JOB_ORDER_DOC,
     );
     let kinds: Vec<&str> = ended
         .lines
@@ -639,6 +672,7 @@ fn sigterm_mid_turn_of_a_resumed_session_exits_143() {
             "turn_completed",
             "fiber_exited",
         ],
+        None,
         &before,
     );
     assert_eq!(ended.lines[0]["kind"], "fiber_started");

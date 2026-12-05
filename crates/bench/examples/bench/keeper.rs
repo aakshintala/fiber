@@ -149,7 +149,7 @@ fn keeper_peak(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String
     let script = keeper_script();
     busy::in_home(ctx.home.child(script)?, |home| {
         write_rule(home)?;
-        let id = doors::mint("s_");
+        let id = support::mint("s_");
         let session = Session::spawn(
             &mut busy::session(ctx, home, &id, &["--prompt", KEEPER_PROMPT]),
             ctx.clock,

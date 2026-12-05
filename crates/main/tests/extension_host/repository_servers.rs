@@ -734,7 +734,7 @@ fn a_file_created_after_gathering_is_refused_on_a_lazy_start() {
     fs::remove_file(dir.join("pid.txt")).unwrap();
 
     // The hub session declares the server from the cache and spawns nothing.
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, &stdout);
     assert!(

@@ -736,7 +736,7 @@ fn deliberately_skipped_required_starts_at_the_binary_gate() {
         "on_failure": "non-blocking",
         "required": true,
     }}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let session = Interactive::start(&setup, &id);
     session.client.send(
         r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}}"#,

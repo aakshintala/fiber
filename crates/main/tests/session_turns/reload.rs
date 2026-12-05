@@ -42,7 +42,7 @@ struct Session {
 
 impl Session {
     fn start(setup: Setup) -> Self {
-        let id = doors::mint("s_");
+        let id = ::support::mint("s_");
         let workspace = setup.workspace();
         let (mut child, watchdog) = spawn_watched(&mut setup.fiber(&[
             "session",
@@ -109,7 +109,7 @@ impl Session {
         }
     }
     fn send_prompt(&self) {
-        self.client.send(&json!({"id":doors::mint("c_"),"command":"prompt","args":{"content":[{"type":"text","text":"hello"}]}}).to_string());
+        self.client.send(&json!({"id": ::support::mint("c_"),"command":"prompt","args":{"content":[{"type":"text","text":"hello"}]}}).to_string());
     }
     fn turn(&mut self, first: bool) {
         self.send_prompt();
@@ -135,7 +135,7 @@ impl Session {
     }
     fn reload(&mut self) {
         self.client
-            .send(&json!({"id":doors::mint("c_"),"command":"reload"}).to_string());
+            .send(&json!({"id": ::support::mint("c_"),"command":"reload"}).to_string());
         self.stream
             .extend(until(&self.client, "reload preamble", |line| {
                 line["kind"] == "preamble_built"
@@ -862,7 +862,7 @@ fn reload_applies_a_changed_shell_read_only_list() {
         .unwrap()
         .to_owned();
     session.client.send(
-        &json!({"id":doors::mint("c_"),"command":"reply","args":{"request_id":request_id,"decision":"deny"}})
+        &json!({"id": ::support::mint("c_"),"command":"reply","args":{"request_id":request_id,"decision":"deny"}})
             .to_string(),
     );
     session
@@ -1116,7 +1116,7 @@ fn reload_replaces_restarts_starts_and_drops_mcp_servers() {
     );
     session
         .client
-        .send(&json!({"id":doors::mint("c_"),"command":"reload"}).to_string());
+        .send(&json!({"id": ::support::mint("c_"),"command":"reload"}).to_string());
     session
         .stream
         .extend(until(&session.client, "reload preamble", |line| {

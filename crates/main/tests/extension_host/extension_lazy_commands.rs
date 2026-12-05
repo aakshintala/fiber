@@ -56,7 +56,7 @@ struct Session {
 
 impl Session {
     fn start(setup: Setup, server: ProviderServer) -> Self {
-        let id = doors::mint("s_");
+        let id = ::support::mint("s_");
         let mut running = setup.start_session(&id, &[]);
         let client = running.connect(&setup.socket(&id));
         running.wait_for("extensions_loaded");

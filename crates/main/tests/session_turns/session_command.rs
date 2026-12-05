@@ -607,7 +607,7 @@ fn a_prompt_over_the_socket_runs_a_turn_and_close_ends_the_session() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -681,7 +681,7 @@ fn a_prompt_naming_a_skill_sends_the_expanded_text_as_one_message() {
         "---\nname: review-pr\ndescription: Reviews a pull request.\n---\nReview the pull request named in the arguments.\n",
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -756,7 +756,7 @@ fn an_idle_session_exits_with_a_client_still_connected() {
     server.hold();
     setup.provider(&server);
     setup.no_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &["--prompt", "hi"]);
 
     // The turn is held at the provider, so the client subscribes once the
@@ -861,7 +861,7 @@ fn a_session_started_with_a_prompt_keeps_serving_after_that_turn() {
     // response is held so the client subscribes before that turn
     // completes; the hold stays on for the second turn's request.
     server.hold();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &["--prompt", "hi"]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -1024,7 +1024,7 @@ fn a_served_session_whose_last_turn_failed_exits_0() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "budget": {"usd": 0}, "session": {"idle_exit_ms": 0}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = setup.session_command_start_session(&id, &["--prompt", "hi"]);
 
     let (status, raw, stderr) = running.wait_raw();
@@ -1091,7 +1091,7 @@ fn a_session_that_never_got_a_prompt_leaves_nothing_behind() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     setup.no_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let running = setup.session_command_start_session(&id, &[]);
 
     let (status, out, stderr) = running.wait();
@@ -1153,7 +1153,7 @@ fn an_id_whose_session_directory_exists_fails_before_any_session_line() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let dir = setup.session_dir(&id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("marker"), "untouched\n").unwrap();
@@ -1207,7 +1207,7 @@ fn an_escalation_reaches_a_connected_client_and_its_allow_runs_the_call() {
         ),
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -1353,7 +1353,7 @@ fn a_second_session_with_the_same_id_fails_and_leaves_the_first_alone() {
     // project-local session check and reaches the shared socket.
     let other = setup.root.path().join("w2");
     fs::create_dir_all(&other).unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut first = setup.session_command_start_session(&id, &[]);
     let client = first.connect(&setup.session_command_socket(&id));
 
@@ -1463,7 +1463,7 @@ fn a_resumed_session_raises_its_request_again_and_a_reply_runs_the_call() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let pending = suspend_on_an_approval(&setup, &id);
 
     let mut running = setup.session_command_start_session(&id, &["--resume"]);
@@ -1686,7 +1686,7 @@ fn commands_answers_with_the_workspaces_skills_and_templates() {
         "ship",
         "description: Ships it.\nargument-hint: <tag>\ndisable-model-invocation: true\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1715,7 +1715,7 @@ fn a_resumed_session_answers_commands_from_its_recorded_workspace() {
     )])])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     suspend_on_an_approval(&setup, &id);
     workspace_skill(&setup, "later", "description: Added before the resume.\n");
 
@@ -1746,7 +1746,7 @@ fn skills_answers_from_two_sources_with_the_shadowed_and_switched_off_marked() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "skills": {"disabled": ["old"]}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -1842,7 +1842,7 @@ fn a_resumed_session_answers_skills_from_its_recorded_workspace() {
     )])])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let pending = suspend_on_an_approval(&setup, &id);
     workspace_skill(&setup, "later", "description: Added before the resume.\n");
 
@@ -1980,7 +1980,7 @@ fn a_pasted_image_is_stored_logged_by_path_and_sent_as_an_image_part() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2084,7 +2084,7 @@ fn a_steered_image_is_applied_and_sent_on_the_next_request() {
         ),
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2183,7 +2183,7 @@ fn unreadable_pasted_images_are_rejected_without_a_turn() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_with_images(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2346,7 +2346,7 @@ fn job_session(
     )
     .unwrap();
     setup.provider(server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     running.set_diag(setup.session_dir(&id));
     let client = running.connect(&setup.session_command_socket(&id));
@@ -2376,7 +2376,7 @@ fn session_socket_timeout_expires_without_dump_assertions() {
     let server = ProviderServer::start([hello()]).unwrap();
     server.hold();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     running.set_diag(setup.session_dir(&id));
     let mut client = running.connect(&setup.session_command_socket(&id));
@@ -2600,7 +2600,7 @@ fn job_input_types_into_a_tty_job_and_its_output_arrives() {
     )
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -2690,7 +2690,7 @@ fn close_now_on_a_pending_approval_leaves_it_pending_and_exits_0() {
         ),
     )
     .unwrap();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -2757,7 +2757,7 @@ fn close_now_while_idle_with_no_jobs_exits_0() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -2992,7 +2992,7 @@ fn close_on_a_pending_review_escalation_denies_it_by_cancel() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "reviewer": {"model": "fake/m"}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -3063,7 +3063,7 @@ fn a_session_in_a_worktree_it_made_keeps_the_worktree_when_dirty() {
         &setup.workspace(),
         &["commit", "--quiet", "-m", "first"],
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session_in(&id, &setup.workspace(), &["--worktree"]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -3141,7 +3141,7 @@ fn the_notes_are_fixed_for_the_session_across_two_turns() {
         &json!({"model": "fake/m",
             "reviewer": {"model": "fake/m", "context": "Our org is acme."}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -3233,7 +3233,7 @@ fn a_delegate_runs_one_turn_and_exits_with_its_parent_recorded() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // The idle exit is an hour out: the exit below proves the run ended on
     // its own, with no idle wait.
     let (running, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
@@ -3290,7 +3290,7 @@ fn an_ask_user_call_ends_a_delegate_turn_with_its_questions() {
     let server = ProviderServer::start([ask_user(&questions)]).unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (running, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     let (status, out, stderr) = running.wait();
     assert_eq!(status.code(), Some(0), "stderr: {stderr}");
@@ -3340,7 +3340,7 @@ fn dropping_a_delegate_lifeline_exits_129_within_the_bound() {
     .unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (mut running, stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     // The model call started: the provider is stalled mid-turn.
     running.wait_for("assistant_message_started");
@@ -3440,7 +3440,7 @@ fn the_prompt_command_runs_a_servers_prompt() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     let dir = prompt_fixture(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -3525,7 +3525,7 @@ fn commands_answers_with_a_servers_prompts_tagged_with_its_name() {
     let server = ProviderServer::start([]).unwrap();
     setup.provider(&server);
     prompt_fixture(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -3594,7 +3594,7 @@ fn a_resumed_session_answers_commands_with_its_servers_prompts() {
     .unwrap();
     setup.provider(&server);
     prompt_fixture(&setup);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let pending = suspend_on_an_approval(&setup, &id);
     // The suspend rewrote `config.json` to the model alone: the resume
     // needs the servers back.
@@ -3725,7 +3725,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -3980,7 +3980,7 @@ fn a_skill_rewritten_in_place_between_turns_is_offered_at_the_next_turn_start() 
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
 
     let client = running.connect(&setup.session_command_socket(&id));
@@ -4112,7 +4112,7 @@ fn a_resumed_delegate_runs_its_prompt_as_one_turn_and_exits() {
     let server = ProviderServer::start([hello(), again()]).unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // Run 1, as ever.
     let (first, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     let (status, _, stderr) = first.wait();
@@ -4205,7 +4205,7 @@ fn dropping_a_resumed_delegate_lifeline_exits_129_within_the_bound() {
     .unwrap();
     setup.provider(&server);
     setup.slow_idle();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     // Run 1 completes.
     let (first, _stdin) = setup.start_delegate(&id, PARENT, DELEGATE, &[]);
     let (status, _, stderr) = first.wait();
@@ -4265,7 +4265,7 @@ fn commands_answers_with_a_template_added_between_turns() {
     let setup = Setup::session_command_new_with_fm_root();
     let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -4340,7 +4340,7 @@ fn commands_after_reload_keeps_current_rows_with_the_template_winning() {
     let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
     setup.provider(&server);
     workspace_skill(&setup, "keep", "description: Keeps it.\n");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
@@ -4516,7 +4516,7 @@ fn hooks_answers_registered_rows_and_reload_reports_the_new_snapshot() {
         "fiber.hook(\"before_tool\", { timeout = 5000, on_failure = \"blocking\", run = function() end })\n\
          fiber.watch({ \"turn_completed\" }, { timeout = 5000, run = function() end })\n",
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.session_command_start_session(&id, &[]);
     let client = running.connect(&setup.session_command_socket(&id));
     running.wait_for("extensions_loaded");
