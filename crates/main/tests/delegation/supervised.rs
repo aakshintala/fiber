@@ -144,7 +144,7 @@ const SUPERVISED_RESUMED_DENIAL_END: &[&str] = &[
 
 #[track_caller]
 fn assert_supervised_order(lines: &[Value]) {
-    // `seq` marks durable lines only (`docs/events.md`, "Event streams");
+    // `seq` marks durable lines only (`docs/events.md`, "Durable and ephemeral");
     // unsequenced lines such as `clients` belong to the subscriber, not its log.
     let durable: Vec<Value> = lines
         .iter()
