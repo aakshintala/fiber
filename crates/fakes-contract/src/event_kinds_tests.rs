@@ -1,3 +1,5 @@
+use contract::events::EventKind;
+
 use super::{
     COUNT_DOC, KindName, Relation, UNORDERED_KINDS, assert_kinds_multiset, assert_order,
     resolve_policy,
@@ -17,18 +19,62 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 }
 
 #[test]
-fn kind_names_read_wire_names_from_values_strings_and_strs() {
-    let event = serde_json::json!({"kind": "turn_started"});
+fn kind_names_resolve_values_strings_and_strs_to_typed_kinds() {
+    let event = serde_json::json!({
+        "kind": "turn_started",
+        "session_id": "s_test",
+        "ts": 0,
+        "schema_version": 1,
+        "payload": {},
+    });
     let owned = String::from("turn_started");
-    assert_eq!(event.kind_str(), "turn_started", "{COUNT_DOC}");
-    assert_eq!(owned.kind_str(), "turn_started", "{COUNT_DOC}");
-    assert_eq!("turn_started".kind_str(), "turn_started", "{COUNT_DOC}");
-    assert_kinds_multiset(&[event], &["turn_started"], &[], None, COUNT_DOC);
-    assert_kinds_multiset(&[owned], &["turn_started"], &[], None, COUNT_DOC);
+    let expected = EventKind::from_name("turn_started");
+    assert_eq!(event.kind(), expected, "{COUNT_DOC}");
+    assert_eq!(owned.kind(), expected, "{COUNT_DOC}");
+    assert_eq!("turn_started".kind(), expected, "{COUNT_DOC}");
+    assert_kinds_multiset(
+        &[event],
+        std::slice::from_ref(&expected),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+    assert_kinds_multiset(
+        &[owned],
+        std::slice::from_ref(&expected),
+        &[],
+        None,
+        COUNT_DOC,
+    );
+    assert_kinds_multiset(
+        std::slice::from_ref(&expected),
+        std::slice::from_ref(&expected),
+        &[],
+        None,
+        COUNT_DOC,
+    );
 }
 
 #[test]
-fn a_missing_kind_fails_the_count_assertion() {
+fn a_non_envelope_value_fails_with_the_count_rule() {
+    let failed = std::panic::catch_unwind(|| {
+        assert_kinds_multiset(
+            &[serde_json::json!({"kind": "turn_started"})],
+            &["turn_started"],
+            &[],
+            None,
+            COUNT_DOC,
+        )
+    })
+    .expect_err("a non-envelope value cannot supply an event kind");
+    assert!(
+        panic_message(failed).contains(COUNT_DOC),
+        "the failure cites the count rule: {COUNT_DOC}"
+    );
+}
+
+#[test]
+fn a_missing_event_kind_fails_the_count_assertion() {
     let failed = std::panic::catch_unwind(|| {
         assert_kinds_multiset(
             &["turn_started"],
@@ -66,7 +112,7 @@ fn a_duplicated_kind_fails_the_count_assertion() {
 #[test]
 fn set_aside_kinds_are_ignored_unless_their_counts_are_named() {
     assert!(
-        UNORDERED_KINDS.contains(&"clients"),
+        UNORDERED_KINDS.contains(&EventKind::from_name("clients")),
         "the count rule sets aside clients"
     );
     assert_kinds_multiset(
@@ -116,16 +162,16 @@ fn set_aside_kinds_are_ignored_unless_their_counts_are_named() {
 #[test]
 fn policy_resolution_accepts_consistent_inputs_and_rejects_contradictions() {
     assert!(
-        resolve_policy(&["turn_started"], &[], None).is_ok(),
+        resolve_policy(&[EventKind::from_name("turn_started")], &[], None).is_ok(),
         "a consistent policy follows the count rule: {COUNT_DOC}"
     );
     assert!(
-        resolve_policy(&["clients"], &[], None).is_err(),
+        resolve_policy(&[EventKind::from_name("clients")], &[], None).is_err(),
         "an expected set-aside kind must be counted: {COUNT_DOC}"
     );
     assert!(
         resolve_policy(
-            &["job_delta"],
+            &[EventKind::from_name("job_delta")],
             &[],
             Some("the documented progress exception")
         )

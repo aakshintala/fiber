@@ -2859,8 +2859,11 @@ pub(crate) use fakes::event_kinds::{
 pub(crate) fn kinds(lines: &[Value]) -> Vec<&str> {
     lines
         .iter()
-        .map(KindName::kind_str)
-        .filter(|kind| !UNORDERED_KINDS.contains(kind))
+        .map(|line| line["kind"].as_str().unwrap())
+        .filter(|name| {
+            let kind = contract::events::EventKind::from_name(name);
+            !UNORDERED_KINDS.contains(&kind)
+        })
         .collect()
 }
 
@@ -2888,9 +2891,12 @@ pub(crate) fn assert_promised_order(
             .and_then(|payload| payload.get("job_id"))
             .and_then(Value::as_str)
     }
-    fn kind_of(line: &Value) -> &str {
-        line["kind"].as_str().unwrap()
+    fn kind_of(line: &Value) -> contract::events::EventKind {
+        line["kind"].as_str().unwrap().kind()
     }
+    let job_started = contract::events::EventKind::from_name("job_started");
+    let job_completed = contract::events::EventKind::from_name("job_completed");
+    let barrier = contract::events::EventKind::from_name("\0");
     let has_job = lines.iter().any(|line| job_of(line) == Some(job_id));
     assert!(
         !lines.is_empty() && has_job,
@@ -2899,7 +2905,7 @@ pub(crate) fn assert_promised_order(
     let starts: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, line)| kind_of(line) == "job_started" && job_of(line) == Some(job_id))
+        .filter(|(_, line)| kind_of(line) == job_started && job_of(line) == Some(job_id))
         .map(|(i, _)| i)
         .collect();
     assert!(
@@ -2910,7 +2916,7 @@ pub(crate) fn assert_promised_order(
     for start in &starts {
         let end = lines[*start..]
             .iter()
-            .position(|line| kind_of(line) == "job_completed" && job_of(line) == Some(job_id))
+            .position(|line| kind_of(line) == job_completed && job_of(line) == Some(job_id))
             .map(|at| start + at + 1)
             .unwrap_or(lines.len());
         spans.push((*start, end));
@@ -2918,14 +2924,14 @@ pub(crate) fn assert_promised_order(
     for (start, end) in &spans {
         let span = &lines[*start..*end];
         // Other jobs cannot supply the pair; for `JustBefore` they remain barriers.
-        let scoped: Vec<&str> = match relation {
+        let scoped: Vec<contract::events::EventKind> = match relation {
             Relation::After => span
                 .iter()
                 .map(|line| {
                     if job_of(line) == Some(job_id) {
                         kind_of(line)
                     } else {
-                        "\0"
+                        barrier.clone()
                     }
                 })
                 .collect(),
@@ -2936,7 +2942,7 @@ pub(crate) fn assert_promised_order(
                     if job_of(line) == Some(job_id) || UNORDERED_KINDS.contains(&kind) {
                         kind
                     } else {
-                        "\0"
+                        barrier.clone()
                     }
                 })
                 .collect(),
@@ -2972,7 +2978,7 @@ pub(crate) fn assert_session_process_boundaries(
     let ordered: Vec<&str> = mine
         .iter()
         .map(|line| line["kind"].as_str().unwrap())
-        .filter(|kind| !UNORDERED_KINDS.contains(kind))
+        .filter(|name| !UNORDERED_KINDS.contains(&contract::events::EventKind::from_name(name)))
         .collect();
     assert_eq!(
         ordered.first(),

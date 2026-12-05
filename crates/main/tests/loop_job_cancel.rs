@@ -347,10 +347,7 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
         assert_eq!(outcome, Some(TurnOutcome::Interrupted));
     });
     let cut = session.lines();
-    let cut_kinds: Vec<_> = cut
-        .iter()
-        .map(|line| line.kind().name().to_owned())
-        .collect();
+    let cut_kinds: Vec<_> = cut.iter().map(|line| line.kind()).collect();
     fakes::event_kinds::assert_kinds_multiset(
         &cut_kinds,
         &[
@@ -389,10 +386,7 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
     });
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    let line_kinds: Vec<_> = lines
-        .iter()
-        .map(|line| line.kind().name().to_owned())
-        .collect();
+    let line_kinds: Vec<_> = lines.iter().map(|line| line.kind()).collect();
     fakes::event_kinds::assert_kinds_multiset(
         &line_kinds,
         &[

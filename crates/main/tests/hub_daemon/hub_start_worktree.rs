@@ -669,11 +669,13 @@ fn a_full_subscribe_with_a_gone_worktree_repository_replays_the_fold_and_changes
     let stream = until(&client, "command_rejected", |line| {
         line["kind"] == "command_rejected"
     });
-    support::assert_kinds_multiset(&stream, &["command_rejected"], &[], None, COUNT_DOC);
-    let rejected = stream.last().unwrap();
-    assert_eq!(rejected["payload"]["command_id"], "c_prompt");
-    assert_eq!(rejected["payload"]["code"], "io_failed");
-    let message = rejected["payload"]["message"].as_str().unwrap().to_owned();
+    assert_eq!(stream.len(), 1);
+    let rejected: contract::HubLine =
+        serde_json::from_value(stream[0].clone()).expect("command rejection is a hub line");
+    assert_eq!(rejected.kind(), contract::HubEventKind::CommandRejected);
+    assert_eq!(rejected.payload["command_id"], "c_prompt");
+    assert_eq!(rejected.payload["code"], "io_failed");
+    let message = rejected.payload["message"].as_str().unwrap().to_owned();
     assert_eq!(
         message,
         format!(
@@ -694,10 +696,15 @@ fn a_full_subscribe_with_a_gone_worktree_repository_replays_the_fold_and_changes
     let second = until(&client, "the second prompt refusal", |line| {
         line["kind"] == "command_rejected"
     });
-    support::assert_kinds_multiset(&second, &["command_rejected"], &[], None, COUNT_DOC);
-    let second_rejected = second.last().unwrap();
-    assert_eq!(second_rejected["payload"]["command_id"], "c_prompt2");
-    assert_eq!(second_rejected["payload"]["code"], "io_failed");
+    assert_eq!(second.len(), 1);
+    let second_rejected: contract::HubLine =
+        serde_json::from_value(second[0].clone()).expect("second command rejection is a hub line");
+    assert_eq!(
+        second_rejected.kind(),
+        contract::HubEventKind::CommandRejected
+    );
+    assert_eq!(second_rejected.payload["command_id"], "c_prompt2");
+    assert_eq!(second_rejected.payload["code"], "io_failed");
     // Nothing created, the log untouched, no lock left, no resume.
     assert!(!setup.home().join("run").join(&first.id).exists());
     assert!(!first.path.exists());
