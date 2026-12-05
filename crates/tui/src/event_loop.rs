@@ -772,28 +772,24 @@ impl<B: Backend> Loop<B> {
     /// a completed write from a command held for a later connection.
     fn send_lines(&mut self, lines: &[String]) -> Option<Vec<String>> {
         #[derive(serde::Deserialize)]
-        struct SteerCommand<'a> {
+        struct SteerIdentity<'a> {
             #[serde(borrow)]
             id: &'a str,
             #[serde(borrow)]
             session_id: &'a str,
-            #[serde(borrow)]
-            command: &'a str,
         }
 
         let steering = lines
             .iter()
             .filter_map(|line| {
-                let command: SteerCommand<'_> = serde_json::from_str(line).ok()?;
-                if command.command != "steer"
-                    || !matches!(
-                        self.app.outbox.pending.get(command.id),
-                        Some((Kind::Steer, _))
-                    )
-                {
+                let steer: SteerIdentity<'_> = serde_json::from_str(line).ok()?;
+                if !matches!(
+                    self.app.outbox.pending.get(steer.id),
+                    Some((Kind::Steer, _))
+                ) {
                     return None;
                 }
-                Some((command.id, command.session_id, line))
+                Some((steer.id, steer.session_id, line))
             })
             .collect::<Vec<_>>();
         let connected = self.hub.has_stream();
@@ -2330,7 +2326,12 @@ mod steer_diagnostic_tests {
                 FakeClock::new(),
             ));
             lp.app.attach(session.clone());
-            let ids = ["c_steer_accepted", "c_steer_rejected", "c_steer_unwritten"];
+            let ids = [
+                "c_steer_accepted",
+                "c_steer_rejected",
+                "c_steer_unwritten",
+                "c_steer_write_failed",
+            ];
             for id in ids {
                 lp.app
                     .outbox
@@ -2351,6 +2352,12 @@ mod steer_diagnostic_tests {
             }
             lp.hub.hang_up();
             lp.send_inner(&[steer_line(ids[2], &session)]);
+            if level == Level::Debug {
+                let (failed_stream, failed_peer) = UnixStream::pair().expect("failed write pair");
+                lp.hub.store(failed_stream);
+                drop(failed_peer);
+                lp.send_inner(&[steer_line(ids[3], &session)]);
+            }
             lp.handle_inner(Input::Hub(Line::Session(testkit::envelope(
                 &session.0,
                 "command_accepted",
@@ -2391,7 +2398,12 @@ mod steer_diagnostic_tests {
                 .lines()
                 .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
                 .collect::<Vec<_>>();
-            for (id, written) in [(ids[0], true), (ids[1], true), (ids[2], false)] {
+            for (id, written) in [
+                (ids[0], true),
+                (ids[1], true),
+                (ids[2], false),
+                (ids[3], false),
+            ] {
                 let sent = records
                     .iter()
                     .find(|line| {
@@ -2431,6 +2443,10 @@ mod steer_diagnostic_tests {
                 .find(|line| line[CODE_FIELD] == "steering_queue_folded")
                 .expect("queue fold is recorded");
             assert_eq!(folded["data"], serde_json::json!({"count": 1}));
+            assert_eq!(
+                folded["message"],
+                "The TUI folded a steering queue with a count change."
+            );
             assert_eq!(folded["session_id"], session.0);
             assert!(!text.contains("private"), "steer content stays out");
         }
