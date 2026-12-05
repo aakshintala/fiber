@@ -560,12 +560,15 @@ fn start_forwards_buffered_pre_session_exit_instead_of_first_prompt_rejection() 
     assert_eq!(next["payload"]["command_id"], "c_after");
 }
 
+/// `docs/state.md`, "What each part holds": one diagnostic line carries the verdict.
 #[test]
-fn cancelling_a_pending_pre_session_exit_logs_it_once() {
+fn start_logs_a_pre_session_exit_once_when_pending_is_cancelled() {
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
     let (writer, _reader) = UnixStream::pair().unwrap();
     let line = pre_session_exit_line();
+    let expected: Value = serde_json::from_str(line.trim_end()).unwrap();
+    let failure = expected["payload"]["error"].clone();
     let forwarder = super::PreSessionForwarder {
         writer: Arc::new(Mutex::new(writer)),
         hub,
@@ -579,7 +582,8 @@ fn cancelling_a_pending_pre_session_exit_logs_it_once() {
     let path = temp.dir.join("logs/hub.log");
     await_true("the cancelled verdict diagnostic", {
         let path = path.clone();
-        let line = line.trim_end().to_owned();
+        let code = failure["code"].as_str().unwrap().to_owned();
+        let message = failure["message"].as_str().unwrap().to_owned();
         move || {
             fs::read_to_string(&path)
                 .unwrap_or_default()
@@ -587,12 +591,7 @@ fn cancelling_a_pending_pre_session_exit_logs_it_once() {
                 .filter(|record| {
                     serde_json::from_str::<Value>(record)
                         .ok()
-                        .is_some_and(|value| {
-                            value["code"] == "io_failed"
-                                && value["message"]
-                                    .as_str()
-                                    .is_some_and(|message| message.contains(&line))
-                        })
+                        .is_some_and(|value| value["code"] == code && value["message"] == message)
                 })
                 .count()
                 == 1
@@ -615,10 +614,68 @@ fn accept_result_reports_a_failed_acknowledgement_write() {
     assert!(!accepted, "a closed client cannot acknowledge start");
 }
 
+/// `docs/errors.md`, "Before a session exists": the hub acknowledges
+/// `start` before forwarding the pre-session verdict. `docs/state.md`,
+/// "What each part holds": the hub records the verdict's code and message.
+#[test]
+fn start_logs_a_pre_session_exit() {
+    let temp = Temp::new();
+    let message = "The startup configuration is invalid.";
+    let line = format!(
+        "{}\n",
+        serde_json::to_string(&contract::PreSessionExit::new(
+            1,
+            crate::fake::failure(ErrorCode::ConfigInvalid, message),
+        ))
+        .unwrap()
+    );
+    let expected: Value = serde_json::from_str(line.trim_end()).unwrap();
+    let failure = expected["payload"]["error"].clone();
+    let (starter, exit) = crate::fake::FakeStarter::bind_then_exit(&temp.dir, line.clone());
+    let hub = temp.hub(starter);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let bound = Deadline::after(WAIT); // The acknowledgement precedes the verdict.
+    assert!(exit.wait_bound(&bound), "the child bind is observed");
+    accepted(&client.next("the start acknowledgement"));
+    exit.release();
+    let (outcome, received) =
+        client.read_deadline_with("the pre-session verdict", Deadline::after(WAIT));
+    outcome.expect("the child verdict is terminal");
+    assert_eq!(received, line);
+
+    let path = temp.dir.join("logs/hub.log");
+    await_true("the delivered pre-session verdict diagnostic", {
+        let path = path.clone();
+        let code = failure["code"].as_str().unwrap().to_owned();
+        let message = failure["message"].as_str().unwrap().to_owned();
+        move || {
+            fs::read_to_string(&path)
+                .unwrap_or_default()
+                .lines()
+                .filter(|record| {
+                    serde_json::from_str::<Value>(record)
+                        .ok()
+                        .is_some_and(|value| value["code"] == code && value["message"] == message)
+                })
+                .count()
+                == 1
+        }
+    });
+}
+
+/// `docs/state.md`, "What each part holds": one line records the pre-session failure.
 #[test]
 fn start_logs_a_pre_session_exit_once_when_the_client_closes() {
     let temp = Temp::new();
     let line = pre_session_exit_line();
+    let expected: Value = serde_json::from_str(line.trim_end()).unwrap();
+    let failure = expected["payload"]["error"].clone();
     let (starter, exit) = crate::fake::FakeStarter::bind_then_exit(&temp.dir, line.clone());
     let hub = temp.hub(starter);
     let mut client = Client::connect(&hub);
@@ -644,19 +701,15 @@ fn start_logs_a_pre_session_exit_once_when_the_client_closes() {
     exit.release();
     await_true("the closed-client verdict log", {
         let path = temp.dir.join("logs/hub.log");
+        let code = failure["code"].as_str().unwrap().to_owned();
+        let message = failure["message"].as_str().unwrap().to_owned();
         move || {
             let log = fs::read_to_string(&path).unwrap_or_default();
             log.lines()
                 .filter(|record| {
                     serde_json::from_str::<Value>(record)
                         .ok()
-                        .is_some_and(|value| {
-                            value["code"] == "io_failed"
-                                && value["message"].as_str().is_some_and(|message| {
-                                    message.contains("Could not deliver pre-session verdict:")
-                                        && message.contains(line.trim_end())
-                                })
-                        })
+                        .is_some_and(|value| value["code"] == code && value["message"] == message)
                 })
                 .count()
                 == 1
