@@ -1106,9 +1106,6 @@ fn wire_subscribes(source: &str) -> Vec<(usize, bool)> {
                     let Some(text) = crate::select::string_literal(&spelling) else {
                         continue;
                     };
-                    if !text.contains("command") || !text.contains("subscribe") {
-                        continue;
-                    }
                     let Ok(value) = serde_json::from_str::<serde_json::Value>(&decode(&text))
                     else {
                         continue;

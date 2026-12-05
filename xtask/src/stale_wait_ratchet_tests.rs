@@ -1201,3 +1201,19 @@ fn shape_wire_summary_is_scoped_to_its_object_and_exact_level() {
         assert_eq!(count_stale(source), 1, "{what}");
     }
 }
+
+#[test]
+fn shape_wire_subscribe_decodes_escaped_command_value() {
+    // serde_json resolves JSON Unicode escapes before the command value is compared.
+    let source = r#"fn flow(client: &Socket, session: &str) {
+    client.send(&format!("{{\"id\":\"c_sub\",\"session_id\":\"{session}\",\"command\":\"subscr\\u0069be\",\"args\":{{\"level\":\"full\"}}}}"));
+    let resumed_ack = recv_answer(&client, "c_p2", "the resumed prompt acknowledgement");
+    client.send(&format!("{{\"id\":\"c_rew\",\"session_id\":\"{session}\",\"command\":\"rewind\"}}"));
+    client.send(&format!("{{\"id\":\"c_p2\",\"session_id\":\"{session}\",\"command\":\"prompt\"}}"));
+    until(&client, "the resumed turn to complete", |line| {
+        line["kind"] == "turn_completed"
+    });
+}
+"#;
+    assert_eq!(count_stale(source), 1, "escaped subscribe command value");
+}
