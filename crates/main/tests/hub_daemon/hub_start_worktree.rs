@@ -361,7 +361,29 @@ fn a_hub_resume_makes_a_removed_worktree_again_and_keeps_it_when_dirty() {
         "command_accepted",
         "fiber_exited",
     ]);
-    support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    let mut session_events = Vec::with_capacity(stream.len());
+    let mut accepted_acks = 0;
+    for line in &stream {
+        let hub_line: contract::HubLine =
+            serde_json::from_value(line.clone()).expect("the stream line has a typed kind");
+        let kind = hub_line.kind();
+        if kind == contract::HubEventKind::Attention {
+            // `attention` is best effort, and a session can exit before the
+            // hub sees it idle (`docs/invocation.md`, "Attention"). Set it
+            // aside unless it is the line under test (`docs/testing.md`,
+            // "Event streams").
+            continue;
+        }
+        if kind == contract::HubEventKind::CommandAccepted {
+            accepted_acks += 1;
+        }
+        session_events.push(line.clone());
+    }
+    assert_eq!(
+        accepted_acks, 2,
+        "the prompt and close are accepted: {stream:?}"
+    );
+    support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
     // The hub capture above starts at the resumed process, so the
     // lifecycle edges are asserted on the complete continued log below.
     repo_guard.wait_gone();
@@ -669,11 +691,13 @@ fn a_full_subscribe_with_a_gone_worktree_repository_replays_the_fold_and_changes
     let stream = until(&client, "command_rejected", |line| {
         line["kind"] == "command_rejected"
     });
-    support::assert_kinds_multiset(&stream, &["command_rejected"], &[], None, COUNT_DOC);
-    let rejected = stream.last().unwrap();
-    assert_eq!(rejected["payload"]["command_id"], "c_prompt");
-    assert_eq!(rejected["payload"]["code"], "io_failed");
-    let message = rejected["payload"]["message"].as_str().unwrap().to_owned();
+    assert_eq!(stream.len(), 1);
+    let rejected: contract::HubLine =
+        serde_json::from_value(stream[0].clone()).expect("command rejection is a hub line");
+    assert_eq!(rejected.kind(), contract::HubEventKind::CommandRejected);
+    assert_eq!(rejected.payload["command_id"], "c_prompt");
+    assert_eq!(rejected.payload["code"], "io_failed");
+    let message = rejected.payload["message"].as_str().unwrap().to_owned();
     assert_eq!(
         message,
         format!(
@@ -694,10 +718,15 @@ fn a_full_subscribe_with_a_gone_worktree_repository_replays_the_fold_and_changes
     let second = until(&client, "the second prompt refusal", |line| {
         line["kind"] == "command_rejected"
     });
-    support::assert_kinds_multiset(&second, &["command_rejected"], &[], None, COUNT_DOC);
-    let second_rejected = second.last().unwrap();
-    assert_eq!(second_rejected["payload"]["command_id"], "c_prompt2");
-    assert_eq!(second_rejected["payload"]["code"], "io_failed");
+    assert_eq!(second.len(), 1);
+    let second_rejected: contract::HubLine =
+        serde_json::from_value(second[0].clone()).expect("second command rejection is a hub line");
+    assert_eq!(
+        second_rejected.kind(),
+        contract::HubEventKind::CommandRejected
+    );
+    assert_eq!(second_rejected.payload["command_id"], "c_prompt2");
+    assert_eq!(second_rejected.payload["code"], "io_failed");
     // Nothing created, the log untouched, no lock left, no resume.
     assert!(!setup.home().join("run").join(&first.id).exists());
     assert!(!first.path.exists());

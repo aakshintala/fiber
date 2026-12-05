@@ -1005,6 +1005,7 @@ dependencies = [
  "contract",
  "fakes",
  "rustix",
+ "serde",
  "serde_json",
  "support",
 ]
