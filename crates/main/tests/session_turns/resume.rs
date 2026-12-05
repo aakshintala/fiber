@@ -30,8 +30,8 @@ use contract::{ActionId, CommandId, SessionId, TurnId};
 use fakes::{ProviderServer, Request, Response};
 use serde_json::{Value, json};
 use support::{
-    Deadline, KillGroup, Setup, first_line, function_call, hello_inline_completed as hello,
-    is_status, spawn_watched, stream, text_reply,
+    Deadline, KillGroup, KindName, Setup, first_line, function_call,
+    hello_inline_completed as hello, is_status, spawn_watched, stream, text_reply,
 };
 
 const FRESH_SESSION_START: &[&str] = &[
@@ -182,7 +182,7 @@ fn assert_session_order(lines: &[Value]) {
     }
 }
 
-fn assert_flat_kinds(lines: &[Value], expected: &[impl AsRef<str>]) {
+fn assert_flat_kinds(lines: &[Value], expected: &[impl KindName]) {
     support::assert_kinds_multiset(lines, expected, &[], None, support::COUNT_DOC);
     assert_session_order(lines);
 }

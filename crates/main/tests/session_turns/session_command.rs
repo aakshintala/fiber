@@ -2578,7 +2578,7 @@ fn session_socket_timeout_expires_without_dump_assertions() {
 
 #[test]
 fn stdout_projection_also_sets_aside_job_deltas() {
-    let lines = support::expected(&[
+    let expected = support::expected(&[
         "clients",
         "fiber_started",
         "session_status",
@@ -2587,9 +2587,19 @@ fn stdout_projection_also_sets_aside_job_deltas() {
         "date_changed",
         "fiber_exited",
     ]);
+    let attention_count = expected
+        .iter()
+        .filter(|line| line["kind"] == "attention")
+        .count();
+    assert_eq!(attention_count, 1, "the hub attention line is counted");
+    let lines: Vec<_> = expected
+        .into_iter()
+        .filter(|line| line["kind"] != "attention")
+        .collect();
     // The set-aside list is fixed (`docs/testing.md`, "Event streams"):
-    // `clients`, `session_status`, `attention` and `date_changed` never
-    // reach the multiset unless counted, whatever positions they held.
+    // `clients`, `session_status` and `date_changed` never reach the session
+    // multiset unless counted, whatever positions they held. Hub `attention`
+    // is counted separately above because it is not a session event kind.
     assert_kinds_multiset(
         &lines,
         &["fiber_started", "job_delta", "fiber_exited"],

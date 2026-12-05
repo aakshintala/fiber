@@ -10,6 +10,7 @@ contract = { path = "../contract" }
 fakes = { path = "../fakes" }
 support = { path = "../support" }
 rustix = { workspace = true }
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]

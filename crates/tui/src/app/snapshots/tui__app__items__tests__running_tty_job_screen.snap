@@ -2,7 +2,7 @@
 source: crates/tui/src/app/items_tests.rs
 expression: "rows.join(\"\\n\")"
 ---
-  Job  /jobs                                                         Esc returns
+  Job  /jobs
  fix the parser › ▸ run the editor
  job j_9
  running 11s · ■ stop
@@ -18,7 +18,7 @@ expression: "rows.join(\"\\n\")"
 ⋮
 
 
-
+ Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›                                                           type into the job
  ▌─────────────────────────────────────────────────────────────────────────────

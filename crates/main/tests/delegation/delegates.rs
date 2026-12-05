@@ -374,7 +374,7 @@ fn cancellation_kinds<'a>(lines: &'a [Value], lo: usize, hi: usize, expected: &[
     let mut outer: Vec<Value> = lines[..=lo].to_vec();
     outer.extend(lines[hi..].to_vec());
     outer.push(finish.clone());
-    support::assert_kinds_multiset(&outer, expected, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(&outer), expected, &[], None, COUNT_DOC);
     job
 }
 
@@ -503,7 +503,9 @@ const PROCESS_END_DOC: &str =
 
 #[test]
 fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
-    let lines = support::expected(&["turn_started", "usage_recorded", "turn_completed"]);
+    let lines = ["turn_started", "usage_recorded", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["turn_completed", "turn_started", "usage_recorded"],
@@ -512,7 +514,7 @@ fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
         COUNT_DOC,
     );
     let mut duplicated = lines.clone();
-    duplicated.push(json!({"kind": "usage_recorded"}));
+    duplicated.push(String::from("usage_recorded"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &duplicated,
@@ -537,7 +539,7 @@ fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
         "accepted a missing ordered kind"
     );
     let mut extra = lines.clone();
-    extra.push(json!({"kind": "step_started"}));
+    extra.push(String::from("step_started"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &extra,
@@ -555,14 +557,16 @@ fn multiset_passes_reordered_and_catches_duplicate_missing_extra() {
 fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
     // One `clients` line per attach is fixed, so it is counted; the other
     // set-aside lines hold no position and are ignored.
-    let lines = support::expected(&[
+    let lines = [
         "clients",
         "turn_started",
         "session_status",
         "attention",
         "turn_completed",
         "date_changed",
-    ]);
+    ]
+    .map(String::from)
+    .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["clients", "turn_started", "turn_completed"],
@@ -571,7 +575,7 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
         COUNT_DOC,
     );
     let mut two = lines.clone();
-    two.push(json!({"kind": "clients"}));
+    two.push(String::from("clients"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &two,
@@ -583,9 +587,9 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
         .is_err(),
         "accepted two `clients` lines against one fixed"
     );
-    let none: Vec<Value> = lines
+    let none: Vec<String> = lines
         .iter()
-        .filter(|line| line["kind"] != "clients")
+        .filter(|line| line.as_str() != "clients")
         .cloned()
         .collect();
     assert!(
@@ -602,7 +606,7 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
     // An unlisted set-aside kind never fails the multiset, however many
     // lines it holds.
     let mut dates = lines.clone();
-    dates.push(json!({"kind": "date_changed"}));
+    dates.push(String::from("date_changed"));
     support::assert_kinds_multiset(
         &dates,
         &["clients", "turn_started", "turn_completed"],
@@ -616,7 +620,9 @@ fn multiset_counts_fixed_set_aside_and_ignores_the_rest() {
 fn multiset_counts_a_set_aside_line_under_test() {
     // Naming a set-aside kind makes its count exact: a duplicate, a miss
     // and an extra each fail.
-    let lines = support::expected(&["turn_started", "session_status", "turn_completed"]);
+    let lines = ["turn_started", "session_status", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["turn_started", "session_status", "turn_completed"],
@@ -625,7 +631,7 @@ fn multiset_counts_a_set_aside_line_under_test() {
         COUNT_DOC,
     );
     let mut duplicated = lines.clone();
-    duplicated.push(json!({"kind": "session_status"}));
+    duplicated.push(String::from("session_status"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &duplicated,
@@ -637,9 +643,9 @@ fn multiset_counts_a_set_aside_line_under_test() {
         .is_err(),
         "accepted a duplicated line under test"
     );
-    let missing: Vec<Value> = lines
+    let missing: Vec<String> = lines
         .iter()
-        .filter(|line| line["kind"] != "session_status")
+        .filter(|line| line.as_str() != "session_status")
         .cloned()
         .collect();
     assert!(
@@ -657,18 +663,18 @@ fn multiset_counts_a_set_aside_line_under_test() {
 
 #[test]
 fn multiset_excludes_job_delta_only_when_uncounted() {
-    let kinds: Vec<&str> = ["turn_started", "usage_recorded", "turn_completed"]
+    let lines: Vec<String> = ["turn_started", "usage_recorded", "turn_completed"]
         .into_iter()
         .chain(["job_delta"; 3])
+        .map(String::from)
         .collect();
-    let lines = support::expected(&kinds);
     // Zero, one and several deltas all pass while excluded ...
     for deltas in [0, 1, 3] {
-        let kinds: Vec<&str> = ["turn_started", "usage_recorded", "turn_completed"]
+        let lines: Vec<String> = ["turn_started", "usage_recorded", "turn_completed"]
             .into_iter()
             .chain(std::iter::repeat_n("job_delta", deltas))
+            .map(String::from)
             .collect();
-        let lines = support::expected(&kinds);
         support::assert_kinds_multiset(
             &lines,
             &["turn_started", "usage_recorded", "turn_completed"],
@@ -679,7 +685,7 @@ fn multiset_excludes_job_delta_only_when_uncounted() {
     }
     // ... without weakening the other counts.
     let mut duplicated = lines.clone();
-    duplicated.push(json!({"kind": "usage_recorded"}));
+    duplicated.push(String::from("usage_recorded"));
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &duplicated,
@@ -711,7 +717,9 @@ fn multiset_excludes_job_delta_only_when_uncounted() {
 
 #[test]
 fn multiset_rejects_set_aside_expected_but_uncounted() {
-    let lines = support::expected(&["turn_started", "clients", "turn_completed"]);
+    let lines = ["turn_started", "clients", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     assert!(
         std::panic::catch_unwind(|| support::assert_kinds_multiset(
             &lines,
@@ -725,7 +733,9 @@ fn multiset_rejects_set_aside_expected_but_uncounted() {
     );
     // A counted set-aside kind may be absent from `expected` to assert its
     // expected count is zero.
-    let lines = support::expected(&["turn_started", "turn_completed"]);
+    let lines = ["turn_started", "turn_completed"]
+        .map(String::from)
+        .to_vec();
     support::assert_kinds_multiset(
         &lines,
         &["turn_started", "turn_completed"],
@@ -2828,7 +2838,7 @@ fn assert_crash_ordered(lines: &[Value]) {
     // The unpromised prefix, pair and remainder hold exactly these kinds
     // as a set: a duplicated, missing or extra kind fails here, while any
     // unpromised order passes.
-    support::assert_kinds_multiset(lines, &expected, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(lines), &expected, &[], None, COUNT_DOC);
     // The stream logs one session: its first line opens the session, each
     // process run closes, and its last line exits it
     // (`docs/events.md`, "Process boundary").
@@ -3440,7 +3450,7 @@ fn assert_escalation_stream(lines: &[Value], expected: &[&str]) {
         .copied()
         .filter(|kind| *kind != "usage_recorded")
         .collect();
-    support::assert_kinds_multiset(&ours, &theirs, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(&ours), &theirs, &[], None, COUNT_DOC);
     let job = lines
         .iter()
         .find(|line| line["kind"] == "delegate_started")
@@ -10334,7 +10344,7 @@ fn assert_command_startup(lines: &[Value], lo: usize, hi: usize) {
         .cloned()
         .collect();
     support::assert_kinds_multiset(
-        &startup,
+        &owned_kinds(&startup),
         &[
             "session_started",
             "fiber_started",

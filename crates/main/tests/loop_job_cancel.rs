@@ -170,18 +170,6 @@ fn calls_reply(text: &str, calls: &[(&str, Value)]) -> Scripted {
     }
 }
 
-/// Asserts event kinds as a set with counts (`docs/testing.md`, "Event streams").
-fn assert_kinds(lines: &[Envelope], expected: &[&str]) {
-    let mut actual: Vec<_> = lines
-        .iter()
-        .map(|line| line.kind().name().to_owned())
-        .collect();
-    actual.sort_unstable();
-    let mut expected: Vec<_> = expected.iter().map(|name| (*name).to_owned()).collect();
-    expected.sort_unstable();
-    assert_eq!(actual, expected);
-}
-
 #[test]
 fn cancelling_the_turn_leaves_its_delegates_running() {
     // A delegate survives cancellation of its parent's turn, as every job
@@ -359,8 +347,9 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
         assert_eq!(outcome, Some(TurnOutcome::Interrupted));
     });
     let cut = session.lines();
-    assert_kinds(
-        &cut,
+    let cut_kinds: Vec<_> = cut.iter().map(|line| line.kind()).collect();
+    fakes::event_kinds::assert_kinds_multiset(
+        &cut_kinds,
         &[
             "session_started",
             "preamble_built",
@@ -377,6 +366,9 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
             "tool_call_completed",
             "turn_completed",
         ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(cut.last().unwrap().payload["outcome"], "interrupted");
     assert!(!stopped.load(Ordering::SeqCst));
@@ -394,8 +386,9 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
     });
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    let line_kinds: Vec<_> = lines.iter().map(|line| line.kind()).collect();
+    fakes::event_kinds::assert_kinds_multiset(
+        &line_kinds,
         &[
             "turn_started",
             "step_started",
@@ -408,6 +401,9 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
             "assistant_message_completed",
             "turn_completed",
         ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = lines
         .iter()

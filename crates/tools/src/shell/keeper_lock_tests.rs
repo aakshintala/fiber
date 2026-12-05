@@ -213,16 +213,38 @@ impl KeeperDeath {
         std::fs::create_dir_all(&fiber).expect("fiber dir created");
         std::fs::write(fiber.join("keep.txt"), b"original").expect("file written");
         let state_home = work.path().join("state-home");
-        let (handle, startup) =
-            ProtectedPaths::open(&state_home, work.path()).expect("open recovers");
+        let (handle, startup) = ProtectedPaths::open(
+            &state_home,
+            work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("open recovers");
         assert!(
             startup.is_none(),
             "a fresh project recovers nothing, got {startup:?}"
         );
-        let session = Some(handle.begin(work.path()).expect("begin snapshots"));
+        let session = Some(
+            handle
+                .begin(
+                    work.path(),
+                    "git",
+                    crate::BASELINE_IDENTITY_BOUND,
+                    &support::clock::System,
+                )
+                .expect("begin snapshots"),
+        );
         let settings_home = sandbox_home::SandboxHome::protected();
         let target = fiber.join("keep.txt");
-        let dir = baseline::state_paths(&state_home, work.path()).expect("state paths");
+        let dir = baseline::state_paths(
+            &state_home,
+            work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("state paths");
         // The ready FIFO is read before the writer starts, so its
         // acknowledgement is never lost; the release FIFO is opened
         // read-write, so the open returns at once and the writer's own
@@ -379,8 +401,14 @@ fn startup_recovery_waits_for_the_live_writer() {
     let mut death = KeeperDeath::start("simple");
     let baseline = std::fs::read(&death.baseline).expect("the baseline reads");
     death.kill_keeper();
-    let (_, startup) =
-        ProtectedPaths::open(&death.state_home, death.work.path()).expect("open probes recovery");
+    let (_, startup) = ProtectedPaths::open(
+        &death.state_home,
+        death.work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open probes recovery");
     assert!(
         startup.is_none(),
         "a live writer leaves startup recovery empty, got {startup:?}"
@@ -395,7 +423,15 @@ fn startup_recovery_waits_for_the_live_writer() {
         baseline,
         "startup recovery leaves the baseline fixed"
     );
-    let probe = death.handle.begin(death.work.path()).expect("begin probes");
+    let probe = death
+        .handle
+        .begin(
+            death.work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin probes");
     assert!(
         probe.guard.recovered.is_empty(),
         "a live writer leaves begin recovery empty, got {:?}",
@@ -413,8 +449,14 @@ fn startup_recovery_waits_for_the_live_writer() {
     );
     drop(probe.guard);
     death.release_writer();
-    let (_, startup) =
-        ProtectedPaths::open(&death.state_home, death.work.path()).expect("open recovers");
+    let (_, startup) = ProtectedPaths::open(
+        &death.state_home,
+        death.work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     let report = startup.expect("a dead writer's baseline reports");
     assert_eq!(
         report.restored,
@@ -430,8 +472,14 @@ fn startup_recovery_waits_for_the_live_writer() {
         !death.baseline.exists(),
         "startup recovery drops the baseline"
     );
-    let (_, quiet) =
-        ProtectedPaths::open(&death.state_home, death.work.path()).expect("open recovers");
+    let (_, quiet) = ProtectedPaths::open(
+        &death.state_home,
+        death.work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     assert!(
         quiet.is_none(),
         "a dropped baseline recovers nothing, got {quiet:?}"
@@ -450,7 +498,15 @@ fn begin_recovery_waits_for_the_live_writer() {
     let mut death = KeeperDeath::start("simple");
     let baseline = std::fs::read(&death.baseline).expect("the baseline reads");
     death.kill_keeper();
-    let probe = death.handle.begin(death.work.path()).expect("begin probes");
+    let probe = death
+        .handle
+        .begin(
+            death.work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin probes");
     assert!(
         probe.guard.recovered.is_empty(),
         "a live writer leaves begin recovery empty, got {:?}",
@@ -467,8 +523,14 @@ fn begin_recovery_waits_for_the_live_writer() {
         "begin recovery leaves the baseline fixed"
     );
     drop(probe.guard);
-    let (_, startup) =
-        ProtectedPaths::open(&death.state_home, death.work.path()).expect("open probes recovery");
+    let (_, startup) = ProtectedPaths::open(
+        &death.state_home,
+        death.work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open probes recovery");
     assert!(
         startup.is_none(),
         "a live writer leaves startup recovery empty, got {startup:?}"
@@ -476,7 +538,12 @@ fn begin_recovery_waits_for_the_live_writer() {
     death.release_writer();
     let begin = death
         .handle
-        .begin(death.work.path())
+        .begin(
+            death.work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect("begin recovers");
     assert_eq!(
         begin.guard.recovered.restored,
@@ -536,8 +603,14 @@ fn a_live_grandchild_holds_recovery_off_after_the_leader_exits() {
     let mut death = KeeperDeath::start("grandchild");
     let baseline = std::fs::read(&death.baseline).expect("the baseline reads");
     death.kill_keeper();
-    let (_, startup) =
-        ProtectedPaths::open(&death.state_home, death.work.path()).expect("open probes recovery");
+    let (_, startup) = ProtectedPaths::open(
+        &death.state_home,
+        death.work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open probes recovery");
     assert!(
         startup.is_none(),
         "a live descendant leaves startup recovery empty, got {startup:?}"
@@ -552,7 +625,15 @@ fn a_live_grandchild_holds_recovery_off_after_the_leader_exits() {
         baseline,
         "startup recovery leaves the baseline fixed"
     );
-    let probe = death.handle.begin(death.work.path()).expect("begin probes");
+    let probe = death
+        .handle
+        .begin(
+            death.work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin probes");
     assert!(
         probe.guard.recovered.is_empty(),
         "a live descendant leaves begin recovery empty, got {:?}",
@@ -560,8 +641,14 @@ fn a_live_grandchild_holds_recovery_off_after_the_leader_exits() {
     );
     drop(probe.guard);
     death.release_writer();
-    let (_, startup) =
-        ProtectedPaths::open(&death.state_home, death.work.path()).expect("open recovers");
+    let (_, startup) = ProtectedPaths::open(
+        &death.state_home,
+        death.work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     let report = startup.expect("the descendant's exit releases recovery");
     assert_eq!(
         report.restored,
@@ -831,9 +918,23 @@ fn failed_install_releases_the_inherited_hold() {
     let home = sandbox_home::SandboxHome::protected();
     let settings = enabled_settings(home.fiber_home());
     let state_home = work.path().join("state-home");
-    let (handle, startup) = ProtectedPaths::open(&state_home, work.path()).expect("open recovers");
+    let (handle, startup) = ProtectedPaths::open(
+        &state_home,
+        work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     assert!(startup.is_none(), "a fresh project recovers nothing");
-    let begin = handle.begin(work.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let active = begin.guard.dir.active_lock.clone();
     let baseline = begin.guard.dir.baseline.clone();
     drop(begin.guard);

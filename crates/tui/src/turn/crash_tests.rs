@@ -738,7 +738,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  /jobs                                                         Esc returns",
+            "  Job  /jobs",
             " main › ▸ kept work",
             " job j_keep",
             " completed",
@@ -756,7 +756,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             "",
             "",
             "",
-            "",
+            " Esc close",
             " ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
             " ▌ ›                                                           type into the job",
             " ▌─────────────────────────────────────────────────────────────────────────────",
@@ -775,7 +775,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
     assert_eq!(
         shown,
         [
-            "  Job  /jobs                                                         Esc returns",
+            "  Job  /jobs",
             " main › ▸ slow work",
             " job j_slow",
             " failed",
@@ -793,7 +793,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             "",
             "",
             "",
-            "",
+            " Esc close",
             " ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
             " ▌ ›                                                           type into the job",
             " ▌─────────────────────────────────────────────────────────────────────────────",
