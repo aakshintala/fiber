@@ -229,11 +229,10 @@ fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
     let dir = TempDir::new("xtask-models-dev-tinsel-thinking");
     let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
         .expect("the committed models.dev snapshot is valid JSON");
-    catalog["opencode"]["models"]
-        .as_object_mut()
-        .expect("the opencode snapshot has a models map")
-        .remove("subq-savant-1.4-free")
-        .expect("the tinsel test excludes the earlier subq refusal");
+    // A deprecated subq entry is skipped without triggering its own refusal
+    // or the table's unmatched-row check after its row is added.
+    catalog["opencode"]["models"]["subq-savant-1.4-free"]["status"] =
+        serde_json::Value::from("deprecated");
     let snapshot = dir.path().join("models-dev.json");
     std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
 
