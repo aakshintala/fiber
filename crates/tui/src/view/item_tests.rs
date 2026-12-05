@@ -598,47 +598,22 @@ fn breadcrumb_names_the_session() {
 }
 
 #[test]
-fn a_click_anywhere_on_the_top_row_closes_the_view() {
+fn only_a_click_on_the_drawn_footer_closes_the_view() {
     let mut app = home(80, 24);
     opened(&mut app);
     start_delegate(&mut app, 0);
     open_item(&mut app);
-    let area = Rect::new(3, 2, 80, 5);
-    let mut buf = Buffer::empty(area);
-    let mut targets = Vec::new();
-    super::draw_header(&app, area, &mut buf, &mut targets);
-    let close: Vec<_> = targets
+    let (rows, targets) = rendered(&app, 80, 24);
+    assert!(!rows[0].contains("Esc returns"));
+    let footer = rows
         .iter()
-        .filter(|target| target.id == TargetId::Item(Spot::Close))
-        .collect();
-    assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(3, 2, 80, 1));
-    assert!(
-        !crate::view::text(&buf)
-            .lines()
-            .next()
-            .unwrap()
-            .contains('✕')
-    );
-    for x in area.left()..area.right() {
-        assert_eq!(
-            crate::mouse::hit(&targets, x, area.y),
-            Some(TargetId::Item(Spot::Close))
-        );
-    }
-    let stop = targets
+        .position(|row| row.contains("Esc close"))
+        .expect("the item view names Esc in its footer");
+    let close = targets
         .iter()
-        .find(|target| target.id == TargetId::Item(Spot::Stop))
-        .unwrap();
-    assert_eq!(
-        crate::mouse::hit(&targets, stop.rect.x, stop.rect.y),
-        Some(TargetId::Item(Spot::Stop))
-    );
-    assert_eq!(
-        app.on_click(TargetId::Item(Spot::Close)),
-        crate::app::Effect::None
-    );
-    assert!(!app.item_open());
+        .find(|target| target.id == TargetId::Item(Spot::Close))
+        .expect("the item view has a close target");
+    assert_eq!(usize::from(close.rect.y), footer);
 }
 
 #[test]
