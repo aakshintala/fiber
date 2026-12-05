@@ -799,12 +799,11 @@ which carry stand-in bytes while the release gate proves the real ones. Only
 A nightly shares the backstop pushes' concurrency group (`ci-main`). A
 nightly and a backstop push serialize in either order: whichever run starts
 first finishes before the other starts. The two never overlap while the
-nightly runs. GitHub keeps one pending run per group, so a push landing while
-a nightly waits replaces the queued nightly. A replaced run reads as
-cancelled, never green, so the pause (`docs/workflow.md`, "Merging") does not
-end falsely. The next scheduled nightly recovers. A rehearsal dispatch
-(`-f rehearse=true`) keeps its own group and never joins the hold. Stable
-push releases (the `release-push` group) still overlap nightlies.
+nightly runs. The release workflow uses `queue: max`, so a waiting nightly
+keeps its place among release runs, up to 100 pending runs per group. A full
+queue cancels further arrivals. A rehearsal dispatch (`-f rehearse=true`)
+keeps its own group and never joins the hold. Stable push releases (the
+`release-push` group) still overlap nightlies.
 
 ### The nightly update check
 
