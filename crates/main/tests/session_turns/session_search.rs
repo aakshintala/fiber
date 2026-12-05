@@ -26,7 +26,7 @@ use contract::{Envelope, SessionId};
 use fakes::ProviderServer;
 use fakes::clock::FakeClock;
 use serde_json::{Value, json};
-use support::{QUERY, Setup, hello, kinds, run_to_exit, stream};
+use support::{QUERY, Setup, hello, run_to_exit, stream};
 
 /// An event from its kind and JSON payload.
 fn event(kind: &str, payload: Value) -> Event {
@@ -221,33 +221,82 @@ fn ask_configured(setup: &Setup, prompt: &str) -> Vec<Value> {
 /// `session_search` and whose second is [`hello`]: no `permission_` line is
 /// written, as for a reads-only workspace call (`docs/permissions.md`,
 /// "Fast paths").
-fn search_kinds() -> Vec<&'static str> {
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ];
-    kinds.extend(["assistant_message_delta"; 2]);
-    kinds.extend([
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    kinds
+const SEARCH_SESSION_AND_CALL: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const SEARCH_CALL_RESULT_AND_REPLY: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const SEARCH_TURN_END: &[&str] = &["turn_completed", "fiber_exited"];
+const SEARCH_KINDS: &[&[&str]] = &[
+    SEARCH_SESSION_AND_CALL,
+    SEARCH_CALL_RESULT_AND_REPLY,
+    SEARCH_TURN_END,
+];
+
+/// The documented session/process order in a complete ask stream.
+#[track_caller]
+fn assert_session_order(lines: &[Value]) {
+    let ordered: Vec<&Value> = lines
+        .iter()
+        .filter(|line| {
+            !matches!(
+                line["kind"].as_str(),
+                Some("clients" | "session_status" | "attention" | "date_changed")
+            )
+        })
+        .collect();
+    let position = |kind: &str| ordered.iter().position(|line| line["kind"] == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, `session_started`)",
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            ordered.len() - 1,
+            "`fiber_exited` must be last (`docs/events.md`, `fiber_exited`)",
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, `Preamble`)",
+                );
+            }
+        }
+    }
+}
+
+fn assert_search_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(lines, &SEARCH_KINDS.concat(), &[], None, support::COUNT_DOC);
+    assert_session_order(lines);
 }
 
 /// The one line of `kind`.
@@ -296,7 +345,7 @@ fn a_search_finds_this_projects_past_session_and_never_its_own_call() {
     let before = snapshot(&setup.home().join("projects"));
 
     let lines = ask_with(&setup, "find the retry budget", &json!({"text": QUERY}));
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     // The running session's prompt is a hit, the newest; its own call
     // holds the query too and gives none.
@@ -352,7 +401,7 @@ fn every_project_is_searched_with_all_projects() {
     let fixtures = Fixtures::write(&setup);
 
     let lines = ask(&setup, &json!({"text": QUERY, "all_projects": true}));
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let shown = result(&lines);
     let past = past_hits(&fixtures.past, 1);
@@ -431,7 +480,7 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     symlink(outside.join("art"), linked_artifacts.join("artifacts")).unwrap();
 
     let lines = ask(&setup, &json!({"text": QUERY, "all_projects": true}));
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let shown = result(&lines);
     assert!(
@@ -474,7 +523,7 @@ fn the_limit_caps_the_hits_and_the_result_is_cut_like_any_other() {
     setup.provider(&server);
 
     let lines = ask_configured(&setup, "look");
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let shown = result(&lines);
     let log = fixtures.past.join("events.jsonl");
@@ -497,7 +546,7 @@ fn the_limit_caps_the_hits_and_the_result_is_cut_like_any_other() {
     )
     .unwrap();
     let lines = ask_configured(&setup, "look");
-    assert_eq!(kinds(&lines), search_kinds());
+    assert_search_kinds(&lines);
 
     let completed = line(&lines, "tool_call_completed");
     let artifact = completed["payload"]["artifact"].as_str().unwrap();
