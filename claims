@@ -522,3 +522,4 @@ xtask/src/stale_wait_ratchet_tests.rs	fiber-5575	grant	2026-12-05T09:21:39Z	roun
 scripts/test-check-rules-by-path	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 scripts/check	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 .github/workflows/bench.yml	fiber-5131	grant	2026-12-05T09:28:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5131-bench-action-from-workflow-sha	
+crates/main/tests/main_journeys/delegate_steering.rs	fiber-5574	grant	2026-12-05T09:36:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-queued-delegate-steering-journey	
