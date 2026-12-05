@@ -1092,6 +1092,36 @@ fn logo_iterm_rewrites_after_touch() {
     assert_logo_iterm_file(&lp, &second, "touched home frame");
 }
 
+/// A 4096-byte tty pipe cannot hold the logo's Sixel frame; the step must
+/// finish within the floor deadline.
+#[cfg(target_os = "linux")]
+#[test]
+fn tty_pipe_step_drains_while_it_writes() {
+    use std::os::fd::AsFd as _;
+
+    let (mut lp, tty, rx) = logo_loop();
+    assert_eq!(
+        rustix::pipe::fcntl_setpipe_size(tty.as_fd(), 4096)
+            .unwrap_or_else(|err| panic!("shrink tty pipe: {err}")),
+        4096
+    );
+    lp.app.set_measured_cell(Some((64, 128)));
+    lp.app.set_sixel();
+
+    let (done, finished) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("loop-sixel-step".to_owned())
+        .spawn(move || {
+            done.send(lp.step(Input::Bytes(Vec::new()), &rx))
+                .unwrap_or(());
+        })
+        .unwrap_or_else(|err| panic!("spawn: {err}"));
+    match Deadline::after(MUST_SUCCEED_WITHIN).recv(&finished) {
+        Ok(result) => assert_eq!(result.expect("event loop result succeeds"), None),
+        Err(err) => panic!("waited {MUST_SUCCEED_WITHIN:?} for the Sixel emission: {err}"),
+    }
+}
+
 /// Sixel scales to the measured cell: 10 by 20 pixels draws a 320 by
 /// 80 image.
 #[test]
