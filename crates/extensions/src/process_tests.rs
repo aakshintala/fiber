@@ -4490,7 +4490,7 @@ fn hook_state_writes_commit_on_success() {
     owner.pump();
     let outcome = fakes::within(
         "the installed hook dispatch",
-        fakes::Deadline::after(WITHIN),
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         move || delivered.join().expect("the hook thread ends"),
     );
     let (value, lines, changed) = outcome.expect("the hook answers");
@@ -4548,7 +4548,7 @@ fn installed_hook_failure_does_not_log_state_writes() {
     owner.pump();
     let outcome = fakes::within(
         "the installed hook dispatch",
-        fakes::Deadline::after(WITHIN),
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
         move || delivered.join().expect("the hook thread ends"),
     );
     assert!(outcome.is_err(), "the failed hook answers: {outcome:?}");
