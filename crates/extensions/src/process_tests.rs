@@ -5269,10 +5269,12 @@ fn restart_owner(
     log: &std::path::Path,
 ) -> Harness {
     let deliveries = log.with_extension("deliveries.jsonl");
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     Harness::start(
         script,
         &[
-            &wire_hook_spec().to_string(),
+            &hook_spec.to_string(),
             &wire_tool_spec().to_string(),
             log.to_str().unwrap(),
             deliveries.to_str().unwrap(),
@@ -5742,9 +5744,11 @@ fn finish_returns_a_voluntary_exit_without_signals() {
         {"hold": {"release_on": "eof"}}
     ])
     .to_string();
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     let owner = Harness::start(
         &script,
-        &[&wire_hook_spec().to_string()],
+        &[&hook_spec.to_string()],
         serde_json::Map::new(),
         None,
     );
@@ -5783,9 +5787,11 @@ const FINISH_WAIT: &str = r#"[
 /// owner stays finishing, and a second finish refuses at once.
 #[test]
 fn finish_cancelled_during_the_exit_allowance_leaves_the_child() {
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     let owner = Harness::start(
         FINISH_WAIT,
-        &[&wire_hook_spec().to_string()],
+        &[&hook_spec.to_string()],
         serde_json::Map::new(),
         None,
     );
@@ -6073,9 +6079,11 @@ const RETIRE_TWO: &str = r#"[
 fn retire_at_the_seam_stales_the_in_flight_request() {
     let out = fakes::TempDir::new("fiber-process-retire");
     let marker_path = out.path().join("first.json");
+    let mut hook_spec = wire_hook_spec();
+    hook_spec["timeout"] = json!(100);
     let owner = Harness::start(
         RETIRE_TWO,
-        &[&wire_hook_spec().to_string(), marker_path.to_str().unwrap()],
+        &[&hook_spec.to_string(), marker_path.to_str().unwrap()],
         serde_json::Map::new(),
         None,
     );
