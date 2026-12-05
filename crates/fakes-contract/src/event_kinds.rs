@@ -3,9 +3,10 @@
 use std::sync::LazyLock;
 
 use contract::events::EventKind;
+use serde::Deserialize;
 use serde_json::Value;
 
-/// Reads a typed event kind from an envelope or a wire name.
+/// Reads a typed event kind from a kind-only value or a wire name.
 pub trait KindName {
     /// Returns the event kind.
     fn kind(&self) -> EventKind;
@@ -15,22 +16,42 @@ fn named_kind(name: &str) -> EventKind {
     EventKind::from_name(name)
 }
 
+#[derive(Deserialize)]
+struct KindOnly {
+    #[serde(deserialize_with = "deserialize_kind")]
+    kind: EventKind,
+}
+
+fn deserialize_kind<'de, D>(deserializer: D) -> Result<EventKind, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(|name| EventKind::from_name(&name))
+}
+
+fn value_kind(value: &Value) -> Result<EventKind, String> {
+    let KindOnly { kind } = serde_json::from_value(value.clone())
+        .map_err(|error| format!("value has no typed `kind`: {error}"))?;
+    if let EventKind::Unknown(name) = &kind {
+        Err(format!(
+            "unknown event kind `{name}` (RULING-5482-3 requires hub lines to use their typed path)"
+        ))
+    } else {
+        Ok(kind)
+    }
+}
+
 impl KindName for Value {
     fn kind(&self) -> EventKind {
-        let envelope: Result<contract::Envelope, _> = serde_json::from_value(self.clone());
-        let error = envelope
-            .as_ref()
-            .err()
-            .map(ToString::to_string)
-            .unwrap_or_default();
+        let kind = value_kind(self);
         assert!(
-            envelope.is_ok(),
-            "value is not a contract envelope: {error} ({COUNT_DOC})"
+            kind.is_ok(),
+            "{} ({COUNT_DOC}; value={self})",
+            kind.as_ref()
+                .err()
+                .map_or("invalid event kind", String::as_str)
         );
-        match envelope {
-            Ok(envelope) => envelope.kind(),
-            Err(error) => EventKind::Unknown(error.to_string()),
-        }
+        kind.unwrap_or(EventKind::Unknown("invalid event kind".to_owned()))
     }
 }
 

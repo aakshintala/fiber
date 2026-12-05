@@ -56,21 +56,28 @@ fn kind_names_resolve_values_strings_and_strs_to_typed_kinds() {
 }
 
 #[test]
-fn a_non_envelope_value_fails_with_the_count_rule() {
-    let failed = std::panic::catch_unwind(|| {
-        assert_kinds_multiset(
-            &[serde_json::json!({"kind": "turn_started"})],
-            &["turn_started"],
-            &[],
-            None,
-            COUNT_DOC,
-        )
-    })
-    .expect_err("a non-envelope value cannot supply an event kind");
-    assert!(
-        panic_message(failed).contains(COUNT_DOC),
-        "the failure cites the count rule: {COUNT_DOC}"
+fn a_kind_only_value_is_read_as_a_typed_event_kind() {
+    let value = serde_json::json!({"kind": "turn_started"});
+    assert_eq!(
+        value.kind(),
+        EventKind::from_name("turn_started"),
+        "{COUNT_DOC}"
     );
+}
+
+#[test]
+fn missing_kind_validation_rejects_a_value_without_kind() {
+    let error =
+        super::value_kind(&serde_json::json!({})).expect_err("a value without `kind` is invalid");
+    assert!(error.contains("missing field `kind`"), "{error}");
+}
+
+#[test]
+fn unknown_kind_validation_rejects_an_unrecognized_kind() {
+    let error = super::value_kind(&serde_json::json!({"kind": "not_a_session_event"}))
+        .expect_err("an unrecognized kind is not a session event");
+    assert!(error.contains("not_a_session_event"), "{error}");
+    assert!(error.contains("RULING-5482-3"), "{error}");
 }
 
 #[test]
