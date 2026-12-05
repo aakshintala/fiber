@@ -8,6 +8,7 @@ mod blocking;
 mod command_host;
 mod compaction;
 pub mod emit;
+pub mod event_kinds;
 pub mod jobs;
 mod locks;
 mod rules;
