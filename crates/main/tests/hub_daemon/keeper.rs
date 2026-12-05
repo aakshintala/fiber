@@ -2017,6 +2017,12 @@ struct HandoverEventPause {
     proceed: mpsc::Receiver<()>,
 }
 
+#[derive(Default)]
+struct RelayPausePoints {
+    worker: Option<WorkerPause>,
+    handover_event: Option<HandoverEventPause>,
+}
+
 /// A transparent handover relay: it moves the keeper's socket pathname
 /// aside, listens at the original path, and forwards every JSON line both
 /// directions byte for byte, holding the session's Adopted until the test
@@ -2063,12 +2069,14 @@ impl Relay {
         let (proceed_send, proceed) = mpsc::channel();
         let relay = Self::launch(
             original,
-            Some(WorkerPause {
-                accepted: accepted_send,
-                proceed,
-            }),
+            RelayPausePoints {
+                worker: Some(WorkerPause {
+                    accepted: accepted_send,
+                    proceed,
+                }),
+                handover_event: None,
+            },
             Some(proceed_send),
-            None,
             None,
         );
         (relay, accepted)
@@ -2076,9 +2084,8 @@ impl Relay {
 
     fn launch(
         original: PathBuf,
-        pause: Option<WorkerPause>,
+        pauses: RelayPausePoints,
         proceed: Option<mpsc::Sender<()>>,
-        handover_event_pause: Option<HandoverEventPause>,
         handover_event_proceed: Option<mpsc::Sender<()>>,
     ) -> Self {
         let upstream = original.with_file_name("keeper-upstream");
@@ -2107,8 +2114,7 @@ impl Relay {
                 events_send,
                 release,
                 worker_shared,
-                pause,
-                handover_event_pause,
+                pauses,
             );
             match finished_send.send(outcome) {
                 Ok(()) | Err(_) => {}
@@ -2183,7 +2189,7 @@ impl Relay {
     /// before the resume starts; every channel exists before either
     /// forwarding thread starts.
     fn start(original: PathBuf) -> Self {
-        Self::launch(original, None, None, None, None)
+        Self::launch(original, RelayPausePoints::default(), None, None)
     }
 
     /// Holds the request event until the test has received the keeper reply.
@@ -2192,12 +2198,14 @@ impl Relay {
         let (proceed_send, proceed) = mpsc::channel();
         let relay = Self::launch(
             original,
+            RelayPausePoints {
+                worker: None,
+                handover_event: Some(HandoverEventPause {
+                    reached: reached_send,
+                    proceed,
+                }),
+            },
             None,
-            None,
-            Some(HandoverEventPause {
-                reached: reached_send,
-                proceed,
-            }),
             Some(proceed_send),
         );
         (relay, reached)
@@ -2252,9 +2260,12 @@ fn relay_worker(
     events: mpsc::Sender<RelayEvent>,
     release: mpsc::Receiver<()>,
     shared: RelayShared,
-    pause: Option<WorkerPause>,
-    handover_event_pause: Option<HandoverEventPause>,
+    pauses: RelayPausePoints,
 ) -> Result<(), String> {
+    let RelayPausePoints {
+        worker: pause,
+        handover_event: handover_event_pause,
+    } = pauses;
     let session = loop {
         match listener.accept() {
             Ok((session, _)) => break session,
