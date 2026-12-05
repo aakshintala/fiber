@@ -87,6 +87,7 @@ const OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX: &[&str] =
     &["off", "minimal", "low", "medium", "high", "max"];
 const MEDIUM_HIGH_XHIGH: &[&str] = &["medium", "high", "xhigh"];
 const HIGH_ONLY: &[&str] = &["high"];
+const MAX_ONLY: &[&str] = &["max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["off", "minimal", "low", "medium", "high"];
 
 /// The layer a probed model carries: deferral works through its provider.
@@ -775,6 +776,12 @@ const OPENCODE_ZEN: Package = Package {
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/zen-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-04): reasoning
+        // options for this unprobed id are low, high and max.
+        ("subq-savant-1.4-free", LOW_HIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-05): reasoning
+        // options for this unprobed id are max.
+        ("tinsel-alpha-free", MAX_ONLY, None),
         // Carries the inherited openai row over unchanged (#5098, RULING-5098-1).
         ("gpt-5.3-codex-spark", LOW_MEDIUM_HIGH_XHIGH, None),
     ],

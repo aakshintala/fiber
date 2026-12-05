@@ -1089,7 +1089,7 @@ fn run_turn(
             // printed under `fiber_exited` — never as a notice, since the
             // log is already closed to new lines (`docs/extensions.md`,
             // "When a session ends").
-            let (failures, stopped) = current.get().drain_watchers(log, dir);
+            let (failures, stopped) = current.get().drain_watchers(log.count(), dir);
             for failure in failures {
                 writeln!(
                     io::stderr(),

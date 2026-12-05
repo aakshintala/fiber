@@ -10,6 +10,7 @@ use std::time::Duration;
 use config::{Config, Sources};
 use contract::diag::DebugLog as _;
 use contract::diag::{Observe, Op};
+use contract::events::Notice;
 use contract::provider::Provider;
 use contract::shapes::Failure;
 use contract::{ErrorCode, ThinkingLevel};
@@ -484,6 +485,21 @@ fn parts_inner(
     );
     let (mut providers, notices) =
         Providers::load_repository(&home, &config, &set).map_err(|e| failed(e.code(), e))?;
+    let mut model_snapshot = diag
+        .debugging()
+        .then(|| provider_model_snapshot(&providers));
+    if let Some(snapshot) = model_snapshot.as_ref() {
+        let dropped = model_drops_from_notices(snapshot, &notices);
+        record_model_stage(
+            &diag,
+            "startup.models_loaded",
+            "load",
+            snapshot,
+            &dropped,
+            &notices,
+            "unmatched_load",
+        );
+    }
     startup_notices.extend(notices);
     let locks = Arc::new(tools::PathLocks::new());
     let session_locks: Arc<dyn contract::files::PathLock> = locks.clone();
@@ -567,6 +583,35 @@ fn parts_inner(
                         &matches,
                     );
                 }
+                catalog.notices.clone()
+            },
+            &mut |stage, providers, stage_notices| {
+                if let Some(previous) = model_snapshot.take() {
+                    let current = provider_model_snapshot(providers);
+                    let dropped = dropped_models(&previous, &current);
+                    let (code, fallback_reason) = match stage {
+                        lua_providers::Stage::LuaAdded => {
+                            ("startup.models_lua_added", "unmatched_lua_add")
+                        }
+                        lua_providers::Stage::CatalogApplied => {
+                            ("startup.models_catalog_applied", "unmatched_catalog_apply")
+                        }
+                        lua_providers::Stage::PlaceholdersFilled => (
+                            "startup.models_placeholders_filled",
+                            "unmatched_placeholder_fill",
+                        ),
+                    };
+                    record_model_stage(
+                        &diag,
+                        code,
+                        stage.name(),
+                        &current,
+                        &dropped,
+                        stage_notices,
+                        fallback_reason,
+                    );
+                    model_snapshot = Some(current);
+                }
             },
         ),
         &extensions,
@@ -612,7 +657,19 @@ fn parts_inner(
             .map_err(|e| failed(e.code(), e)),
         &extensions,
         &launch,
-    )?;
+    )
+    .map_err(|mut failure| {
+        let notices = startup_notices
+            .iter()
+            .filter(|notice| !failure.message.contains(notice.message.as_str()))
+            .map(|notice| format!("- {}", notice.message))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !notices.is_empty() {
+            failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
+        }
+        failure
+    })?;
     if let Some(notice) = model_deprecations.notice_for(&model.reference()) {
         startup_notices.push(notice);
     }
@@ -903,6 +960,127 @@ fn parts_inner(
         web_search: model.model.web_search.clone(),
         seen_files: BTreeMap::new(),
     })
+}
+
+type ProviderModels = BTreeMap<String, BTreeSet<String>>;
+
+/// The model ids currently retained by each provider, sorted for diagnostics.
+fn provider_model_snapshot(providers: &Providers) -> ProviderModels {
+    providers
+        .names()
+        .map(|name| {
+            (
+                name.to_owned(),
+                providers
+                    .data(name)
+                    .models
+                    .into_iter()
+                    .map(|model| model.id)
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// Model ids removed from the prior provider snapshot by one composition stage.
+fn dropped_models(before: &ProviderModels, after: &ProviderModels) -> ProviderModels {
+    before
+        .iter()
+        .filter_map(|(provider, models)| {
+            let dropped: BTreeSet<_> = models
+                .iter()
+                .filter(|id| {
+                    !after
+                        .get(provider)
+                        .is_some_and(|current| current.contains(*id))
+                })
+                .cloned()
+                .collect();
+            (!dropped.is_empty()).then(|| (provider.clone(), dropped))
+        })
+        .collect()
+}
+
+/// Model ids named by the load notices, the only record of models already
+/// removed before the first provider snapshot.
+fn model_drops_from_notices(snapshot: &ProviderModels, notices: &[Notice]) -> ProviderModels {
+    let mut dropped = ProviderModels::new();
+    for notice in notices {
+        let mut remaining = notice.message.as_str();
+        while let Some((_, after_open)) = remaining.split_once('`') {
+            let Some((reference, after_close)) = after_open.split_once('`') else {
+                break;
+            };
+            if let Some((provider, id)) = reference.split_once('/')
+                && snapshot.contains_key(provider)
+                && !id.is_empty()
+            {
+                dropped
+                    .entry(provider.to_owned())
+                    .or_default()
+                    .insert(id.to_owned());
+            }
+            remaining = after_close;
+        }
+    }
+    dropped
+}
+
+/// The safe reason word for a stage notice that left a model out.
+fn leave_out_cause(notice: &Notice) -> Option<&'static str> {
+    if notice.code == ErrorCode::ModelOmitted {
+        Some("omitted")
+    } else if notice.code == ErrorCode::ExtensionFailed {
+        Some("unlisted")
+    } else if notice.code == ErrorCode::ModelInvalid {
+        Some("invalid")
+    } else if notice.code == ErrorCode::ModelUnconfigured {
+        Some("unfilled_placeholder")
+    } else {
+        None
+    }
+}
+
+/// Writes one model-composition line with the stage's removed ids and safe
+/// reason words. A stage-specific word covers a missing notice.
+fn record_model_stage(
+    diag: &log::diag::Diag,
+    code: &'static str,
+    stage: &'static str,
+    current: &ProviderModels,
+    dropped: &ProviderModels,
+    notices: &[Notice],
+    fallback_reason: &'static str,
+) {
+    let names: BTreeSet<_> = current.keys().chain(dropped.keys()).cloned().collect();
+    let providers: BTreeMap<_, _> = names
+        .into_iter()
+        .map(|provider| {
+            let left_out: Vec<_> = dropped
+                .get(&provider)
+                .into_iter()
+                .flatten()
+                .map(|id| {
+                    let reference = format!("`{provider}/{id}`");
+                    let reason = notices
+                        .iter()
+                        .filter(|notice| notice.message.contains(&reference))
+                        .find_map(leave_out_cause)
+                        .unwrap_or(fallback_reason);
+                    serde_json::json!({"id": id, "reason": reason})
+                })
+                .collect();
+            (
+                provider.clone(),
+                serde_json::json!({
+                    "count": current.get(&provider).map_or(0, BTreeSet::len),
+                    "left_out": left_out,
+                }),
+            )
+        })
+        .collect();
+    let data = serde_json::json!({"stage": stage, "providers": providers});
+    diag.debug_event(code, "A provider model composition stage completed.", &data);
 }
 
 fn start_catalog_refresh(

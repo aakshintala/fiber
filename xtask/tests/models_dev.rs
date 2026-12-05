@@ -225,6 +225,41 @@ fn generated_files_match_the_committed_ones() {
 }
 
 #[test]
+fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
+    let dir = TempDir::new("xtask-models-dev-tinsel-thinking");
+    let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
+        .expect("the committed models.dev snapshot is valid JSON");
+    // A deprecated subq entry is skipped without triggering its own refusal
+    // or the table's unmatched-row check after its row is added.
+    catalog["opencode"]["models"]["subq-savant-1.4-free"]["status"] =
+        serde_json::Value::from("deprecated");
+    let snapshot = dir.path().join("models-dev.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
+    assert_eq!(
+        code, 0,
+        "the max-only tinsel row must generate successfully: {out}"
+    );
+
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/opencode/providers/opencode-zen.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let tinsel = generated["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["id"] == "tinsel-alpha-free")
+        .expect("the generated Zen catalog includes tinsel");
+    assert_eq!(tinsel["thinking_levels"], serde_json::json!(["max"]));
+}
+
+#[test]
 fn every_table_entry_matches_a_snapshot_model() {
     let dir = TempDir::new("xtask-models-dev-table-entries");
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");

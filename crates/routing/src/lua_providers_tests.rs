@@ -10,11 +10,12 @@ use std::sync::mpsc;
 
 use config::Config;
 use contract::ErrorCode;
+use contract::events::Notice;
 use contract::signing::SignRequest;
 use extensions::Providers;
 use serde_json::json;
 
-use super::{add_lua, session_credential};
+use super::{Stage, add_lua, add_lua_with, session_credential};
 use fakes::Deadline;
 
 fn setup_home(name: &str) -> (fakes::TempDir, std::path::PathBuf, std::path::PathBuf) {
@@ -101,6 +102,90 @@ fn an_unconfigured_model_is_left_out_and_a_setting_fills_it() {
     assert_eq!(
         providers.resolve("acme/m").unwrap().model.base_url,
         "https://adb-1.example/v1"
+    );
+}
+
+#[test]
+fn add_lua_with_reports_each_stages_own_notices_without_duplicating_catalog_notices() {
+    let (_root, home, workspace) = setup_home("fiber-lua-stage-reports");
+    install_acme(&home);
+    let config = load_config(&home, &workspace, &[]);
+    let (mut providers, _) = Providers::load(&home).unwrap();
+    let extensions = extensions::SessionExtensions::load(
+        &home,
+        &config,
+        fakes::clock::FakeClock::new(),
+        Arc::new(fakes::NoLock),
+        None,
+    );
+    let catalog_notice = Notice {
+        code: ErrorCode::ModelInvalid,
+        message: "The catalog rejected `acme/m`.".to_owned(),
+        extension: Some("acme".to_owned()),
+    };
+    let mut catalog_notices = Vec::new();
+    let mut stages = Vec::new();
+    let (naming, returned_notices) = add_lua_with(
+        &extensions,
+        &mut providers,
+        &config,
+        &fakes::children::grouped_output,
+        &|name| std::env::var(name).ok(),
+        |_| {
+            catalog_notices = vec![catalog_notice.clone()];
+            catalog_notices.clone()
+        },
+        &mut |stage, providers, notices| {
+            stages.push((stage, providers.data("acme").models.len(), notices.to_vec()));
+        },
+    )
+    .unwrap();
+
+    assert!(naming.contains(&("acme".to_owned(), "m".to_owned())));
+    assert_eq!(
+        stages
+            .iter()
+            .map(|(stage, _, _)| stage.name())
+            .collect::<Vec<_>>(),
+        ["lua_add", "catalog_apply", "placeholder_fill"]
+    );
+    assert_eq!(
+        stages
+            .iter()
+            .map(|(stage, _, _)| *stage)
+            .collect::<Vec<_>>(),
+        [
+            Stage::LuaAdded,
+            Stage::CatalogApplied,
+            Stage::PlaceholdersFilled
+        ]
+    );
+    assert_eq!(
+        stages
+            .iter()
+            .map(|(_, count, _)| *count)
+            .collect::<Vec<_>>(),
+        [1, 1, 0]
+    );
+    assert!(stages[0].2.is_empty());
+    assert_eq!(
+        stages[1].2.as_slice(),
+        std::slice::from_ref(&catalog_notice)
+    );
+    assert_eq!(stages[2].2.len(), 1);
+    assert!(stages[2].2[0].message.contains("acme/m"));
+    assert!(stages[2].2[0].message.contains("workspace"));
+
+    assert!(!returned_notices.contains(&catalog_notice));
+    assert_eq!(returned_notices, stages[2].2);
+    let mut startup_notices = returned_notices;
+    startup_notices.extend(catalog_notices);
+    assert_eq!(
+        startup_notices
+            .iter()
+            .filter(|notice| notice == &&catalog_notice)
+            .count(),
+        1
     );
 }
 

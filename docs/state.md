@@ -286,6 +286,17 @@ What is recorded:
   read's `lists` count, or the applied `catalogue_size`; a failed read has
   no list count. They never hold provider names, model ids or configuration
   values.
+- **At `debug`, session model composition:** `startup.models_loaded`,
+  `startup.models_lua_added`, `startup.models_catalog_applied` and
+  `startup.models_placeholders_filled` record the four startup stages in
+  order. The `data` object has `stage` and `providers` keys. `stage` is
+  `load`, `lua_add`, `catalog_apply` or `placeholder_fill`. `providers` maps
+  each provider name to its retained model `count` and a `left_out` list of
+  `{id, reason}` entries; providers and ids are sorted. `reason` is one of
+  `omitted`, `unlisted`, `invalid` or `unfilled_placeholder`. Without a
+  matching notice it is `unmatched_load`, `unmatched_lua_add`,
+  `unmatched_catalog_apply` or `unmatched_placeholder_fill`, for the stage.
+  Reasons never contain notice text.
 - **Failures with no session to hold them:** a startup error such as
   `config_invalid`, a signal that arrives before `fiber_started`, a shutdown
   that reaches its kill point (`docs/invocation.md`, "Shutdown"), and a background
