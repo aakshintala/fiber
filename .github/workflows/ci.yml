@@ -409,6 +409,20 @@ jobs:
       - name: Install fish
         if: runner.os == 'macOS'
         run: brew install fish
+      # A test whose Deadline::recv_or_fail times out appends the stuck
+      # process's stack to its panic (docs/testing/running.md, "Timeout
+      # stack traces"). Linux samples with gdb, installed here if the image
+      # lacks it; macOS uses /usr/bin/sample, which ships with the OS.
+      - name: Turn on timeout stack traces
+        timeout-minutes: 5
+        run: |
+          if [ "$RUNNER_OS" = Linux ] && ! command -v gdb > /dev/null; then
+            read -r -a apt_opts <<< "$APT_OPTS"
+            sudo apt-get "${apt_opts[@]}" update
+            sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends gdb
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then gdb --version | head -1; fi
+          echo FIBER_DEADLINE_BACKTRACE=1 >> "$GITHUB_ENV"
       - &older-key
         name: Key the Part 1 binary cache
         id: older-key
