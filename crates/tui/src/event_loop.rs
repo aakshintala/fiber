@@ -69,6 +69,8 @@ impl ExitCause {
 
 type LoopResult = Result<Option<i32>, ExitCause>;
 
+const CODE_FIELD: &str = "code";
+
 fn draw_cause(error: impl std::fmt::Display) -> ExitCause {
     ExitCause::new(
         "terminal: could not draw the screen",
@@ -816,7 +818,7 @@ impl<B: Backend> Loop<B> {
     fn steer_answer(
         &self,
         line: &Line,
-    ) -> Option<(SessionId, String, &'static str, Option<String>)> {
+    ) -> Option<(SessionId, String, &'static str, Option<ErrorCode>)> {
         let Line::Session(envelope) = line else {
             return None;
         };
@@ -828,13 +830,8 @@ impl<B: Backend> Loop<B> {
         }
         let outcome = if accepted { "accepted" } else { "rejected" };
         let code = if rejected {
-            Some(
-                envelope
-                    .payload
-                    .get("code")
-                    .and_then(serde_json::Value::as_str)?
-                    .to_owned(),
-            )
+            let value = envelope.payload.get(CODE_FIELD)?.clone();
+            Some(serde_json::from_value(value).ok()?)
         } else {
             None
         };
@@ -859,13 +856,13 @@ impl<B: Backend> Loop<B> {
     /// Records a steer answer only after the app has consumed it.
     fn log_steer_answer(
         &self,
-        (session, command_id, outcome, code): (SessionId, String, &'static str, Option<String>),
+        (session, command_id, outcome, code): (SessionId, String, &'static str, Option<ErrorCode>),
     ) {
         let data = match code {
             Some(code) => serde_json::json!({
                 "command_id": command_id,
                 "outcome": outcome,
-                "code": code,
+                "code": code.name(),
             }),
             None => serde_json::json!({
                 "command_id": command_id,
@@ -2309,7 +2306,7 @@ mod remote_run_tests;
 
 #[cfg(test)]
 mod steer_diagnostic_tests {
-    use super::{Input, tests};
+    use super::{CODE_FIELD, Input, tests};
     use crate::app::{Kind, testkit};
     use crate::link::Line;
     use contract::SessionId;
@@ -2397,7 +2394,9 @@ mod steer_diagnostic_tests {
             for (id, written) in [(ids[0], true), (ids[1], true), (ids[2], false)] {
                 let sent = records
                     .iter()
-                    .find(|line| line["code"] == "steer_sent" && line["data"]["command_id"] == id)
+                    .find(|line| {
+                        line[CODE_FIELD] == "steer_sent" && line["data"]["command_id"] == id
+                    })
                     .expect("steer write is recorded");
                 assert_eq!(
                     sent["data"],
@@ -2412,7 +2411,7 @@ mod steer_diagnostic_tests {
                 let answered = records
                     .iter()
                     .find(|line| {
-                        line["code"] == "steer_answered" && line["data"]["command_id"] == id
+                        line[CODE_FIELD] == "steer_answered" && line["data"]["command_id"] == id
                     })
                     .expect("matching steer answer is recorded");
                 let data = if outcome == "rejected" {
@@ -2429,7 +2428,7 @@ mod steer_diagnostic_tests {
             }
             let folded = records
                 .iter()
-                .find(|line| line["code"] == "steering_queue_folded")
+                .find(|line| line[CODE_FIELD] == "steering_queue_folded")
                 .expect("queue fold is recorded");
             assert_eq!(folded["data"], serde_json::json!({"count": 1}));
             assert_eq!(folded["session_id"], session.0);
