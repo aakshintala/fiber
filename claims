@@ -105,3 +105,4 @@ crates/tui/src/event_loop_image_tests.rs	fiber-3711	grant	2026-12-05T20:02:08Z	r
 crates/tui/src/event_loop_loop_tests.rs	fiber-3711	grant	2026-12-05T20:02:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
 crates/tui/src/event_loop/kitty_writer_tests.rs	fiber-3711	grant	2026-12-05T20:02:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
 crates/tui/src/paste_image_tests.rs	fiber-3711	grant	2026-12-05T20:02:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
+crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5185	grant	2026-12-05T20:09:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
