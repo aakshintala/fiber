@@ -545,7 +545,7 @@ impl ProcessExtension {
         dispatch: requests::Dispatch,
         caller: &dyn contract::tool::Cancel,
     ) -> Result<Option<Value>, Error> {
-        requests::run_request(&self.shared, dispatch, caller)
+        requests::run_request(&self.shared, dispatch, caller).map(|(answer, _)| answer)
     }
 
     /// The `extension_hello` line: the session's identity, why it

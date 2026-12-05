@@ -1566,7 +1566,7 @@ fn positional_references_share_the_generation_triple() {
     let positional = registry.set_handler(
         &CommandId("c1".to_owned()),
         "1",
-        Shared::new(|_, _, _, _| Ok(Some(json!({"positional": true})))),
+        Shared::new(|_, _, _, _, _| Ok((Some(json!({"positional": true})), Vec::new()))),
     );
     assert_eq!(positional.command, CommandId("c1".to_owned()));
     assert_eq!(positional.key, "1");
@@ -4524,21 +4524,29 @@ fn hook_state_writes_commit_on_success() {
         let registry = support::lock(&owner.registry);
         registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
     };
-    let extension = Arc::clone(&owner.extension);
+    let runtime = owner.extension.runtime().clone();
     let delivered = std::thread::spawn(move || {
-        let caller = support::cancel::Token::new();
-        extension.dispatch_stream(
-            &hook,
-            json!({"event": "turn_end"}),
-            Duration::from_secs(10),
-            Some(7),
-            &caller,
-        )
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
     });
     owner.pump();
     owner.pump();
-    let outcome = delivered.join().expect("the hook thread ends");
-    assert_eq!(outcome.expect("the hook answers"), Some(json!("done")));
+    let outcome = fakes::within(
+        "the installed hook dispatch",
+        fakes::Deadline::after(WITHIN),
+        move || delivered.join().expect("the hook thread ends"),
+    );
+    let (value, lines, changed) = outcome.expect("the hook answers");
+    assert_eq!(value, json!("done"));
+    assert!(!changed);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].extension, "fiber.test/proc");
+    assert_eq!(lines[0].key, "k");
+    assert_eq!(
+        lines[0].value,
+        Some((json!(1), contract::events::OnFork::AtPoint))
+    );
     let seen = read_json_file(&out_path, "the hook delivery");
     assert_eq!(seen, json!({"done": true}));
     assert_eq!(owner.extension.shared().state.get("k"), Some(json!(1)));
@@ -6864,10 +6872,12 @@ fn rebound_runs_replace_stale_references() {
             move |_args: Value,
                   scope: Option<crate::lua::CredentialFor>,
                   _cancel: &dyn contract::tool::Cancel,
-                  _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>| {
+                  _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
+                  _state_call: Option<u64>| {
                 *seen_handler.lock().unwrap() = scope;
-                Ok(Some(
-                    json!({"token": "tok-rebound", "expires_at": FRESH_EXPIRES}),
+                Ok((
+                    Some(json!({"token": "tok-rebound", "expires_at": FRESH_EXPIRES})),
+                    Vec::new(),
                 ))
             },
         ),

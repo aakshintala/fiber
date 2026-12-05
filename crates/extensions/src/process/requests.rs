@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use contract::RequestId;
 use contract::clock::Clock;
+use contract::hook::StateLine;
 use contract::tool::{Cancel, InnerCalls};
 
 use crate::Error;
@@ -742,96 +743,111 @@ pub(crate) fn run_request(
     shared: &Shared,
     dispatch: Dispatch,
     caller: &dyn contract::tool::Cancel,
-) -> Result<Option<Value>, Error> {
-    // The callback's clock starts when Fiber asks, so time spent waiting
-    // behind earlier stream items counts against it.
-    let clock = shared.clock.as_ref();
-    let deadline = clock.now().checked_add(dispatch.timeout);
-    // A dead child restarts under the dispatch before anything mints: the
-    // one restart runs on the next caller, the others await it, and a
-    // gone or finishing owner stops. The restart waits under this same
-    // deadline, so the callback never outlives its own timeout.
-    if let Err((code, _message)) = lifecycle::ensure_running(shared, deadline, caller) {
-        // A missed restart deadline fails as the callback's own timeout;
-        // cancellation and a gone owner stop it, as they do mid-request.
-        if code == contract::ErrorCode::Timeout {
-            return Err(timed_out(shared, &dispatch.key, dispatch.timeout));
-        }
-        return Err(stopped(shared));
+) -> Result<(Option<Value>, Vec<StateLine>), Error> {
+    let state_call = dispatch.state_call;
+    if let Some(call) = state_call {
+        shared.state.begin(call);
     }
-    // Only the dispatcher that runs a provider's `credential()` sets a
-    // scope: every other dispatch carries `None`, and a
-    // `host.oauth.refresh` under it is refused.
-    let minted = shared.table.mint_with_inner_calls(MintSpec {
-        kind: dispatch.kind,
-        extension: &shared.owner,
-        ran_by: dispatch.ran_by,
-        deadline,
-        state_call: dispatch.state_call,
-        credential: dispatch.credential,
-        inner_calls: dispatch.inner_calls,
-    });
-    let id = minted.id;
-    if dispatch.kind == RequestKind::Stream {
-        let generation = shared.table.generation();
-        if !shared.table.acquire_stream(&id, generation) {
-            shared.table.cancel(&id);
+    let outcome = (|| {
+        // The callback's clock starts when Fiber asks, so time spent waiting
+        // behind earlier stream items counts against it.
+        let clock = shared.clock.as_ref();
+        let deadline = clock.now().checked_add(dispatch.timeout);
+        // A dead child restarts under the dispatch before anything mints: the
+        // one restart runs on the next caller, the others await it, and a
+        // gone or finishing owner stops. The restart waits under this same
+        // deadline, so the callback never outlives its own timeout.
+        if let Err((code, _message)) = lifecycle::ensure_running(shared, deadline, caller) {
+            // A missed restart deadline fails as the callback's own timeout;
+            // cancellation and a gone owner stop it, as they do mid-request.
+            if code == contract::ErrorCode::Timeout {
+                return Err(timed_out(shared, &dispatch.key, dispatch.timeout));
+            }
             return Err(stopped(shared));
         }
-    }
-    shared.table.watch_caller(caller, &id);
-    let payload = serde_json::to_value(&contract::events::ExtensionRequest {
-        request_id: id.clone(),
-        registration: dispatch.registration,
-        key: dispatch.key.clone(),
-        args: dispatch.args,
-    })
-    .map_err(|error| {
-        bad_request(
-            shared,
-            &dispatch.key,
-            format!("the request never serialized: {error}"),
-        )
-    })?;
-    let line = envelope_line(
-        shared,
-        ProcessLineKind::ExtensionRequest,
-        payload.as_object().cloned().unwrap_or_default(),
-    );
-    match support::lock(&shared.transport).send(line) {
-        Ok(()) => {}
-        Err(transport::SendError::TooLarge) => {
-            shared.table.cancel(&id);
-            return Err(bad_request(
+        // Only the dispatcher that runs a provider's `credential()` sets a
+        // scope: every other dispatch carries `None`, and a
+        // `host.oauth.refresh` under it is refused.
+        let minted = shared.table.mint_with_inner_calls(MintSpec {
+            kind: dispatch.kind,
+            extension: &shared.owner,
+            ran_by: dispatch.ran_by,
+            deadline,
+            state_call: dispatch.state_call,
+            credential: dispatch.credential,
+            inner_calls: dispatch.inner_calls,
+        });
+        let id = minted.id;
+        if dispatch.kind == RequestKind::Stream {
+            let generation = shared.table.generation();
+            if !shared.table.acquire_stream(&id, generation) {
+                shared.table.cancel(&id);
+                return Err(stopped(shared));
+            }
+        }
+        shared.table.watch_caller(caller, &id);
+        let payload = serde_json::to_value(&contract::events::ExtensionRequest {
+            request_id: id.clone(),
+            registration: dispatch.registration,
+            key: dispatch.key.clone(),
+            args: dispatch.args,
+        })
+        .map_err(|error| {
+            bad_request(
                 shared,
                 &dispatch.key,
-                "the request does not fit the 64 MiB wire cap".to_owned(),
-            ));
+                format!("the request never serialized: {error}"),
+            )
+        })?;
+        let line = envelope_line(
+            shared,
+            ProcessLineKind::ExtensionRequest,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
+        match support::lock(&shared.transport).send(line) {
+            Ok(()) => {}
+            Err(transport::SendError::TooLarge) => {
+                shared.table.cancel(&id);
+                return Err(bad_request(
+                    shared,
+                    &dispatch.key,
+                    "the request does not fit the 64 MiB wire cap".to_owned(),
+                ));
+            }
+            Err(transport::SendError::Gone) => {
+                shared.table.cancel(&id);
+                return Err(stopped(shared));
+            }
         }
-        Err(transport::SendError::Gone) => {
-            shared.table.cancel(&id);
-            return Err(stopped(shared));
+        let hang = hang_guard(clock, deadline);
+        let outcome = match Table::wait_for(&minted.wait, deadline, &minted.cancel, clock, hang) {
+            Some(Outcome::Answered(answer)) => Outcome::Answered(answer),
+            Some(Outcome::TimedOut) => shared.table.end_race(&id, &minted.wait, Outcome::TimedOut),
+            Some(Outcome::Cancelled) | None => {
+                shared.table.end_race(&id, &minted.wait, Outcome::Cancelled)
+            }
+        };
+        match outcome {
+            Outcome::Answered(Answer::Value(value)) => Ok(Some(value)),
+            Outcome::Answered(Answer::Failure { code, message }) => Err(Error::Lua {
+                extension: shared.owner.clone(),
+                message: format!(
+                    "`{key}` failed with {code:?}: {message}",
+                    key = dispatch.key
+                ),
+            }),
+            Outcome::TimedOut => Err(timed_out(shared, &dispatch.key, dispatch.timeout)),
+            Outcome::Cancelled => Err(stopped(shared)),
         }
-    }
-    let hang = hang_guard(clock, deadline);
-    let outcome = match Table::wait_for(&minted.wait, deadline, &minted.cancel, clock, hang) {
-        Some(Outcome::Answered(answer)) => Outcome::Answered(answer),
-        Some(Outcome::TimedOut) => shared.table.end_race(&id, &minted.wait, Outcome::TimedOut),
-        Some(Outcome::Cancelled) | None => {
-            shared.table.end_race(&id, &minted.wait, Outcome::Cancelled)
+    })();
+    match (state_call, outcome) {
+        (Some(call), Ok(answer)) => Ok((answer, shared.state.take_call(call))),
+        (Some(call), Err(error)) => {
+            shared.state.discard_call(call);
+            Err(error)
         }
-    };
-    match outcome {
-        Outcome::Answered(Answer::Value(value)) => Ok(Some(value)),
-        Outcome::Answered(Answer::Failure { code, message }) => Err(Error::Lua {
-            extension: shared.owner.clone(),
-            message: format!(
-                "`{key}` failed with {code:?}: {message}",
-                key = dispatch.key
-            ),
-        }),
-        Outcome::TimedOut => Err(timed_out(shared, &dispatch.key, dispatch.timeout)),
-        Outcome::Cancelled => Err(stopped(shared)),
+        (None, Ok(answer)) => Ok((answer, Vec::new())),
+        (None, Err(error)) => Err(error),
     }
 }
 

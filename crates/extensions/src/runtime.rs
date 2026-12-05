@@ -69,6 +69,8 @@ struct Inner {
     inbox: Option<std::sync::mpsc::Sender<Delivery>>,
     /// Command-anchored inner calls by owner, invocation and serving thread.
     command_inner: HashMap<(String, CommandId, std::thread::ThreadId), usize>,
+    /// The next hook transaction id, unique across this session runtime.
+    next_state_call: u64,
 }
 
 type RuntimeInner = Arc<Mutex<Inner>>;
@@ -93,6 +95,7 @@ impl Runtime {
                 emit: None,
                 inbox: None,
                 command_inner: HashMap::new(),
+                next_state_call: 0,
             })),
         }
     }
@@ -228,6 +231,15 @@ impl Runtime {
         }
     }
 
+    /// Mints a hook transaction id that cannot overlap another invocation
+    /// in this runtime, including hooks the session runs concurrently.
+    fn next_state_call(&self) -> u64 {
+        let mut inner = lock(&self.inner);
+        let call = inner.next_state_call;
+        inner.next_state_call = call.wrapping_add(1);
+        call
+    }
+
     /// Runs the hook behind `func` on `arg` and decodes its answer, as
     /// [`LuaExtension::hook_with`] does: the state lines a hook queued and
     /// whether the decoded answer changed anything. A process handler
@@ -256,9 +268,10 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                let returned = invoke(arg, scope, &cancel, None)?
-                    .ok_or_else(|| no_answer(func, &resolved.owner))?;
-                accept(returned).map(|(value, changed)| (value, Vec::new(), changed))
+                let state_call = self.next_state_call();
+                let (returned, lines) = invoke(arg, scope, &cancel, None, Some(state_call))?;
+                let returned = returned.ok_or_else(|| no_answer(func, &resolved.owner))?;
+                accept(returned).map(|(value, changed)| (value, lines, changed))
             }
         }
     }
@@ -287,7 +300,9 @@ impl Runtime {
                     Err(unknown(func, Some(resolved.owner.as_str())))
                 }
             }
-            FunctionTarget::Process(invoke) => invoke(args, scope, cancel, None),
+            FunctionTarget::Process(invoke) => {
+                invoke(args, scope, cancel, None, None).map(|(value, _)| value)
+            }
         }
     }
 
@@ -315,7 +330,9 @@ impl Runtime {
                     Err(unknown(func, Some(resolved.owner.as_str())))
                 }
             }
-            FunctionTarget::Process(invoke) => invoke(args, scope, cancel, runner),
+            FunctionTarget::Process(invoke) => {
+                invoke(args, scope, cancel, runner, None).map(|(value, _)| value)
+            }
         }
     }
 
@@ -343,7 +360,9 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                invoke(args, scope, &cancel, None)?.ok_or_else(|| no_answer(func, &resolved.owner))
+                invoke(args, scope, &cancel, None, None)?
+                    .0
+                    .ok_or_else(|| no_answer(func, &resolved.owner))
             }
         }
     }
@@ -371,7 +390,9 @@ impl Runtime {
                     Err(unknown(func, Some(resolved.owner.as_str())))
                 }
             }
-            FunctionTarget::Process(invoke) => invoke(args, scope, cancel, None),
+            FunctionTarget::Process(invoke) => {
+                invoke(args, scope, cancel, None, None).map(|(value, _)| value)
+            }
         }
     }
 
@@ -457,7 +478,7 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                invoke(arg, scope, &cancel, None).ok()??;
+                invoke(arg, scope, &cancel, None, None).ok()?.0?;
                 Some((0, lock(&self.inner).clock.now()))
             }
         }
@@ -488,7 +509,7 @@ impl Runtime {
             }
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
-                invoke(arg, scope, &cancel, None).map(|_| ())
+                invoke(arg, scope, &cancel, None, None).map(|_| ())
             }
         }
     }
