@@ -1709,6 +1709,7 @@ struct Harness {
     _dir: fakes::TempDir,
     registry: Arc<Mutex<super::process::Registry>>,
     extension: Arc<ProcessExtension>,
+    state_registry: Arc<super::host::state::StateRegistry>,
     /// The frozen clock the owner reads: the test moves it to fire
     /// timeouts, since nothing else does.
     clock: Arc<fakes::clock::FakeClock>,
@@ -1934,7 +1935,8 @@ impl Harness {
         let launch_clock: Arc<dyn contract::clock::Clock> = clock.clone();
         // One standalone store behind both the launch and the services,
         // as the package seam's, before the session folds it.
-        let store = super::host::state::StateRegistry::standalone().store("fiber.test/proc");
+        let state_registry = super::host::state::StateRegistry::standalone();
+        let store = state_registry.store("fiber.test/proc");
         let services = services(store.clone(), launch_clock.clone(), runtime.clone());
         let extension = ProcessExtension::start(super::process::Launch {
             owner: "fiber.test/proc".to_owned(),
@@ -1956,6 +1958,7 @@ impl Harness {
             _dir: dir,
             registry,
             extension: Arc::new(extension),
+            state_registry,
             clock,
             services: recorded,
         }
@@ -4539,6 +4542,60 @@ fn hook_state_writes_commit_on_success() {
     let seen = read_json_file(&out_path, "the hook delivery");
     assert_eq!(seen, json!({"done": true}));
     assert_eq!(owner.extension.shared().state.get("k"), Some(json!(1)));
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}
+
+/// A failed installed hook must not log state writes made before its reply.
+#[test]
+fn installed_hook_failure_does_not_log_state_writes() {
+    let script = json!([
+        {"read": {}},
+        {"send": {"id": "h1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", {"$json": "args.0"}]}}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"as": "delivery", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s1", "command": "call", "args": {"call": "state.set", "args": ["k", 1], "request_id": {"$ref": "delivery.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"send": {"id": "p1", "command": "reply", "args": {"request_id": {"$ref": "delivery.payload.request_id"}, "error": {"code": "extension_failed", "message": "the hook failed"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}}
+    ]).to_string();
+    let owner = Harness::start_with_services(
+        &script,
+        &[&wire_hook_spec().to_string()],
+        serde_json::Map::new(),
+        None,
+        production_services,
+        FakeServices::new(),
+    );
+    owner.pump();
+    owner.pump();
+    let hook = {
+        let registry = support::lock(&owner.registry);
+        registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
+    };
+    let runtime = owner.extension.runtime().clone();
+    let delivered = std::thread::spawn(move || {
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
+    });
+    owner.pump();
+    owner.pump();
+    let outcome = fakes::within(
+        "the installed hook dispatch",
+        fakes::Deadline::after(WITHIN),
+        move || delivered.join().expect("the hook thread ends"),
+    );
+    assert!(outcome.is_err(), "the failed hook answers: {outcome:?}");
+    let events = owner.state_registry.take_outbox();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, contract::events::Event::ExtensionStateSet(_))),
+        "a failed hook must not log extension_state_set: {events:?}"
+    );
+    assert_eq!(owner.extension.shared().state.get("k"), None);
     assert_eq!(owner.drain(), CloseReason::Eof);
 }
 
