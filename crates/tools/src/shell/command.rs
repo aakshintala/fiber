@@ -982,7 +982,13 @@ pub(super) fn wait_child(mut child: std::process::Child, shared: &Shared) {
     shared.cv.notify_all();
 }
 
-#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "Linux-only keeper fixture helpers use fail-fast checks in test code"
+)]
+#[cfg(all(test, target_os = "linux"))]
 #[path = "keeper_lock_tests.rs"]
 mod keeper_lock_tests;
 #[cfg(test)]

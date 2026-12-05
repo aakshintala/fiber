@@ -394,12 +394,13 @@ fn parts_inner(
         process,
     )?;
     // The protected-path module owns the home-state check and startup recovery.
+    // Use wall time for Git's real child; scripted session clocks may be parked.
     let (protection, recovered_protection) = tools::ProtectedPaths::open_or_defer(
         &home,
         &workspace,
         "git",
         tools::BASELINE_IDENTITY_BOUND,
-        clock.as_ref(),
+        &support::clock::System,
     )
     .map_err(|error| match error {
         tools::ProtectedPathsOpenError::Project(message) => failed(ErrorCode::IoFailed, message),
