@@ -14,6 +14,7 @@
 use crate::support;
 
 use std::fs;
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use fakes::ProviderServer;
@@ -388,6 +389,77 @@ fn exited_row(client: &Socket, id: &str) -> Value {
 fn stop_hub(hub: &Arc<Mutex<Option<DetachedHub>>>, guard: SessionGuard) {
     guard.wait_gone();
     stop_detached(hub);
+}
+
+#[test]
+fn a_supervised_subscribe_can_receive_clients_before_session_started() {
+    let setup = Setup::new_with_mcp_fixture();
+    let provider = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&provider);
+    let dir = setup.root.path().join("fx");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("tools.json"), "[]").unwrap();
+    let release = dir.join("release");
+    fakes::fifo(&release);
+    let launchers = setup.root.path().join("launchers");
+    fs::create_dir_all(&launchers).unwrap();
+    let wrapper = fakes::script(
+        &launchers,
+        "supervised-start-hold",
+        "dir=\"$1\"\nprintf 'held\\n' > \"$dir/held\"\nread -r _ < \"$dir/release\"\nexec /bin/bash \"$2\" \"$dir\"\n",
+    );
+    let mut hold = fakes::Hold::on(&release, &dir.display().to_string());
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "mcp": {"servers": {"fx": {
+                "command": wrapper.display().to_string(),
+                "args": [dir.display().to_string(), fakes::mcp_fixture().display().to_string()],
+                "startup_timeout_ms": 600000
+            }}}
+        }),
+    );
+
+    let hub = Arc::new(Mutex::new(None::<DetachedHub>));
+    let control = started_hub(&setup, &hub);
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    control.send(&format!(
+        "{{\"id\":\"c_start\",\"command\":\"start\",\"args\":{{\"workspace\":\"{workspace}\",\"supervised\":true,\"content\":[{{\"type\":\"text\",\"text\":\"say hello\"}}]}}}}"
+    ));
+    let started = recv_answer(&control, "c_start", "the start acknowledgement");
+    assert_eq!(started["kind"], "command_accepted", "{started}");
+    let id = started["payload"]["result"]["session_id"]
+        .as_str()
+        .expect("the start answers with a session id")
+        .to_owned();
+    let held = dir.join("held");
+    fakes::wait_until("supervised MCP startup to reach its hold", setup.deadline, move || {
+        held.is_file()
+    });
+
+    control.send(&format!(
+        "{{\"id\":\"c_sub\",\"session_id\":\"{id}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
+    ));
+    let subscribed = recv_answer(&control, "c_sub", "the full subscription acknowledgement");
+    assert_eq!(subscribed["kind"], "command_accepted", "{subscribed}");
+    hold.release().write_all(b"go\n").unwrap();
+
+    let lines = until(&control, "the supervised turn end", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert_one_clients_line(&lines);
+    assert_eq!(
+        lines.first().expect("the stream has a first line")["kind"],
+        "clients",
+        "the full attach is visible before the held startup commits: {lines:?}"
+    );
+    assert_supervised_order(&lines);
+
+    close_and_wait(&control, &id);
+    hold.stand_down(setup.deadline.cleanup_phase());
+    stop_hub(&hub, guard);
 }
 
 #[test]
