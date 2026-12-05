@@ -548,9 +548,6 @@ crates/tui/src/view.rs:616-617	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7
 crates/tui/src/view.rs:632-632	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/view.rs:790-791	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
-xtask/tests/models-dev.json	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
-xtask/src/models_dev_table.rs	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
-providers/opencode/providers/opencode-zen.json	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 crates/tui/src/view/snapshots/tui__view__item__tests__job_view_120_finished.snap	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 crates/tui/src/view/snapshots/tui__view__item__tests__job_view_120_running.snap	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 crates/tui/src/view/snapshots/tui__view__item__tests__job_view_80_finished.snap	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
@@ -566,7 +563,6 @@ crates/fakes-contract/src/event_kinds_tests.rs	fiber-5482	grant	2026-12-05T06:02
 crates/fakes-contract/src/lib.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/loop_job_cancel.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
-xtask/tests/models_dev.rs	fiber-5560	grant	2026-12-05T06:03:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/tools/src/shell/sandbox/protected.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/tui/src/files.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
@@ -764,3 +760,10 @@ docs/invocation.md:501-501	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-
 docs/invocation.md:503-503	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md:314-315	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md:1107-1116	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+providers/opencode/providers/opencode-zen.json:2074-2075	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+providers/opencode/providers/opencode-zen.json:2292-2293	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+xtask/src/models_dev_table.rs:89-90	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+xtask/src/models_dev_table.rs:777-778	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+xtask/tests/models-dev.json:13393-13394	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+xtask/tests/models-dev.json:13415-13416	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+xtask/tests/models_dev.rs:226-227	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
