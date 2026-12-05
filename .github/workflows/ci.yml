@@ -2037,7 +2037,7 @@ jobs:
 
   backstop_report:
     name: Report a failed backstop
-    needs: [select, lint, test_linux, test, mutants, release]
+    needs: [select, lint, test_linux, test, mutants, release, stress]
     if: failure() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     # No history: it makes only gh calls.
