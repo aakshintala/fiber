@@ -440,8 +440,6 @@ crates/main/src/configure/remote_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	r
 crates/main/src/configure/skills_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/configure/tools_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/configure_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
-crates/main/src/parts.rs	fiber-5543	grant	2026-12-05T06:06:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
-crates/main/src/parts_tests.rs	fiber-5543	grant	2026-12-05T06:06:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
 crates/contract/src/events/host.rs:743-744	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 crates/contract/src/events_tests.rs:2171-2172	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 crates/contract/src/events_tests.rs:2205-2206	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
@@ -649,3 +647,5 @@ crates/routing/src/lua_providers_tests.rs:12-13	fiber-5546	plan	2026-12-05T07:44
 crates/routing/src/lua_providers_tests.rs:17-17	fiber-5546	plan	2026-12-05T07:44:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
 crates/routing/src/lua_providers_tests.rs:106-107	fiber-5546	plan	2026-12-05T07:44:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
 docs/state.md:288-289	fiber-5546	plan	2026-12-05T07:44:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
+crates/main/src/parts.rs:607-607	fiber-5543	plan	2026-12-05T08:01:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
+crates/main/src/parts_tests.rs:12-13	fiber-5543	plan	2026-12-05T08:01:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
