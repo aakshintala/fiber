@@ -709,3 +709,15 @@ fn merge_keeps_an_existing_cost_when_the_catalog_has_no_price() {
 
     assert_eq!((cost.input, cost.output), (3.0, 15.0));
 }
+
+#[test]
+fn merge_takes_a_catalog_price_that_lists_only_input_or_only_output() {
+    for (fetched, expected) in [
+        (json!({"input": 2}), (2.0, 0.0)),
+        (json!({"output": 8}), (0.0, 8.0)),
+    ] {
+        let cost = merged_cost(Some(json!({"input": 3, "output": 15})), fetched)
+            .expect("a catalog price is kept");
+        assert_eq!((cost.input, cost.output), expected);
+    }
+}
