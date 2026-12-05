@@ -28,8 +28,6 @@ xtask/src/bench_tests.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-pl
 crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-05T13:45:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
 crates/tui/src/event_loop.rs	fiber-5564	grant	2026-12-05T14:45:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
 docs/state.md	fiber-5564	grant	2026-12-05T14:45:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
-.github/workflows/release.yml	fiber-5542	grant	2026-12-05T14:52:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5542-nightly-release-cancelled	
-docs/ci.md	fiber-5542	grant	2026-12-05T14:52:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5542-nightly-release-cancelled	
 crates/loop/tests/support/mod.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/turn.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/preamble.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
