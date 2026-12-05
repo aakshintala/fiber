@@ -7470,6 +7470,39 @@ fn release_lower_reduces_only_ceilings_strictly_over_twice_the_measurement() {
     );
 }
 
+// `docs/ci.md`, "The backstop on `main`", and `docs/performance.md`, "Measuring":
+// release lowering needs valid results from the full five-run benchmark.
+#[test]
+fn release_lower_rejects_negative_samples_even_when_the_median_is_valid() {
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([-1, 1, 1, 1, 1000]);
+    let report = report.to_string();
+
+    let error =
+        super::release_lower("release-sha", DOC, Some("release-sha"), Some(&report)).unwrap_err();
+    assert!(
+        error.contains("session_idle_rss_kib") && error.contains("non-negative"),
+        "{error}"
+    );
+}
+
+#[test]
+fn release_lower_requires_five_runs_for_scalar_measurements() {
+    for runs in [4, 6] {
+        let mut report = head();
+        report["runs"] = json!(runs);
+        report["metrics"]["session_idle_rss_kib"] = json!(vec![5000; runs]);
+        let report = report.to_string();
+
+        let error = super::release_lower("release-sha", DOC, Some("release-sha"), Some(&report))
+            .unwrap_err();
+        assert!(
+            error.contains("session_idle_rss_kib") && error.contains("expected 5"),
+            "runs={runs}: {error}"
+        );
+    }
+}
+
 #[test]
 fn release_lower_keeps_derived_ceilings_in_sync_with_their_source() {
     let mut report = head();

@@ -4,8 +4,10 @@ use serde_json::Value;
 
 use super::attach::fold_rates;
 use super::judge::{Check, MEASURED, Quantity, ceiling};
-use super::results::{Results, median, parse_results, run_median};
+use super::results::{Results, median, parse_results};
 use crate::rules::{section, table_rows};
+
+const RELEASE_RUNS: usize = 5;
 
 /// The commit identity and result file for one exact backstop run.
 pub(super) struct Evidence<'a> {
@@ -206,15 +208,11 @@ fn measured_values(check: Check, results: &Results) -> Result<Option<Vec<Measure
         Check::Memory(ids) => {
             let mut maximum = 0.0_f64;
             for id in ids {
-                maximum =
-                    maximum.max(run_median(Some(results), id).map_err(|e| format!("{id}: {e}"))?);
+                maximum = maximum.max(measured_median(&results, id)?);
             }
             vec![Measured::Kib(valid(maximum, "memory")?)]
         }
-        Check::Timing(id) => vec![Measured::Ms(valid(
-            run_median(Some(results), id).map_err(|e| format!("{id}: {e}"))?,
-            id,
-        )?)],
+        Check::Timing(id) => vec![Measured::Ms(measured_median(&results, id)?)],
         Check::FirstFrame { id, .. } => {
             let (one, ten) = fixture_values(id, results)?;
             vec![Measured::Ms(one.max(ten))]
@@ -235,6 +233,31 @@ fn measured_values(check: Check, results: &Results) -> Result<Option<Vec<Measure
     Ok(Some(values))
 }
 
+fn measured_median(results: &Results, id: &str) -> Result<f64, String> {
+    let values = results
+        .metrics
+        .get(id)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("{id}: missing or not an array"))?;
+    let runs = results.runs_of(id);
+    if runs != RELEASE_RUNS {
+        return Err(format!("{id}: {runs} runs, expected {RELEASE_RUNS}"));
+    }
+    if values.len() != runs {
+        return Err(format!("{id}: {} samples, expected {runs}", values.len()));
+    }
+    let samples = values
+        .iter()
+        .map(|value| {
+            let sample = value
+                .as_f64()
+                .ok_or_else(|| format!("{id}: {value} is not a finite number at or above zero"))?;
+            valid(sample, id)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    median(&samples, runs).map_err(|error| format!("{id}: {error}"))
+}
+
 fn fixture_values(id: &str, results: &Results) -> Result<(f64, f64), String> {
     let entries = results
         .metrics
@@ -242,8 +265,8 @@ fn fixture_values(id: &str, results: &Results) -> Result<(f64, f64), String> {
         .and_then(Value::as_array)
         .ok_or_else(|| format!("{id}: missing or not an array"))?;
     let runs = results.runs_of(id);
-    if runs != 5 {
-        return Err(format!("{id}: {runs} runs, expected 5"));
+    if runs != RELEASE_RUNS {
+        return Err(format!("{id}: {runs} runs, expected {RELEASE_RUNS}"));
     }
     let mut one = Vec::new();
     let mut ten = Vec::new();
