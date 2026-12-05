@@ -3840,8 +3840,14 @@ fn a_confined_shell_restores_protected_checkout_paths_and_reports_them() {
     let linked_pointer = std::fs::read(linked.join(".git")).unwrap();
     let (home, sandbox) = sandbox_settings_for_integration();
     let fiber_home = home.fiber_home().to_path_buf();
-    let (protection, recovery) =
-        tools::ProtectedPaths::open(&fiber_home, &workspace).expect("the project baseline opens");
+    let (protection, recovery) = tools::ProtectedPaths::open(
+        &fiber_home,
+        &workspace,
+        "git",
+        tools::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("the project baseline opens");
     assert!(
         recovery.is_none(),
         "the first session has no stale baseline"

@@ -741,6 +741,9 @@ pub enum McpServerState {
     /// Declared but never started this session, with no failure recorded.
     #[serde(rename = "not-started")]
     NotStarted,
+    /// Its session-start attempt is in flight.
+    #[serde(rename = "starting")]
+    Starting,
     /// Running, with its tools declared.
     #[serde(rename = "ready")]
     Ready,

@@ -660,9 +660,11 @@ two-column gutter, as overlay choices do, without the bar.
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
 
-- **Esc** is named once. A swapped view names it in its top row, "Esc
-  returns", or "Esc back" on a sub-page, and its footer leaves it out. An
-  overlay has no top row, so its footer ends "Esc close".
+- **Esc** appears once. The item view names it in its footer as "Esc
+  close" and shows only its name and command in the top row. Other swapped
+  views keep "Esc returns" or "Esc back" in the top row until their part
+  moves Esc to the footer. An overlay has no top row, so its footer ends
+  "Esc close".
 - **The main action** on the focused row is Enter, and Space does the same,
   except in an approval and in the hooks install offer
   (`docs/extensions.md`), where Space does nothing. Each takes the keyboard
@@ -671,7 +673,8 @@ design:
   text field is open.
 - **A footer** names every key the view takes, keys bold and words dim,
   joined by " · ", on the last row. A view that takes only ↑↓ and Esc has
-  no footer.
+  no footer while Esc remains in its title row. A converted view ends its
+  footer with "Esc close" or "Esc back".
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
   rules yet. Rules appear when you allow a call always."). `/rules` uses that
@@ -680,10 +683,13 @@ design:
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
 
-A view swaps into the conversation area and takes all of it. Esc returns to
-the conversation. Its top row, on the `surface` tint, is the view's name
-bold, its command dim ("  /context"), and "Esc returns" dim, right-aligned;
-a click on it returns too. The mouse wheel over a view moves its visible rows 3 a step and never the conversation under it. The views are:
+A swapped view takes the conversation area. Its top row uses the `surface`
+tint, with its name bold and command dim. Until its part moves Esc to the
+footer, the row also shows "Esc returns" or "Esc back"; clicking it returns.
+The item view now shows only its name and command in the top row. Its final
+row ends "Esc close", and clicking those drawn cells closes it. The mouse
+wheel over a view moves its visible rows 3 a step and never the conversation
+under it. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
   ("main › ◆ review: …"). A delegate's status card gives harness, model,
@@ -698,7 +704,8 @@ a click on it returns too. The mouse wheel over a view moves its visible rows 3 
   " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
   or " · click to interrupt" with none): a click on either interrupts the
   delegate's turn, not the delegate. Both disappear while the delegate is
-  idle or finished. Esc still closes the view. The input box's hint reads
+  idle or finished. The footer's "Esc close" label closes the view; the
+  transcript ends above it. The input box's hint reads
   "steering goes to ◆ <description>", dim. A delegate that has not bound its
   socket yet answers `session_not_found`; while its parent lists it running,
   the terminal asks again every 500 ms.
@@ -1104,16 +1111,18 @@ install still running.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
-  session, `ready` for a running one, `failed` with the hub's
-  `mcp_server_failed` sentence, or `needs-login`. A failed row is in
-  `error`, a needs-login row in `attention`, a not-started row dim, a ready
-  row in the text colour. Enter on a failed server reconnects that one
-  server; Enter on one that needs a login runs the login `fiber mcp login`
-  runs (`docs/mcp.md`, "What Fiber does with MCP"): it opens the browser
-  and waits for the loopback callback, and the row shows the wait with the
-  login URL cut to fit, then success or the failure reason. Enter on a ready
-  or not-started row does nothing. A repository's server nobody approved
-  shows `not approved`, and Enter says to run `fiber approve` in the repository;
+  session, `starting` while its session-start attempt is in flight, `ready`
+  for a running one, `failed` with the hub's `mcp_server_failed` sentence,
+  or `needs-login`. A failed row is in `error`, a needs-login row in
+  `attention`, a starting or not-started row dim, a ready row in the text
+  colour. A starting row has no spinner or accent. Enter on a failed server
+  reconnects that one server; Enter on one that needs a login runs the login
+  `fiber mcp login` runs (`docs/mcp.md`, "What Fiber does with MCP"): it
+  opens the browser and waits for the loopback callback, and the row shows
+  the wait with the login URL cut to fit, then success or the failure
+  reason. Enter on a ready, starting or not-started row does nothing. A
+  repository's server nobody approved shows `not approved`, and Enter says to
+  run `fiber approve` in the repository;
   the view never approves it. Rows sort by server name. The last row is
   "Per-tool on/off switches stay in `/tools`.", dim. On a remote terminal
   the browser opens on the hub's machine, so the row's URL is the one to
@@ -2333,7 +2342,9 @@ what it started keeps running. Large images go to the terminal in chunks (Images
   row in `accent`, cut from the left when long so the file name stays, and
   "no files match" dim when nothing does. The model reads the file itself if it needs it.
   `@foo` searches the files git tracks in the workspace's repository, so a huge
-  repository costs one listing, never a walk of the tree. `@` followed by `/`,
+  repository costs one listing, never a walk of the tree. The listing (`git
+  ls-files`) is given 10 s; past that the panel shows the error in its row.
+  `@` followed by `/`,
   `~/` or `../` searches the machine instead: the text up to its last `/` is the
   base directory (`~/` starts at home, `../` at the workspace) and the rest is
   the query. The base's own matching entries come first, directories first, then
@@ -3209,7 +3220,9 @@ Kitty's graphics protocol takes only PNG, so the loop converts (`fiber
 image --png /dev/stdin` with the decoded bytes streamed to its standard
 input): the terminal spawns one image child at a time and keeps that one
 worker on the loop (each completion frees it for the next queued
-conversion), and transmits only after converting. The child's standard
+conversion), and transmits only after converting. A conversion is given
+60 s: past that the child is stopped and the image fails with "the converter
+could not be read". The child's standard
 output must stay under the 32 MiB cap, or the child is killed and the
 image fails; refusal and other failures reuse the child's stderr, kept to
 16 KiB and trimmed of trailing whitespace, in the existing notice. The

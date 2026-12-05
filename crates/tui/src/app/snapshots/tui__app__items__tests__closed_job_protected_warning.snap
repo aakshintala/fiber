@@ -2,7 +2,7 @@
 source: crates/tui/src/app/items_tests.rs
 expression: "rows.join(\"\\n\")"
 ---
-  Job  /jobs                                                                   Esc returns
+  Job  /jobs
  fix the parser › ▸ build the workspace                                                    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  job j_2                                                                                     Session status        auto
  completed
@@ -28,7 +28,7 @@ expression: "rows.join(\"\\n\")"
 
 
 
-
+ Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›                                                                     type into the job
  ▌───────────────────────────────────────────────────────────────────────────────────────

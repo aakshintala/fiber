@@ -235,7 +235,17 @@ in its PR body, along with
 `<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-run=<run id> -->`.
 CI checks only that the marker is present and well formed. The reviewer opens
 both runs and confirms the named job failed at the base and passed at the
-head.
+head. A bug whose failure is a model's judgement under a Fiber prompt may use
+a live sweep when a doc names that judgement as its gate. The PR body carries
+`<!-- fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id> -->`.
+Both comments are on the same PR: the base comment records the full commit SHA
+at the merge base, and the head comment records the full commit SHA at the PR
+head. Each comment gives the exact sweep command, the case set (`--set` file
+or `--dirs` list), the sample count (`--runs`), and the printed rows. The
+comments must match on command, case set and sample count. The base rows must
+show the named failure at least twice. The head rows must not show it and must
+show no new miss on a must-block case. The reviewer checks both comments, as
+it checks the runs for a main-only proof.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
 configuration (`.github/` or a script only CI runs), carries the `test-only`

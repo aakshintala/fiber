@@ -11,6 +11,69 @@ use contract::ErrorCode;
 use contract::commands::ModelArgs;
 
 #[test]
+fn a_failed_model_selection_includes_manifest_notices() {
+    let temp = fakes::TempDir::new("fiber-session-failed-model-notice");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let model = json!({
+        "name": "acme",
+        "models": [{
+            "id": "m",
+            "protocol": "openai-responses",
+            "base_url": "https://model.example/v1",
+            "context_window": 1000
+        }]
+    });
+    install_extension(
+        &home,
+        "extensions/acme-ext",
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": extensions::API,
+            "providers": {"acme": ["https://manifest.example/v1"]}
+        }),
+        &[("acme", model)],
+    );
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"acme/m"}).to_string(),
+    )
+    .unwrap();
+
+    let failure = match parts_in(
+        home,
+        workspace,
+        Vec::new(),
+        None,
+        Labels::default(),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    ) {
+        Ok(_) => panic!("the unlisted model must fail session startup"),
+        Err(failure) => failure,
+    };
+
+    assert_eq!(failure.code, ErrorCode::NoModel);
+    assert!(
+        failure
+            .message
+            .contains("manifest does not list for `acme`"),
+        "failure omitted the manifest notice: {}",
+        failure.message
+    );
+}
+
+#[test]
 fn protected_path_notice_distinguishes_empty_and_restored_reports() {
     let empty = contract::shapes::ProtectedPaths {
         restored: Vec::new(),
@@ -114,7 +177,7 @@ fn a_session_can_start_by_deprecated_id_and_gets_one_named_notice() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+        &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
     .unwrap();
 
@@ -174,7 +237,7 @@ fn the_picker_catalogue_omits_deprecated_models() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+        &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
     .unwrap();
     let clock = fakes::clock::FakeClock::new();
@@ -240,7 +303,10 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}}}"#,
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}),
+        ),
     )
     .unwrap();
 
@@ -322,7 +388,8 @@ fn session_start_spawns_a_due_catalog_fetch() {
     .unwrap();
     let calls = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&calls);
-    let bytes = serde_json::to_vec(&json!({"acme": {"m": {"name": "live"}}})).unwrap();
+    let bytes = fakes::models_dev_catalog::nested("acme", json!({"m": {"name": "live"}}));
+    let expected = bytes.clone();
     let fetch: extensions::models_dev::Fetch = Arc::new(move |url, writer| {
         recorded.lock().unwrap().push(url.to_owned());
         std::io::Write::write_all(writer, &bytes).map_err(|error| error.to_string())
@@ -342,10 +409,7 @@ fn session_start_spawns_a_due_catalog_fetch() {
     );
 
     assert_eq!(*calls.lock().unwrap(), [extensions::models_dev::URL]);
-    assert_eq!(
-        config::read_models_dev(&home).unwrap(),
-        Some(serde_json::to_vec(&json!({"acme": {"m": {"name": "live"}}})).unwrap())
-    );
+    assert_eq!(config::read_models_dev(&home).unwrap(), Some(expected));
 }
 
 /// A provider whose base URLs carry a per-account placeholder still
@@ -389,7 +453,11 @@ fn a_placeholder_provider_starts_with_a_cached_catalog() {
         json!({"model":"acme/m"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(&home, br#"{"acme":{"models":{"m":{"name":"Acme M"}}}}"#).unwrap();
+    config::write_models_dev(
+        &home,
+        &fakes::models_dev_catalog::nested("acme", json!({"m":{"name":"Acme M"}})),
+    )
+    .unwrap();
 
     let parts = parts_in(
         home,

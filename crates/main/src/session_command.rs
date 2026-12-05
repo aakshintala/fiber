@@ -1008,37 +1008,88 @@ pub(crate) fn assemble_session(
     let debug = diag
         .debugging()
         .then(|| Arc::clone(&diag) as Arc<dyn DebugLog>);
-    let (tools, infos, driver, session_servers) = match mcp_servers::session_tools(
-        fiber_path.clone(),
-        id.clone(),
-        &home,
-        &workspace,
-        &dir.artifacts(),
-        &clock,
-        &jobs,
-        &locks,
-        &project,
-        pending_mcp,
-        web_search,
-        &delegates,
-        skills,
-        extensions.tools(),
-        timing.clone(),
-        debug,
-        shell_read_only.clone(),
-        sandbox.clone(),
-        Some(protection),
-        seen_files,
-    ) {
-        Ok(tools) => tools,
-        Err(failure) => {
-            let _ = extensions.finish_processes(&support::cancel::Token::new());
-            return Err(failure);
+    let (pending_tools, mut joined) = match &seed {
+        Seed::Resume { .. } => {
+            // Resumes keep their existing join order: startup is complete
+            // before the resumed door opens.
+            let joined = match mcp_servers::session_tools(
+                fiber_path.clone(),
+                id.clone(),
+                &home,
+                &workspace,
+                &dir.artifacts(),
+                &clock,
+                &jobs,
+                &locks,
+                &project,
+                pending_mcp,
+                web_search,
+                &delegates,
+                skills,
+                extensions.tools(),
+                timing.clone(),
+                debug.clone(),
+                shell_read_only.clone(),
+                sandbox.clone(),
+                Some(protection),
+                seen_files,
+            ) {
+                Ok(joined) => joined,
+                Err(failure) => {
+                    let _ = extensions.finish_processes(&support::cancel::Token::new());
+                    return Err(failure);
+                }
+            };
+            (None, Some(joined))
+        }
+        Seed::Fresh(_) => {
+            let pending_tools = match mcp_servers::session_tools_pending(
+                fiber_path.clone(),
+                id.clone(),
+                &home,
+                &workspace,
+                &dir.artifacts(),
+                &clock,
+                &jobs,
+                &locks,
+                &project,
+                pending_mcp,
+                web_search,
+                &delegates,
+                skills,
+                extensions.tools(),
+                timing.clone(),
+                debug.clone(),
+                shell_read_only.clone(),
+                sandbox.clone(),
+                Some(protection),
+                seen_files,
+            ) {
+                Ok(pending) => pending,
+                Err(failure) => {
+                    let _ = extensions.finish_processes(&support::cancel::Token::new());
+                    return Err(failure);
+                }
+            };
+            (Some(pending_tools), None)
         }
     };
+    let (infos, driver, keeper, images) = match (&pending_tools, &joined) {
+        (Some(pending), None) => (
+            pending.early_infos.clone(),
+            Arc::clone(&pending.driver),
+            Arc::clone(&pending.keeper),
+            Arc::clone(&pending.images),
+        ),
+        (None, Some((_, infos, driver, servers))) => (
+            infos.clone(),
+            Arc::clone(driver),
+            Arc::clone(&servers.keeper),
+            Arc::clone(&servers.images),
+        ),
+        _ => unreachable!("one session tool startup path is selected"),
+    };
     let delegates = Arc::new(delegates);
-    let forget = Arc::clone(&session_servers.forget);
-    let hosted_stands = crate::switch::hosted_stands(&tools);
     let permissions = ask_permissions(
         &home,
         &project,
@@ -1052,21 +1103,29 @@ pub(crate) fn assemble_session(
         &workspace,
         crate::session_extensions::fetch(&clock),
     ));
+    // Socket preparation belongs to this session even while MCP startup
+    // diagnostics remain process-scoped.
+    let socket_timing = timing.as_ref().map(|_| {
+        let socket_diag = log::diag::Diag::new(
+            &home,
+            log::diag::Process::Session,
+            log::diag::Level::Debug,
+            Arc::clone(&clock),
+        );
+        socket_diag.attach(&id);
+        socket_diag.timings()
+    });
     let opened = match log {
-        Some(log) => {
-            // The durable log is held: attach before the socket timer runs.
-            diag.attach(&id);
-            Session::resume_with_timing(
-                &home,
-                dir.path(),
-                &log,
-                Arc::clone(&clock),
-                infos,
-                Box::new(io::stdout()),
-                timing,
-            )
-            .map(|session| (log, session))
-        }
+        Some(log) => Session::resume_with_timing(
+            &home,
+            dir.path(),
+            &log,
+            Arc::clone(&clock),
+            infos.clone(),
+            Box::new(io::stdout()),
+            socket_timing,
+        )
+        .map(|session| (log, session)),
         None => {
             let identity = worktree::project(&workspace);
             config::ensure_project_layout(&home, &identity)
@@ -1074,7 +1133,7 @@ pub(crate) fn assemble_session(
             let log = match Log::create(&sessions, id.clone(), Arc::clone(&clock)) {
                 Ok(log) => Arc::new(log),
                 Err(e) => {
-                    session_servers.servers.stop();
+                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failed(e.code(), e));
                 }
             };
@@ -1083,9 +1142,6 @@ pub(crate) fn assemble_session(
             if timing.is_some() {
                 log.install_timing(Arc::clone(&diag));
             }
-            // The durable log exists: the diagnostic writer takes the session's
-            // file and id, so request, extension and memory lines share them.
-            diag.attach(&id);
             // A fresh assembly holds the late emit: the registry built
             // above learns the writer now that the log exists.
             if let Some(emit) = job_emit {
@@ -1101,9 +1157,9 @@ pub(crate) fn assemble_session(
                 dir.path(),
                 &log,
                 Arc::clone(&clock),
-                infos,
+                infos.clone(),
                 event_output,
-                timing,
+                socket_timing,
             )
             .map(|session| (log, session))
         }
@@ -1111,11 +1167,14 @@ pub(crate) fn assemble_session(
     let (log, session) = match opened {
         Ok(opened) => opened,
         Err(error) => {
-            session_servers.servers.stop();
+            if let Some((_, _, _, servers)) = &joined {
+                servers.servers.stop();
+            } else {
+                let _ = extensions.finish_processes(&support::cancel::Token::new());
+            }
             return Err(Failure::from(error));
         }
     };
-    let keeper = Arc::clone(&session_servers.keeper);
     let _keeper_completions = keeper.observe(&log);
     if let Some(query) = signals.lifeline_query() {
         session.lifeline_query(query);
@@ -1125,6 +1184,338 @@ pub(crate) fn assemble_session(
     session.shell(driver);
     session.notes_workspace(workspace.clone());
     session.jobs(jobs.clone());
+    session.repository_code(Arc::clone(&offer) as Arc<dyn contract::repository::RepositoryCode>);
+    session.images(Arc::clone(&images));
+    session.hooks(Arc::clone(&extensions) as Arc<dyn contract::hook::Hooks>);
+    session.extensions(Arc::clone(&extensions) as Arc<dyn contract::extension::ExtensionDoor>);
+    extensions.emit_to(Arc::new(log::WeakEmit::new(&log)));
+    extensions.drive_to(session.driver());
+    if let Some(pending_tools) = pending_tools {
+        let startup_providers = mcp_servers::StartupProviders::new(
+            sources.clone(),
+            pending_tools.progress(),
+            &log,
+            debug.clone(),
+        );
+        let startup_names = pending_tools.session_start_names();
+        let reconnect_flights = session.reconnect_flights();
+        let startup_flights = StartupFlights::seed(Arc::clone(&reconnect_flights), startup_names);
+        session.mcp_servers(Arc::clone(&startup_providers.refresh));
+        session.mcp_login(Arc::clone(&startup_providers.login));
+
+        let fresh = match seed {
+            Seed::Fresh(fresh) => *fresh,
+            Seed::Resume { .. } => {
+                let failure = failed(
+                    ErrorCode::IoFailed,
+                    "MCP startup was deferred for a resumed session",
+                );
+                startup_flights.clear();
+                startup_providers.fail(failure.clone());
+                let _ = extensions.finish_processes(&support::cancel::Token::new());
+                provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
+                return Err(failure);
+            }
+        };
+        let FreshSeed {
+            parent,
+            rewound,
+            worktree,
+            inherited,
+        } = fresh;
+        let switching = {
+            switching.set_delegates(&delegates);
+            Arc::new(switching.diagnostics(Arc::clone(&diag)))
+        };
+        let host_model = Arc::new(crate::model_host::ModelHost::new(
+            switching.reacher(Arc::new(crate::connect)),
+            budget,
+            &retry,
+            dir.path().to_path_buf(),
+            id.clone(),
+        ));
+        extensions.model_to(host_model.clone());
+        extensions
+            .delegate_to(Arc::clone(&delegates) as Arc<dyn contract::extension::HostDelegate>);
+        let answerable = effective_answerable(!one_turn && case_attended, supervised);
+        extensions.answerable(answerable);
+        extensions.browse_with(
+            Arc::new(extensions::SystemBrowser::default()),
+            session.attended(),
+        );
+        session.skills(r#loop::skills(&prompt_inputs, &workspace));
+        session.quota(quota);
+        let current = Arc::new(crate::session_extensions::Current::new(extensions));
+        let (commands_refresh, commands_sync) =
+            command_update_wiring(&current, &session, &skill_set);
+        session.personal_source_check(crate::prompt_files::personal_source_check(
+            prompt_inputs.home.clone(),
+            prompt_inputs.agents_home.clone(),
+            Arc::clone(&prompt_inputs.clock),
+        ));
+        let cancel = Arc::new(r#loop::TurnCancel::default());
+        if let Some(code) =
+            shutdown::start(signals, &cancel, &session, jobs.clone(), switching.reads())
+        {
+            startup_flights.clear();
+            startup_providers.fail(failed(
+                ErrorCode::Closing,
+                "The session closed before MCP startup finished.",
+            ));
+            let _ = current
+                .get()
+                .finish_processes(&support::cancel::Token::new());
+            provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
+            return Ok(code);
+        }
+        let case_driver = case_inputs.as_ref().and_then(|inputs| {
+            let case = &inputs.case_run;
+            let mut watcher = log.watch_all();
+            let events = Box::new(move |wait| {
+                watcher
+                    .recv_timeout(wait)
+                    .map(|result| result.map_err(|error| error.to_string()))
+            });
+            let case_cancel: Arc<dyn Fn() + Send + Sync> = {
+                let cancel = Arc::clone(&cancel);
+                Arc::new(move || {
+                    cancel.cancel();
+                })
+            };
+            match case.start(session.driver(), events, case_cancel) {
+                Ok(driver) => Some(driver),
+                Err(error) => {
+                    case.record_failure(error.to_string());
+                    None
+                }
+            }
+        });
+        let case_fallback = case_inputs.is_some() && case_driver.is_none();
+        let startup_admission = if case_fallback {
+            StartupAdmission::Ask
+        } else {
+            startup_admission
+        };
+        let run_one_turn = startup_admission != StartupAdmission::Serve;
+        let mut startup_failure = None;
+        let mut joined_servers = None;
+        let code = run_turn(
+            &session,
+            &log,
+            dir.path(),
+            prompt,
+            startup_admission,
+            Arc::clone(&cancel),
+            &diag,
+            &current,
+            |inbox, cancel, slot| {
+                let (tools, infos, _driver, session_servers) = match pending_tools.join() {
+                    Ok(joined) => joined,
+                    Err(failure) => {
+                        startup_providers.fail(failure.clone());
+                        startup_flights.clear();
+                        cancel.cancel();
+                        startup_failure = Some(failure);
+                        return Ok(Some(1));
+                    }
+                };
+                startup_flights.clear();
+                let declare = session.declarer();
+                // Every early row is in the joined set from session_tools_pending, so these declarations replace each one.
+                for info in &infos {
+                    declare(&info.name, Some(info.clone()));
+                }
+                diag.attach(&id);
+                let hosted_stands = crate::switch::hosted_stands(&tools);
+                let forget = Arc::clone(&session_servers.forget);
+                let prompt_rows = session_servers.prompts.commands();
+                let listed = r#loop::commands(
+                    &prompt_inputs,
+                    &workspace,
+                    &prompt_rows,
+                    &current.get().commands(),
+                );
+                mcp.notices.extend(listed.notices);
+                skill_set.sync_commands(&listed.runnable);
+                session.commands(listed.rows);
+                let door = crate::switch::Door {
+                    declare: session.declarer(),
+                    hosted_stands,
+                    backend: current.get().search_backend(),
+                };
+                let readers = switching
+                    .credential_readers(switching.clone().closure(door), model.reference.clone());
+                let switcher = readers.prepare;
+                session.credentials(readers.labels, readers.admitted);
+                let (reload, load, servers, prompts, server_failures) = crate::reload::State::new(
+                    sources,
+                    prompt_inputs.clone(),
+                    current.clone(),
+                    switching.clone(),
+                    &tools,
+                    &session,
+                    host_model,
+                    Arc::clone(&delegates) as Arc<dyn contract::extension::HostDelegate>,
+                    Arc::clone(&delegates),
+                    session_servers,
+                    answerable,
+                    log.clone(),
+                    diag.clone(),
+                    shell_read_only,
+                    sandbox,
+                    std::sync::Arc::new(std::sync::Mutex::new(repository)),
+                    commands_sync,
+                );
+                startup_providers.settle(Arc::clone(&servers), &server_failures);
+                joined_servers = Some(Arc::clone(&servers));
+                let providers = reload.mcp_providers_startup(startup_providers.clone());
+                let written =
+                    crate::session_extensions::startup_written(&current.get(), &mcp.notices);
+                let sandbox = reload.sandbox.clone();
+                let workspace = reload.sources.workspace.clone();
+                let ((reloader, late), latch) = reload.preparers_with_latch(written);
+                let sandbox_apply = crate::settings::sandbox_toggle(&sandbox, &workspace, latch);
+                let inbox_wake = session.inbox_wake();
+                let rewrites = session.rewrites();
+                let admission = session.admission();
+                let steering = session.steering();
+                let fetch_prompts = prompts.clone();
+                let fetch: r#loop::FetchPrompt = Arc::new(move |server, prompt, text, cancel| {
+                    fetch_prompts.get(server, prompt, text, cancel)
+                });
+                let loop_session = r#loop::Session {
+                    log: Arc::clone(&log),
+                    provider,
+                    model,
+                    prompt: prompt_inputs,
+                    inbox,
+                    tools: r#loop::capped(tools, &caps),
+                    permissions,
+                };
+                let started = match signals.commit(|| {
+                    let started = match (rewound, parent) {
+                        (Some(start), _) => {
+                            let is_fork = matches!(&start.how, r#loop::Continuation::Fork { .. });
+                            if is_fork {
+                                Loop::fork_with_added(loop_session, start, worktree, inherited)
+                            } else {
+                                Loop::rewound_with_worktree(loop_session, start, worktree)
+                            }
+                        }
+                        (None, Some(parent)) => {
+                            Loop::delegate_with_added(loop_session, parent, worktree, inherited)
+                        }
+                        (None, None) if supervised => Loop::supervised(loop_session, worktree),
+                        (None, None) => Loop::start(loop_session, worktree),
+                    };
+                    started.and_then(|looped| {
+                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
+                        crate::session_extensions::written(&log, &current.get())?;
+                        let notices =
+                            crate::session_extensions::unwritten(mcp.notices, &current.get());
+                        r#loop::mcp_servers_started(&log, server_failures, notices)?;
+                        Ok(looped)
+                    })
+                }) {
+                    Err(code) => return Ok(Some(code)),
+                    Ok(started) => started,
+                };
+                finish(
+                    started.map(|looped| {
+                        let looped =
+                            session_extensions::hooked(looped.jobs(jobs).quota(notice), &current);
+                        let looped = session_extensions::released(looped, Arc::clone(&current));
+                        looped
+                            .diagnostics(Arc::clone(&diag))
+                            .observed(observe)
+                            .reviewer_observed(reviewer_observe)
+                            .reviewer_notes(reviewer_notes)
+                            .compaction(compaction)
+                            .on_compaction(forget)
+                            .switcher(switcher, switchable)
+                            .reloader(reloader)
+                            .sandbox_apply(sandbox_apply)
+                            .reconnector(providers.reconnect)
+                            .late_extensions(late)
+                            .repository_code(offer)
+                            .approved_code(load)
+                            .skill_set(skill_set)
+                            .commands_refresh(commands_refresh)
+                            .server_prompts(r#loop::ServerPrompts {
+                                rows: prompt_rows,
+                                fetch,
+                            })
+                            .inbox_wake(inbox_wake)
+                            .on_rewrite(rewrites)
+                            .admission(admission)
+                            .steering(steering)
+                            .tool_search(crate::builtin::tool_search_factory())
+                            .tool_rows(crate::builtin::tool_rows(
+                                session.declarer(),
+                                session.state_setter(),
+                            ))
+                    }),
+                    budget,
+                    idle,
+                    warm,
+                    !run_one_turn && case_attended,
+                    supervised,
+                    reviewer,
+                    limits,
+                    retry,
+                    cancel,
+                    slot,
+                )
+                .map(|()| None)
+            },
+        );
+        if let Some(case_driver) = case_driver {
+            match case_driver.join() {
+                Ok(()) => {}
+                Err(_) => {
+                    if let Some(inputs) = &case_inputs {
+                        inputs
+                            .case_run
+                            .record_failure("the case driver panicked".to_owned());
+                    }
+                }
+            }
+        }
+        if let Some(failure) = startup_failure {
+            let _ = current
+                .get()
+                .finish_processes(&support::cancel::Token::new());
+            startup_flights.clear();
+            provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
+            return Err(failure);
+        }
+        if let Some(servers) = joined_servers {
+            servers.stop();
+        }
+        return close_result(
+            Ok(code),
+            (
+                session,
+                log,
+                &home,
+                dir.path(),
+                &workspace,
+                &*clock,
+                &keeper,
+            ),
+        );
+    }
+    // Keep MCP startup diagnostics process-scoped until its join; the socket
+    // timer above has its own session-scoped diagnostic writer.
+    diag.attach(&id);
+    let (tools, _infos, _joined_driver, session_servers) = joined.take().ok_or_else(|| {
+        failed(
+            ErrorCode::IoFailed,
+            "MCP session tools were not joined during startup",
+        )
+    })?;
+    let forget = Arc::clone(&session_servers.forget);
+    let hosted_stands = crate::switch::hosted_stands(&tools);
     // The jobs a keeper still runs are this session's again: recorded
     // in the registry, whose inbox is wired, and no longer candidates
     // for `orphaned`. Their runners start just before the first turn.
@@ -1174,12 +1565,6 @@ pub(crate) fn assemble_session(
         }
         Seed::Fresh(fresh) => (Seed::Fresh(fresh), None),
     };
-    session.repository_code(Arc::clone(&offer) as Arc<dyn contract::repository::RepositoryCode>);
-    session.images(Arc::clone(&session_servers.images));
-    session.hooks(Arc::clone(&extensions) as Arc<dyn contract::hook::Hooks>);
-    session.extensions(Arc::clone(&extensions) as Arc<dyn contract::extension::ExtensionDoor>);
-    extensions.emit_to(Arc::new(log::WeakEmit::new(&log)));
-    extensions.drive_to(session.driver());
     // The model switch rebuilds the delegate resolver around its
     // model when it applies; hand it the session's delegates first.
     switching.set_delegates(&delegates);
@@ -1602,6 +1987,39 @@ pub(crate) fn report(signals: &doors::Signals, failure: Failure) -> i32 {
 #[cfg(test)]
 #[path = "session_command_tests.rs"]
 mod tests;
+
+/// The session-start server names whose reconnects are acknowledged as
+/// already in flight until startup joins or fails.
+struct StartupFlights {
+    flights: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+    names: std::collections::BTreeSet<String>,
+}
+
+impl StartupFlights {
+    fn seed(
+        flights: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+        names: std::collections::BTreeSet<String>,
+    ) -> Self {
+        support::lock(&flights).extend(names.iter().cloned());
+        Self { flights, names }
+    }
+
+    fn clear(&self) {
+        let mut flights = support::lock(&self.flights);
+        for name in &self.names {
+            flights.remove(name);
+        }
+    }
+}
+
+/// Closes a provisional session that failed before its first model
+/// request. It has no session history or exited row to publish.
+fn provisional_close(session: Session, log: Arc<Log>, dir: &Path, keeper: &crate::keeper::Host) {
+    keeper.send_shutdown();
+    let _close_result = session.close(Arc::clone(&log), |_| {});
+    drop(log);
+    std::fs::remove_dir_all(dir).unwrap_or(());
+}
 
 /// Closes the door side and publishes its `recent.jsonl` row only when
 /// `Session::close` keeps the directory. The callback runs under the

@@ -459,7 +459,8 @@ It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
 
 - the project's own files: its git remotes, its CI configuration and its
-  package registries;
+  package registries. Fiber reads the remotes with `git remote -v`, given
+  10 s; a read that times out gives no remote and no error;
 - the person's answer to one question per topic, except Read-only commands,
   which asks none;
 - the person's Fiber sessions: calls the reviewer blocked that a person then
