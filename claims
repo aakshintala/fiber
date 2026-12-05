@@ -748,3 +748,5 @@ docs/tui.md:663-665	fiber-5185	plan	2026-12-05T14:41:18Z	roundhouse-7010-plus-1:
 docs/tui.md:674-674	fiber-5185	plan	2026-12-05T14:41:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 docs/tui.md:683-686	fiber-5185	plan	2026-12-05T14:41:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 docs/tui.md:701-701	fiber-5185	plan	2026-12-05T14:41:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/tui/src/event_loop.rs	fiber-5564	grant	2026-12-05T14:45:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
+docs/state.md	fiber-5564	grant	2026-12-05T14:45:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
