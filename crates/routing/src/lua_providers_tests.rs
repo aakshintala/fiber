@@ -145,6 +145,13 @@ fn add_lua_with_reports_each_stages_own_notices_without_duplicating_catalog_noti
     assert_eq!(
         stages
             .iter()
+            .map(|(stage, _, _)| stage.name())
+            .collect::<Vec<_>>(),
+        ["lua_add", "catalog_apply", "placeholder_fill"]
+    );
+    assert_eq!(
+        stages
+            .iter()
             .map(|(stage, _, _)| *stage)
             .collect::<Vec<_>>(),
         [
