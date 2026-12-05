@@ -1286,11 +1286,10 @@ impl PreSessionForwarder {
         let mut state = lock(&self.state);
         let cancelled = state.cancelled;
         match cancelled {
-            Some(true) => {
+            Some(_) => {
                 drop(state);
-                self.log_line(&line);
+                self.log_line(&line, Severity::Warn);
             }
-            Some(false) => {}
             None if state.acknowledged => {
                 drop(state);
                 self.write_line(&line);
@@ -1317,7 +1316,7 @@ impl PreSessionForwarder {
             state.pending.take()
         };
         if log_closed && let Some(line) = pending {
-            self.log_line(&line);
+            self.log_line(&line, Severity::Warn);
         }
     }
 
@@ -1338,19 +1337,22 @@ impl PreSessionForwarder {
     fn write_line(&self, line: &str) {
         let bytes = line.as_bytes();
         let mut writer = lock(&self.writer);
-        if writer.write_all(bytes).is_err() {
-            drop(writer);
-            self.log_line(line);
-        }
+        let severity = match writer.write_all(bytes) {
+            Ok(()) => Severity::Error,
+            Err(_) => Severity::Warn,
+        };
+        drop(writer);
+        self.log_line(line, severity);
     }
 
-    fn log_line(&self, line: &str) {
-        self.hub.diag.line(
-            Severity::Warn,
-            None,
-            "io_failed",
-            &format!("Could not deliver pre-session verdict: {}", line.trim_end()),
-        );
+    fn log_line(&self, line: &str, severity: Severity) {
+        let Ok(verdict) = serde_json::from_str::<contract::PreSessionExit>(line) else {
+            return;
+        };
+        let error = verdict.payload.error;
+        self.hub
+            .diag
+            .line(severity, None, error.code.name(), &error.message);
     }
 }
 
