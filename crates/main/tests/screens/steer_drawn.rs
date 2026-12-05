@@ -17,9 +17,10 @@
 use crate::support;
 
 use std::fs;
+use std::path::Path;
 
 use fakes::ProviderServer;
-use serde_json::json;
+use serde_json::{Value, json};
 use support::pty::{Colour, Grid, Run};
 use support::{TRUECOLOUR, function_call, hello, stream, write_json};
 
@@ -57,7 +58,11 @@ fn provider(setup: &support::Setup, server: &ProviderServer) {
     );
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
+        &json!({
+            "model": "fake/m",
+            "hub": {"idle_exit_ms": 1000},
+            "diagnostics": {"level": "debug"},
+        }),
     );
 }
 
@@ -85,6 +90,38 @@ fn queue_row(grid: &Grid) -> bool {
     grid.rows
         .iter()
         .any(|row| row.contains("↳") && row.contains("use x"))
+}
+
+/// The TUI steering records only, for the queue-row timeout report.
+fn tui_steering_diagnostics(home: &Path) -> String {
+    let Ok(files) = fs::read_dir(home.join("logs")) else {
+        return "No TUI steering diagnostic lines found.".to_owned();
+    };
+    let mut lines = Vec::new();
+    for file in files.flatten() {
+        if !file.file_name().to_string_lossy().starts_with("tui-") {
+            continue;
+        }
+        let Ok(contents) = fs::read_to_string(file.path()) else {
+            continue;
+        };
+        lines.extend(contents.lines().filter_map(|line| {
+            let value = serde_json::from_str::<Value>(line).ok()?;
+            let code = value.get("code")?.as_str()?;
+            (value.get("process")?.as_str()? == "tui"
+                && value.get("level")?.as_str()? == "debug"
+                && matches!(
+                    code,
+                    "steer_sent" | "steer_answered" | "steering_queue_folded"
+                ))
+            .then(|| line.to_owned())
+        }));
+    }
+    if lines.is_empty() {
+        "No TUI steering diagnostic lines found.".to_owned()
+    } else {
+        format!("TUI steering diagnostic lines:\n{}", lines.join("\n"))
+    }
 }
 
 /// The first row holding `needle`, or a panic naming it.
@@ -175,7 +212,9 @@ fn a_steer_draws_its_queue_row_then_its_card_rule() {
     // The queue row while the steer waits: one wait under its own bound
     // (`docs/testing.md`, "Waits and timeouts"), so a missing row fails
     // naming the wait instead of hanging a poll.
-    run.wait_screen("the steering queue row", queue_row);
+    run.wait_screen_reporting("the steering queue row", queue_row, || {
+        tui_steering_diagnostics(&setup.home())
+    });
     server.release();
     // The release lets the turn land: the step boundary applies the steer
     // and the second request answers.
@@ -360,4 +399,47 @@ fn a_steer_draws_its_queue_row_then_its_card_rule() {
     });
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn queue_row_failure_context_contains_only_tui_steer_diagnostics() {
+    let home = fakes::TempDir::new("steer-drawn-diagnostics");
+    let logs = home.path().join("logs");
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(
+        logs.join("tui-s_test.log"),
+        format!(
+            "{}\n{}\n{}\n",
+            json!({
+                "process": "tui",
+                "level": "debug",
+                "code": "steer_sent",
+                "data": {"command_id": "c_test", "written": true},
+            }),
+            json!({
+                "process": "tui",
+                "level": "debug",
+                "code": "steer_answered",
+                "data": {"command_id": "c_test", "outcome": "accepted"},
+            }),
+            json!({
+                "process": "tui",
+                "level": "debug",
+                "code": "steering_queue_folded",
+                "data": {"count": 1},
+            }),
+        ),
+    )
+    .unwrap();
+    fs::write(
+        logs.join("session-s_test.log"),
+        json!({"process": "session", "level": "debug", "code": "steer_sent"}).to_string(),
+    )
+    .unwrap();
+
+    let report = tui_steering_diagnostics(home.path());
+    assert!(report.contains("steer_sent"), "{report}");
+    assert!(report.contains("steer_answered"), "{report}");
+    assert!(report.contains("steering_queue_folded"), "{report}");
+    assert!(!report.contains("session-s_test"), "{report}");
 }
