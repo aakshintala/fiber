@@ -361,7 +361,29 @@ fn a_hub_resume_makes_a_removed_worktree_again_and_keeps_it_when_dirty() {
         "command_accepted",
         "fiber_exited",
     ]);
-    support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    let mut session_events = Vec::with_capacity(stream.len());
+    let mut accepted_acks = 0;
+    for line in &stream {
+        let hub_line: contract::HubLine =
+            serde_json::from_value(line.clone()).expect("the stream line has a typed kind");
+        let kind = hub_line.kind();
+        if kind == contract::HubEventKind::Attention {
+            // `attention` is best effort, and a session can exit before the
+            // hub sees it idle (`docs/invocation.md`, "Attention"). Set it
+            // aside unless it is the line under test (`docs/testing.md`,
+            // "Event streams").
+            continue;
+        }
+        if kind == contract::HubEventKind::CommandAccepted {
+            accepted_acks += 1;
+        }
+        session_events.push(line.clone());
+    }
+    assert_eq!(
+        accepted_acks, 2,
+        "the prompt and close are accepted: {stream:?}"
+    );
+    support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
     // The hub capture above starts at the resumed process, so the
     // lifecycle edges are asserted on the complete continued log below.
     repo_guard.wait_gone();
