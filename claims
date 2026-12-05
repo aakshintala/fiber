@@ -552,7 +552,6 @@ crates/extensions/src/lua_provider.rs	fiber-5210	plan	2026-12-04T20:56:38Z	round
 crates/extensions/src/providers.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/within.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/deadline.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/main/tests/hub_daemon/shutdown.rs	fiber-3167	grant	2026-12-04T21:55:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/3167-shutdown-kind-list-flake	
 crates/main/tests/screens/main.rs:25-26	fiber-5108	plan	2026-12-04T23:08:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/main/tests/screens/overlay_scroll.rs	fiber-5108	plan	2026-12-04T23:08:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
 crates/tui/src/app/completion.rs:12-12	fiber-5108	plan	2026-12-04T23:08:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5108-overlay-scroll	
