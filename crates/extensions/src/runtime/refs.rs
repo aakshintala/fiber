@@ -15,6 +15,7 @@ use serde_json::Value;
 use contract::CommandId;
 use contract::tool::Cancel;
 
+use crate::host::state::HookStateCall;
 use crate::lua::CredentialFor;
 use crate::{Error, LuaExtension};
 
@@ -46,7 +47,8 @@ pub(crate) type ProcessInvoke = Arc<
             Option<CredentialFor>,
             &dyn Cancel,
             Option<Arc<dyn contract::tool::InnerCalls>>,
-        ) -> Result<Option<Value>, Error>
+            Option<u64>,
+        ) -> Result<(Option<Value>, Option<HookStateCall>), Error>
         + Send
         + Sync,
 >;

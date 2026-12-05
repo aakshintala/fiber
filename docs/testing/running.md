@@ -114,6 +114,21 @@ developer machine.
 
 ## Flaky tests
 
+### Timeout stack traces
+
+Set `FIBER_DEADLINE_BACKTRACE=1` on the test process to collect a stack when
+`Deadline::recv_or_fail` times out. The setting is read only after a timeout.
+Unset it, or set any other value, to keep today's panic text unchanged.
+
+On Linux, Fiber uses `gdb` to attach to the test process and grants it ptrace
+access before the attach. On macOS, Fiber uses `/usr/bin/sample` for one
+second. Fiber does not install either tool. Other targets report that no
+sampler is configured.
+
+A missing tool, refused attach, unsuccessful exit, empty stack, or sampler
+thread spawn failure adds an unavailable note to the panic. A sampler that
+exceeds its 10-second bound is killed with its process group, then its worker
+thread is joined. The panic keeps the original wait name in every case.
 
 A failed binary-level test retries once. The binary-level tests are the test
 binaries in `crates/main/tests/`: one per area directory,

@@ -284,6 +284,11 @@ For one week after this gate lands, count pull-request CI failures where
 [#4272](https://github.com/aakshintala/fiber/issues/4272). Near zero means a
 follow-up can drop pull-request CI and keep the post-merge run.
 
+The test jobs set `FIBER_DEADLINE_BACKTRACE=1`, so a test that times out in
+`Deadline::recv_or_fail` adds the stuck process's stack to its failure
+(`docs/testing/running.md`, "Timeout stack traces"). On Linux the job
+installs `gdb` when the runner image lacks it.
+
 A failed binary-level test retries once. A pass on retry does not fail the
 run, except for a test the pull request touched (below): CI opens a flake
 issue for the test's file, or comments on the open one

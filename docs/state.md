@@ -286,6 +286,13 @@ What is recorded:
   read's `lists` count, or the applied `catalogue_size`; a failed read has
   no list count. They never hold provider names, model ids or configuration
   values.
+- **At `debug`, TUI steering lifecycle:** `steer_sent` records
+  `command_id` and `written`, whether the TUI wrote the command line to the
+  hub. `steer_answered` records `command_id` and `outcome` (`accepted` or
+  `rejected`). On rejection, it also records `code`. `steering_queue_folded`
+  records `count`, the TUI queue's message count after the fold. The
+  diagnostic line carries the session id in `session_id`, not in `data`.
+  These records never hold steer text, images or other content.
 - **At `debug`, session model composition:** `startup.models_loaded`,
   `startup.models_lua_added`, `startup.models_catalog_applied` and
   `startup.models_placeholders_filled` record the four startup stages in
