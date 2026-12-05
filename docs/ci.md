@@ -702,7 +702,7 @@ never blocks a merge.
 
 The backstop is the only run that saves the build cache. Pull requests
 restore it and never write it, so branches do not fill the repository's
-10 GB cache. Pull requests and the release gates also save the separately keyed Part 1 executable
+10 GB cache. Pull requests, the release gates and the scheduled mutants run also save the separately keyed Part 1 executable
 cache on a miss, for the cross-version stop test; this cache is independent
 of the build cache. When the backstop saves a new generation of the build cache, a final job
 (`scripts/cache-prune`, the only one with `actions: write`) deletes the older
