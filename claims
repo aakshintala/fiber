@@ -21,15 +21,10 @@ docs/releasing.md	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/s
 scripts/release-size	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 scripts/release-pack	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 xtask/tests/release_size.rs	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
-crates/loop/prompt/reviewer.md	fiber-5350	grant	2026-12-05T11:10:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
-crates/loop/src/prompt_tests.rs	fiber-5350	grant	2026-12-05T11:10:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
-crates/loop/tests/fixtures/reviewer_consent/issue-5350-*	fiber-5350	grant	2026-12-05T11:10:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
 xtask/src/bench.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 xtask/src/bench/lower.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 xtask/src/main.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 xtask/src/bench_tests.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
-docs/testing/fakes.md	fiber-5350	plan	2026-12-05T11:27:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
-crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5350	plan	2026-12-05T11:27:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
 crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-05T13:45:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
 crates/main/tests/delegation/supervised.rs	fiber-4913	grant	2026-12-05T14:39:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
 crates/main/tests/support/mod.rs	fiber-4913	grant	2026-12-05T14:39:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
