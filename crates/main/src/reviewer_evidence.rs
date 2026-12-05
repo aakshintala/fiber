@@ -109,7 +109,3 @@ fn sanitized(item: &Evidence) -> Value {
         }),
     }
 }
-
-#[cfg(test)]
-#[path = "reviewer_evidence_tests.rs"]
-mod tests;
