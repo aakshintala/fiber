@@ -23,13 +23,14 @@ use std::time::Duration;
 
 use contract::ErrorCode;
 use contract::clock::Clock;
-use fakes::Deadline;
 use fakes::clock::FakeClock;
+use fakes::{Deadline, WHOLE_SUBSYSTEM_WITHIN};
 use serde_json::{Value, json};
+use support::clock::Sleep;
 
 use super::{
     InstallRow, MANAGER_WAIT, Ran, current_exe, hub_answers, hub_install, hub_restart,
-    hub_uninstall, install, must, read_unit, restart, stop_login_service, system_run,
+    hub_uninstall, install, manager_run, must, read_unit, restart, stop_login_service,
     system_run_bounded, uninstall,
 };
 use crate::CliError;
@@ -1135,15 +1136,16 @@ fn no_hub_answers_on_an_absent_socket_and_none_is_started() {
 }
 
 #[test]
-fn system_run_reports_the_exit_code_and_stderr() {
+fn bounded_system_run_reports_the_exit_code_and_stderr() {
     let dir = fakes::TempDir::new("cli-hub-runner");
     let marker = dir.path().join("runner").display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
     let failing = marker.clone();
     let ran = fakes::within("sh", Deadline::after(DEADLINE), move || {
-        system_run(
+        system_run_bounded(
             "sh",
             &["-c".to_owned(), "echo oops >&2; exit 3".to_owned(), failing],
+            &fakes::clock::SystemClock,
         )
     })
     .unwrap();
@@ -1156,7 +1158,11 @@ fn system_run_reports_the_exit_code_and_stderr() {
         }
     );
     let ran = fakes::within("true", Deadline::after(DEADLINE), move || {
-        system_run("sh", &["-c".to_owned(), "true".to_owned(), marker])
+        system_run_bounded(
+            "sh",
+            &["-c".to_owned(), "true".to_owned(), marker],
+            &fakes::clock::SystemClock,
+        )
     })
     .unwrap();
     assert!(ran.success);
@@ -1165,9 +1171,84 @@ fn system_run_reports_the_exit_code_and_stderr() {
 }
 
 #[test]
-fn system_run_reports_a_missing_program_as_not_found() {
-    let error = system_run("/nonexistent/fiber-launchctl", &[]).unwrap_err();
+fn bounded_system_run_reports_a_missing_program_as_not_found() {
+    let error = system_run_bounded(
+        "/nonexistent/fiber-launchctl",
+        &[],
+        &fakes::clock::SystemClock,
+    )
+    .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
+}
+
+fn assert_manager_call_times_out(entry: &str) {
+    let dir = fakes::TempDir::new("cli-manager-entry-bound");
+    let ready = fakes::children::Ready::new(dir.path());
+    let script = format!(
+        "echo $$ > {}; /bin/sleep 3600 & wait\n",
+        fakes::shell_quote(ready.path())
+    );
+    let clock = FakeClock::with_sleep(Sleep::Waits);
+    let due = clock.origin() + MANAGER_WAIT;
+    let run = manager_run(&*clock);
+    let args = vec!["-c".to_owned(), script, format!("fiber-manager-{entry}")];
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            drop(done_tx.send(super::call(&run, "/bin/sh", &args)));
+        });
+        let pids = ready.wait(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
+        let group = *pids
+            .first()
+            .expect("the manager fake writes its process group");
+        let watchdog = fakes::Watchdog::group(group);
+        clock.advance_when_parked(
+            Some(due),
+            None,
+            MANAGER_WAIT,
+            &Deadline::after(WHOLE_SUBSYSTEM_WITHIN),
+        );
+        let error = Deadline::after(WHOLE_SUBSYSTEM_WITHIN)
+            .recv(&done_rx)
+            .unwrap_or_else(|error| panic!("{entry} manager call did not answer: {error}"))
+            .unwrap_err();
+        assert!(
+            matches!(&error, CliError::ManagerRun { source, .. } if source.kind() == io::ErrorKind::TimedOut),
+            "{entry} manager call keeps the timed-out run error: {error}"
+        );
+        assert!(
+            fakes::group_empties(group, Deadline::after(WHOLE_SUBSYSTEM_WITHIN)),
+            "{entry} timeout kills the manager process group"
+        );
+        watchdog.stand_down(Deadline::after(WHOLE_SUBSYSTEM_WITHIN));
+    });
+}
+
+#[test]
+fn install_manager_call_is_bounded() {
+    assert_manager_call_times_out("install");
+}
+
+#[test]
+fn uninstall_manager_call_is_bounded() {
+    assert_manager_call_times_out("uninstall");
+}
+
+#[test]
+fn restart_manager_call_is_bounded() {
+    assert_manager_call_times_out("restart");
+}
+
+#[test]
+fn the_bounded_manager_runner_keeps_missing_program_mapping() {
+    let clock = fakes::clock::SystemClock;
+    let run = manager_run(&clock);
+    let program = "/nonexistent/fiber-launchctl";
+    let error = super::call(&run, program, &[]).unwrap_err();
+    assert!(
+        matches!(&error, CliError::ManagerNotFound { program: missing } if missing == program),
+        "{error}"
+    );
 }
 
 #[test]
@@ -1192,13 +1273,15 @@ fn hub_restart_with_no_unit_file_restarts_nothing() {
     let dir = fakes::TempDir::new("cli-hub-restart");
     let home = dir.path().join("home");
     fs::create_dir_all(&home).unwrap();
-    assert!(!hub_restart(&home).unwrap());
+    let clock = FakeClock::new();
+    assert!(!hub_restart(&home, &*clock).unwrap());
 }
 
 #[test]
 fn hub_restart_with_too_long_a_home_is_a_usage_error() {
     let home = PathBuf::from(format!("/tmp/{}", "h".repeat(300)));
-    let error = hub_restart(&home).unwrap_err();
+    let clock = FakeClock::new();
+    let error = hub_restart(&home, &*clock).unwrap_err();
     assert_eq!(error.code(), ErrorCode::Usage);
 }
 
@@ -1238,8 +1321,8 @@ fn hub_wrappers_exit_without_the_manager() {
         let code = match std::env::var(CASE).unwrap().as_str() {
             "install-relative" => hub_install(None, &*clock),
             "install-unwritable" => hub_install(None, &*clock),
-            "uninstall-fresh" => hub_uninstall(),
-            "uninstall-relative" => hub_uninstall(),
+            "uninstall-fresh" => hub_uninstall(&*clock),
+            "uninstall-relative" => hub_uninstall(&*clock),
             case => panic!("unknown hub wrapper child case: {case}"),
         };
         std::process::exit(code);
@@ -1393,9 +1476,8 @@ fn a_prompt_command_answers_through_the_bound() {
     // leaves a wedged child parked, so the call runs on a worker while
     // this thread receives under the deadline.
     thread::spawn(move || {
-        done_tx
-            .send(system_run_bounded("true", &[], &*worker))
-            .unwrap_or(());
+        let run = manager_run(&*worker);
+        done_tx.send(run("true", &[])).unwrap_or(());
     });
     let ran = Deadline::after(DEADLINE)
         .recv(&done_rx)

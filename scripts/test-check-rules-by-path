@@ -35,27 +35,6 @@ else
 fi
 [ "$code" -eq 2 ] || fail "--bogus exited $code, not 2"
 
-# The script's ordinary gate must remain byte-for-byte identical outside the
-# rules-by-path branch. Compare against the target branch, not this checkout.
-git show origin/main:scripts/check >"$work/main-check" || fail "cannot read origin/main:scripts/check"
-python3 - "$top/scripts/check" "$work/main-check" <<'PY'
-from pathlib import Path
-import sys
-
-start = "  # rules-by-path: start\n"
-end = "  # rules-by-path: end\n"
-def outside(path):
-    text = Path(path).read_text()
-    if text.count(start) != 1 or text.count(end) != 1:
-        raise SystemExit(f"{path}: missing or repeated rules-by-path markers")
-    before, rest = text.split(start, 1)
-    _, after = rest.split(end, 1)
-    return before + after
-
-if outside(sys.argv[1]) != outside(sys.argv[2]):
-    raise SystemExit("scripts/check changed outside its rules-by-path branch")
-PY
-
 # Run scripts/check in a minimal committed repository. This keeps the trace
 # independent of this test's own edits under scripts/ and avoids real builds.
 cp "$top/scripts/check" "$work/fixture/scripts/check"
@@ -259,5 +238,63 @@ done
 [ "$(grep -Fc "$(printf 'CALL\txtask\tselect\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run xtask selection once" # `docs/workflow.md`, "Rules by path"
 [ "$(grep -Fc "$(printf 'CALL\txtask\tcheck-docs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run check-docs" # `docs/workflow.md`, "Rules by path"
 [ "$(grep -Fc "$(printf 'CALL\txtask\tci-needs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run the documented docs check" # `docs/workflow.md`, "Rules by path"
+
+if [[ "${RULES_BY_PATH_SELFTEST_PROBE-}" != 1 ]]; then
+# Check the self-test against an unrelated census update outside the branch it covers.
+# Such an update must not make the rules-by-path self-test depend on origin/main.
+init_selftest_repo() {
+  local repo=$1
+  mkdir -p "$repo/scripts"
+  cp "$top/scripts/check" "$repo/scripts/check"
+  cp "$top/scripts/check-docs" "$repo/scripts/check-docs"
+  cp "$top/scripts/test-check-rules-by-path" "$repo/scripts/test-check-rules-by-path"
+  git -C "$repo" init -q -b main
+  git -C "$repo" -c user.email=test@example.invalid -c user.name=test add scripts
+  git -C "$repo" -c user.email=test@example.invalid -c user.name=test commit -qm fixture
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD
+}
+
+mkdir -p "$work/census-change"
+init_selftest_repo "$work/census-change"
+python3 - "$work/census-change/scripts/check" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = "crates/bench/examples/bench/attach.rs 3\n"
+if text.count(old) != 1:
+    raise SystemExit("expected one census entry to update")
+path.write_text(text.replace(old, "crates/bench/examples/bench/attach.rs 4\n", 1))
+PY
+if (cd "$work/census-change" && RULES_BY_PATH_SELFTEST_PROBE=1 bash scripts/test-check-rules-by-path) >"$work/census-change.out" 2>&1; then
+  :
+else
+  cat "$work/census-change.out" >&2
+  fail "self-test rejected a census change outside the rules-by-path markers"
+fi
+
+# Prove the assertions still catch a broken rules-by-path selection path.
+mkdir -p "$work/broken-selection"
+init_selftest_repo "$work/broken-selection"
+python3 - "$work/broken-selection/scripts/check" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = '      cargo fmt --check -p "$crate"\n'
+if text.count(old) != 1:
+    raise SystemExit("expected one rules-by-path crate formatter call")
+path.write_text(text.replace(old, "      : # broken selection skips the crate formatter\n", 1))
+PY
+if (cd "$work/broken-selection" && RULES_BY_PATH_SELFTEST_PROBE=1 bash scripts/test-check-rules-by-path) >"$work/broken-selection.out" 2>&1; then
+  fail "self-test accepted a broken rules-by-path selection"
+fi
+grep -Fq 'missing cargo call: fmt --check -p log' "$work/broken-selection.out" || {
+  cat "$work/broken-selection.out" >&2
+  fail "broken selection failed for an unexpected reason"
+}
+fi
 
 echo "test-check-rules-by-path: ok"

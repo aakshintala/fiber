@@ -1,7 +1,7 @@
 //! One harness for the crate's tests: the fixture directory, the fake
 //! clock, and every wait with its named deadline.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,8 +16,8 @@ use crate::prompt::Prompts;
 use crate::server::{OpenServer, StartError};
 use crate::slot::{Served, Slot};
 use crate::start::{
-    DEFAULT_CALL_TIMEOUT, DEFAULT_STARTUP_TIMEOUT, ServerSpec, Servers, Started, StdioSpec,
-    Transport,
+    DEFAULT_CALL_TIMEOUT, DEFAULT_STARTUP_TIMEOUT, ServerSpec, Servers, StartProgress, StartState,
+    Started, StdioSpec, Transport,
 };
 
 impl ServerSpec {
@@ -220,48 +220,56 @@ impl Setup {
         let cache = self.cache();
         let clock = self.clock();
         let images: std::sync::Arc<dyn contract::images::Images> = images;
-        // Every session server leaves `outstanding` when its start
-        // reports, so when the guard below fires the set holds exactly
-        // the servers that had not reported. `fakes::within` fixes its
-        // message upfront, so the start runs on its own thread and the
-        // expiry reads the set: a repeat names the server whose child
-        // stalled.
-        let outstanding: std::sync::Arc<std::sync::Mutex<BTreeSet<String>>> =
-            std::sync::Arc::new(std::sync::Mutex::new(BTreeSet::new()));
-        let watching = std::sync::Arc::clone(&outstanding);
+        // The progress snapshot holds the exact session-start names that
+        // have not reported. The bounded result channel lets the ordinary
+        // JoinHandle path surface a worker panic without a recovery guard.
+        let progress = StartProgress::default();
+        let watching = progress.clone();
         let (done, finished) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("mcp-start".to_owned())
             .spawn(move || {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    crate::start::start_observed_tracked(
-                        specs,
-                        &workspace,
-                        &artifacts,
-                        images,
-                        &cache,
-                        &clock,
-                        "0.0.0",
-                        None,
-                        None,
-                        Some(watching),
-                    )
-                }));
-                done.send(outcome).unwrap_or(());
+                done.send(crate::start::start_observed_tracked(
+                    specs,
+                    &workspace,
+                    &artifacts,
+                    images,
+                    &cache,
+                    &clock,
+                    "0.0.0",
+                    None,
+                    None,
+                    Some(watching),
+                ))
+                .unwrap_or(());
             })
             .expect("a thread for the start");
         match Deadline::after(within).recv(&finished) {
-            Ok(outcome) => outcome.unwrap_or_else(|payload| std::panic::resume_unwind(payload)),
-            Err(_) => {
-                let waiting = outstanding
-                    .lock()
-                    .expect("the outstanding set")
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                panic!("waited {within:?} for the start, waiting on [{waiting}]");
+            Ok(started) => {
+                worker.join().expect("the MCP start worker exits");
+                started
             }
+            Err(_) => match finished.try_recv() {
+                Ok(started) => {
+                    worker.join().expect("the MCP start worker exits");
+                    started
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    worker
+                        .join()
+                        .expect("the MCP start worker completes without panic");
+                    panic!("the MCP start worker exited without a result");
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    let waiting = progress
+                        .snapshot()
+                        .into_iter()
+                        .filter_map(|(name, state)| (state == StartState::Starting).then_some(name))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    panic!("waited {within:?} for the start, waiting on [{waiting}]");
+                }
+            },
         }
     }
 

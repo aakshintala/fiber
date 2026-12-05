@@ -34,6 +34,163 @@ use support::{
     is_status, spawn_watched, stream, text_reply,
 };
 
+const FRESH_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const RESUMED_PROCESS_START: &[&str] = &["fiber_started", "extensions_loaded", "preamble_built"];
+const RESUMED_MODEL_SWITCH_START: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "model_changed",
+    "preamble_built",
+];
+const OPENING_MESSAGE: &[&str] = &["opening_message"];
+const TEXT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const QUIET_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const FIRST_SESSION_TEXT_TURN: &[&[&str]] = &[FRESH_SESSION_START, TEXT_TURN, PROCESS_EXIT];
+const RESUMED_TEXT_TURN: &[&[&str]] = &[RESUMED_PROCESS_START, TEXT_TURN, PROCESS_EXIT];
+const RESUMED_OPENING_TEXT_TURN: &[&[&str]] = &[
+    RESUMED_PROCESS_START,
+    OPENING_MESSAGE,
+    TEXT_TURN,
+    PROCESS_EXIT,
+];
+const RESUMED_SWITCHED_OPENING_TEXT_TURN: &[&[&str]] = &[
+    RESUMED_MODEL_SWITCH_START,
+    OPENING_MESSAGE,
+    TEXT_TURN,
+    PROCESS_EXIT,
+];
+const RESUMED_SWITCHED_TEXT_TURN: &[&[&str]] =
+    &[RESUMED_MODEL_SWITCH_START, TEXT_TURN, PROCESS_EXIT];
+const HAND_BUILT_OLD_TOOL_HISTORY: &[&str] = &[
+    "session_started",
+    "turn_started",
+    "tool_call_requested",
+    "tool_call_started",
+    "tool_call_requested",
+];
+const HAND_BUILT_RESUME_LOG: &[&[&str]] = &[
+    HAND_BUILT_OLD_TOOL_HISTORY,
+    RESUMED_PROCESS_START,
+    OPENING_MESSAGE,
+    QUIET_TURN,
+    PROCESS_EXIT,
+];
+const MODEL_SWITCHED_LIVE_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "model_changed",
+    "preamble_built",
+    "opening_message",
+];
+const MODEL_SWITCHED_LIVE_SESSION_TURN: &[&[&str]] =
+    &[MODEL_SWITCHED_LIVE_SESSION_START, QUIET_TURN];
+const RESUMED_APPROVAL_RESULT: &[&str] = &[
+    "opening_message",
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+];
+const RESUMED_APPROVAL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const RESUMED_NEXT_PROMPT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const RESUMED_SUSPENDED_APPROVAL_AND_NEXT_TURN: &[&[&str]] = &[
+    RESUMED_PROCESS_START,
+    RESUMED_APPROVAL_RESULT,
+    RESUMED_APPROVAL_REPLY,
+    RESUMED_NEXT_PROMPT_TURN,
+    PROCESS_EXIT,
+];
+const SESSION_FIRST_DOC: &str =
+    r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#;
+const PROCESS_START_DOC: &str = r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#;
+const PROCESS_END_DOC: &str =
+    r#"`docs/events.md`, "`fiber_exited`": Durable. The last line a process writes for a session."#;
+
+#[track_caller]
+fn assert_session_order(lines: &[Value]) {
+    let position = |kind: &str| lines.iter().position(|line| line["kind"] == kind);
+    let session_started = position("session_started");
+    if let Some(session_started) = session_started {
+        assert_eq!(
+            session_started, 0,
+            "`session_started` must be first (`docs/events.md`, `Session and turn`)",
+        );
+    }
+    if let Some(fiber_exited) = position("fiber_exited") {
+        assert_eq!(
+            fiber_exited,
+            lines.len() - 1,
+            "`fiber_exited` must be last (`docs/events.md`, `Process boundary`)",
+        );
+    }
+    if let Some(preamble_built) = position("preamble_built") {
+        for (kind, start) in [
+            ("session_started", session_started),
+            ("fiber_started", position("fiber_started")),
+        ] {
+            if let Some(start) = start {
+                assert!(
+                    start < preamble_built,
+                    "`{kind}` precedes `preamble_built` (`docs/events.md`, `Preamble`)",
+                );
+            }
+        }
+    }
+}
+
+fn assert_flat_kinds(lines: &[Value], expected: &[impl AsRef<str>]) {
+    support::assert_kinds_multiset(lines, expected, &[], None, support::COUNT_DOC);
+    assert_session_order(lines);
+}
+
+fn assert_expected_kinds(lines: &[Value], segments: &[&[&str]]) {
+    assert_flat_kinds(lines, &segments.concat());
+}
+
 impl Setup {
     fn new_with_fa_root() -> Self {
         let deadline = Deadline::start();
@@ -179,7 +336,7 @@ impl RawRun {
 /// The one line stdout holds when the process failed before any session.
 fn assert_pre_session(run: &RawRun, exit: i32, code: &str) {
     assert_eq!(run.code, Some(exit), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), ["fiber_exited"]);
+    assert_flat_kinds(&run.lines, &["fiber_exited"]);
     let line = run.last();
     assert_eq!(line.get("session_id"), None);
     assert_eq!(line["payload"]["exit_code"], exit);
@@ -277,26 +434,7 @@ fn a_second_ask_with_a_unique_prefix_continues_the_session() {
 
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(
-        first.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&first.lines, FIRST_SESSION_TEXT_TURN);
     let id = first.session_id().to_owned();
     let prefix = &id[..8];
 
@@ -306,24 +444,7 @@ fn a_second_ask_with_a_unique_prefix_continues_the_session() {
     assert_eq!(second.lines[0]["payload"]["resumed"], true);
     // No `session_started`: the session keeps its first line. No
     // `opening_message` either: the log already holds one.
-    assert_eq!(
-        second.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&second.lines, RESUMED_TEXT_TURN);
 
     // Stdout's durable lines are the log's tail, byte for byte, and `seq`
     // continues across the two processes.
@@ -369,25 +490,7 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.session_id(), "s_fixed1");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_OPENING_TEXT_TURN);
 
     let requests = server.requests();
     assert_eq!(requests.len(), 1);
@@ -407,36 +510,21 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
             .join("events.jsonl"),
     )
     .unwrap();
-    let kinds: Vec<String> = log
-        .lines()
-        .map(|l| {
-            serde_json::from_str::<Value>(l).unwrap()["kind"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "turn_started",
-            "tool_call_requested",
-            "tool_call_started",
-            "tool_call_requested",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    let log_lines = support::complete_lines(&log);
+    support::assert_kinds_multiset(
+        &log_lines,
+        &HAND_BUILT_RESUME_LOG.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_session_order(&log_lines);
+    support::assert_session_process_boundaries(
+        &log_lines,
+        "s_fixed1",
+        SESSION_FIRST_DOC,
+        PROCESS_START_DOC,
+        PROCESS_END_DOC,
     );
 }
 
@@ -500,26 +588,7 @@ fn resume_flag_beats_the_logs_last_model() {
     let run = setup
         .resume_run_in_workspace(&["ask", "--resume", "s_model1", "--model", "fake/m1", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_OPENING_TEXT_TURN);
     let changed = run
         .lines
         .iter()
@@ -560,25 +629,7 @@ fn resume_without_flag_keeps_recorded_model() {
     let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_model1", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // A resume that switches nothing records nothing: no `model_changed`.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_OPENING_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -610,26 +661,7 @@ fn resume_with_c_model_beats_the_logs_last_model() {
         "two",
     ]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_OPENING_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -785,26 +817,7 @@ fn resume_with_a_model_level_suffix_applies_it_for_the_session() {
         "two",
     ]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_OPENING_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -853,24 +866,7 @@ fn resume_without_a_suffix_keeps_the_recorded_thinking_choice() {
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     // The first run already wrote the opening message, so the resume
     // writes none.
-    assert_eq!(
-        second.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&second.lines, RESUMED_TEXT_TURN);
     let built = second
         .lines
         .iter()
@@ -953,25 +949,7 @@ fn resume_with_model_to_a_new_provider_keeps_or_asks_the_label() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // The first run already wrote the opening message, so the resume
     // writes none.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SWITCHED_TEXT_TURN);
     let built = run
         .lines
         .iter()
@@ -1024,26 +1002,7 @@ fn a_held_session_fails_session_held() {
     setup.provider(&server);
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(
-        first.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&first.lines, FIRST_SESSION_TEXT_TURN);
     let id = first.session_id().to_owned();
     assert_eq!(server.requests().len(), 1);
 
@@ -1068,26 +1027,7 @@ fn a_failure_before_the_session_leaves_the_log_untouched() {
     setup.provider(&server);
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(
-        first.kinds(),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&first.lines, FIRST_SESSION_TEXT_TURN);
     let id = first.session_id().to_owned();
     let events = setup.resume_sessions().join(&id).join("events.jsonl");
     let before = fs::read(&events).unwrap();
@@ -1122,9 +1062,9 @@ fn a_failed_resumed_turn_prints_its_error_on_stderr() {
 
     let run = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(
-        run.kinds(),
-        [
+    assert_flat_kinds(
+        &run.lines,
+        &[
             "fiber_started",
             "extensions_loaded",
             "preamble_built",
@@ -1135,7 +1075,7 @@ fn a_failed_resumed_turn_prints_its_error_on_stderr() {
             "assistant_message_completed",
             "turn_completed",
             "fiber_exited",
-        ]
+        ],
     );
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 1);
@@ -1204,7 +1144,7 @@ fn a_new_session_uses_and_records_the_label_the_configuration_names() {
 
     let run = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), ask_kinds(false));
+    assert_flat_kinds(&run.lines, &ask_kinds(false));
     assert_eq!(preamble_label(&run), "work");
     let requests = server.requests();
     assert_eq!(
@@ -1221,7 +1161,7 @@ fn a_session_with_no_label_set_uses_the_default_label() {
 
     let run = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), ask_kinds(false));
+    assert_flat_kinds(&run.lines, &ask_kinds(false));
     assert_eq!(preamble_label(&run), "default");
     assert_eq!(
         server.requests()[0].header("authorization"),
@@ -1242,8 +1182,8 @@ fn a_resumed_session_keeps_its_label_when_the_configuration_changes() {
     labels(&setup, "other", &[]);
     let second = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(first.kinds(), ask_kinds(false));
-    assert_eq!(second.kinds(), ask_kinds(true));
+    assert_flat_kinds(&first.lines, &ask_kinds(false));
+    assert_flat_kinds(&second.lines, &ask_kinds(true));
     assert_eq!(preamble_label(&second), "work");
     let requests = server.requests();
     assert_eq!(
@@ -1260,7 +1200,7 @@ fn a_resume_whose_label_no_longer_exists_fails_before_the_session() {
     labels(&setup, "work", &["work", "other"]);
     let first = setup.resume_run_in_workspace(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    assert_eq!(first.kinds(), ask_kinds(false));
+    assert_flat_kinds(&first.lines, &ask_kinds(false));
     let id = first.session_id().to_owned();
     let events = setup.resume_sessions().join(&id).join("events.jsonl");
     let before = fs::read(&events).unwrap();
@@ -1675,36 +1615,7 @@ fn a_suspended_approval_is_refused_then_the_prompt_runs_next() {
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     // No `turn_started` for the finishing turn: it completes the
     // suspended one, then the prompt starts its own.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SUSPENDED_APPROVAL_AND_NEXT_TURN);
 
     // The re-raised `request_id` matches the original, on both lines.
     let raised = run
@@ -1758,36 +1669,7 @@ fn a_suspended_review_request_is_denied_by_cancel_on_resume() {
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     // No `turn_started` for the finishing turn: it completes the
     // suspended one, then the prompt starts its own.
-    assert_eq!(
-        run.kinds(),
-        [
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
-    );
+    assert_expected_kinds(&run.lines, RESUMED_SUSPENDED_APPROVAL_AND_NEXT_TURN);
 
     let raised = run
         .lines
@@ -2125,7 +2007,7 @@ fn a_resume_with_a_new_label_records_model_changed() {
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     let mut expected = vec!["fiber_started", "extensions_loaded", "model_changed"];
     expected.extend(ask_kinds(true)[2..].iter().copied());
-    assert_eq!(second.kinds(), expected);
+    assert_flat_kinds(&second.lines, &expected);
     let changed = second
         .lines
         .iter()
@@ -2168,7 +2050,7 @@ fn a_resume_with_the_same_label_records_nothing() {
     let second =
         setup.resume_run_in_workspace(&["ask", "--resume", &id, "--credential", "work", "two"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.kinds(), ask_kinds(true));
+    assert_flat_kinds(&second.lines, &ask_kinds(true));
 }
 
 /// A resume with a label that names nothing fails before the session, and
@@ -2228,37 +2110,9 @@ fn a_live_resume_with_a_new_label_switches_before_the_prompt() {
         requests[0].header("authorization"),
         Some(fakes::fingerprint("Bearer home-key").as_str())
     );
-    let kinds: Vec<String> =
-        fs::read_to_string(setup.resume_sessions().join(&id).join("events.jsonl"))
-            .unwrap()
-            .lines()
-            .map(|line| {
-                serde_json::from_str::<Value>(line).unwrap()["kind"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect();
-    assert_eq!(
-        kinds,
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "model_changed",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
-    );
+    let log = fs::read_to_string(setup.resume_sessions().join(&id).join("events.jsonl")).unwrap();
+    let log_lines = support::complete_lines(&log);
+    assert_expected_kinds(&log_lines, MODEL_SWITCHED_LIVE_SESSION_TURN);
 
     socket.send(r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#);
     socket.send(r#"{"id":"c_close","command":"close"}"#);

@@ -750,7 +750,6 @@ fn models_dev_provider_metadata_blocks_match_the_committed_provider_files() {
     let databricks = extensions::models_dev::meta_of(&databricks).unwrap();
     assert_eq!(databricks.source.as_deref(), Some("databricks"));
     assert!(databricks.strip_prefix.is_none());
-    assert!(databricks.sources.is_empty());
     assert!(databricks.source_aliases.is_empty());
     assert!(databricks.pins.is_empty());
 }

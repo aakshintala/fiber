@@ -577,6 +577,9 @@ impl App {
     /// Attaches straight to `session`. The `draw` jig uses it: an events
     /// file is one session's stream.
     pub(crate) fn attach(&mut self, session: SessionId) {
+        if let Some(previous) = self.session().cloned() {
+            self.end_mcp_progress(&previous);
+        }
         self.end_overlay();
         // A `/copy` waiting on a pass was for the screen before this one.
         self.copy_owed = false;
@@ -835,17 +838,21 @@ impl App {
     /// Settles the app and returns search commands only while the hub is up.
     pub(crate) fn settle_and_find_outgoing_if_up(&mut self) -> Vec<String> {
         self.settle();
-        if self.outbox.is_up() {
+        let mut outgoing = if self.outbox.is_up() {
             self.find_outgoing()
         } else {
             Vec::new()
-        }
+        };
+        outgoing.extend(self.poll_mcp_progress());
+        outgoing
     }
 
     /// Settles the app and returns any search commands the settle queued.
     pub(crate) fn settle_and_find_outgoing(&mut self) -> Vec<String> {
         self.settle();
-        self.find_outgoing()
+        let mut outgoing = self.find_outgoing();
+        outgoing.extend(self.poll_mcp_progress());
+        outgoing
     }
 
     /// Whether `name` changes the visible label for `id`: a repeated
@@ -2037,8 +2044,13 @@ impl App {
                 Vec::new()
             }
             HubEventKind::Keepers => Vec::new(),
+            HubEventKind::SessionLeft => {
+                if let Some(session) = hub_string(&hub.payload, "session_id") {
+                    self.end_mcp_progress(&SessionId(session));
+                }
+                Vec::new()
+            }
             HubEventKind::DeviceChanged
-            | HubEventKind::SessionLeft
             | HubEventKind::SessionDeleted
             | HubEventKind::SessionArchived
             | HubEventKind::Unknown(_) => Vec::new(),
@@ -2055,6 +2067,7 @@ impl App {
             self.ask_commands(&session),
         ];
         if !self.has_after_start_command() {
+            lines.extend(self.start_mcp_progress(&session));
             lines.push(self.first_prompt(&session, draft));
         }
         lines
@@ -2257,6 +2270,9 @@ impl App {
         match envelope.kind() {
             EventKind::CommandAccepted => {
                 let accepted = read!(envelope, CommandAccepted);
+                if let Some(accepted) = accepted.as_ref() {
+                    self.mcp_progress_answer(&accepted.command_id.0, accepted.result.as_ref());
+                }
                 self.accepted_settled(envelope, accepted.as_ref());
                 if let Some(accepted) = accepted {
                     send.extend(
@@ -2272,6 +2288,7 @@ impl App {
                 if let Some(rejected) = read!(envelope, CommandRejected)
                     && let Some(id) = rejected.command_id
                 {
+                    self.mcp_progress_answer(&id.0, None);
                     if move_from.is_some() {
                         self.change_workspace_refused(&id.0, &rejected.code);
                     }
@@ -2452,6 +2469,12 @@ impl App {
         // item-session and other-session exits below, which clear the
         // pending entry and return before `items_line`, do not leave it.
         let waiting = answer.and_then(|answer| answer.waiting.as_ref());
+        if matches!(
+            envelope.kind(),
+            EventKind::TurnStarted | EventKind::FiberExited
+        ) {
+            self.end_mcp_progress(&envelope.session_id);
+        }
         if (waiting == Some(&Waiting::JobStop) || waiting == Some(&Waiting::JobInput))
             && let Some(id) = envelope.payload.get("command_id").and_then(Value::as_str)
         {
@@ -2575,6 +2598,9 @@ impl App {
         match envelope.kind() {
             EventKind::CommandAccepted => {
                 let accepted = read!(envelope, CommandAccepted);
+                if let Some(accepted) = accepted.as_ref() {
+                    self.mcp_progress_answer(&accepted.command_id.0, accepted.result.as_ref());
+                }
                 let sent = self.accepted_settled(envelope, accepted.as_ref());
                 if let Some(accepted) = accepted {
                     if let Some(lines) = move_from.and_then(|(old, session)| {
@@ -2647,6 +2673,7 @@ impl App {
                 if let Some(rejected) = read!(envelope, CommandRejected)
                     && let Some(id) = rejected.command_id
                 {
+                    self.mcp_progress_answer(&id.0, None);
                     if move_from.is_some() {
                         self.change_workspace_refused(&id.0, &rejected.code);
                     }
