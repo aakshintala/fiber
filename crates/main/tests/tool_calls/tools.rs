@@ -1987,6 +1987,7 @@ const WEB_FETCH_DENIED: [&str; 10] = [
     "tool_call_completed",
     "step_started",
 ];
+#[cfg(target_os = "linux")]
 const FOREGROUND_FIRST_CALL: [&str; 10] = [
     "turn_started",
     "step_started",
@@ -1999,6 +2000,7 @@ const FOREGROUND_FIRST_CALL: [&str; 10] = [
     "tool_call_completed",
     "step_started",
 ];
+#[cfg(target_os = "linux")]
 const FOREGROUND_NEXT_CALL: [&str; 8] = [
     "assistant_message_started",
     "tool_call_requested",
@@ -2009,6 +2011,7 @@ const FOREGROUND_NEXT_CALL: [&str; 8] = [
     "tool_call_completed",
     "step_started",
 ];
+#[cfg(target_os = "linux")]
 const FOREGROUND_FINAL_TEXT: [&str; 8] = [
     "assistant_message_started",
     "assistant_message_delta",
