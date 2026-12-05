@@ -100,3 +100,8 @@ crates/tui/src/event_loop.rs:1036-1037	fiber-5564	plan	2026-12-05T19:36:27Z	roun
 crates/tui/src/event_loop.rs:2165-2166	fiber-5564	plan	2026-12-05T19:36:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
 docs/state.md:288-289	fiber-5564	plan	2026-12-05T19:36:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
 xtask/src/release_lower_report_tests.rs	fiber-5383	grant	2026-12-05T19:44:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
+Cargo.toml	fiber-3711	grant	2026-12-05T19:57:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
+crates/tui/src/event_loop_image_tests.rs	fiber-3711	grant	2026-12-05T19:57:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
+crates/tui/src/event_loop_loop_tests.rs	fiber-3711	grant	2026-12-05T19:57:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
+crates/tui/src/event_loop/kitty_writer_tests.rs	fiber-3711	grant	2026-12-05T19:57:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
+crates/tui/src/paste_image_tests.rs	fiber-3711	grant	2026-12-05T19:57:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
