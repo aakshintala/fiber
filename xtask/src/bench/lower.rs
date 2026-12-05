@@ -208,11 +208,11 @@ fn measured_values(check: Check, results: &Results) -> Result<Option<Vec<Measure
         Check::Memory(ids) => {
             let mut maximum = 0.0_f64;
             for id in ids {
-                maximum = maximum.max(measured_median(&results, id)?);
+                maximum = maximum.max(measured_median(results, id)?);
             }
             vec![Measured::Kib(valid(maximum, "memory")?)]
         }
-        Check::Timing(id) => vec![Measured::Ms(measured_median(&results, id)?)],
+        Check::Timing(id) => vec![Measured::Ms(measured_median(results, id)?)],
         Check::FirstFrame { id, .. } => {
             let (one, ten) = fixture_values(id, results)?;
             vec![Measured::Ms(one.max(ten))]
