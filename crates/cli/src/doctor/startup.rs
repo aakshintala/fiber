@@ -179,6 +179,14 @@ pub(crate) fn startup(
     checked.providers();
     checked.permissions();
     checked.mcp();
+    if config::models_dev_enabled(&config) {
+        checked.lines.extend(
+            extensions::models_dev::match_counts(home, &enabled)
+                .iter()
+                .filter_map(extensions::models_dev::MatchCount::warning_line)
+                .map(|line| clean(&line)),
+        );
+    }
     let secrets = secrets(home, &config, display);
     Startup {
         lines: checked.lines,
