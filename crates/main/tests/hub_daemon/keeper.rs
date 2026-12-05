@@ -937,7 +937,7 @@ fn a_resume_with_an_empty_handover_starts_without_restoring() {
     // relay exposes the empty wire reply, and the request channel lets the
     // test release the lock only after takeover reaches the keeper.
     let (original, listener) = doors::bind(&setup.home(), &dir).unwrap();
-    let mut relay = Relay::start(original);
+    let (mut relay, handover_event_paused) = Relay::start_with_handover_event_paused(original);
     let (handover_request, requested) = mpsc::channel();
     let (send_reply, reply) = mpsc::channel();
     let (finished_send, finished) = mpsc::channel();
@@ -1047,6 +1047,10 @@ fn a_resume_with_an_empty_handover_starts_without_restoring() {
     setup
         .deadline
         .recv_or_fail(&requested, "resume to request the handover");
+    setup.deadline.recv_or_fail(
+        &handover_event_paused,
+        "the relay to hold the request event after forwarding its wire line",
+    );
     assert_eq!(
         log::lock_label(&dir).as_deref(),
         Some("keeper 4242"),
@@ -1074,12 +1078,37 @@ fn a_resume_with_an_empty_handover_starts_without_restoring() {
             | RelayEvent::Exit { .. } => {}
         }
     };
+    // Check the test-only pause forced this interleaving. The message check
+    // below still compares the two handover lines without ordering them.
+    assert!(handover.is_none(), "the request event is still held");
+    relay.release_handover_event();
     assert_eq!(
         identify.as_deref(),
         Some(format!(r#"{{"identify":"{id}"}}"#).as_str())
     );
-    assert_eq!(handover.as_deref(), Some(r#"{"handover":true}"#));
-    assert_eq!(reply_raw, r#"{"handover":{"running":[]}}"#);
+    let handover_raw = loop {
+        match setup
+            .deadline
+            .recv_or_fail(&relay.events, "the empty handover request event")
+        {
+            RelayEvent::Handover { raw } => break raw,
+            RelayEvent::Identify { .. }
+            | RelayEvent::HandoverReply { .. }
+            | RelayEvent::AdoptedHeld { .. }
+            | RelayEvent::AdoptDone { .. }
+            | RelayEvent::Output { .. }
+            | RelayEvent::Exit { .. } => {}
+        }
+    };
+    let mut handover_lines = vec![handover_raw, reply_raw];
+    handover_lines.sort_unstable();
+    assert_eq!(
+        handover_lines,
+        vec![
+            r#"{"handover":true}"#.to_owned(),
+            r#"{"handover":{"running":[]}}"#.to_owned(),
+        ]
+    );
     assert!(reply_jobs.is_empty(), "the relay observed no running jobs");
     event(&session_lines, "fiber_started", setup.deadline);
     let resumed_pid = group.to_string();
@@ -1981,6 +2010,13 @@ struct WorkerPause {
     proceed: mpsc::Receiver<()>,
 }
 
+/// Holds the Handover request's relay event after its wire line is forwarded,
+/// so the test can make the reply event arrive first.
+struct HandoverEventPause {
+    reached: mpsc::Sender<()>,
+    proceed: mpsc::Receiver<()>,
+}
+
 /// A transparent handover relay: it moves the keeper's socket pathname
 /// aside, listens at the original path, and forwards every JSON line both
 /// directions byte for byte, holding the session's Adopted until the test
@@ -1996,6 +2032,8 @@ struct Relay {
     events: mpsc::Receiver<RelayEvent>,
     release: Option<mpsc::Sender<()>>,
     proceed: Option<mpsc::Sender<()>>,
+    #[cfg(target_os = "linux")]
+    handover_event_proceed: Option<mpsc::Sender<()>>,
     shared: RelayShared,
     finished: mpsc::Receiver<Result<(), String>>,
     worker: Option<thread::JoinHandle<()>>,
@@ -2030,6 +2068,8 @@ impl Relay {
                 proceed,
             }),
             Some(proceed_send),
+            None,
+            None,
         );
         (relay, accepted)
     }
@@ -2038,6 +2078,8 @@ impl Relay {
         original: PathBuf,
         pause: Option<WorkerPause>,
         proceed: Option<mpsc::Sender<()>>,
+        handover_event_pause: Option<HandoverEventPause>,
+        handover_event_proceed: Option<mpsc::Sender<()>>,
     ) -> Self {
         let upstream = original.with_file_name("keeper-upstream");
         fs::rename(&original, &upstream).expect("the keeper socket moves aside");
@@ -2054,6 +2096,8 @@ impl Relay {
             sockets: Arc::new(Mutex::new(None)),
             shutdown: Arc::new(AtomicBool::new(false)),
         };
+        #[cfg(not(target_os = "linux"))]
+        drop(handover_event_proceed);
         let worker_shared = shared.clone();
         let worker = thread::spawn(move || {
             let outcome = relay_worker(
@@ -2064,6 +2108,7 @@ impl Relay {
                 release,
                 worker_shared,
                 pause,
+                handover_event_pause,
             );
             match finished_send.send(outcome) {
                 Ok(()) | Err(_) => {}
@@ -2076,6 +2121,8 @@ impl Relay {
             events,
             release: Some(release_send),
             proceed,
+            #[cfg(target_os = "linux")]
+            handover_event_proceed,
             shared,
             finished,
             worker: Some(worker),
@@ -2095,6 +2142,8 @@ impl Relay {
         self.shared.shutdown.store(true, Ordering::SeqCst);
         drop(self.release.take());
         drop(self.proceed.take());
+        #[cfg(target_os = "linux")]
+        drop(self.handover_event_proceed.take());
         Self::shut_registered(&self.shared);
     }
 
@@ -2134,12 +2183,38 @@ impl Relay {
     /// before the resume starts; every channel exists before either
     /// forwarding thread starts.
     fn start(original: PathBuf) -> Self {
-        Self::launch(original, None, None)
+        Self::launch(original, None, None, None, None)
+    }
+
+    /// Holds the request event until the test has received the keeper reply.
+    fn start_with_handover_event_paused(original: PathBuf) -> (Self, mpsc::Receiver<()>) {
+        let (reached_send, reached) = mpsc::channel();
+        let (proceed_send, proceed) = mpsc::channel();
+        let relay = Self::launch(
+            original,
+            None,
+            None,
+            Some(HandoverEventPause {
+                reached: reached_send,
+                proceed,
+            }),
+            Some(proceed_send),
+        );
+        (relay, reached)
     }
 
     /// Forwards the held Adopted upstream.
     fn release(&mut self) {
         if let Some(send) = self.release.take() {
+            match send.send(()) {
+                Ok(()) | Err(_) => {}
+            }
+        }
+    }
+
+    /// Lets the request event enter the queue after the reply was observed.
+    fn release_handover_event(&mut self) {
+        if let Some(send) = self.handover_event_proceed.take() {
             match send.send(()) {
                 Ok(()) | Err(_) => {}
             }
@@ -2178,6 +2253,7 @@ fn relay_worker(
     release: mpsc::Receiver<()>,
     shared: RelayShared,
     pause: Option<WorkerPause>,
+    handover_event_pause: Option<HandoverEventPause>,
 ) -> Result<(), String> {
     let session = loop {
         match listener.accept() {
@@ -2237,7 +2313,14 @@ fn relay_worker(
     let forwarder = thread::spawn(move || {
         forward_upstream(upstream, session_write, &upstream_events, &upstream_counts);
     });
-    let outcome = forward_session(session, upstream_write, &events, release, &shared.counts);
+    let outcome = forward_session(
+        session,
+        upstream_write,
+        &events,
+        release,
+        &shared.counts,
+        handover_event_pause,
+    );
     // The session side ended: shut upstream so the forwarder ends too,
     // then collect it without holding any lock.
     if let Some(sockets) = shared.sockets.lock().unwrap().take() {
@@ -2338,6 +2421,7 @@ fn forward_session(
     events: &mpsc::Sender<RelayEvent>,
     release: mpsc::Receiver<()>,
     counts: &Arc<Mutex<RelayCounts>>,
+    mut handover_event_pause: Option<HandoverEventPause>,
 ) -> Result<(), String> {
     let mut reader = BufReader::new(session);
     let mut writer = upstream;
@@ -2393,6 +2477,14 @@ fn forward_session(
             .is_some_and(|handover| handover.is_boolean())
         {
             counts.lock().unwrap().handover += 1;
+            if let Some(pause) = handover_event_pause.take() {
+                match pause.reached.send(()) {
+                    Ok(()) | Err(_) => {}
+                }
+                match pause.proceed.recv() {
+                    Ok(()) | Err(_) => {}
+                }
+            }
             send_event(
                 events,
                 RelayEvent::Handover {
