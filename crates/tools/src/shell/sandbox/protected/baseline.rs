@@ -26,17 +26,22 @@ pub(crate) struct Identity {
 
 /// Resolves the identity of `workspace` with one `git rev-parse`, through
 /// the scrubbed git command, so the caller's environment cannot redirect
-/// the discovery. Outside a repository the workspace itself is the
-/// identity. When a `.git` entry is reachable from the workspace but git
-/// cannot answer, the discovery is incomplete — the protected config may
-/// itself be what broke git — so the lookup fails instead of leaving the
-/// shared paths unprotected.
+/// the discovery. A workspace that cannot name a project key is rejected
+/// before Git is invoked. Outside a repository the workspace itself is the
+/// identity. A `.git` file with no parsable target, or whose target is
+/// missing or has no `HEAD`, also uses the workspace identity. A `.git`
+/// directory remains a repository marker even without `HEAD`, so other Git
+/// failures there remain errors rather than silently omitting protected paths.
 pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
-    let common = support::git::command("git")
-        .arg("-C")
-        .arg(workspace)
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .output();
+    config::ProjectKey::new(support::project_key::project_key(workspace))
+        .map_err(|source| source.to_string())?;
+    let mut command = support::git::command("git");
+    command.arg("-C").arg(workspace).args([
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ]);
+    let common = support::git::output(&mut command);
     match common {
         Ok(out) if out.status.success() => {
             let text = String::from_utf8_lossy(&out.stdout);
@@ -52,10 +57,11 @@ pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
     }
 }
 
-/// The workspace itself when no `.git` entry is reachable from it, else
-/// the git failure that leaves discovery incomplete.
+/// The workspace itself when no usable repository marker is reachable;
+/// other Git failures beside a `.git` directory with a `HEAD` entry remain
+/// errors.
 fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
-    if has_git_entry(workspace) {
+    if has_git_identity_marker(workspace) {
         return Err(format!(
             "the project identity of {} could not be read: {cause}",
             workspace.display()
@@ -69,14 +75,65 @@ fn fallback_or_fail(workspace: &Path, cause: &str) -> Result<Identity, String> {
     })
 }
 
-/// Whether `workspace` or any ancestor holds a `.git` entry: a repository
-/// git cannot see is broken discovery, never a plain directory.
-fn has_git_entry(workspace: &Path) -> bool {
+/// Whether the nearest `.git` entry marks existing repository metadata for
+/// a failed Git lookup. A `.git` directory always marks it, even without
+/// `HEAD`; a `.git` file does so only when its parsed target has `HEAD`.
+/// Metadata errors count as a marker, so unreadable Git state still fails
+/// closed rather than becoming a workspace identity.
+fn has_git_identity_marker(workspace: &Path) -> bool {
     let base = workspace
         .canonicalize()
         .unwrap_or_else(|_| workspace.to_path_buf());
-    base.ancestors()
-        .any(|ancestor| ancestor.join(".git").symlink_metadata().is_ok())
+    for ancestor in base.ancestors() {
+        let dot_git = ancestor.join(".git");
+        let metadata = match std::fs::symlink_metadata(&dot_git) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => return true,
+        };
+        if metadata.file_type().is_dir() {
+            return true;
+        }
+        if !metadata.file_type().is_file() {
+            return true;
+        }
+        let text = match std::fs::read_to_string(&dot_git) {
+            Ok(text) => text,
+            Err(_) => return true,
+        };
+        let Some(declared) = text
+            .strip_prefix("gitdir: ")
+            .and_then(|text| text.lines().next())
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+        else {
+            return false;
+        };
+        let declared = PathBuf::from(declared);
+        let target = if declared.is_absolute() {
+            declared
+        } else {
+            ancestor.join(declared)
+        };
+        return has_git_head(&target);
+    }
+    false
+}
+
+/// Whether `gitdir/HEAD` exists, treating access errors as an incomplete
+/// identity lookup.
+fn has_git_head(gitdir: &Path) -> bool {
+    match std::fs::metadata(gitdir) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(_) => return false,
+    }
+    match std::fs::symlink_metadata(gitdir.join("HEAD")) {
+        Ok(_) => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
 }
 
 /// Why a git lookup failed: git's own diagnostic when it printed one, else
@@ -154,17 +211,17 @@ pub(crate) struct Worktree {
 /// unprotected.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) fn enumerate(workspace: &Path) -> Result<Vec<Worktree>, String> {
-    let out = support::git::command("git")
+    let mut command = support::git::command("git");
+    command
         .arg("-C")
         .arg(workspace)
-        .args(["worktree", "list", "--porcelain"])
-        .output()
-        .map_err(|source| {
-            format!(
-                "the worktrees of {} could not be listed: {source}",
-                workspace.display()
-            )
-        })?;
+        .args(["worktree", "list", "--porcelain"]);
+    let out = support::git::output(&mut command).map_err(|source| {
+        format!(
+            "the worktrees of {} could not be listed: {source}",
+            workspace.display()
+        )
+    })?;
     if !out.status.success() {
         return Err(format!(
             "the worktrees of {} could not be listed: {}",

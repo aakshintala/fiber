@@ -4,7 +4,7 @@ use super::{Screen, SyncEmit, backend};
 use crate::app::App;
 use crate::keys::{Mouse, MouseKind};
 use crate::link::Line;
-use crate::look::{Look, ThemeSetting};
+use crate::look::{Appearance, Look, ThemeSetting};
 use crate::mouse::Target;
 use crate::theme::Role;
 use contract::events::EventKind;
@@ -903,6 +903,7 @@ fn whole_frame_background_mismatches(
     case: &str,
     depth: &str,
     stage: &str,
+    expect_default: bool,
 ) -> Vec<String> {
     let source = &screen.last().expect("draw cached a frame").0;
     let mut painted = source.clone();
@@ -922,7 +923,11 @@ fn whole_frame_background_mismatches(
                 .copied()
                 .unwrap_or(default);
             let bad = |expected: vt100::Color, observed: vt100::Color| {
-                expected == default || observed == default || observed != expected
+                if expect_default {
+                    expected != default || observed != default
+                } else {
+                    expected == default || observed == default || observed != expected
+                }
             };
             if !bad(expected, observed) {
                 x = x.saturating_add(1);
@@ -998,17 +1003,50 @@ fn swapped_background_app(path: &str, attached: bool) -> App {
 }
 
 /// Every cell in the attached and home/no-session routes for `/tools`,
-/// `/jobs` and `/rules` stays on its drawn background at both color depths.
-/// A no-session `/tools` or `/jobs` request leaves the page on home with a
-/// notice; `/rules` can open on home. `NO_COLOR` is intentionally covered by
-/// the separate sampled test above because its documented background is the
-/// terminal default (`docs/tui.md`, "Themes").
+/// `/jobs` and `/rules` stays on its drawn background at truecolour and
+/// ANSI-256. The matrix also checks the `NO_COLOR` default-colour contract
+/// and a light appearance in both colour modes (`docs/tui.md`, "Look",
+/// "Themes"). A no-session `/tools` or `/jobs` request leaves the page on
+/// home with a notice; `/rules` can open on home.
 #[test]
-fn crossterm_matches_every_swapped_page_cell_at_both_color_depths() {
+fn crossterm_matches_every_swapped_page_cell_at_each_look() {
     let mut mismatches = Vec::new();
-    for (depth, vars) in [
-        ("truecolor", &[("COLORTERM", "truecolor")][..]),
-        ("ANSI-256", &[("TERM", "xterm-256color")][..]),
+    for (depth, vars, setting, appearance, expect_default) in [
+        (
+            "truecolor",
+            &[("COLORTERM", "truecolor")][..],
+            ThemeSetting::Dark,
+            Appearance::Dark,
+            false,
+        ),
+        (
+            "ANSI-256",
+            &[("TERM", "xterm-256color")][..],
+            ThemeSetting::Dark,
+            Appearance::Dark,
+            false,
+        ),
+        (
+            "NO_COLOR",
+            &[("NO_COLOR", "1")][..],
+            ThemeSetting::Dark,
+            Appearance::Dark,
+            true,
+        ),
+        (
+            "light truecolour",
+            &[("COLORTERM", "truecolor")][..],
+            ThemeSetting::Follow,
+            Appearance::Light,
+            false,
+        ),
+        (
+            "light ANSI-256",
+            &[("TERM", "xterm-256color")][..],
+            ThemeSetting::Follow,
+            Appearance::Light,
+            false,
+        ),
     ] {
         for path in ["/tools", "/jobs", "/rules"] {
             for attached in [true, false] {
@@ -1023,33 +1061,56 @@ fn crossterm_matches_every_swapped_page_cell_at_both_color_depths() {
                 let written = Bytes::default();
                 let mut screen = Screen::new(CrosstermBackend::new(written.clone()), 175, 48)
                     .unwrap_or_else(|err| panic!("screen: {err}"));
-                screen.set_look(look(ThemeSetting::Dark, vars));
+                screen.set_look(look(setting.clone(), vars));
+                screen.appearance(appearance);
                 let mut app = swapped_background_app(path, attached);
                 let mut width = 175;
-                for (pass, stage) in ["first draw", "after repaint", "after resize to 176"]
-                    .into_iter()
-                    .enumerate()
+                let mut before_repaint = 0;
+                for (pass, stage) in [
+                    "first draw",
+                    "after identical-content repaint",
+                    "after resize to 176",
+                    "after shrink resize to 175",
+                ]
+                .into_iter()
+                .enumerate()
                 {
                     app.set_size(width, 48);
                     screen
                         .draw_with(&mut app, None, crate::view::render)
                         .unwrap_or_else(|err| panic!("draw {case} {depth} {stage}: {err}"));
+                    if pass == 1 {
+                        assert!(
+                            written.0.borrow().len() > before_repaint,
+                            "{case} {depth}: unchanged redraw after repaint did not reach terminal bytes"
+                        );
+                    }
                     mismatches.extend(whole_frame_background_mismatches(
                         &screen,
                         &written.0.borrow(),
                         &case,
                         depth,
                         stage,
+                        expect_default,
                     ));
                     match pass {
-                        0 => screen
-                            .repaint()
-                            .unwrap_or_else(|err| panic!("repaint {case} {depth}: {err}")),
+                        0 => {
+                            before_repaint = written.0.borrow().len();
+                            screen
+                                .repaint()
+                                .unwrap_or_else(|err| panic!("repaint {case} {depth}: {err}"));
+                        }
                         1 => {
                             width = 176;
                             screen
                                 .resize(width, 48)
                                 .unwrap_or_else(|err| panic!("resize {case} {depth}: {err}"));
+                        }
+                        2 => {
+                            width = 175;
+                            screen.resize(width, 48).unwrap_or_else(|err| {
+                                panic!("shrink resize {case} {depth}: {err}")
+                            });
                         }
                         _ => {}
                     }

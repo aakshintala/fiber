@@ -5,6 +5,8 @@ use std::collections::hash_map::RandomState;
 use std::fs;
 use std::hash::BuildHasher;
 use std::io;
+#[cfg(any(target_os = "macos", test))]
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -35,6 +37,8 @@ const COMMAND_LINE_TIMEOUT: Duration = Duration::from_secs(5);
 static NEXT: AtomicU64 = AtomicU64::new(0);
 static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
+// debt: ceiling two TempDir implementations, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// A temporary directory, owned by the caller.
 ///
 /// Drop removes it, including a nested directory left mode `0o000` or
@@ -426,12 +430,153 @@ fn holds(dir: &Path, pid: u32) -> bool {
     false
 }
 
+/// Every pid the kernel lists right now, best-effort: whatever
+/// `proc_listallpids` reports, skipping nothing. The holder scan filters and
+/// matches these; it never kills.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[allow(
+    unsafe_code,
+    reason = "proc_listallpids into a caller-sized pid buffer: the size probe passes no buffer, and the fill passes a buffer the probe sized"
+)]
+#[must_use]
+fn all_pids() -> Vec<u32> {
+    // SAFETY: the size probe passes a null buffer with no room, so the
+    // kernel writes nothing and reports how many pids it holds.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let Ok(count) = usize::try_from(count) else {
+        return Vec::new();
+    };
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut buffer: Vec<libc::pid_t> = vec![0; count];
+    let Ok(size) = libc::c_int::try_from(buffer.len() * std::mem::size_of::<libc::pid_t>()) else {
+        return Vec::new();
+    };
+    // SAFETY: `buffer` is `count` whole pids alive for the call, and `size`
+    // is its whole length; the kernel fills it or fails.
+    let filled =
+        unsafe { libc::proc_listallpids(buffer.as_mut_ptr().cast::<libc::c_void>(), size) };
+    let Ok(filled) = usize::try_from(filled) else {
+        return Vec::new();
+    };
+    buffer.truncate(filled.min(buffer.len()));
+    buffer
+        .into_iter()
+        .filter_map(|pid| u32::try_from(pid).ok())
+        .collect()
+}
+
+/// The current directory and executable image of one macOS process,
+/// best-effort: whatever the kernel reports, skipping what it does not, so a
+/// vanished or foreign-owned process contributes nothing. The holder scan
+/// matches these against the directory; it never kills.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[must_use]
+fn dirs_of(pid: support::peer::Pid) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = current_dir_of(pid) {
+        dirs.push(dir);
+    }
+    if let Some(image) = image_of(pid) {
+        dirs.push(image);
+    }
+    dirs
+}
+
+/// The current directory of one macOS process from its vnode info, or
+/// nothing when the kernel does not report it.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[allow(
+    unsafe_code,
+    reason = "proc_pidinfo PROC_PIDVNODEPATHINFO into a caller-sized proc_vnodepathinfo: the pid converts losslessly, the flavor and zero arg are fixed, and the buffer is exactly one structure the kernel fills or fails"
+)]
+fn current_dir_of(pid: support::peer::Pid) -> Option<PathBuf> {
+    let pid_arg = libc::c_int::try_from(pid.0).ok()?;
+    let mut info = std::mem::MaybeUninit::<libc::proc_vnodepathinfo>::zeroed();
+    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_vnodepathinfo>()).ok()?;
+    // SAFETY: `pid_arg` is the wanted pid, the flavor and zero arg select
+    // the vnode-path info of that pid, and `info` with `size` is one whole
+    // `proc_vnodepathinfo` of plain integers the kernel fills or fails.
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid_arg,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            info.as_mut_ptr().cast::<libc::c_void>(),
+            size,
+        )
+    };
+    if read != size {
+        return None;
+    }
+    // SAFETY: the call above filled every byte or failed, and the size
+    // check holds a whole structure.
+    let info = unsafe { info.assume_init() };
+    // SAFETY: `vip_path` is one contiguous kernel-filled path of plain
+    // bytes; reading it never outruns the structure.
+    let raw = unsafe {
+        std::slice::from_raw_parts(
+            info.pvi_cdir.vip_path.as_ptr().cast::<u8>(),
+            std::mem::size_of_val(&info.pvi_cdir.vip_path),
+        )
+    };
+    path_from_cstr(raw)
+}
+
+/// The executable image of one macOS process from `proc_pidpath`, or nothing
+/// when the kernel does not report it.
+#[cfg(target_os = "macos")]
+// Mutants run on Linux, where this is not compiled; the macOS test job runs it.
+#[cfg_attr(false, mutants::skip)]
+#[allow(
+    unsafe_code,
+    reason = "proc_pidpath into a caller-sized byte buffer: the pid converts losslessly, the buffer is MAXPATHLEN zeroed bytes alive for the call, and the size is its whole length"
+)]
+fn image_of(pid: support::peer::Pid) -> Option<PathBuf> {
+    let pid_arg = libc::c_int::try_from(pid.0).ok()?;
+    let length = usize::try_from(libc::MAXPATHLEN).ok()?;
+    let mut buffer: Vec<libc::c_char> = vec![0; length];
+    let Ok(size) = u32::try_from(buffer.len()) else {
+        return None;
+    };
+    // SAFETY: `buffer` is `length` whole bytes alive for the call, and
+    // `size` is its whole length; the kernel fills it or fails.
+    let read =
+        unsafe { libc::proc_pidpath(pid_arg, buffer.as_mut_ptr().cast::<libc::c_void>(), size) };
+    if read < 0 {
+        return None;
+    }
+    // SAFETY: the buffer was zeroed and the kernel filled at most `length`
+    // bytes, so a NUL ends it; reading to that NUL never outruns it.
+    let raw = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len()) };
+    path_from_cstr(raw)
+}
+
+/// The path the kernel wrote into a NUL-terminated byte buffer: the bytes up
+/// to the first NUL, never an empty path.
+#[cfg(any(target_os = "macos", test))]
+fn path_from_cstr(bytes: &[u8]) -> Option<PathBuf> {
+    let end = bytes.iter().position(|byte| *byte == 0)?;
+    let path = bytes.get(..end)?;
+    if path.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(path)))
+}
+
 /// Every pid the scan filters: whatever the kernel lists.
 #[cfg(target_os = "macos")]
 // Mutants run on Linux, where it is not compiled.
 #[cfg_attr(false, mutants::skip)]
 fn candidate_pids() -> io::Result<Vec<u32>> {
-    let pids = support::peer::all_pids();
+    let pids = all_pids();
     if pids.is_empty() {
         // macOS always has at least PID 1; all_pids uses an empty list for
         // syscall failures, so it cannot be a complete scan.
@@ -447,7 +592,7 @@ fn candidate_pids() -> io::Result<Vec<u32>> {
 // Mutants run on Linux, where it is not compiled.
 #[cfg_attr(false, mutants::skip)]
 fn holds(dir: &Path, pid: u32) -> bool {
-    support::peer::dirs_of(support::peer::Pid(pid))
+    dirs_of(support::peer::Pid(pid))
         .iter()
         .any(|candidate| support::peer::within_dir(dir, candidate))
 }

@@ -74,8 +74,24 @@ pub fn add_lua(
     run: config::Runner<'_>,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<AddedLua, Failure> {
+    add_lua_with(extensions, providers, config, run, lookup, |_| {})
+}
+
+/// As [`add_lua`], running `before_fill` on the merged providers before
+/// placeholders fill. A step that re-admits models against the manifest,
+/// such as `extensions::models_dev::apply`, runs here: the manifest lists
+/// the templated URLs, so a filled one is left out as unlisted.
+pub fn add_lua_with(
+    extensions: &SessionExtensions,
+    providers: &mut Providers,
+    config: &Config,
+    run: config::Runner<'_>,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    before_fill: impl FnOnce(&mut Providers),
+) -> Result<AddedLua, Failure> {
     let mut notices = providers.add_session(extensions, config, run, lookup);
     let naming = providers.naming();
+    before_fill(providers);
     notices.extend(
         providers
             .fill_placeholders(config, lookup)

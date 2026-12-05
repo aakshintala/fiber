@@ -8,13 +8,14 @@
 )]
 mod support;
 
+use ::support::mint;
 use contract::ErrorCode;
 use contract::clock::Clock;
 use contract::events::{Event, SessionState, SessionStatus};
 use contract::inbox::Delivery;
 use contract::sessions::{Running, Sessions};
 use contract::shapes::{Tokens, Usage};
-use doors::{Session, SessionSockets, mint};
+use doors::{Session, SessionSockets};
 use fakes::CancelToken;
 use fakes::Client;
 use fakes::Deadline;

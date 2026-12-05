@@ -703,7 +703,7 @@ fn a_fresh_connection_answers_a_request_raised_again_on_resume() {
     setup.provider(&server);
     setup.standing_ask();
     setup.idle(Some(0));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (code, lines) = setup.run(&[
         "session",
         "--id",

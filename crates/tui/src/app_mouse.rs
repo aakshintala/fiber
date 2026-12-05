@@ -124,10 +124,6 @@ impl App {
         targets: &[crate::mouse::Target],
         now: Instant,
     ) -> Option<Effect> {
-        // debt: re-check stays as caller insurance; drop it only if outside_press stays single-caller and the caller keeps its guard.
-        if !matches!(mouse.kind, MouseKind::Press(Button::Left)) {
-            return None;
-        }
         let top = self.top_surface();
         if !top.closes_on_outside_click() {
             return None;

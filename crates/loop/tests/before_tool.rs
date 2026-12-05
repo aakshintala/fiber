@@ -559,39 +559,35 @@ fn a_second_review_renders_the_first_call_as_its_own_review_did() {
     // that item in the first call's own review, with no rewrite line.
     assert_eq!(second[second.len() - 4], first[first.len() - 3]);
     assert!(!user_text(second[second.len() - 4]).contains("rewrote"));
-    assert_eq!(
-        turn_kinds(&session.lines()),
-        vec![
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
+    support::assert_kinds(
+        &session.lines(),
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "usage_recorded",
+                "permission_resolved",
+            ],
+            &[
+                "usage_recorded",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_started",
+                "tool_call_completed",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
 }
 
@@ -732,19 +728,19 @@ fn next_turn_kinds<'a>(middle: &[&'a str], reviews: usize, resumed: bool) -> Vec
 /// usages follow the reply, `middle` decides the call, and the turn says
 /// "Done.".
 fn first_turn_kinds<'a>(middle: &[&'a str], reviews: usize) -> Vec<&'a str> {
-    let mut kinds = vec![
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "tool_call_arguments_delta",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-    ];
+    let mut kinds = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+    ]
+    .concat();
     kinds.extend(std::iter::repeat_n("usage_recorded", reviews));
     kinds.extend(middle.iter().copied());
     kinds.extend(
@@ -1000,20 +996,25 @@ fn new_kinds(new: &[contract::Envelope]) -> Vec<String> {
 /// The complete kinds of a resumed turn that re-raises its request, runs
 /// the allowed call and says "Done.".
 fn allowed_kinds() -> Vec<&'static str> {
-    vec![
-        "preamble_built",
-        "opening_message",
-        "permission_requested",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    [
+        &[
+            "preamble_built",
+            "opening_message",
+            "permission_requested",
+            "permission_resolved",
+            "tool_call_started",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "text_completed",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+        support::ENDED,
     ]
+    .concat()
 }
 
 /// The complete kinds of a resumed turn whose call settles without its
@@ -1021,20 +1022,25 @@ fn allowed_kinds() -> Vec<&'static str> {
 /// the refused call completes denied, and the later call of the batch
 /// starts and runs.
 fn settled_kinds() -> Vec<&'static str> {
-    vec![
-        "preamble_built",
-        "opening_message",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    [
+        &[
+            "preamble_built",
+            "opening_message",
+            "permission_resolved",
+            "tool_call_started",
+            "tool_call_completed",
+            "tool_call_completed",
+        ],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "text_completed",
+            "usage_recorded",
+            "assistant_message_completed",
+        ],
+        support::ENDED,
     ]
+    .concat()
 }
 
 /// The status fold listed the old request pending, then ran a step with it
@@ -1750,28 +1756,29 @@ fn suspended_form() -> (Session, Arc<AskTool>, Arc<FakeHooks>, String) {
         started[0].payload["changed_by"],
         json!(["fiber.test/guard"])
     );
-    assert_eq!(
-        turn_kinds(&lines),
-        vec![
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "interaction_requested",
-            "tool_call_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+            ],
+            &[
+                "interaction_requested",
+                "tool_call_completed",
+                "fiber_exited",
+            ],
+        ],
     );
     (session, asker, hooks, request)
 }
@@ -1799,23 +1806,20 @@ fn a_started_rewrite_runs_again_unhooked_with_its_result_line() {
     // No second start: the call runs again under its first one.
     let lines = session.lines();
     assert_eq!(of_kind(&lines, "tool_call_started").len(), 0);
-    assert_eq!(
-        turn_kinds(&lines),
-        vec![
-            "fiber_started",
-            "preamble_built",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
+    support::assert_kinds(
+        &lines,
+        &[
+            &[
+                "fiber_started",
+                "preamble_built",
+                "interaction_requested",
+                "interaction_resolved",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
 
     // Neither hook ran again: the started arguments run as they were.
@@ -1869,23 +1873,20 @@ fn a_started_rewrite_that_no_longer_checks_fails_without_running() {
     // The question is raised again, but its call never runs: Fiber
     // declines the re-raised request and the call fails its re-check.
     assert_eq!(of_kind(&lines, "tool_call_started").len(), 0);
-    assert_eq!(
-        turn_kinds(&lines),
-        vec![
-            "fiber_started",
-            "preamble_built",
-            "interaction_requested",
-            "interaction_resolved",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
+    support::assert_kinds(
+        &lines,
+        &[
+            &[
+                "fiber_started",
+                "preamble_built",
+                "interaction_requested",
+                "interaction_resolved",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let completed = of_kind(&lines, "tool_call_completed");
     let failed = completed

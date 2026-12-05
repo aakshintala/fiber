@@ -540,19 +540,31 @@ fn parts_inner(
         reads.credential(command, timeout, &*clock)
     };
     let lookup = placeholders::lookup(&home, &providers, clock.as_ref());
+    // The catalog merge re-admits each model against the manifest's
+    // templated URLs, so it runs before placeholders fill, as `fiber
+    // models` orders it.
+    let mut catalog = extensions::models_dev::Applied::default();
     let (naming, notices) = settle(
-        lua_providers::add_lua(&extensions, &mut providers, &config, &run, &lookup),
+        lua_providers::add_lua_with(
+            &extensions,
+            &mut providers,
+            &config,
+            &run,
+            &lookup,
+            |providers| {
+                catalog = extensions::models_dev::apply(
+                    &home,
+                    config::models_dev_enabled(&config),
+                    Some(config::refresh_after(&config)),
+                    clock.wall(),
+                    providers,
+                );
+            },
+        ),
         &extensions,
         &launch,
     )?;
     startup_notices.extend(notices);
-    let catalog = extensions::models_dev::apply(
-        &home,
-        config::models_dev_enabled(&config),
-        Some(config::refresh_after(&config)),
-        clock.wall(),
-        &mut providers,
-    );
     startup_notices.extend(catalog.notices);
     let model_deprecations = Arc::new(extensions::models_dev::ModelDeprecations::new(
         catalog.deprecated,
@@ -794,6 +806,7 @@ fn parts_inner(
     prompt.append = patch.append;
     prompt.agents_home = agents_home;
     prompt.docs = Some(prompt_files::docs_place(&home, env!("CARGO_PKG_VERSION")));
+    prompt.fiber_home_skills = Some(config::skills_dir(&home));
     prompt.addendum = providers.addendum(&model).map(str::to_owned);
     prompt.extensions = patch.extensions;
     prompt.extension_dirs = patch.extension_dirs;

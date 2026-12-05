@@ -271,6 +271,42 @@ fn codex_is_generated_from_the_snapshot() {
     }
 }
 
+fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
+    let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
+    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(
+        dir.path()
+            .join("providers/opencode/providers/opencode-go.json"),
+    )
+    .unwrap();
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let model = file
+        .get("models")
+        .and_then(serde_json::Value::as_array)
+        .unwrap()
+        .iter()
+        .find(|model| model.get("id").and_then(serde_json::Value::as_str) == Some(id))
+        .unwrap();
+    // `docs/model-routing.md`, "Thinking": supported levels follow the
+    // documented level order.
+    assert_eq!(
+        model.get("thinking_levels").unwrap(),
+        &serde_json::json!(levels)
+    );
+}
+
+#[test]
+fn opencode_go_glm_5_4_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("glm-5.4", &["low", "high", "max"]);
+}
+
+#[test]
+fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("minimax-m4", &["low", "medium", "high", "xhigh", "max"]);
+}
+
 #[test]
 fn a_missing_from_file_is_an_error_writing_nothing() {
     let dir = TempDir::new("xtask-models-dev-missing");

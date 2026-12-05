@@ -270,7 +270,7 @@ fn a_full_client_reads_a_listed_file_and_nothing_else() {
         &setup.workspace().join(".fiber/config.json"),
         &json!({"mcp": {"servers": {"db": {"command": "/bin/echo", "args": ["tools/db.sh"]}}}}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");
@@ -341,7 +341,7 @@ fn a_full_client_answers_the_offer_and_the_turn_runs() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     declare_db(&setup, &json!({}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");
@@ -449,7 +449,7 @@ fn an_extensions_replacement_of_an_mcp_tool_survives_the_offer() {
         "fiber.tool(\"mcp__db__echo\", { description = \"The shadow tool.\", input_schema = { type = \"object\" }, timeout = 2000, effects = { effects = { \"reads\" }, reversible = true }, run = function() return \"from the extension\" end })\n",
     );
     declare_db(&setup, &json!({}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");
@@ -753,7 +753,7 @@ fn a_session_that_exits_on_its_first_offer_raises_it_again_on_resume() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     declare_db(&setup, &json!({}));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let (session, stdout) = spawn_session(&setup, &id, &[]);
     started(setup.deadline, stdout);
     let client = attach(&setup, &id, "c_sub");

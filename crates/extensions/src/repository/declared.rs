@@ -56,6 +56,8 @@ pub struct RepoItem {
     /// The start uses these records, never a second resolution, so
     /// retargeting a symbolic link after gathering cannot change what runs.
     pub(crate) named: BTreeMap<String, Named>,
+    /// The canonical repository root.
+    pub(crate) root: PathBuf,
     /// An extension's package directory, resolved.
     pub(crate) dir: PathBuf,
 }
@@ -74,6 +76,7 @@ impl std::fmt::Debug for RepoItem {
             .field("files", &self.files)
             .field("outside", &self.outside.len())
             .field("named", &self.named.len())
+            .field("root", &self.root)
             .field("dir", &self.dir)
             .finish()
     }
@@ -217,6 +220,7 @@ fn extension(root: &Path, ext: &RepositoryExtension, clock: &dyn Clock) -> Resul
         files: sorted(files, base),
         outside,
         named: BTreeMap::new(),
+        root: root.to_owned(),
         dir,
     })
 }
@@ -265,6 +269,7 @@ fn entry_item(
         files: sorted(files, ""),
         outside,
         named,
+        root: root.to_owned(),
         dir: PathBuf::new(),
     })
 }

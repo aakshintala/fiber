@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/model_picker_view_tests.rs
+assertion_line: 725
 expression: text
 ---
   Models  /model                                                     Esc returns
@@ -9,10 +10,10 @@ expression: text
    0 of 4 models                                                 ⟳ refresh all
    No models match
 
-   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh · Esc
+   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh
+   Esc close
 
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-
 ⋮
 ⋮
 ⋮

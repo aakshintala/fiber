@@ -5,6 +5,7 @@ use crate::bindings::{BINDINGS, Binding};
 use crate::format::{width, wrap};
 use crate::keys::Key;
 use crate::keyset::Keyset;
+use crate::view::overlay::{self, Row};
 
 /// The key map's tab, query, focus and scroll: which bindings show, which
 /// of them is focused, and which is first shown. Tab 0 is All.
@@ -253,7 +254,8 @@ impl KeyMap {
                 let visible = self.visible(keys);
                 let cols = columns(&visible, keys, inner);
                 let grown = heights(&visible, keys, &cols);
-                let body = chrome(height, inner).body;
+                let footer = footer();
+                let body = chrome(height, inner, &footer).body;
                 let fits = |top: usize| fits_from(top, &grown, body);
                 self.key(key, keys, &fits);
                 KeyPress::Handled
@@ -403,9 +405,24 @@ pub(crate) struct Chrome {
     pub(crate) body: usize,
 }
 
-/// The chrome and binding rows in an area `area_h` rows high.
-pub(crate) fn chrome(area_h: usize, inner: u16) -> Chrome {
+/// The key-hint footer, shared by the draw and its body budget.
+pub(crate) fn footer() -> Row {
+    overlay::legend(&[("↑↓", "move"), ("←→", "tabs"), ("Esc", "close")])
+}
+
+fn frame_rows(footer: bool, footer_rows: usize) -> usize {
+    if footer {
+        7usize.saturating_add(footer_rows)
+    } else {
+        6
+    }
+}
+
+/// The chrome and binding rows in `area_h` rows, with `footer` wrapped
+/// at `inner` columns.
+pub(crate) fn chrome(area_h: usize, inner: u16, footer: &Row) -> Chrome {
     let tabs = tab_rows(inner);
+    let footer_rows = overlay::footer::rows(footer, inner).len();
     let mut dims = true;
     let mut blank = true;
     let mut footer = true;
@@ -413,7 +430,7 @@ pub(crate) fn chrome(area_h: usize, inner: u16) -> Chrome {
     // the two dim lines, then the blank row before the tabs, then the
     // footer with its blank row.
     loop {
-        let frame = if footer { 8 } else { 6 };
+        let frame = frame_rows(footer, footer_rows);
         let mut need = tabs.saturating_add(1);
         if dims {
             need = need.saturating_add(2);
@@ -434,7 +451,7 @@ pub(crate) fn chrome(area_h: usize, inner: u16) -> Chrome {
             break;
         }
     }
-    let frame = if footer { 8 } else { 6 };
+    let frame = frame_rows(footer, footer_rows);
     let mut body = area_h.saturating_sub(frame);
     if dims {
         body = body.saturating_sub(2);

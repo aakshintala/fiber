@@ -226,6 +226,34 @@
       "base_url": "https://opencode.ai/zen/go/v1",
       "compat": {
         "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.26,
+        "input": 1.4,
+        "output": 4.4
+      },
+      "id": "glm-5.4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 131072,
+      "name": "GLM-5.4",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
         "store": false
       },
       "context_window": 1050000,
@@ -674,6 +702,36 @@
       "base_url": "https://opencode.ai/zen/go/v1",
       "compat": {
         "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.05,
+        "input": 0.8,
+        "output": 3.1
+      },
+      "id": "minimax-m4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 262144,
+      "name": "MiniMax M4",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
         "store": false
       },
       "context_window": 1048576,
@@ -883,6 +941,10 @@
         "compat",
         "subscription"
       ],
+      "glm-5.4": [
+        "compat",
+        "subscription"
+      ],
       "gpt-5.6-luna": [
         "compat",
         "subscription"
@@ -936,6 +998,10 @@
         "subscription"
       ],
       "minimax-m3.1-flash": [
+        "compat",
+        "subscription"
+      ],
+      "minimax-m4": [
         "compat",
         "subscription"
       ],

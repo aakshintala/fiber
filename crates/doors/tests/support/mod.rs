@@ -25,12 +25,13 @@ use contract::events::{
     SessionStatus, ToolInfo, ToolSource, ToolState,
 };
 use contract::shapes::{Tokens, Usage};
-use doors::{Session, mint};
+use doors::Session;
 use fakes::Client;
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use log::Log;
 use serde_json::Value;
+use support::mint;
 
 pub(crate) fn started() -> Event {
     Event::AssistantMessageStarted(Empty {})

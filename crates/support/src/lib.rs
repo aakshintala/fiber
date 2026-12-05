@@ -5,6 +5,13 @@
 //! the atomic file write, and the scrubbed `git`
 //! command builder (`docs/architecture.md`, "The modules").
 
+#[cfg(test)]
+extern crate self as support;
+
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
+
 use std::sync::{Mutex, MutexGuard};
 
 /// The admission lock: a door that admits until it is closed, once and for good.

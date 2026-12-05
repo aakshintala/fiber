@@ -278,7 +278,7 @@ fn an_elicitation_raises_one_interaction_per_field_and_the_server_gets_the_answe
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -465,7 +465,7 @@ fn an_elicitation_with_two_calls_in_flight_names_both() {
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -608,7 +608,7 @@ fn a_hold_that_never_reaches_the_server_is_named() {
     .unwrap();
     setup.provider(&server);
     configure_fx(&setup, &dir, Value::Null);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect_client(&setup.socket(&id));
     running.wait_for("extensions_loaded");

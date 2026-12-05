@@ -9,12 +9,13 @@
 #[path = "support/mod.rs"]
 mod support;
 
+use ::support::mint;
 use contract::{
     SessionId,
     clock::Clock,
     events::{ToolInfo, ToolSource, ToolState},
 };
-use doors::{Session, mint};
+use doors::Session;
 use fakes::MUST_SUCCEED_WITHIN;
 use fakes::{Deadline, Watchdog, clock::FakeClock};
 use log::Log;

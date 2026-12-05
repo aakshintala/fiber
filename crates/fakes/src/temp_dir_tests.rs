@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use super::{OWNER_MARKER, TempDir, owner_marker_path};
+use super::{OWNER_MARKER, TempDir, owner_marker_path, path_from_cstr};
 use crate::MUST_SUCCEED_WITHIN;
 use crate::children::Ready;
 use crate::clock::FakeClock;
@@ -19,6 +19,21 @@ use support::clock::Clock;
 /// re-executes. Unset, the test does nothing.
 const CHILD: &str = "temp_dir::tests::child_leaves_a_read_only_directory";
 const CHILD_PREFIX: &str = "FAKES_TEMP_PREFIX";
+
+#[test]
+fn kernel_path_uses_bytes_through_the_first_nul() {
+    assert_eq!(
+        path_from_cstr(b"/private/tmp/fh-aaaa1111\0tail"),
+        Some(Path::new("/private/tmp/fh-aaaa1111").to_path_buf())
+    );
+    assert_eq!(path_from_cstr(b"\0"), None);
+    assert_eq!(path_from_cstr(b""), None);
+    assert_eq!(path_from_cstr(b"no-nul"), None);
+    assert_eq!(
+        path_from_cstr(b"/x\0\0"),
+        Some(Path::new("/x").to_path_buf())
+    );
+}
 
 fn set_mode(path: &Path, mode: u32) {
     let mut perms = fs::metadata(path).unwrap().permissions();

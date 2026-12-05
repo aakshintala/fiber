@@ -242,6 +242,19 @@ fn a_short_named_bound_passes() {
 }
 
 #[test]
+fn unlisted_local_bound_names_fail_closed() {
+    for after in ["RERUN_WITHIN", "PROBE_RESULT_GUARD", "RERUN_OUTER"] {
+        let source = format!("fn a() {{ Deadline::after({after}); }}");
+        let failures = check("crates/x/tests/a.rs", "tests/a.rs", &source, &[1]);
+        assert_eq!(failures.len(), 1, "{after}: {failures:?}");
+        assert!(
+            failures[0].contains("(readable: WAIT, DEADLINE, MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, Duration::ZERO) is not shown below 60 s"),
+            "{after}: {failures:?}"
+        );
+    }
+}
+
+#[test]
 fn a_long_named_bound_fails() {
     for (after, name) in [
         ("fakes::deadline::WAITS", "WAITS"),

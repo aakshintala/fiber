@@ -474,7 +474,7 @@ fn a_session_close_without_a_turn_writes_only_exit_memory() {
         &setup,
         json!({"session": {"idle_exit_ms": 0}, "model": "fake/m"}),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let output = run_to_exit(
         setup.deadline,

@@ -22,12 +22,8 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions};
 use crate::MUST_SUCCEED_WITHIN;
 use crate::deadline::Deadline;
 
-/// The shell script of a watchdog: `sh -c WATCHDOG_SCRIPT watchdog <group>`.
-/// Reading a line from stdin means the run finished; EOF means the test
-/// process died, so the script kills `<group>`. An argument of 1 or less
-/// exits with status 2 before `kill` can run.
-pub const WATCHDOG_SCRIPT: &str =
-    r#"[ "$1" -gt 1 ] || exit 2; read -r line || kill -s KILL -- "-$1""#;
+pub use support::group::WATCHDOG_SCRIPT;
+pub(crate) use support::group::{MATCHING_PATTERN_VAR, MATCHING_WATCHDOG_SCRIPT};
 
 /// Sends `signal` (`CONT`, `HUP`, `INT`, `KILL`, `TERM`, `WINCH`, or `0` to probe) to
 /// process group `group` through kill(-group, signal), starting no process,
@@ -127,6 +123,8 @@ fn signal_named(name: &str) -> io::Result<Option<Signal>> {
     }
 }
 
+// debt: ceiling two group-emptiness helpers, one in each crate. Upgrade trigger: a third copy is
+// needed; consolidate without restoring support's fakes dev edge.
 /// Waits up to what remains of `deadline` on the wall clock for process group `group` to
 /// empty, and returns whether it did. One probe right after the group's
 /// leader exits is a race: a transient child, such as a `cat` in a command
@@ -200,27 +198,6 @@ pub fn kill_pid(pid: u32, signal: &str) -> io::Result<bool> {
 pub fn pid_alive(pid: u32) -> bool {
     kill_pid(pid, "0").expect("a pid past the pid range is never alive")
 }
-
-/// The variable naming a matching watchdog's pattern: the environment, not
-/// the command line, so the watchdog never matches itself.
-pub(crate) const MATCHING_PATTERN_VAR: &str = "FIBER_WATCHDOG_PATTERN";
-
-/// The shell script of a matching watchdog, `sh -c MATCHING_WATCHDOG_SCRIPT
-/// watchdog` with [`MATCHING_PATTERN_VAR`] set to a [`pattern`]. Reading a
-/// line from stdin means the run finished; EOF means the test process died,
-/// so the script kills every process whose command line matches, and its
-/// process group. An empty pattern, which matches every process, exits with
-/// status 2 before `pgrep` can run. The `pgrep` runs in the background
-/// against a scratch file under `${TMPDIR:-/tmp}`, bounded by
-/// [`WATCHDOG_LOOKUP_WITHIN`]: a hung lookup is killed and whatever it
-/// listed is still killed, so the script always exits. The bound waits in
-/// the background beside the lookup, so a fast lookup returns at once
-/// without waiting out the sleep. The timer helper catches cancellation
-/// and kills and reaps its own sleep, so no descendant is orphaned. The
-/// script uses only POSIX shell features: `&`, `wait`, `sleep`, `kill`,
-/// `$$`, redirection and `:-`; it runs on macOS, where `timeout(1)` is
-/// unavailable.
-pub(crate) const MATCHING_WATCHDOG_SCRIPT: &str = r#"[ -n "$FIBER_WATCHDOG_PATTERN" ] || exit 2; read -r line || { out="${TMPDIR:-/tmp}/fiber-watchdog-$$"; pgrep -f -- "$FIBER_WATCHDOG_PATTERN" > "$out" 2>/dev/null & lookup=$!; (trap 'kill -9 "$timer" 2>/dev/null; wait "$timer" 2>/dev/null; exit 0' TERM; sleep 3 & timer=$!; wait "$timer" 2>/dev/null; kill -9 "$lookup" 2>/dev/null) & killer=$!; wait "$lookup" 2>/dev/null; kill -TERM "$killer" 2>/dev/null; wait "$killer" 2>/dev/null; wait "$lookup" 2>/dev/null; for p in $(cat "$out" 2>/dev/null); do [ "$p" -gt 1 ] || continue; kill -s KILL -- "-$p"; kill -s KILL "$p"; done; rm -f "$out"; } # lookup bound: WATCHDOG_LOOKUP_WITHIN"#;
 
 /// `text` as an extended regular expression matching itself, for `pgrep -f`.
 /// A leading plain character becomes a bracket expression (`/tmp/x` is

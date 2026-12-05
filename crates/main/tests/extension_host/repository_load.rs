@@ -697,7 +697,7 @@ struct Session {
 
 impl Session {
     fn start(setup: Setup) -> Self {
-        let id = doors::mint("s_");
+        let id = ::support::mint("s_");
         let workspace = setup.workspace();
         let (mut child, watchdog) = spawn_watched(&mut setup.fiber(&[
             "session",

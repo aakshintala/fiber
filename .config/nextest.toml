@@ -29,6 +29,12 @@ priority = 100
 filter = 'package(main) & (test(=continue_session::continues_keeps_the_worktree_in_both_exit_orders) | test(=continue_session::continues_takes_supervised_from_the_new_request_only))'
 priority = 50
 
+# session_command.rs handover guard: false loses a running job; true restores
+# an empty handover. These two keeper tests catch both outcomes before timeout.
+[[profile.mutants.overrides]]
+filter = 'package(main) & (test(=keeper::a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending) | test(=keeper::a_resume_with_an_empty_handover_starts_without_restoring))'
+priority = 50
+
 # docs/ci.md, "On every pull request that changes code": the stress job runs
 # nextest under this profile, so a selected test fails instead of passing
 # on retry, and the selected tests share every core.

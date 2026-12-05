@@ -162,19 +162,12 @@ fn users(conversation: &[Input]) -> usize {
 /// one step with a two-delta reply, and the turn's end.
 fn first_text_turn() -> Vec<EventKind> {
     [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+        support::OPENING,
+        support::STEP,
+        support::REPLY,
+        support::ENDED,
     ]
+    .concat()
     .into_iter()
     .map(EventKind::from_name)
     .collect()
@@ -285,28 +278,49 @@ fn a_new_instruction_file_is_created_at_the_next_turn_start() {
 
 #[test]
 fn two_new_shadowed_skills_group_at_the_next_turn_start() {
-    // Two skills, each shadowed by the same name in the other repo place:
+    // Two repository skills are shadowed by same-name Personal skills:
     // the next turn-start check raises one grouped `skill_shadowed`
     // notice naming both, before `skills_changed` (`docs/errors.md`,
     // "Registry": one per code; `docs/system-prompt.md`, "Added and
     // removed skills": the turn-start check raises `skill_shadowed`
-    // naming both paths).
-    let mut session = Session::new(vec![Scripted::text("One."), Scripted::text("Two.")], None);
-    session.inbox.send(delivery("hi")).unwrap();
-    session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    // naming both paths: `docs/system-prompt.md`, "Skills". The workspace
+    // differs from both homes.
+    let mut session = Resumed::new(vec![Scripted::text("One."), Scripted::text("Two.")]);
+    let agents_home = session.root.path().join("person");
+    std::fs::create_dir_all(&agents_home).unwrap();
+    session.agents_home = Some(agents_home.clone());
+    let (tx, rx) = mpsc::channel();
+    let looped = session.start(rx);
+    let (looped, outcome) = session.drive_loop(looped, &tx, "hi");
+    assert!(matches!(outcome, TurnOutcome::Completed));
+    assert_eq!(kinds(&session.lines()), resumed_first_text_turn());
     for name in ["alpha", "beta"] {
         let body = format!("---\nname: {name}\ndescription: {name} skill.\n---\n{name} body.\n");
-        let winner = session.workspace.join(".fiber").join("skills").join(name);
+        let winner = session.workspace.join(".agents/skills").join(name);
         std::fs::create_dir_all(&winner).unwrap();
         std::fs::write(winner.join("SKILL.md"), &body).unwrap();
-        let loser = session.workspace.join(".agents").join("skills").join(name);
+        let loser = agents_home.join(".agents/skills").join(name);
         std::fs::create_dir_all(&loser).unwrap();
         std::fs::write(loser.join("SKILL.md"), &body).unwrap();
     }
-    session.inbox.send(delivery("again")).unwrap();
-    session.turn();
-    let lines = session.lines();
+    assert_eq!(
+        session.prompt().agents_home.as_deref(),
+        Some(agents_home.as_path())
+    );
+    let rows = r#loop::skills(&session.prompt(), &session.workspace);
+    assert_eq!(
+        rows.iter()
+            .filter(|skill| skill.shadowed_by.is_some())
+            .count(),
+        2,
+        "{rows:?}"
+    );
+    let watcher = session.log.watch();
+    let (_, outcome) = session.drive_loop(looped, &tx, "again");
+    assert!(matches!(outcome, TurnOutcome::Completed));
+    let (_, lines) = support::read_until(watcher, "the second turn completed", |line| {
+        line.kind() == EventKind::TurnCompleted
+    });
     let mut expected: Vec<EventKind> = ["notice", "skills_changed"]
         .into_iter()
         .map(EventKind::from_name)
@@ -397,34 +411,27 @@ fn an_own_edit_is_recorded_after_the_call_and_sends_nothing() {
     let lines = session.lines();
     // The complete turn, in order: the own edit lands with its call's
     // completion, before the next step starts.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "instruction_file",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+                "instruction_file",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let own = lines
         .iter()
@@ -464,35 +471,28 @@ fn an_own_edit_outside_the_workspace_is_recorded_and_sends_nothing() {
     let lines = session.lines();
     // The complete turn, in order: the own edit lands with its call's
     // completion, before the next step starts.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "instruction_file",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            &["instruction_file"],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let own = lines
         .iter()
@@ -561,35 +561,28 @@ fn an_own_write_to_a_section_file_sends_nothing_at_the_next_turn() {
     let lines = session.lines();
     // The complete turn, in order: the own edit lands with its call's
     // completion, before the next step starts.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "instruction_file",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            &["instruction_file"],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let own = lines
         .iter()
@@ -757,35 +750,28 @@ fn an_over_budget_write_ends_its_result_with_the_prune_line() {
     // The complete turn, in order: the own edit lands with its call's
     // completion, before the next step starts, and the prune line ends
     // the call's result.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "instruction_file",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            &["instruction_file"],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = lines
         .iter()
@@ -834,35 +820,28 @@ fn a_tool_declaring_a_write_gets_the_prune_line_whatever_its_name() {
     // `an_over_budget_write_ends_its_result_with_the_prune_line`, the
     // own edit lands with its call's completion and the prune line ends
     // the call's result; only the tool's name differs.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "instruction_file",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            &["instruction_file"],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = lines
         .iter()
@@ -902,34 +881,27 @@ fn a_tool_named_write_declaring_only_a_read_gets_no_prune_line() {
     // The complete turn, in order: declaring only a read, the call takes
     // the permission fast path, so no `permission_resolved`; the file is
     // still rewritten, so the own edit is recorded.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "instruction_file",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+                "instruction_file",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = lines
         .iter()
@@ -970,35 +942,28 @@ fn an_under_budget_write_has_no_prune_line() {
     let lines = session.lines();
     // The complete turn, in order: the own edit lands with its call's
     // completion, before the next step starts.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "instruction_file",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            &["instruction_file"],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = lines
         .iter()
@@ -1038,34 +1003,27 @@ fn a_write_touching_no_section_file_has_no_prune_line() {
     let lines = session.lines();
     // The complete turn, in order: the write touches no section file,
     // so no own edit is recorded and no prune line ends the result.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = lines
         .iter()
@@ -1106,34 +1064,27 @@ fn a_failed_write_over_budget_has_no_prune_line() {
     let lines = session.lines();
     // The complete turn, in order: the call fails, so no own edit is
     // recorded and no prune line ends the result.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "permission_resolved",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let done = lines
         .iter()
@@ -1172,34 +1123,27 @@ fn a_subdirectory_file_is_queued_for_the_next_step() {
     let lines = session.lines();
     // The complete turn, in order: queued at completion, written at the
     // next step start, after the result and under a later `step_started`.
-    assert_eq!(
-        kinds(&lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "instruction_file",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    support::assert_kinds(
+        &lines,
+        &[
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            &["instruction_file"],
+            support::REPLY,
+            support::ENDED,
+        ],
     );
     let opening = lines
         .iter()
@@ -1346,6 +1290,7 @@ struct Resumed {
     log: Arc<Log>,
     clock: Arc<fakes::clock::FakeClock>,
     workspace: PathBuf,
+    agents_home: Option<PathBuf>,
     credentials: PathBuf,
     rules: Arc<support::FakeRules>,
     provider: Arc<ScriptedProvider>,
@@ -1369,6 +1314,7 @@ impl Resumed {
             log,
             clock,
             workspace,
+            agents_home: None,
             credentials,
             rules: Arc::new(support::FakeRules::empty()),
             provider: Arc::new(ScriptedProvider::new(script)),
@@ -1435,6 +1381,30 @@ impl Resumed {
             .expect("turn ended")
     }
 
+    /// Sends `prompt`, runs one turn, and returns the loop for another turn.
+    #[track_caller]
+    fn drive_loop(
+        &self,
+        looped: Loop,
+        tx: &mpsc::Sender<Delivery>,
+        prompt: &str,
+    ) -> (Loop, TurnOutcome) {
+        tx.send(Delivery::Prompt(
+            support::message(prompt),
+            support::ignore(),
+        ))
+        .unwrap();
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut looped = looped;
+            let outcome = looped.turn().unwrap().unwrap();
+            done.send((looped, outcome)).unwrap();
+        });
+        Deadline::after(support::DEADLINE)
+            .recv(&finished)
+            .expect("turn ended")
+    }
+
     /// The lines written since the resume.
     fn new_lines(&self) -> Vec<Envelope> {
         self.lines()[self.history_len..].to_vec()
@@ -1451,6 +1421,7 @@ impl Resumed {
             fakes::CONTEXT_WINDOW,
         );
         prompt.skills_disabled_now = self.reader.clone();
+        prompt.agents_home = self.agents_home.clone();
         prompt
     }
 

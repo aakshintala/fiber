@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use contract::ErrorCode;
 use contract::clock::Clock;
 
-use super::{CancelOnDrop, Reads, deadline_due};
+use super::{CancelOnDrop, Reads, deadline_due, stdout_has_writer};
 use fakes::Deadline;
 use fakes::children::Ready;
 use fakes::clock::{FakeClock, Mark, Miss, SystemClock};
@@ -586,6 +586,107 @@ fn a_leader_that_exits_while_its_descendant_holds_stdout_times_out_and_the_group
     );
     watchdog.stand_down(fakes::Deadline::after(DEADLINE));
     pre.stand_down(fakes::Deadline::after(DEADLINE));
+}
+
+#[test]
+fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use std::io::Write;
+
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    let stdout = rustix::io::dup(&reader).unwrap();
+    drop(reader);
+
+    assert!(
+        stdout_has_writer(&stdout).unwrap(),
+        "an open empty pipe has a writer"
+    );
+    writer.write_all(b"held output").unwrap();
+    assert!(
+        stdout_has_writer(&stdout).unwrap(),
+        "readable data without hangup still has a writer"
+    );
+    drop(writer);
+    let mut fds = [PollFd::new(&stdout, PollFlags::IN)];
+    assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 1);
+    let revents = fds[0].revents();
+    assert!(
+        revents.contains(PollFlags::IN),
+        "poll reports unread data: {revents:?}"
+    );
+    #[cfg(target_os = "macos")]
+    assert!(
+        revents.contains(PollFlags::HUP),
+        "macOS poll reports hangup while anonymous pipe data remains: {revents:?}"
+    );
+    #[cfg(target_os = "linux")]
+    assert!(
+        revents.contains(PollFlags::HUP),
+        "Linux poll reports hangup with unread pipe data: {revents:?}"
+    );
+    assert!(
+        !stdout_has_writer(&stdout).unwrap(),
+        "unread data with hangup has no writer; poll revents: {revents:?}"
+    );
+}
+
+#[test]
+fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() {
+    let root = fakes::TempDir::new("fiber-read-credential-escaped-stdout");
+    let ready = Ready::new(root.path());
+    let token = root.path().join("credential-stdout-holder");
+    let timeout = Duration::from_secs(30);
+    let clock = Arc::new(FakeClock::new());
+    let deadline = clock.origin() + timeout;
+    let reads = Arc::new(Reads::default());
+    let (noted, is_noted) = mpsc::channel();
+    reads.note_completions(noted);
+    let script = format!(
+        "echo $$ > '{}'; perl -e 'setpgrp(0,0); open my $f, \">\", $ARGV[0] or die $!; print {{$f}} \"$$\\n\"; close $f; print STDOUT \"held output\\n\"; sleep 600' '{}' '{}' & wait",
+        ready.path().display(),
+        ready.path().display(),
+        token.display()
+    );
+    let pre = fakes::Watchdog::matching(&token.display().to_string());
+    let finished = credential_on_thread(&reads, sh(&script), timeout, &clock);
+    let pgid = ready.wait(Deadline::after(DEADLINE))[0];
+    let outside_group = ready.wait(Deadline::after(DEADLINE))[0];
+    let group_watchdog = fakes::Watchdog::group(pgid);
+    let outside_watchdog = fakes::Watchdog::group(outside_group);
+    clock
+        .mark_parked(deadline, fakes::Deadline::after(DEADLINE))
+        .expect("the credential read waits at its deadline");
+
+    assert!(
+        fakes::kill_group(pgid, "KILL").unwrap(),
+        "the child group was killed"
+    );
+    assert!(
+        fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
+        "the credential group is gone"
+    );
+    let result = Deadline::after(DEADLINE)
+        .recv_or_fail(&finished, "the credential read after its group died");
+
+    match fakes::kill_group(outside_group, "KILL") {
+        Ok(_) | Err(_) => {}
+    }
+    assert!(
+        fakes::group_empties(outside_group, fakes::Deadline::after(DEADLINE)),
+        "the outside stdout holder is gone"
+    );
+    let notes = Deadline::after(DEADLINE);
+    notes.recv_or_fail(&is_noted, "the credential leader reaper");
+    notes.recv_or_fail(&is_noted, "the credential stdout reader");
+    assert_eq!(
+        clock.now(),
+        clock.origin(),
+        "the test did not advance its fake clock"
+    );
+    group_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    outside_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    pre.stand_down(fakes::Deadline::after(DEADLINE));
+    assert!(result.is_err(), "group death with a held pipe is an error");
 }
 
 /// The timeout kill re-kills a group that survives the first SIGKILL until

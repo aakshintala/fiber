@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// The package whose tests are the binary-level tests (`docs/ci.md`,
 /// "Selection"): the `fiber` binary.
 pub(super) const BINARY_TESTS: &str = "main";
+const TEST_RUNNERS: [&str; 2] = ["ubuntu-24.04-arm", "macos-26"];
+const MACOS_TEST_RUNNERS: [&str; 1] = ["macos-26"];
 /// `docs/ci.md`: the most mutants one shard tests, measured from CI runs.
 const MUTANTS_PER_SHARD: u64 = 15;
 /// `docs/ci.md`: the most shards one run starts.
@@ -207,6 +209,7 @@ pub(crate) fn base_rows_skipped(event: &str, release_paths: &[String]) -> Vec<&'
 pub(crate) struct Plan {
     pub(crate) jobs: BTreeMap<&'static str, bool>,
     pub(crate) shards: u64,
+    pub(crate) test_runners: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,10 +271,10 @@ pub(crate) fn plan(
         ("lint", !pr || code),
         // The backstop on `main` compiles the whole workspace on every push.
         // Linux x86_64 runs the selected tests on every event; `test` runs
-        // the other platforms on the backstop alone.
+        // the other platforms on the backstop and its macOS leg on selected
+        // pull requests (`docs/ci.md`, "On every pull request that changes
+        // code").
         ("test_linux", test),
-        // Only the backstop runs it now: a pull request runs the Linux leg
-        // alone (`docs/ci.md`).
         ("test", !pr && test),
         ("mutants", shards > 0),
         ("bug_red", pr && code && bug),
@@ -286,7 +289,11 @@ pub(crate) fn plan(
         // workspace manifest changes (`docs/ci.md`).
         ("arm64_static_pie", false),
     ]);
-    Plan { jobs, shards }
+    Plan {
+        jobs,
+        shards,
+        test_runners: TEST_RUNNERS.to_vec(),
+    }
 }
 
 /// Inputs used to decide the final mutants selection.
@@ -350,7 +357,9 @@ pub(crate) fn budget_breach_section(body: &str) -> bool {
 }
 
 /// Add the pull-request-only macOS selections from the head paths and their
-/// current contents, while leaving release-path selection separate.
+/// current contents. `test` follows the `clippy_macos` content predicate on
+/// pull requests; non-pull-request selection stays unchanged
+/// (`docs/ci.md`, "On every pull request that changes code").
 pub(crate) fn plan_with_changed_paths(
     mut plan: Plan,
     pull_request: bool,
@@ -359,6 +368,16 @@ pub(crate) fn plan_with_changed_paths(
     let clippy_macos = pull_request && changed_paths.iter().any(|entry| {
         matches!(&entry.state, PathState::Present(Some(contents)) if contents.windows(b"target_os".len()).any(|window| window == b"target_os"))
     });
+    if pull_request {
+        plan.jobs
+            .entry("test")
+            .and_modify(|selected| *selected |= clippy_macos);
+        plan.test_runners = if clippy_macos {
+            MACOS_TEST_RUNNERS.to_vec()
+        } else {
+            TEST_RUNNERS.to_vec()
+        };
+    }
     let scripts_self_test_macos = pull_request
         && changed_paths.iter().any(|entry| {
             entry.path.starts_with("scripts/") && matches!(entry.state, PathState::Present(_))

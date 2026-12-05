@@ -73,6 +73,31 @@ fn rows(buf: &Buffer) -> Vec<String> {
 }
 
 #[test]
+fn a_wrapped_footer_keeps_the_fitting_bindings() {
+    let mut app = attached_screen(24, 24);
+    open(&mut app);
+    let inner = 20;
+    let footer = crate::keymap::footer();
+    let footer_rows = crate::view::overlay::footer::rows(&footer, inner).len();
+    assert!(footer_rows > 1);
+    let chrome = crate::keymap::chrome(24, inner, &footer);
+    assert!(chrome.footer && chrome.body > 0);
+
+    let area = Rect::new(0, 0, 24, 24);
+    let mut buf = Buffer::empty(area);
+    super::draw(&app, area, &mut buf, &mut Vec::new());
+    let shown = crate::view::text(&buf);
+    for entry in ["↑↓ move", "←→ tabs", "Esc close"] {
+        assert!(shown.contains(entry), "the whole footer draws:\n{shown}");
+    }
+    let barred = (0..24)
+        .filter(|y| (0..24).any(|x| buf[(x, *y)].bg == Role::Accent.color()))
+        .count();
+    // The first row is focused (`docs/tui.md`, "Bindings").
+    assert!(barred > 0, "the focused binding draws:\n{shown}");
+}
+
+#[test]
 fn footer_says_esc_close() {
     let mut app = attached_screen(80, 24);
     open(&mut app);
@@ -338,7 +363,8 @@ fn a_binding_taller_than_the_body_shows_its_top_cut() {
     let buf = buffer(&app, 40, 16);
     let shown = rows(&buf);
     let inner = app.column_width().saturating_sub(4);
-    let chrome = crate::keymap::chrome(app.conversation_height(), inner);
+    let footer = crate::keymap::footer();
+    let chrome = crate::keymap::chrome(app.conversation_height(), inner, &footer);
     assert!(chrome.body > 0);
     let map = app.keymap().expect("open");
     let visible = map.visible(app.keys());
@@ -382,7 +408,8 @@ fn shrinking_keeps_the_focused_binding_whole() {
     let inner = app.column_width().saturating_sub(4);
     let cols = crate::keymap::columns(&visible, &keys, inner);
     let grown = crate::keymap::heights(&visible, &keys, &cols);
-    let body = crate::keymap::chrome(app.conversation_height(), inner).body;
+    let footer = crate::keymap::footer();
+    let body = crate::keymap::chrome(app.conversation_height(), inner, &footer).body;
     let height = grown[focus];
     // Preconditions: the old scroll hides the focus, while the new
     // body fits it whole, so the test discriminates the reconcile.

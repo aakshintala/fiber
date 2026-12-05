@@ -220,17 +220,6 @@ impl Queue {
         true
     }
 
-    /// Whether `id` names a staged entry from `origin`: hook-passed and
-    /// still queued. One lock, no emit: the apply checks each holder
-    /// against it, so a drop between the drain and the apply skips the
-    /// holder. The origin joins the id because a session message's
-    /// command id comes from another session and is not globally unique.
-    pub fn is_staged(&self, id: &CommandId, origin: &Origin) -> bool {
-        self.acquire().entries.iter().any(|entry| {
-            entry.id == *id && entry.sender.origin == *origin && entry.staged.is_some()
-        })
-    }
-
     /// Whether the reader or the loop's legacy path already answered `id`.
     pub fn is_admitted(&self, id: &CommandId) -> bool {
         self.acquire().admitted.contains(id)
@@ -306,10 +295,12 @@ impl Queue {
         Some(entry)
     }
 
-    /// Snapshots the staged entries, clears them and emits the queue as
-    /// the section left it when one was cleared, all in one section, and
-    /// forgets their ids. The caller logs what it returns with the lock
-    /// released. Unstaged entries stay for their delivery's hook pass;
+    /// Claims the staged entries in one section, clearing them and
+    /// emitting the queue as the section left it when one was cleared.
+    /// The loop uses this snapshot and admission state to filter queued
+    /// holders before applying them. It also forgets their ids. The caller
+    /// logs what it returns with the lock released. Unstaged entries stay
+    /// for their delivery's hook pass;
     /// the emit still lists them, so it never claims an empty queue that
     /// is not. Session entries were never admitted, so only non-session
     /// entries forget: a same-id session entry never clears a steer id

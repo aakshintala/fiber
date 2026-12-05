@@ -1884,13 +1884,6 @@ fn a_running_rewrite_stages_its_verdict_on_the_shared_queue_entry() {
     assert_eq!(answered(&answers, "the acceptance"), Ok(None));
     assert!(answers.try_recv().is_err(), "the ack fires exactly once");
     let id = CommandId(COMMAND.into());
-    let origin = Origin::Session {
-        from_session_id: SessionId(FROM.into()),
-    };
-    assert!(
-        looped.steering.is_staged(&id, &origin),
-        "the session entry stages from the start"
-    );
     assert!(
         !looped.steering.is_admitted(&id),
         "the session id stays stale to is_admitted"
@@ -1901,9 +1894,12 @@ fn a_running_rewrite_stages_its_verdict_on_the_shared_queue_entry() {
         fn emit(&self, _event: &contract::events::Event) {}
     }
     let taken = looped.steering.take_staged(&Discard);
-    assert_eq!(taken.len(), 1, "take_staged drains the session entry");
+    // `docs/loop.md`, "One step": each waiting steering message joins as
+    // its own input, and this test admits one.
+    assert_eq!(taken.len(), 1, "one staged session entry was admitted");
+    let taken = taken.into_iter().next().expect("the staged session entry");
     assert_eq!(
-        taken[0]
+        taken
             .staged
             .as_ref()
             .and_then(|staged| staged.changed_by.clone()),

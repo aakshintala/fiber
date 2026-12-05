@@ -12,16 +12,14 @@ use crate::SessionId;
 use crate::emit::Emit;
 use crate::events::{Event, QueuedMessage};
 use crate::shapes::{ContentPart, Origin, Sender};
-use fakes::Deadline;
+use support::deadline::Deadline;
 
 /// One hang bound for every wait: the queue takes no clock, so real time
 /// only bounds the test's own waits.
 const BOUND: Duration = Duration::from_secs(10);
 
-/// An [`Emit`] that records every event in arrival order. This crate uses
-/// contract-free `fakes` helpers and keeps its recorder local, rather than
-/// depending on `fakes-contract` for `EventLog` and introducing a dependency
-/// cycle through the contract-dependent helper package.
+/// An [`Emit`] that records every event in arrival order. Keep the recorder
+/// local so the contract tests do not depend on either fixture crate.
 #[derive(Default)]
 struct Recorded {
     events: Mutex<Vec<Event>>,
@@ -317,17 +315,6 @@ fn session(id: &str, from: &str) -> (CommandId, Sender) {
     )
 }
 
-fn staged(id: &str, log: &Recorded, queue: &Queue) {
-    let (pushed, sender) = driver(id);
-    queue
-        .push(pushed, text(id), sender, log)
-        .expect("a fresh id queues");
-    assert!(
-        queue.stage(&CommandId(id.to_owned()), text(id), Staged::default(), log),
-        "the pushed entry stages"
-    );
-}
-
 #[test]
 fn admit_hooked_stages_from_the_start() {
     let log = Recorded::default();
@@ -336,10 +323,6 @@ fn admit_hooked_stages_from_the_start() {
     queue
         .admit_hooked(id.clone(), text("a"), sender, Staged::default(), &log)
         .expect("a fresh id admits");
-    assert!(
-        queue.is_staged(&id, &Origin::Driver),
-        "a hooked admit is staged at once"
-    );
     assert!(
         queue.unstaged(&id).is_none(),
         "a hooked admit never needs a hook pass"
@@ -383,10 +366,6 @@ fn admit_session_hooked_stages_from_the_start_without_tracking_the_id() {
             &log,
         )
         .expect("a fresh session id admits");
-    assert!(
-        queue.is_staged(&id, &sender.origin),
-        "a session-hooked admit is staged at once"
-    );
     assert!(
         queue.unstaged(&id).is_none(),
         "a session-hooked admit never needs a hook pass"
@@ -438,29 +417,6 @@ fn admit_session_hooked_rejects_a_queued_same_sender_id_but_keeps_a_same_id_stee
         "draining a same-id session entry never clears the steer's admission"
     );
     assert_eq!(queue.snapshot().len(), 1, "the unstaged steer stays queued");
-}
-
-#[test]
-fn is_staged_ignores_an_id_that_is_not_queued() {
-    let log = Recorded::default();
-    let queue = Queue::new();
-    staged("c_a", &log, &queue);
-    assert!(
-        !queue.is_staged(&CommandId("c_absent".into()), &Origin::Driver),
-        "an absent id is not staged while another entry is"
-    );
-}
-
-#[test]
-fn is_staged_matches_the_exact_id_and_origin() {
-    let log = Recorded::default();
-    let queue = Queue::new();
-    staged("c_a", &log, &queue);
-    let (id, _) = driver("c_a");
-    assert!(
-        queue.is_staged(&id, &Origin::Driver),
-        "the staged entry matches its own id and origin"
-    );
 }
 
 #[test]

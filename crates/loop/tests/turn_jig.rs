@@ -8,6 +8,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+mod support;
+
 use fakes::MUST_SUCCEED_WITHIN;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Output, Stdio};
@@ -86,21 +88,21 @@ fn it_runs_one_turn_and_prints_its_events_in_order() {
     assert_eq!(
         kinds,
         [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "reasoning_started",
-            "reasoning_delta",
-            "assistant_message_delta",
-            "reasoning_completed",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "reasoning_started",
+                "reasoning_delta",
+                "assistant_message_delta",
+                "reasoning_completed",
+                "text_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+            ][..],
+            support::ENDED
         ]
+        .concat()
     );
     let delta = lines
         .iter()

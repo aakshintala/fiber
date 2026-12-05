@@ -445,6 +445,12 @@ impl Setup {
     /// runs under. Session spawns are refused under a Fiber session
     /// ancestor. Stdio is piped; the caller decides how to wait.
     pub(crate) fn fiber(&self, args: &[&str]) -> Command {
+        self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
+    }
+
+    /// One invocation of an explicitly supplied Fiber executable, with the
+    /// same environment and process-group boundary as [`Self::fiber`].
+    pub(crate) fn fiber_at(&self, executable: &Path, args: &[&str]) -> Command {
         if args.first() == Some(&"session") {
             let pid = support::peer::Pid(std::process::id());
             let walk = support::peer::walk_ancestors(
@@ -469,7 +475,7 @@ impl Setup {
                 );
             }
         }
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(executable);
         command
             .args(args)
             .current_dir(self.root.path())
@@ -2946,6 +2952,12 @@ pub(crate) fn assert_kinds_multiset(
         actual_sorted, expected_sorted,
         "event kinds as a set with counts ({count_doc})"
     );
+}
+
+/// Asserts ask event kinds from named segments as a set with counts.
+#[track_caller]
+pub(crate) fn assert_ask_kinds(lines: &[Value], segments: &[&[&str]]) {
+    assert_kinds_multiset(lines, &segments.concat(), &[], None, COUNT_DOC);
 }
 
 /// Asserts an exact kind pair in every run of one job: runs are delimited

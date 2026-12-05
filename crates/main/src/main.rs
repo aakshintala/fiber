@@ -746,7 +746,7 @@ fn ask(
     match resume {
         Some(resuming) => resume::ask_resume(resuming, overrides, prompt, &signals, process),
         None => session_command::new_session(
-            SessionId(doors::mint("s_")),
+            SessionId(support::mint("s_")),
             overrides,
             Some(prompt),
             true,

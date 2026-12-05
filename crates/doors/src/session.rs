@@ -12,9 +12,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::{self, JoinHandle};
 
+use crate::SessionError;
 use crate::client;
 use crate::socket::{bind, remove_socket};
-use crate::{SessionError, mint};
+use support::mint;
 
 use contract::clock::{Clock, Wake};
 use contract::diag::Timing;

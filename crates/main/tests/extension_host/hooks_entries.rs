@@ -304,7 +304,7 @@ fn the_workspace_survives_a_reload_and_entries_still_run_rooted() {
     write_hook_script(&setup);
     fs::write(setup.workspace().join("note.txt"), "note text\n").unwrap();
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &["--prompt", "read the note"]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -674,7 +674,7 @@ fn the_door_stays_closed_for_a_removed_blocking_guard() {
         }),
     );
     setup.remove_hooks();
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let output = support::run_to_exit(
         setup.deadline,
         "fiber session",
