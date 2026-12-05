@@ -7400,7 +7400,14 @@ fn lower_release_doc(
     report_commit: Option<&str>,
     report: Option<&Value>,
 ) -> (String, String) {
-    let report_text = report.map(Value::to_string);
+    let report_text = report.map(|report| {
+        let report = if report.get("cpu").is_some() {
+            report.clone()
+        } else {
+            with_cpu(report.clone(), FAST_MODEL)
+        };
+        report.to_string()
+    });
     super::release_lower(commit, document, report_commit, report_text.as_deref()).unwrap()
 }
 
@@ -7470,11 +7477,78 @@ fn release_lower_reduces_only_ceilings_strictly_over_twice_the_measurement() {
     );
 }
 
+// `docs/performance.md`, "When a budget is exceeded": a release measurement
+// lowers the recorded ceiling for the runner class that produced it.
+#[test]
+fn release_lower_reduces_only_the_recorded_ceiling_for_the_run_cpu_class() {
+    let report = with_cpu(head(), FAST_MODEL);
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let row = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Session start, the internal session command"))
+        .unwrap();
+    assert!(
+        row.contains("| 12 ms | Linux x86_64 | picked | 12 ms | 12 ms | 13 ms |"),
+        "{row}"
+    );
+}
+
+// `docs/performance.md`, "When a budget is exceeded": a fold-rate report
+// lowers the matching recorded class ceiling as well as the ordinary ceiling.
+#[test]
+fn release_lower_reduces_the_fold_ceiling_for_the_run_cpu_class() {
+    let report = with_cpu(head(), SLOW_MODEL);
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let row = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Terminal attaching, fold per MiB"))
+        .unwrap();
+    let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+    assert_ne!(cells[2], "138 ms per MiB", "{row}");
+    assert_eq!(
+        cells[2].strip_suffix(" ms per MiB"),
+        cells[7].strip_suffix(" ms"),
+        "{row}"
+    );
+}
+
+#[test]
+fn release_lower_keeps_6975p_advisory_class_ceilings_unchanged() {
+    let report = with_cpu(head(), XEON_6975P_MODEL);
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let session_start = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Session start, the internal session command"))
+        .unwrap();
+    let session_cells: Vec<&str> = session_start.split('|').map(str::trim).collect();
+    assert_eq!(session_cells[7], "13 ms");
+
+    let fold = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Terminal attaching, fold per MiB"))
+        .unwrap();
+    let fold_cells: Vec<&str> = fold.split('|').map(str::trim).collect();
+    assert_eq!(fold_cells[7], "138 ms");
+}
+
+// `docs/performance.md`, "Measuring": every results file records its CPU model.
+#[test]
+fn release_lower_rejects_matching_evidence_without_a_cpu_model() {
+    let report = head().to_string();
+    let error =
+        super::release_lower("release-sha", DOC, Some("release-sha"), Some(&report)).unwrap_err();
+    assert!(error.contains("no CPU model"), "{error}");
+}
+
 // `docs/ci.md`, "The backstop on `main`", and `docs/performance.md`, "Measuring":
 // release lowering needs valid results from the full five-run benchmark.
 #[test]
 fn release_lower_rejects_negative_samples_even_when_the_median_is_valid() {
-    let mut report = head();
+    let mut report = with_cpu(head(), FAST_MODEL);
     report["metrics"]["session_idle_rss_kib"] = json!([-1, 1, 1, 1, 1000]);
     let report = report.to_string();
 
@@ -7489,7 +7563,7 @@ fn release_lower_rejects_negative_samples_even_when_the_median_is_valid() {
 #[test]
 fn release_lower_requires_five_runs_for_scalar_measurements() {
     for runs in [4, 6] {
-        let mut report = head();
+        let mut report = with_cpu(head(), FAST_MODEL);
         report["runs"] = json!(runs);
         report["metrics"]["session_idle_rss_kib"] = json!(vec![5000; runs]);
         let report = report.to_string();

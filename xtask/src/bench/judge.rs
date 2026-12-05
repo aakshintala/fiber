@@ -696,6 +696,30 @@ pub(super) const MEASURED: &[(&str, Check)] = &[
     ),
 ];
 
+/// The recorded class column that this report's CPU can gate for `budget`.
+pub(super) fn release_class_column(budget: &str, check: Check, cpu: Option<&str>) -> Option<usize> {
+    let ModelInfo::Eligible { class } = model_info(cpu) else {
+        return None;
+    };
+    let is_6975p = is_6975p_cpu(cpu);
+    let gates = match check {
+        Check::Timing(_) => timing_advisory_reason(is_6975p, budget).is_none(),
+        Check::FirstFrame { .. } | Check::FoldPerMib { .. } => {
+            !is_6975p && matches!(class, SpeedClass::Fast | SpeedClass::Slow)
+        }
+        Check::Memory(_)
+        | Check::Within { .. }
+        | Check::PassEnd { .. }
+        | Check::Ratio { .. }
+        | Check::Exact { .. } => false,
+    };
+    gates.then_some(match class {
+        SpeedClass::Fast => 4,
+        SpeedClass::Middle => 5,
+        SpeedClass::Slow => 6,
+    })
+}
+
 /// Each selectable timing row with the result-file metric ids its budgets
 /// read, in `BASE_ROWS` order (`xtask/src/select/plan.rs`): a head file
 /// that skips one of these rows leaves those budgets unmeasured. Memory

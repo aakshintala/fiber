@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::attach::fold_rates;
-use super::judge::{Check, MEASURED, Quantity, ceiling};
+use super::judge::{Check, MEASURED, Quantity, ceiling, release_class_column};
 use super::results::{Results, median, parse_results};
 use crate::rules::{section, table_rows};
 
@@ -83,6 +83,12 @@ pub(super) fn lower(
             results.skipped.join(", ")
         ));
     }
+    let cpu = results
+        .cpu
+        .as_deref()
+        .map(str::trim)
+        .filter(|cpu| !cpu.is_empty())
+        .ok_or_else(|| format!("backstop report for {commit} has no CPU model"))?;
 
     let budget_lines =
         section(document, "Budgets").ok_or("docs/performance.md has no Budgets section")?;
@@ -91,7 +97,7 @@ pub(super) fn lower(
         return Err("docs/performance.md has no table under Budgets".to_owned());
     }
 
-    let mut lowered = BTreeMap::new();
+    let mut lowered: BTreeMap<String, BTreeMap<usize, String>> = BTreeMap::new();
     for (budget, check) in MEASURED {
         let matches: Vec<&Vec<String>> = rows
             .iter()
@@ -115,36 +121,20 @@ pub(super) fn lower(
             // Exact and ratio rows have rule-shaped ceilings, not numbers.
             continue;
         };
-        let parts: Vec<&str> = ceiling_cell.split(';').collect();
-        if parts.len() != measurements.len() {
-            return Err(format!(
-                "{budget}: ceiling has {} numeric parts, measurement has {} values",
-                parts.len(),
-                measurements.len()
-            ));
+        let mut replacements = BTreeMap::new();
+        if let Some(replacement) = lower_cell(budget, ceiling_cell, &measurements)? {
+            replacements.insert(1, replacement);
         }
-        let mut updated = Vec::with_capacity(parts.len());
-        let mut changed = false;
-        for (part, measured) in parts.iter().zip(measurements) {
-            let quantity = quantity_cell(part)
-                .ok_or_else(|| format!("{budget}: cannot parse a numeric ceiling from {part:?}"))?;
-            let current = normalized_value(quantity.unit, quantity.value);
-            let measured = normalized_measured(quantity.unit, measured)?;
-            let twice_measured = measured * 2.0;
-            if !twice_measured.is_finite() || current <= twice_measured {
-                updated.push((*part).to_owned());
-                continue;
+        if let Some(column) = release_class_column(budget, *check, Some(cpu)) {
+            let class_cell = row
+                .get(column)
+                .ok_or_else(|| format!("{budget}: row has no recorded class ceiling"))?;
+            if let Some(replacement) = lower_cell(budget, class_cell, &measurements)? {
+                replacements.insert(column, replacement);
             }
-            let replacement = replacement_value(quantity.unit, twice_measured)?;
-            let mut next = String::with_capacity(part.len() + 8);
-            next.push_str(&part[..quantity.number_start]);
-            next.push_str(&replacement);
-            next.push_str(&part[quantity.number_end..]);
-            updated.push(next);
-            changed = true;
         }
-        if changed {
-            lowered.insert((*budget).to_owned(), updated.join(";"));
+        if !replacements.is_empty() {
+            lowered.insert((*budget).to_owned(), replacements);
         }
     }
 
@@ -152,7 +142,8 @@ pub(super) fn lower(
         let Check::Within { row: source, .. } = *check else {
             continue;
         };
-        let Some(source_replacement) = lowered.get(source).cloned() else {
+        let Some(source_replacement) = lowered.get(source).and_then(|cells| cells.get(&1)).cloned()
+        else {
             continue;
         };
         let source_row = rows
@@ -172,10 +163,10 @@ pub(super) fn lower(
         let prefix = formula.strip_suffix(source_ceiling).ok_or_else(|| {
             format!("{budget}: formula ceiling does not end with {source:?} ceiling")
         })?;
-        lowered.insert(
-            (*budget).to_owned(),
-            format!("{prefix}{source_replacement}"),
-        );
+        lowered
+            .entry((*budget).to_owned())
+            .or_default()
+            .insert(1, format!("{prefix}{source_replacement}"));
     }
 
     let count = lowered.len();
@@ -200,6 +191,45 @@ fn no_evidence(document: &str, reason: String) -> Outcome {
         document: document.to_owned(),
         message: format!("{reason}; no ceilings lowered"),
     }
+}
+
+fn lower_cell(
+    budget: &str,
+    cell: &str,
+    measurements: &[Measured],
+) -> Result<Option<String>, String> {
+    if cell.trim() == "—" {
+        return Ok(None);
+    }
+    let parts: Vec<&str> = cell.split(';').collect();
+    if parts.len() != measurements.len() {
+        return Err(format!(
+            "{budget}: ceiling has {} numeric parts, measurement has {} values",
+            parts.len(),
+            measurements.len()
+        ));
+    }
+    let mut updated = Vec::with_capacity(parts.len());
+    let mut changed = false;
+    for (part, measured) in parts.iter().zip(measurements) {
+        let quantity = quantity_cell(part)
+            .ok_or_else(|| format!("{budget}: cannot parse a numeric ceiling from {part:?}"))?;
+        let current = normalized_value(quantity.unit, quantity.value);
+        let measured = normalized_measured(quantity.unit, *measured)?;
+        let twice_measured = measured * 2.0;
+        if !twice_measured.is_finite() || current <= twice_measured {
+            updated.push((*part).to_owned());
+            continue;
+        }
+        let replacement = replacement_value(quantity.unit, twice_measured)?;
+        let mut next = String::with_capacity(part.len() + 8);
+        next.push_str(&part[..quantity.number_start]);
+        next.push_str(&replacement);
+        next.push_str(&part[quantity.number_end..]);
+        updated.push(next);
+        changed = true;
+    }
+    Ok(changed.then(|| updated.join(";")))
 }
 
 /// The report metric values that feed a row's one or more numeric ceilings.
@@ -405,7 +435,7 @@ fn quantity_cell(cell: &str) -> Option<QuantityCell> {
 
 fn replace_ceilings(
     document: &str,
-    replacements: &BTreeMap<String, String>,
+    replacements: &BTreeMap<String, BTreeMap<usize, String>>,
 ) -> Result<String, String> {
     let mut in_budgets = false;
     let mut result = String::with_capacity(document.len());
@@ -421,9 +451,13 @@ fn replace_ceilings(
         if in_budgets
             && let Some(cells) = line_cells(line)
             && let Some(budget) = cells.first()
-            && let Some(replacement) = replacements.get(*budget)
+            && let Some(cell_replacements) = replacements.get(*budget)
         {
-            result.push_str(&replace_cell(line, 1, replacement)?);
+            let mut updated = line.to_owned();
+            for (index, replacement) in cell_replacements.iter().rev() {
+                updated = replace_cell(&updated, *index, replacement)?;
+            }
+            result.push_str(&updated);
             if part.ends_with('\n') {
                 result.push('\n');
             }
