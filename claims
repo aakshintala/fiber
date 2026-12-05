@@ -905,3 +905,5 @@ crates/tui/src/view/snapshots/tui__view__item__tests__job_view_80_running.snap	f
 crates/main/tests/screen_looks/item_views_look.rs	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 crates/main/tests/support/pty.rs	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 docs/testing/screens.md	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/tui/src/app/search_look.rs	fiber-5185	plan	2026-12-05T05:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/main/tests/hub_daemon/changed_files_remote.rs	fiber-5185	plan	2026-12-05T05:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
