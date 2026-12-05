@@ -470,8 +470,6 @@ crates/extensions/src/models_dev_tests.rs:5-6	fiber-5552	plan	2026-12-05T09:20:5
 crates/extensions/src/models_dev_tests.rs:324-325	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 crates/main/src/parts.rs:577-578	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 docs/invocation.md:180-180	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
-xtask/src/stale_wait_ratchet.rs	fiber-5575	grant	2026-12-05T09:21:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
-xtask/src/stale_wait_ratchet_tests.rs	fiber-5575	grant	2026-12-05T09:21:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
 scripts/test-check-rules-by-path	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 scripts/check	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 .github/workflows/bench.yml	fiber-5131	grant	2026-12-05T09:28:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5131-bench-action-from-workflow-sha	
@@ -534,3 +532,9 @@ crates/main/tests/support/mod.rs:3030-3049	fiber-5482	plan	2026-12-05T09:46:00Z	
 crates/main/tests/support/mod.rs:3051-3054	fiber-5482	plan	2026-12-05T09:46:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs:3056-3067	fiber-5482	plan	2026-12-05T09:46:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs:3098-3098	fiber-5482	plan	2026-12-05T09:46:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+xtask/src/stale_wait_ratchet.rs:1056-1057	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+xtask/src/stale_wait_ratchet.rs:1062-1063	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+xtask/src/stale_wait_ratchet.rs:1085-1087	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+xtask/src/stale_wait_ratchet_tests.rs:369-370	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+xtask/src/stale_wait_ratchet_tests.rs:372-373	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+xtask/src/stale_wait_ratchet_tests.rs:1136-1137	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
