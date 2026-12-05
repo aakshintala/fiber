@@ -2785,7 +2785,11 @@ fn relay_strips_session_id_and_returns_session_lines() {
     let sent: Value = serde_json::from_str(&forwarded[0]).unwrap();
     assert_eq!(
         sent,
-        json!({"args": {"level": "full"}, "command": "subscribe", "id": "c_4"})
+        json!({
+            "args": {"level": "full"},
+            "command": "subscribe",
+            "id": "c_4",
+        })
     );
     assert!(sent.get("session_id").is_none());
 }
@@ -4415,7 +4419,7 @@ mod session_refusal_tests {
 
     use serde_json::{Value, json};
 
-    use super::{Attribution, PeerScript, Temp, attribute_peer};
+    use super::{Attribution, PeerScript, Temp, attribute_peer, attribute_peer_at_boundary};
     use crate::fake::FakeStarter;
     use crate::relay::{Kept, Relay, Replayed};
 
@@ -4663,6 +4667,49 @@ mod session_refusal_tests {
             .unwrap();
         let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
         assert_eq!(sent["command"], "steer");
+    }
+
+    #[test]
+    fn relay_hands_an_unattributed_peer_pid_to_the_target_session() {
+        let mut rig = Rig::new(plain_target());
+        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let attribution = Attribution::Local {
+            peer_pid: PEER,
+            session_process_pids: Vec::new(),
+        };
+        let mut command = prompt("c_1");
+        command
+            .as_object_mut()
+            .unwrap()
+            .insert("__fiber_caller_pid".to_owned(), Value::from(12345));
+        rig.relay("c_1", OTHER, command, &attribution);
+        let mut forwarded = String::new();
+        std::io::BufReader::new(peer)
+            .read_line(&mut forwarded)
+            .unwrap();
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "prompt");
+        assert_eq!(sent["__fiber_caller_pid"], PEER.0);
+        assert!(sent.get("session_id").is_none());
+    }
+
+    #[test]
+    fn relay_drops_a_client_supplied_peer_pid_when_the_caller_is_attributed() {
+        let mut rig = Rig::new(plain_target());
+        let (peer, _tx) = rig.push_entry(OTHER, crate::relay::RelayTarget::Live { pid: TARGET });
+        let mut command = prompt("c_1");
+        command
+            .as_object_mut()
+            .unwrap()
+            .insert("__fiber_caller_pid".to_owned(), Value::from(12345));
+        rig.relay("c_1", OTHER, command, &session_caller(&[CALLER_HOST]));
+        let mut forwarded = String::new();
+        std::io::BufReader::new(peer)
+            .read_line(&mut forwarded)
+            .unwrap();
+        let sent: Value = serde_json::from_str(forwarded.trim_end()).unwrap();
+        assert_eq!(sent["command"], "prompt");
+        assert!(sent.get("__fiber_caller_pid").is_none());
     }
 
     #[test]
@@ -5605,6 +5652,85 @@ mod session_refusal_tests {
             .collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_complete_walk_that_misses_this_hub_has_no_session_attribution() {
+        let script = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [(support::peer::Pid(20), host_argv())]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(support::peer::Pid(10)),
+            support::peer::Pid(30),
+            &fakes::process_read::ProcessReadScript::scripted(script),
+        );
+        assert!(matches!(
+            attribution,
+            Attribution::Local {
+                session_process_pids,
+                ..
+            } if session_process_pids.is_empty()
+        ));
+    }
+
+    #[test]
+    fn a_reached_hub_boundary_keeps_its_session_ancestors_only() {
+        let script = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(30)),
+                (support::peer::Pid(30), support::peer::Pid(40)),
+                (support::peer::Pid(40), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(40), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), host_argv()),
+                (support::peer::Pid(40), host_argv()),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(support::peer::Pid(10)),
+            support::peer::Pid(30),
+            &fakes::process_read::ProcessReadScript::scripted(script),
+        );
+        assert!(matches!(
+            attribution,
+            Attribution::Local {
+                session_process_pids,
+                ..
+            } if session_process_pids == [support::peer::Pid(20)]
+        ));
     }
 
     #[test]

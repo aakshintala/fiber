@@ -901,7 +901,9 @@ a steering exception. A resumed session checks retained handover keepers
 using the live peer set on every direct-socket refusal. After a crash and
 resume, an old-keeper command can still send `prompt`, `steer`, `reply` or
 `sandbox` to the resumed session through the hub until that command ends;
-refusals 1 and 3 still apply.
+refusals 1 and 3 still apply. A command the hub relays from a caller its own walk
+does not attribute carries the caller's peer pid, and the target session judges
+refusals 1 and 2 on it as on a direct-socket connection.
 
 Sessions started through the hub's `start`, including those the delegate CLI
 starts, stay allowed when they are unrelated to the caller's process tree.

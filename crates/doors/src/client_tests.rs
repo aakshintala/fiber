@@ -981,8 +981,8 @@ mod attribution_tests {
     )]
 
     use super::super::{
-        Attribution, FromSessionRefusal, attribute_peer, from_session_message,
-        unreadable_target_message,
+        Attribution, FromSessionRefusal, attribute_peer, attribute_peer_until,
+        from_session_message, take_forwarded_peer_pid, unreadable_target_message,
     };
 
     fn ask_argv() -> Vec<Vec<u8>> {
@@ -1071,6 +1071,181 @@ mod attribution_tests {
         .iter()
         .map(|word| word.as_bytes().to_vec())
         .collect()
+    }
+
+    #[test]
+    fn bounded_walk_counts_only_session_processes_before_its_hub() {
+        let id = "s_0123456789abcdef";
+        let read = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(30)),
+                (support::peer::Pid(30), support::peer::Pid(40)),
+                (support::peer::Pid(40), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(40), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), session_argv(id)),
+                (support::peer::Pid(40), session_argv("s_fedcba9876543210")),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribute_peer_until(
+            Ok(support::peer::Pid(10)),
+            Some(support::peer::Pid(30)),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+        )
+        else {
+            panic!("a complete boundary walk is local");
+        };
+        assert_eq!(session_process_pids, [support::peer::Pid(20)]);
+    }
+
+    #[test]
+    fn a_complete_boundary_miss_has_no_session_attribution() {
+        let read = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [(support::peer::Pid(20), session_argv("s_0123456789abcdef"))]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribute_peer_until(
+            Ok(support::peer::Pid(10)),
+            Some(support::peer::Pid(30)),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+        )
+        else {
+            panic!("a complete boundary miss remains local");
+        };
+        assert!(session_process_pids.is_empty());
+    }
+
+    #[test]
+    fn a_missing_session_hub_boundary_fails_closed() {
+        let attribution = attribute_peer_until(
+            Ok(support::peer::Pid(10)),
+            None,
+            &fakes::process_read::ProcessReadScript::scripted(PeerScript::default()),
+        );
+        assert!(matches!(attribution, Attribution::Incomplete { .. }));
+    }
+
+    #[test]
+    fn forwarded_peer_pid_is_stripped_only_from_the_session_hub() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let read = fakes::process_read::ProcessReadScript::scripted(PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(support::peer::Pid(20), support::peer::Pid(30))]
+                .into_iter()
+                .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(2000)),
+                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        let (line, peer_pid) = take_forwarded_peer_pid(
+            bytes,
+            Some(support::peer::Pid(30)),
+            Some(support::peer::Pid(20)),
+            &read,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(peer_pid, support::peer::Pid(10));
+        let value: serde_json::Value = serde_json::from_slice(&line).unwrap();
+        assert!(value.get("__fiber_caller_pid").is_none());
+        assert_eq!(value["command"], "prompt");
+    }
+
+    #[test]
+    fn a_non_hub_peer_cannot_supply_a_forwarded_peer_pid() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let read = fakes::process_read::ProcessReadScript::scripted(PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(20), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [(support::peer::Pid(1), support::peer::EffectiveUid(0))]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        });
+        assert!(
+            take_forwarded_peer_pid(
+                bytes,
+                Some(support::peer::Pid(30)),
+                Some(support::peer::Pid(20)),
+                &read,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_missing_recorded_hub_makes_a_forwarded_peer_pid_malformed() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        assert!(
+            take_forwarded_peer_pid(
+                bytes,
+                None,
+                Some(support::peer::Pid(30)),
+                &fakes::process_read::ProcessReadScript::scripted(PeerScript::default()),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_malformed_forwarded_peer_pid_is_rejected() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":0}"#;
+        assert!(
+            take_forwarded_peer_pid(
+                bytes,
+                Some(support::peer::Pid(30)),
+                Some(support::peer::Pid(30)),
+                &fakes::process_read::ProcessReadScript::scripted(PeerScript::default()),
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -1256,7 +1431,11 @@ mod refusal_tests {
 
     use std::sync::Arc;
 
-    use super::super::{Attribution, attribute_peer, session_command_refusal_inner};
+    use super::super::{
+        Attribution, SessionRefusalContext, TargetBoundary, attribute_peer,
+        session_command_refusal_at_boundary, session_command_refusal_inner,
+        unreadable_target_message,
+    };
 
     use contract::RequestId;
     use contract::SessionId;
@@ -2014,6 +2193,27 @@ mod refusal_tests {
             .expect("an unreadable target fails closed");
         assert_eq!(refused.code, contract::ErrorCode::FromSession);
         assert!(refused.message.contains(OTHER), "{}", refused.message);
+    }
+
+    #[test]
+    fn a_missing_hub_peer_fails_closed_without_walking_an_unbounded_target() {
+        let target = other_id();
+        let script = plain_target();
+        let refused = session_command_refusal_at_boundary(
+            &local(PEER, &[HOST]),
+            &steer(),
+            SessionRefusalContext {
+                target: &target,
+                target_pid: TARGET_PID,
+                boundary: TargetBoundary::Missing,
+                read: &script,
+                lifeline: None,
+                handover_peers: &[],
+            },
+        )
+        .expect("a missing kernel-authenticated hub fails closed");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert_eq!(refused.message, unreadable_target_message(&target, "steer"));
     }
 
     #[test]
