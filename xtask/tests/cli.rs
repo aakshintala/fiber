@@ -2426,6 +2426,103 @@ fn a_check_without_its_doc_is_an_error() {
     assert_eq!(xtask(&dir, &["unsafe-table"], &[], "").0, 2);
 }
 
+// `docs/performance.md`, "When a budget is exceeded": no exact backstop
+// report means no release-time ceiling change.
+#[test]
+fn release_lower_cli_leaves_the_document_unchanged_without_a_report() {
+    let dir = TempDir::new("xtask-release-lower-no-report");
+    let document = include_str!("../../docs/performance.md");
+    dir.write("performance.md", document);
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("no backstop report for release commit release-sha"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.md")).unwrap(),
+        document
+    );
+}
+
+// `docs/performance.md`, "When a budget is exceeded": the report must
+// identify the backstop run at the exact release commit.
+#[test]
+fn release_lower_cli_requires_the_adjacent_commit_sidecar_for_evidence() {
+    let dir = TempDir::new("xtask-release-lower-no-sidecar");
+    let document = include_str!("../../docs/performance.md");
+    dir.write("performance.md", document);
+    dir.write("report/head.json", "{}");
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--report",
+            "report/head.json",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("no backstop report for release commit release-sha"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.md")).unwrap(),
+        document
+    );
+}
+
+// `docs/performance.md`, "When a budget is exceeded": a report for another
+// commit cannot lower the release's ceilings.
+#[test]
+fn release_lower_cli_ignores_a_report_for_another_commit() {
+    let dir = TempDir::new("xtask-release-lower-mismatched-commit");
+    let document = include_str!("../../docs/performance.md");
+    dir.write("performance.md", document);
+    dir.write("report/head.json", "{}");
+    dir.write("report/commit", "different-sha\n");
+
+    let (code, out) = xtask(
+        &dir,
+        &[
+            "release-lower",
+            "--commit",
+            "release-sha",
+            "--doc",
+            "performance.md",
+            "--report",
+            "report/head.json",
+            "--output",
+            "out.md",
+        ],
+        &[],
+        "",
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("not release commit release-sha"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("out.md")).unwrap(),
+        document
+    );
+}
+
 #[test]
 fn docs_only_reports_whether_the_files_are_docs() {
     let dir = TempDir::new("xtask-docs-only");
