@@ -199,6 +199,58 @@ fn failure(code: ErrorCode, message: &str) -> Failure {
 }
 
 #[test]
+fn doctor_composition_parity() {
+    let setup = Setup::new();
+    let model = json!({
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    });
+    let mut data = provider("acme", &[model], None, None);
+    data["placeholders"] = json!({"host": {}});
+    data["models_dev"] = json!({"source": "acme", "pins": {}});
+    setup.place(
+        "acme-ext",
+        &[data],
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": 1,
+            "providers": {"acme": ["https://{host}.example/v1"]}
+        }),
+    );
+    setup.store("acme", "default", "key");
+    setup.write_config(&json!({
+        "model": "acme/m",
+        "model_lists": {"models_dev": true}
+    }));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup.home().join("config/acme-ext.json"),
+        json!({"host": "api"}).to_string(),
+    )
+    .unwrap();
+    config::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+
+    let lines = setup.ready(&[], &env_of(&[("FIBER_TEST_UNSET_KEY", "key")]));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == "model: acme/m (provider acme)"),
+        "doctor did not report its composed model: {lines:?}"
+    );
+}
+
+#[test]
 fn an_empty_missing_home_gives_no_model() {
     let setup = Setup::new();
     let home = setup.home().join("missing");

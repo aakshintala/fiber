@@ -417,7 +417,7 @@ fn session_start_spawns_a_due_catalog_fetch() {
 /// merge re-admits each model against the manifest's templated URLs, so
 /// it runs before the placeholders fill.
 #[test]
-fn a_placeholder_provider_starts_with_a_cached_catalog() {
+fn session_start_composition_parity() {
     let temp = fakes::TempDir::new("fiber-session-placeholder-catalog");
     let home = temp.path().join("home");
     let workspace = temp.path().join("workspace");
@@ -477,4 +477,5 @@ fn a_placeholder_provider_starts_with_a_cached_catalog() {
     .unwrap_or_else(|failure| panic!("the session starts: {}", failure.message));
 
     assert_eq!(parts.model.reference, "acme/m");
+    assert!(parts.resolve.catalogue.contains("fiber:acme/m"));
 }

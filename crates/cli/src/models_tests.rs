@@ -45,6 +45,48 @@ pub(crate) fn set_source_mtime(dir: &std::path::Path, mtime: std::time::SystemTi
 }
 
 #[test]
+fn models_composition_parity() {
+    let setup = Setup::new();
+    let models = json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    }]);
+    setup.install("acme-ext", "acme", &models);
+    let provider = setup.home().join("extensions/acme-ext/providers/acme.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&provider).unwrap()).unwrap();
+    data["placeholders"] = json!({"host": {}});
+    data["models_dev"] = json!({"source": "acme", "pins": {}});
+    fs::write(provider, data.to_string()).unwrap();
+    setup.write_config(&json!({
+        "model": "acme/m",
+        "model_lists": {"models_dev": true}
+    }));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup.home().join("config/acme-ext.json"),
+        json!({"host": "api"}).to_string(),
+    )
+    .unwrap();
+    config::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+
+    let no_spawn = |_| Ok(());
+    let (result, out, err) = setup.run(None, true, &no_spawn, fakes::clock::FakeClock::new());
+    result.unwrap_or_else(|error| panic!("fiber models failed: {error}; {err}"));
+    let row: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(row["model"], "acme/m");
+    assert_eq!(row["context_window"], 16000);
+}
+
+#[test]
 fn catalogue_and_cached_model_lists_follow_project_configuration() {
     fakes::within(
         "project model catalogue",
