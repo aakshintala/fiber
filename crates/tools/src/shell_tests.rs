@@ -2703,8 +2703,14 @@ fn a_detached_call_takes_no_protected_path_transaction() {
     let workspace = dir.path().join("workspace");
     let fiber_home = dir.path().join("fiber-home");
     std::fs::create_dir_all(&workspace).unwrap();
-    let (protection, _) =
-        super::sandbox::protected::ProtectedPaths::open(&fiber_home, &workspace).unwrap();
+    let (protection, _) = super::sandbox::protected::ProtectedPaths::open(
+        &fiber_home,
+        &workspace,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .unwrap();
     let sandbox = std::sync::Arc::new(std::sync::Mutex::new(super::sandbox::Settings {
         enabled: true,
         allow_write: Vec::new(),

@@ -607,6 +607,36 @@ pub(crate) fn draw_top_row(
     }
 }
 
+/// The top row with only its name and command: no Esc label, target or
+/// width reserved for the legacy `Esc returns` label.
+pub(crate) fn draw_top_row_title_only(buf: &mut Buffer, area: Rect, name: &str, command: &str) {
+    if area.is_empty() {
+        return;
+    }
+    let paint = tinted;
+    buf.set_style(
+        Rect::new(area.x, area.y, area.width, 1),
+        paint(Style::new()),
+    );
+    let title = format!(" {name}");
+    let command = format!("  {command}");
+    let width = usize::from(area.width);
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    let command_fits =
+        crate::format::width(&title).saturating_add(crate::format::width(&command)) <= width;
+    let (x, _) = buf.set_stringn(area.x, area.y, &title, width, paint(bold));
+    if command_fits {
+        let _ = buf.set_stringn(
+            x,
+            area.y,
+            &command,
+            usize::from(area.right().saturating_sub(x)),
+            paint(dim),
+        );
+    }
+}
+
 /// Draws the open swapped view into `area`, pushing its click targets:
 /// the model picker while it is open, else the open configuration view.
 /// The picker keeps the view's top row with its title and command, and
@@ -796,6 +826,63 @@ fn focused_span(frame: &Frame, at: usize) -> bool {
         .all(|row| matches!(frame.joins.get(row), Some(Join::Wrap | Join::WrapSpace)))
 }
 
+/// Draws `parts` on the final row of `area`. When the joined text ends
+/// in `Esc close` or `Esc back`, only the visible cells of that label
+/// become `action`'s target.
+pub(crate) fn draw_footer<'a>(
+    buf: &mut Buffer,
+    area: Rect,
+    parts: impl IntoIterator<Item = (&'a str, Style)>,
+    action: TargetId,
+    targets: &mut Vec<Target>,
+) {
+    if area.is_empty() {
+        return;
+    }
+    let parts: Vec<_> = parts.into_iter().collect();
+    let mut text = String::new();
+    for (part, _) in &parts {
+        text.push_str(part);
+    }
+    let suffix = ["Esc close", "Esc back"]
+        .into_iter()
+        .find(|suffix| text.ends_with(suffix));
+    let prefix_width = suffix.map_or(0, |suffix| {
+        crate::format::width(text.strip_suffix(suffix).unwrap_or_default())
+    });
+    let suffix_width = suffix.map_or(0, crate::format::width);
+    let row = area.bottom().saturating_sub(1);
+    let mut x = area.x;
+    for (part, style) in parts {
+        if x >= area.right() {
+            break;
+        }
+        (x, _) = buf.set_stringn(
+            x,
+            row,
+            part,
+            usize::from(area.right().saturating_sub(x)),
+            style,
+        );
+    }
+    if suffix.is_some() {
+        let start = area.x.saturating_add(crate::text::to_u16(prefix_width));
+        let end = area
+            .x
+            .saturating_add(crate::text::to_u16(
+                prefix_width.saturating_add(suffix_width),
+            ))
+            .min(x)
+            .min(area.right());
+        if end > start {
+            targets.push(Target {
+                id: action,
+                rect: Rect::new(start, row, end.saturating_sub(start), 1),
+            });
+        }
+    }
+}
+
 /// Draws `frame` into `area`: the top row, then what fits top down,
 /// the footer on the last row.
 pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
@@ -959,14 +1046,13 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         if let Some(spans) = styled {
             let mut x = area.x;
             for (text, style) in spans {
-                let (end, _) = buf.set_stringn(
+                (x, _) = buf.set_stringn(
                     x,
                     footer,
                     text,
                     usize::from(area.right().saturating_sub(x)),
                     *style,
                 );
-                x = end;
             }
         } else if !frame.footer.is_empty() {
             buf.set_stringn(area.x, footer, &frame.footer, width, Ink::Muted.style());

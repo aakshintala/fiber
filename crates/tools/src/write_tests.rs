@@ -611,9 +611,23 @@ fn a_write_inside_a_protected_path_advances_the_baseline() {
     std::fs::create_dir_all(&fiber).unwrap();
     std::fs::write(fiber.join("keep.txt"), b"original\n").unwrap();
     let home = dir.path().join("fiber-home");
-    let (handle, _) = ProtectedPaths::open(&home, dir.path()).expect("protection opens");
+    let (handle, _) = ProtectedPaths::open(
+        &home,
+        dir.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("protection opens");
     // The baseline is taken before the approved write lands.
-    let begin = handle.begin(dir.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            dir.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let files =
         Files::new(dir.path().to_path_buf()).with_protection(std::sync::Arc::clone(&handle));
     files.read().run(

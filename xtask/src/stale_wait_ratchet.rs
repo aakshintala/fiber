@@ -1054,12 +1054,99 @@ fn is_executable_line(line: &str) -> bool {
     !(line.trim_start().starts_with("//") || is_use_line(line) || fn_name(line).is_some())
 }
 
+/// Decode the escapes and doubled braces a Rust `format!` string uses for
+/// JSON, then return subscribe commands and whether their own args are summary.
+fn wire_subscribes(source: &str) -> Vec<(usize, bool)> {
+    use proc_macro2::{TokenStream, TokenTree};
+
+    fn decode(text: &str) -> String {
+        let mut rust_text = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch != '\\' {
+                rust_text.push(ch);
+                continue;
+            }
+            match chars.next() {
+                Some('"') => rust_text.push('"'),
+                Some('\\') => rust_text.push('\\'),
+                Some('\n') => {
+                    while chars.peek().is_some_and(|ch| ch.is_whitespace()) {
+                        chars.next();
+                    }
+                }
+                Some(next) => {
+                    rust_text.push('\\');
+                    rust_text.push(next);
+                }
+                None => rust_text.push('\\'),
+            }
+        }
+        let mut json = String::new();
+        let mut chars = rust_text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '{' && chars.peek() == Some(&'{') {
+                chars.next();
+                json.push('{');
+            } else if ch == '}' && chars.peek() == Some(&'}') {
+                chars.next();
+                json.push('}');
+            } else {
+                json.push(ch);
+            }
+        }
+        json
+    }
+
+    fn visit(stream: TokenStream, found: &mut Vec<(usize, bool)>) {
+        for tree in stream {
+            match tree {
+                TokenTree::Literal(literal) => {
+                    let spelling = literal.to_string();
+                    let Some(text) = crate::select::string_literal(&spelling) else {
+                        continue;
+                    };
+                    let Ok(value) = serde_json::from_str::<serde_json::Value>(&decode(&text))
+                    else {
+                        continue;
+                    };
+                    let Some(object) = value.as_object() else {
+                        continue;
+                    };
+                    if object.get("command").and_then(serde_json::Value::as_str)
+                        != Some("subscribe")
+                    {
+                        continue;
+                    }
+                    let summary = object
+                        .get("args")
+                        .and_then(serde_json::Value::as_object)
+                        .and_then(|args| args.get("level"))
+                        .and_then(serde_json::Value::as_str)
+                        == Some("summary");
+                    found.push((literal.span().start().line.saturating_sub(1), summary));
+                }
+                TokenTree::Group(group) => visit(group.stream(), found),
+                TokenTree::Ident(_) | TokenTree::Punct(_) => {}
+            }
+        }
+    }
+
+    let Ok(tokens) = source.parse::<TokenStream>() else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    visit(tokens, &mut found);
+    found
+}
+
 /// One stale wait per unbounded `until` in the admitted shape: a
 /// subscribe on the same connection before it, a replay point and the
 /// test's action between them, and no same-connection drain from the
 /// replay point on.
 fn count_shape(source: &str) -> usize {
     let lines: Vec<&str> = source.lines().collect();
+    let wire_subscribes = wire_subscribes(source);
     let bodies = fn_bodies(&lines);
     let senders: BTreeSet<&str> = bodies
         .iter()
@@ -1082,9 +1169,12 @@ fn count_shape(source: &str) -> usize {
         if line.contains("resum") || line.contains("reopen") || line.contains("rewind") {
             replay_points.push(line_no);
         }
-        let flat: String = line.chars().filter(|c| *c != '\\').collect();
-        if flat.contains("\"subscribe\"") {
-            if !flat.contains("\"summary\"") {
+        let wire_commands: Vec<bool> = wire_subscribes
+            .iter()
+            .filter_map(|(wire_line, summary)| (*wire_line == line_no).then_some(*summary))
+            .collect();
+        if !wire_commands.is_empty() {
+            if wire_commands.iter().any(|summary| !summary) {
                 subscribes.push(line_no);
                 sockets.insert(line_no, wire_socket(&lines, line_no).unwrap_or_default());
             }
