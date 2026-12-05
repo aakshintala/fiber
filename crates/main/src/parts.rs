@@ -606,12 +606,13 @@ fn parts_inner(
         &launch,
     )
     .map_err(|mut failure| {
-        if !startup_notices.is_empty() {
-            let notices = startup_notices
-                .iter()
-                .map(|notice| format!("- {}", notice.message))
-                .collect::<Vec<_>>()
-                .join("\n");
+        let notices = startup_notices
+            .iter()
+            .filter(|notice| !failure.message.contains(notice.message.as_str()))
+            .map(|notice| format!("- {}", notice.message))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !notices.is_empty() {
             failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
         }
         failure
