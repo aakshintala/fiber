@@ -110,22 +110,14 @@ pub(crate) struct CallResult {
     pub(crate) details: Option<String>,
     /// The full output's path, when the result was cut or a hook
     /// returned text for it; kept, never drawn inline.
-    #[allow(
-        dead_code,
-        reason = "read by the call's whole view in #2386; pinned by turn_tests"
-    )]
     pub(crate) artifact: Option<String>,
     /// On a cut result, ordered byte ranges of the full output held in
     /// `content`; kept, never drawn inline.
-    #[allow(
-        dead_code,
-        reason = "read by the call's whole view in #2386; pinned by turn_tests"
-    )]
     pub(crate) kept: Option<Vec<[u64; 2]>>,
     /// The signal's name when a signal ended the call's process.
     #[allow(
         dead_code,
-        reason = "read by the call's whole view in #2386; pinned by turn_tests"
+        reason = "the turn_tests module pins the captured process signal"
     )]
     pub(crate) signal: Option<String>,
     /// A failed call's "<code>: <message>" or a denial's reason, else
