@@ -626,7 +626,7 @@ pub(crate) fn draw_top_row_title_only(buf: &mut Buffer, area: Rect, name: &str, 
     let command_fits =
         crate::format::width(&title).saturating_add(crate::format::width(&command)) <= width;
     let (x, _) = buf.set_stringn(area.x, area.y, &title, width, paint(bold));
-    if command_fits && x < area.right() {
+    if command_fits {
         let _ = buf.set_stringn(
             x,
             area.y,

@@ -852,6 +852,12 @@ fn a_title_only_top_row_uses_the_space_for_its_command() {
     let mut buf = Buffer::empty(area);
     super::draw_top_row_title_only(&mut buf, area, "Settings", "/settings");
     assert_eq!(text(&buf, 0), " Settings  /settings");
+
+    // One column short leaves the title visible without a cut command.
+    let narrow = Rect::new(0, 0, 19, 1);
+    let mut narrow_buf = Buffer::empty(narrow);
+    super::draw_top_row_title_only(&mut narrow_buf, narrow, "Settings", "/settings");
+    assert_eq!(text(&narrow_buf, 0), " Settings");
 }
 
 #[test]
@@ -904,6 +910,20 @@ fn footer_close_targets_cover_only_the_drawn_suffix_in_plain_and_styled_footers(
             .map(|target| target.rect),
         Some(expected)
     );
+
+    let no_suffix_area = Rect::new(0, 0, 35, 1);
+    let no_suffix = format!("{}Esc close", "x".repeat(35));
+    let mut no_suffix_buf = Buffer::empty(no_suffix_area);
+    let mut no_suffix_targets = Vec::new();
+    super::draw_footer(
+        &mut no_suffix_buf,
+        no_suffix_area,
+        std::iter::once((no_suffix.as_str(), Style::default())),
+        TargetId::View(Spot::Close),
+        &mut no_suffix_targets,
+    );
+    assert!(no_suffix_targets.is_empty());
+
     for x in 0..area.width {
         let hit = crate::mouse::hit(&styled_targets, x, 3);
         assert_eq!(hit, (x >= 35).then_some(TargetId::View(Spot::Close)));
