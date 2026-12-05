@@ -318,17 +318,17 @@ fn models_dev_deprecated_models_are_filtered_from_cached_and_refreshed_lists() {
     setup.write_config(&json!({"model_lists":{"refresh_after":"60s"}}));
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}"#,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}}"#,
     )
     .unwrap();
     let clock = fakes::clock::FakeClock::new();
     let home = setup.home();
     let load = installed(&home, &clock);
     let fetch = catalog_fetch(json!({
-        "acme": {
+        "acme": {"models": {
             "retired": {"status": "deprecated"},
             "active": {"status": "active"}
-        }
+        }}
     }))
     .0;
 
@@ -367,13 +367,13 @@ fn models_dev_stale_read_refreshes_only_past_the_age_boundary() {
         setup.write_config(&json!({"model_lists":{"refresh_after":"60s"}}));
         config::write_models_dev(
             &setup.home(),
-            br#"{"acme":{"m":{"limit":{"context":150}}}}"#,
+            br#"{"acme":{"models":{"m":{"limit":{"context":150}}}}}"#,
         )
         .unwrap();
         age_models_dev_cache(&setup, age);
         let clock = fakes::clock::FakeClock::new();
         let (fetch, calls) = catalog_fetch(json!({
-            "acme": {"m": {"limit": {"context": 200}}}
+            "acme": {"models": {"m": {"limit": {"context": 200}}}}
         }));
         let home = setup.home();
         let load = installed(&home, &clock);
@@ -404,13 +404,13 @@ fn models_dev_cached_never_fetches_and_forced_read_does() {
     add_models_dev_metadata(&setup, "acme-ext", "acme");
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"m":{"limit":{"context":150}}}}"#,
+        br#"{"acme":{"models":{"m":{"limit":{"context":150}}}}}"#,
     )
     .unwrap();
     let clock = fakes::clock::FakeClock::new();
     let home = setup.home();
     let (fetch, calls) = catalog_fetch(json!({
-        "acme": {"m": {"limit": {"context": 200}}}
+        "acme": {"models": {"m": {"limit": {"context": 200}}}}
     }));
     let load = installed(&home, &clock);
 
@@ -456,7 +456,7 @@ fn models_dev_disabled_stale_read_does_not_fetch_or_replace_generated_values() {
     let clock = fakes::clock::FakeClock::new();
     let home = setup.home();
     let (fetch, calls) = catalog_fetch(json!({
-        "acme": {"m": {"limit": {"context": 200}}}
+        "acme": {"models": {"m": {"limit": {"context": 200}}}}
     }));
     let load = installed(&home, &clock);
 

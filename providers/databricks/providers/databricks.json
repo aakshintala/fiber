@@ -1,9 +1,7 @@
 {
   "name": "databricks",
   "models_dev": {
-    "strip_prefix": "databricks-",
-    "sources": ["anthropic", "google", "google-vertex", "meta", "openai"],
-    "source_aliases": {},
+    "source": "databricks",
     "pins": {}
   },
   "credential": {

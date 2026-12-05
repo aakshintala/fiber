@@ -192,7 +192,7 @@ fn picker_catalogue_read_serves_cached_models_dev_fields() {
     std::fs::write(provider_file, data.to_string()).unwrap();
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"m":{"name":"Live model name","limit":{"context":200}}}}"#,
+        br#"{"acme":{"models":{"m":{"name":"Live model name","limit":{"context":200}}}}}"#,
     )
     .unwrap();
     let called = Cell::new(false);
