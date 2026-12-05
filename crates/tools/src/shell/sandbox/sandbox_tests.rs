@@ -462,6 +462,23 @@ fn a_missing_deny_leaves_the_parents_siblings_readable() {
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_missing_deny_remains_in_the_resolved_deny_list() {
+    let dir = fixture();
+    let missing = dir.path().join("home/.aws/credentials");
+    let mut settings = workspace_settings(&dir.path().join("fiber-home"));
+    settings.deny_read.push(missing.clone());
+
+    let resolved = super::resolve_denies(&settings).expect("a missing deny resolves");
+    assert!(
+        resolved
+            .iter()
+            .any(|deny| deny.configured.as_path() == missing),
+        "the configured missing path stays in the resolved deny list"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_symlink_to_a_directory_denies_its_target_and_keeps_siblings() {
