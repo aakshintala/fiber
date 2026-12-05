@@ -6,7 +6,7 @@
 //! short bound, so no test can hang on them.
 
 use std::ffi::OsStr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,7 +15,12 @@ use crate::test_support::MUST_SUCCEED_WITHIN;
 
 use crate::clock::{Clock, Manual as FakeClock};
 
-use super::{BUDGET, CLEANUP, Deadline, WAIT, WAITS, bounded_sampler, timeout_note};
+#[cfg(target_os = "linux")]
+use super::grant_gdb_ptrace;
+use super::{
+    BUDGET, CLEANUP, Deadline, SamplerState, WAIT, WAITS, bounded_sampler, clear_sampler_group,
+    register_sampler_group, sampler_output, sampler_start_failure, stop_sampler, timeout_note,
+};
 
 /// The span `after_ten_seconds_left_stays_within_its_span` asserts on: the
 /// must-succeed floor, with the base's one-second slack kept below.
@@ -321,11 +326,16 @@ fn recv_or_fail_backtrace_switch_requires_the_exact_value_one() {
 fn recv_or_fail_sampler_timeout_cleans_up_and_joins_its_worker() {
     let (ready_tx, ready_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
-    let cleaned_up = Arc::new(AtomicBool::new(false));
-    let cleanup_observed = Arc::clone(&cleaned_up);
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let worker_state = Arc::clone(&state);
+    let cleanup_state = Arc::clone(&state);
+    let signaled_group = Arc::new(AtomicU32::new(0));
+    let signal_observed = Arc::clone(&signaled_group);
     let timeout_note = bounded_sampler(
         zero_deadline(),
         move |result_tx| {
+            assert!(register_sampler_group(&worker_state, 42));
+            let worker_state = Arc::clone(&worker_state);
             let worker = thread::Builder::new().spawn(move || {
                 ready_tx.send(()).unwrap();
                 let released = Deadline::after(MUST_SUCCEED_WITHIN).recv(&release_rx);
@@ -334,6 +344,7 @@ fn recv_or_fail_sampler_timeout_cleans_up_and_joins_its_worker() {
                         .send(Ok("late sampler result".to_owned()))
                         .unwrap();
                 }
+                clear_sampler_group(&worker_state);
             })?;
             Deadline::after(MUST_SUCCEED_WITHIN)
                 .recv(&ready_rx)
@@ -341,12 +352,66 @@ fn recv_or_fail_sampler_timeout_cleans_up_and_joins_its_worker() {
             Ok(worker)
         },
         move || {
-            cleanup_observed.store(true, Ordering::SeqCst);
-            release_tx.send(()).map_err(|error| error.to_string())
+            stop_sampler(&cleanup_state, |group| {
+                signal_observed.store(group, Ordering::SeqCst);
+                release_tx.send(()).map_err(|error| error.to_string())
+            })
         },
     );
-    assert!(cleaned_up.load(Ordering::SeqCst));
+    assert_eq!(signaled_group.load(Ordering::SeqCst), 42);
+    assert!(crate::lock(&state).group.is_none());
     assert!(timeout_note.contains("sampler timed out"), "{timeout_note}");
+}
+
+#[test]
+fn recv_or_fail_sampler_group_is_not_registered_after_cancellation() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    stop_sampler(&state, |_| panic!("no sampler group was registered")).unwrap();
+    assert!(!register_sampler_group(&state, 42));
+}
+
+#[test]
+fn recv_or_fail_sampler_tool_failures_are_distinct_from_a_captured_stack() {
+    use std::os::unix::process::ExitStatusExt;
+
+    assert_eq!(
+        sampler_start_failure("gdb", &std::io::Error::from(std::io::ErrorKind::NotFound)),
+        "thread backtrace unavailable (gdb not found)"
+    );
+    let captured = sampler_output(
+        "gdb",
+        std::process::Output {
+            status: std::process::ExitStatus::from_raw(0),
+            stdout: b"thread 1 backtrace".to_vec(),
+            stderr: Vec::new(),
+        },
+    );
+    assert_eq!(captured, Ok("thread 1 backtrace".to_owned()));
+    let failed = sampler_output(
+        "gdb",
+        std::process::Output {
+            status: std::process::ExitStatus::from_raw(1 << 8),
+            stdout: Vec::new(),
+            stderr: b"attach refused".to_vec(),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        failed.contains("gdb exited with exit status: 1"),
+        "{failed}"
+    );
+    assert!(failed.contains("attach refused"), "{failed}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recv_or_fail_ptrace_refusal_is_reported_without_calling_the_kernel() {
+    let refusal = grant_gdb_ptrace(Err(rustix::io::Errno::PERM));
+    let message = refusal.unwrap_err();
+    assert!(
+        message.starts_with("gdb attach permission was refused:"),
+        "{message}"
+    );
 }
 
 #[test]
