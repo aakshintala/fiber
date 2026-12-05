@@ -380,7 +380,7 @@ fn a_session_stuck_in_setup_is_killed_by_its_guard() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "mcp": {"servers": {"blocked": {
             "command": "sh",
-            "args": ["-c", "echo $$ > \"$1\"; while read -r line; do :; done", marker, ready_path],
+            "args": ["-c", "IFS= read -r line || exit; echo $$ > \"$1\"; while read -r line; do :; done", marker, ready_path],
             "startup_timeout_ms": 600_000
         }}}}),
     );
@@ -400,6 +400,19 @@ fn a_session_stuck_in_setup_is_killed_by_its_guard() {
         })
         .unwrap_or(0);
     assert_eq!(locks, 0, "the session is still in setup: no lock yet");
+    let run = setup.home().join("run");
+    fakes::wait_until(
+        "the session socket to accept while MCP setup is held",
+        setup.deadline,
+        move || {
+            fs::read_dir(&run).is_ok_and(|entries| {
+                entries.flatten().any(|entry| {
+                    entry.file_name().to_string_lossy().starts_with("s_")
+                        && std::os::unix::net::UnixStream::connect(entry.path()).is_ok()
+                })
+            })
+        },
+    );
     guard.stand_down_watchdog();
     drop(guard);
     let rejected = recv_answer(&client, "c_start", "the start rejection");
