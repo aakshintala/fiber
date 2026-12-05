@@ -112,7 +112,11 @@ fn a_session_can_start_by_deprecated_id_and_gets_one_named_notice() {
         json!({"model":"acme/retired"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(&home, br#"{"acme":{"retired":{"status":"deprecated"}}}"#).unwrap();
+    config::write_models_dev(
+        &home,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+    )
+    .unwrap();
 
     let parts = parts_in(
         home,
@@ -168,7 +172,11 @@ fn the_picker_catalogue_omits_deprecated_models() {
         &config::Secret::new("test".into()),
     )
     .unwrap();
-    config::write_models_dev(&home, br#"{"acme":{"retired":{"status":"deprecated"}}}"#).unwrap();
+    config::write_models_dev(
+        &home,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+    )
+    .unwrap();
     let clock = fakes::clock::FakeClock::new();
 
     let catalogue = crate::model_list::read(
@@ -232,7 +240,7 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}}"#,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}}}"#,
     )
     .unwrap();
 
@@ -381,7 +389,7 @@ fn a_placeholder_provider_starts_with_a_cached_catalog() {
         json!({"model":"acme/m"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(&home, br#"{"acme":{"m":{"name":"Acme M"}}}"#).unwrap();
+    config::write_models_dev(&home, br#"{"acme":{"models":{"m":{"name":"Acme M"}}}}"#).unwrap();
 
     let parts = parts_in(
         home,

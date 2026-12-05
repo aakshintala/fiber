@@ -784,7 +784,7 @@ fn models_omits_catalog_deprecated_rows_but_keeps_other_models() {
     setup.write_config(&json!({"model_lists":{"models_dev":true,"refresh_after":"1h"}}));
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"retired":{"status":"deprecated"}}}"#,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
     )
     .unwrap();
 

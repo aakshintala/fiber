@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use contract::clock::Clock;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn shared_projection_reads_catalog_once_for_multiple_requests() {
@@ -36,7 +36,7 @@ fn shared_projection_reads_catalog_once_for_multiple_requests() {
     };
     let requests = [request("first"), request("second")];
     let input =
-        br#"{"vendor":{"first":{"name":"A"},"second":{"name":"B"}},"ignored":{"bad":true}}"#;
+        br#"{"vendor":{"id":"vendor","models":{"first":{"name":"A"},"second":{"name":"B"}}},"ignored":{"models":{"first":{"bad":true}}}}"#;
     let reads = Cell::new(0);
     let prepared = super::PreparedProjection::prepare(
         Counted {
@@ -86,7 +86,7 @@ fn shared_projection_rows_match_admission_and_application() {
         meta: metadata.meta.clone().unwrap(),
     };
     let prepared = super::PreparedProjection::prepare(
-        br#"{"vendor":{"m":{"name":"Catalog model","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":0.1,"output":0.2},"tool_call":true}}}"#.as_slice(),
+        br#"{"vendor":{"models":{"m":{"name":"Catalog model","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":0.1,"output":0.2},"tool_call":true}}}}"#.as_slice(),
         &[request],
     )
     .unwrap();
@@ -105,6 +105,119 @@ fn shared_projection_rows_match_admission_and_application() {
     assert_eq!(admitted[0].max_output_tokens, Some(512));
     assert_eq!(admitted[0].input, ["text", "image"]);
     assert_eq!(admitted[0].cost.as_ref().unwrap().input, 0.1);
+}
+
+// models.dev serves each source's rows under `models`, beside the source's
+// own `id`, `name` and `env` (`docs/model-routing.md`, "Model discovery").
+// A discovered model with no generated row keeps the thinking levels its
+// provider gave it once the catalog knows it, and goes cautious otherwise.
+#[test]
+fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "known", "protocol": "openai-responses", "base_url": "https://example.test",
+         "thinking_levels": ["low", "high"], "thinking_default": "high"},
+        {"id": "name", "protocol": "openai-responses", "base_url": "https://example.test",
+         "thinking_levels": ["low", "high"], "thinking_default": "high"}
+    ]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: Vec::new(),
+        meta: Some(CatalogMeta {
+            source: Some("vendor".to_owned()),
+            ..Default::default()
+        }),
+    };
+    let request = super::ProjectionRequest {
+        models: discovered.clone(),
+        meta: metadata.meta.clone().unwrap(),
+    };
+    // `name` is a key of the source object, not a model row, so the model
+    // named `name` is unknown to the catalog.
+    let prepared = super::PreparedProjection::prepare(
+        br#"{"vendor":{"id":"vendor","name":"Vendor","env":["VENDOR_KEY"],"models":{"known":{"name":"Known model","limit":{"context":200000,"output":64000},"modalities":{"input":["text","image"],"output":["text"]},"tool_call":true}}}}"#.as_slice(),
+        &[request],
+    )
+    .unwrap();
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), prepared.rows(0));
+
+    let [known, unknown] = admitted.as_slice() else {
+        panic!("both models stay listed: {admitted:?}");
+    };
+    assert_eq!(known.id, "known");
+    assert!(!known.is_new);
+    assert_eq!(
+        known.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(known.thinking_default, Some(contract::ThinkingLevel::High));
+    assert_eq!(known.name.as_deref(), Some("Known model"));
+    assert_eq!(known.context_window, Some(200_000));
+    assert_eq!(known.input, ["text", "image"]);
+
+    assert_eq!(unknown.id, "name");
+    assert!(unknown.is_new);
+    assert!(unknown.thinking_levels.is_empty());
+    assert_eq!(unknown.context_window, Some(128_000));
+}
+
+#[test]
+fn shipped_databricks_metadata_finds_every_vendor_in_the_databricks_source() {
+    let file: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/databricks/providers/databricks.json"
+    ))
+    .unwrap();
+    let meta = super::meta_of(&file).unwrap();
+    let discovered: Vec<config::ModelData> = serde_json::from_value(json!([
+        {"id": "databricks-gpt-5", "protocol": "openai-responses",
+         "base_url": "https://example.test", "thinking_levels": ["low", "high"]},
+        {"id": "databricks-gemini-3-flash", "protocol": "openai-completions",
+         "base_url": "https://example.test", "thinking_levels": ["low", "high"]},
+        {"id": "databricks-claude-sonnet-5", "protocol": "anthropic-messages",
+         "base_url": "https://example.test", "thinking_levels": ["low", "high"]}
+    ]))
+    .unwrap();
+    let metadata = super::ProviderMetadata {
+        generated: Vec::new(),
+        meta: Some(meta.clone()),
+    };
+    let request = super::ProjectionRequest {
+        models: discovered.clone(),
+        meta,
+    };
+    // models.dev's own `databricks` source, keyed by the served ids; the
+    // `anthropic` source also lists the Claude model under its bare name.
+    let prepared = super::PreparedProjection::prepare(
+        br#"{"anthropic":{"models":{"claude-sonnet-5":{"name":"Anthropic row"}}},
+             "databricks":{"id":"databricks","models":{
+               "databricks-gpt-5":{"name":"GPT-5 on Databricks"},
+               "databricks-gemini-3-flash":{"name":"Gemini 3 Flash on Databricks"},
+               "databricks-claude-sonnet-5":{"name":"Claude Sonnet 5 on Databricks"}}}}"#
+            .as_slice(),
+        &[request],
+    )
+    .unwrap();
+
+    let admitted = super::merge_admission_prepared(discovered, Some(&metadata), prepared.rows(0));
+
+    let names: Vec<_> = admitted.iter().map(|model| model.name.as_deref()).collect();
+    assert_eq!(
+        names,
+        [
+            Some("GPT-5 on Databricks"),
+            Some("Gemini 3 Flash on Databricks"),
+            Some("Claude Sonnet 5 on Databricks"),
+        ]
+    );
+    for model in &admitted {
+        assert!(!model.is_new, "{} found no catalog row", model.id);
+        assert_eq!(
+            model.thinking_levels,
+            [contract::ThinkingLevel::Low, contract::ThinkingLevel::High],
+            "{} lost its levels",
+            model.id
+        );
+    }
 }
 
 #[test]
@@ -164,7 +277,7 @@ fn shared_projection_preserves_duplicate_keys_and_ignores_bad_siblings() {
         },
     }];
     let result = super::PreparedProjection::prepare(
-        br#"{"vendor":{"x":{"name":"old"}},"vendor":{"x":{"name":"last"},"bad":false},"ignored":["x"]}"#.as_slice(),
+        br#"{"vendor":{"models":{"x":{"name":"old"}}},"vendor":{"models":{"x":{"name":"last"},"bad":false}},"ignored":["x"]}"#.as_slice(),
         &requests,
     ).unwrap();
     assert_eq!(
@@ -257,7 +370,7 @@ fn streaming_projection_keeps_duplicate_keys_last_wins_and_mistyped_siblings() {
         sources: vec!["provider".into()],
         ..Default::default()
     };
-    let input = br#"{"provider":{"x":{"status":"active"}},"provider":{"x":{"name":5,"status":"deprecated"}},"other":{"large":"ignored"}}"#;
+    let input = br#"{"provider":{"models":{"x":{"status":"active"}}},"provider":{"models":{"x":{"status":"stale"}},"models":{"x":{"name":5,"status":"deprecated"}}},"other":{"large":"ignored"}}"#;
     let result = retained_rows(&input[..], &models, &meta).unwrap();
     assert_eq!(
         result,
@@ -300,12 +413,16 @@ fn streaming_visitors_report_expected_object_shapes_and_ignore_non_map_providers
         "\"text\"",
         "null",
     ] {
-        let input = format!("{{\"provider\":{value}}}");
-        assert_eq!(
-            retained_rows(input.as_bytes(), &models, &meta).unwrap(),
-            json!({"provider":{}}),
-            "{value}"
-        );
+        for input in [
+            format!("{{\"provider\":{value}}}"),
+            format!("{{\"provider\":{{\"models\":{value}}}}}"),
+        ] {
+            assert_eq!(
+                retained_rows(input.as_bytes(), &models, &meta).unwrap(),
+                json!({"provider":{}}),
+                "{input}"
+            );
+        }
     }
 }
 
@@ -373,12 +490,20 @@ fn valid_catalog_error_names_expected_json_object() {
 fn retained_rows_keeps_only_resolved_catalog_entries() {
     let catalog = json!({
         "provider": {
-            "served": {"status": "active"},
-            "fallback": {"status": "deprecated"},
-            "irrelevant": {"status": "active"}
+            "id": "provider",
+            "name": "Provider",
+            "env": ["PROVIDER_API_KEY"],
+            "served": {"status": "source-level key, not a model"},
+            "models": {
+                "served": {"status": "active"},
+                "fallback": {"status": "deprecated"},
+                "irrelevant": {"status": "active"}
+            }
         },
         "other": {
-            "unserved": {"status": "active"}
+            "models": {
+                "unserved": {"status": "active"}
+            }
         }
     });
     let models: Vec<config::ModelData> = serde_json::from_value(json!([
@@ -428,7 +553,7 @@ fn large_catalogue_read_count_is_buffered() {
     let home = root.path().join("home");
     let padding = "x".repeat(4 * 1024 * 1024);
     let catalog = format!(
-        r#"{{"fake":{{"m":{{"modalities":{{"output":["text"]}}}}}},"other":{{"padding":"{padding}"}}}}"#
+        r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}}}}}}}},"other":{{"padding":"{padding}"}}}}"#
     );
     config::write_models_dev(&home, catalog.as_bytes()).unwrap();
     let path = config::models_dev_cache_file(&home).unwrap();
@@ -471,7 +596,7 @@ fn large_cached_catalogue_admission_finishes_before_start_deadline() {
 
     let padding = "x".repeat(4 * 1024 * 1024);
     let catalog = format!(
-        r#"{{"fake":{{"m":{{"modalities":{{"output":["text"]}},"tool_call":true}}}},"other":{{"padding":"{padding}"}}}}"#
+        r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}},"tool_call":true}}}}}},"other":{{"padding":"{padding}"}}}}"#
     );
     config::write_models_dev(&home, catalog.as_bytes()).unwrap();
     let model = serde_json::from_value(json!({
@@ -493,4 +618,94 @@ fn large_cached_catalogue_admission_finishes_before_start_deadline() {
         "the cached catalogue model remains admitted"
     );
     assert_eq!(admitted[0].id, "m");
+}
+
+// models.dev spells a cost's tiers its own way; the run-time merge converts
+// them as `cargo xtask models-dev` does (`docs/model-routing.md`, "Cost").
+fn merged_cost(existing: Option<Value>, cost: Value) -> Option<config::Cost> {
+    let mut model = json!({
+        "id": "m", "protocol": "openai-responses", "base_url": "https://example.test"
+    });
+    if let Some(existing) = existing {
+        model["cost"] = existing;
+    }
+    let meta = CatalogMeta {
+        source: Some("vendor".to_owned()),
+        ..Default::default()
+    };
+    let catalog = json!({"vendor": {"m": {"cost": cost}}});
+    let merged = super::merge(
+        vec![serde_json::from_value(model).unwrap()],
+        &meta,
+        &catalog,
+    );
+    merged[0].cost.clone()
+}
+
+#[test]
+fn merge_converts_a_models_dev_context_tier() {
+    let cost = merged_cost(
+        None,
+        json!({"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write": 0.125,
+            "tiers": [{"input": 0.5, "output": 2.5, "cache_read": 0.05, "cache_write": 0.625,
+                "tier": {"type": "context", "size": 100000}}]}),
+    )
+    .expect("a tiered models.dev cost is kept");
+
+    assert_eq!(cost.input, 0.1);
+    assert_eq!(cost.cache_write, Some(0.125));
+    assert_eq!(
+        cost.tiers,
+        [config::Tier {
+            input_tokens_above: 100_000,
+            input: 0.5,
+            output: 2.5,
+            cache_read: 0.05,
+            cache_write: 0.625,
+        }]
+    );
+}
+
+#[test]
+fn merge_fills_a_tier_price_from_the_base_then_zero() {
+    let with_base = merged_cost(
+        None,
+        json!({"input": 2, "output": 12, "cache_read": 0.2, "cache_write": 2.5, "input_audio": 2,
+            "tiers": [{"input": 4, "output": 18, "cache_read": 0.4,
+                "tier": {"type": "context", "size": 200000}}],
+            "context_over_200k": {"input": 4, "output": 18}}),
+    )
+    .expect("the base cache_write fills the tier");
+    assert_eq!(with_base.tiers[0].cache_write, 2.5);
+
+    let without = merged_cost(
+        None,
+        json!({"input": 2, "output": 12, "cache_read": 0.2, "input_audio": 2,
+            "tiers": [{"input": 4, "output": 18, "cache_read": 0.4,
+                "tier": {"type": "context", "size": 200000}}],
+            "context_over_200k": {"input": 4, "output": 18}}),
+    )
+    .expect("a tier with no cache_write anywhere is kept");
+    assert_eq!(without.cache_write, None);
+    assert_eq!(
+        without.tiers,
+        [config::Tier {
+            input_tokens_above: 200_000,
+            input: 4.0,
+            output: 18.0,
+            cache_read: 0.4,
+            cache_write: 0.0,
+        }]
+    );
+}
+
+#[test]
+fn merge_keeps_an_existing_cost_when_the_catalog_has_no_price() {
+    let cost = merged_cost(
+        Some(json!({"input": 3, "output": 15})),
+        json!({"cache_read": 0.3}),
+    )
+    .expect("the provider's price stays");
+
+    assert_eq!((cost.input, cost.output), (3.0, 15.0));
 }
