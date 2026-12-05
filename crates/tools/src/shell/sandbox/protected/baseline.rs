@@ -8,7 +8,6 @@ use std::fs::OpenOptions;
 use std::io;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt as _;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -48,7 +47,6 @@ pub(crate) fn identity(
     config::ProjectKey::new(support::project_key::project_key(workspace))
         .map_err(|source| source.to_string())?;
     let mut command = git_identity_command(workspace, program);
-    command.process_group(0);
     identity_from_output(
         workspace,
         support::git::output_bounded(&mut command, bound, clock),

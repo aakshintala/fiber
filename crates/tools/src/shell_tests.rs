@@ -2707,7 +2707,7 @@ fn a_detached_call_takes_no_protected_path_transaction() {
         &fiber_home,
         &workspace,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .unwrap();

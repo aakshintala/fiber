@@ -113,7 +113,7 @@ fn a_confined_read_only_call_needs_no_writable_protection_state() {
         &fiber_home,
         &workspace,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open protection");
@@ -174,7 +174,7 @@ fn only_confined_non_read_only_effects_restore_and_report_changes() {
             &fiber_home,
             &workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("open protection");

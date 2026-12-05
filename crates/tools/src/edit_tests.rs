@@ -935,7 +935,7 @@ fn an_edit_inside_a_protected_path_advances_the_baseline() {
         &home,
         dir.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("protection opens");
@@ -944,7 +944,7 @@ fn an_edit_inside_a_protected_path_advances_the_baseline() {
         .begin(
             dir.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");

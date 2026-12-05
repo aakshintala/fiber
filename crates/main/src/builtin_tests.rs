@@ -1668,7 +1668,7 @@ fn builtin_tools_carry_the_protection_handle_to_files_and_shell() {
         &fiber_home,
         root.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        tools::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("protection opens")
