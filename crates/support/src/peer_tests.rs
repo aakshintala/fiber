@@ -982,6 +982,88 @@ fn walk_returns_no_matches_for_a_plain_walk() {
 }
 
 #[test]
+fn bounded_walk_stops_at_the_boundary_without_reading_its_or_later_argv() {
+    let read = Script {
+        parents: [
+            (Pid(10), Pid(20)),
+            (Pid(20), Pid(30)),
+            (Pid(30), Pid(40)),
+            (Pid(40), Pid(1)),
+            (Pid(1), Pid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        euids: [
+            (Pid(20), EffectiveUid(1000)),
+            (Pid(30), EffectiveUid(1000)),
+            (Pid(40), EffectiveUid(1000)),
+            (Pid(1), EffectiveUid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        argvs: [
+            (Pid(20), vec![b"fiber".to_vec(), b"wanted".to_vec()]),
+            (Pid(30), vec![b"fiber".to_vec(), b"wanted".to_vec()]),
+            (Pid(40), vec![b"fiber".to_vec(), b"wanted".to_vec()]),
+        ]
+        .into_iter()
+        .collect(),
+        ..Script::default()
+    };
+    let bounded =
+        super::walk_ancestors_until(Pid(10), Pid(30), &read, is_wanted, |_| false).unwrap();
+    assert!(bounded.reached_boundary);
+    assert_eq!(bounded.walk.matched_pids, [Pid(20)]);
+    assert!(!read.argv_reads.borrow().contains(&Pid(30)));
+    assert!(!read.argv_reads.borrow().contains(&Pid(40)));
+}
+
+#[test]
+fn bounded_walk_reports_a_complete_boundary_miss_separately() {
+    let read = Script {
+        parents: [(Pid(10), Pid(20)), (Pid(20), Pid(1)), (Pid(1), Pid(0))]
+            .into_iter()
+            .collect(),
+        euids: [(Pid(20), EffectiveUid(1000)), (Pid(1), EffectiveUid(0))]
+            .into_iter()
+            .collect(),
+        argvs: [(Pid(20), vec![b"fiber".to_vec(), b"wanted".to_vec()])]
+            .into_iter()
+            .collect(),
+        ..Script::default()
+    };
+    let bounded =
+        super::walk_ancestors_until(Pid(10), Pid(30), &read, is_wanted, |_| false).unwrap();
+    assert!(!bounded.reached_boundary);
+    assert_eq!(bounded.walk.matched_pids, [Pid(20)]);
+}
+
+#[test]
+fn bounded_walk_names_an_unreadable_ancestor_before_the_boundary() {
+    let read = Script {
+        parents: [(Pid(10), Pid(20))].into_iter().collect(),
+        unreadable_parent: vec![Pid(20)],
+        ..Script::default()
+    };
+    assert_eq!(
+        super::walk_ancestors_until(Pid(10), Pid(30), &read, is_wanted, |_| false).unwrap_err(),
+        IncompleteWalk { pid: Pid(20) }
+    );
+}
+
+#[test]
+fn bounded_walk_accepts_the_peer_as_its_boundary() {
+    let read = Script {
+        unreadable_current: true,
+        ..Script::default()
+    };
+    let bounded =
+        super::walk_ancestors_until(Pid(30), Pid(30), &read, is_wanted, |_| false).unwrap();
+    assert!(bounded.reached_boundary);
+    assert!(bounded.walk.matched_pids.is_empty());
+}
+
+#[test]
 fn walk_names_an_unreadable_same_owner_argv() {
     let read = Script {
         unreadable_argv: vec![Pid(20)],
