@@ -1155,17 +1155,19 @@ fn panel_card_item_at(grid: &Grid, card: &str, description: &str) -> Option<(u16
 }
 
 #[test]
-fn the_item_views_top_row_closes_them() {
+fn the_item_views_footer_closes_them() {
     let (setup, _hold, _command) = running_setup();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     run.write(b"go\r");
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
-    fakes::wait_until(
-        "the parent reply's turn completion",
-        setup.deadline,
-        move || parent_reply_completed(&sessions) && delegate_usage_copied(&sessions),
-    );
+    fakes::wait_until("the parent reply's turn completion", setup.deadline, {
+        let sessions = sessions.clone();
+        move || parent_reply_completed(&sessions)
+    });
+    fakes::wait_until("the delegate usage copied", setup.deadline, move || {
+        delegate_usage_copied(&sessions)
+    });
     run.wait_screen(
         "the completed parent reply and running panel cards",
         |grid| {
@@ -1212,16 +1214,31 @@ fn the_item_views_top_row_closes_them() {
         run.click_where("the running item", |grid| {
             panel_card_item_at(grid, card, description)
         });
-        let grid = run.wait_screen("the item's breadcrumb without a cross", |grid| {
-            grid.rows[0].contains(&crumb) && !grid.rows[0].contains('✕')
-        });
+        let grid = run.wait_screen(
+            "the item's settled breadcrumb, footer and working state",
+            |grid| {
+                let working_state = if crumb.starts_with("Job ") {
+                    grid.contents.contains("WORKING") && grid.contents.contains("type into the job")
+                } else {
+                    grid.contents.contains("or click to interrupt")
+                };
+                grid.rows[0].contains(&crumb)
+                    && !grid.rows[0].contains('✕')
+                    && !grid.rows[0].contains("Esc returns")
+                    && working_state
+                    && row_with_or(&grid.rows, "Esc close").is_some()
+            },
+        );
         assert!(grid.rows[0].contains(&crumb));
         assert!(!grid.rows[0].contains('✕'));
-        run.click_where("the item view's top row", |grid| {
-            grid.rows[0].contains(&crumb).then_some((80, 0))
+        assert!(!grid.rows[0].contains("Esc returns"));
+        run.click_where("the item's Esc close footer", |grid| {
+            let y = row_with_or(&grid.rows, "Esc close")?;
+            let x = col_at_or(grid, y, "Esc close")?;
+            Some((x.saturating_add(4), y))
         });
         run.wait_screen(
-            "the conversation after clicking the item's top row",
+            "the conversation after clicking the item's Esc close footer",
             |grid| grid.contents.contains(REPLY) && !grid.rows[0].contains(&crumb),
         );
     }

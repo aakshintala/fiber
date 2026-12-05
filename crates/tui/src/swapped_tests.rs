@@ -847,6 +847,70 @@ fn a_one_row_view_draws_no_footer_over_its_header() {
 }
 
 #[test]
+fn a_title_only_top_row_uses_the_space_for_its_command() {
+    let area = Rect::new(0, 0, 20, 2);
+    let mut buf = Buffer::empty(area);
+    super::draw_top_row_title_only(&mut buf, area, "Settings", "/settings");
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+}
+
+#[test]
+fn footer_close_targets_cover_only_the_drawn_suffix_in_plain_and_styled_footers() {
+    let area = Rect::new(0, 0, 40, 4);
+    let expected = Rect::new(35, 3, 5, 1);
+
+    let mut plain = frame(0);
+    plain.below.clear();
+    plain.footer = format!("{}Esc close", "x".repeat(35));
+    let mut plain_buf = Buffer::empty(area);
+    let mut plain_targets = Vec::new();
+    render(&plain, area, &mut plain_buf, &mut plain_targets);
+    assert_eq!(text(&plain_buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert!(!plain_targets.iter().any(|target| target.rect.y == 3));
+    super::draw_footer(
+        &mut plain_buf,
+        area,
+        std::iter::once((plain.footer.as_str(), Ink::Muted.style())),
+        TargetId::View(Spot::Close),
+        &mut plain_targets,
+    );
+    assert_eq!(
+        plain_targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Close) && target.rect.y == 3)
+            .map(|target| target.rect),
+        Some(expected)
+    );
+
+    let styled = [
+        ("x".repeat(35), Style::default()),
+        ("Esc".to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+        (" close".to_owned(), Ink::Muted.style()),
+    ];
+    let mut styled_buf = Buffer::empty(area);
+    let mut styled_targets = Vec::new();
+    super::draw_footer(
+        &mut styled_buf,
+        area,
+        styled.iter().map(|(text, style)| (text.as_str(), *style)),
+        TargetId::View(Spot::Close),
+        &mut styled_targets,
+    );
+    assert_eq!(text(&styled_buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert_eq!(
+        styled_targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Close))
+            .map(|target| target.rect),
+        Some(expected)
+    );
+    for x in 0..area.width {
+        let hit = crate::mouse::hit(&styled_targets, x, 3);
+        assert_eq!(hit, (x >= 35).then_some(TargetId::View(Spot::Close)));
+    }
+}
+
+#[test]
 fn a_caret_past_the_field_is_not_drawn() {
     // Two columns hold `> ` and no text, so the caret has no cell here.
     let mut buf = Buffer::empty(Rect::new(0, 0, 6, 4));

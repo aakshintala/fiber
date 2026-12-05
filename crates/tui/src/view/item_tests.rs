@@ -418,7 +418,8 @@ fn running_delegate_header_with_held_status() {
     open_item(&mut app);
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows[0].contains("Delegate  ◆ review the parser"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(!rows[0].contains("Esc returns"));
+    assert!(rows.iter().any(|row| row.contains("Esc close")));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ◆ review the parser"));
     assert!(rows[2].contains("harness fiber"));
@@ -599,21 +600,73 @@ fn breadcrumb_names_the_session() {
 
 #[test]
 fn only_a_click_on_the_drawn_footer_closes_the_view() {
-    let mut app = home(80, 24);
+    let mut app = home(160, 48);
     opened(&mut app);
     start_delegate(&mut app, 0);
     open_item(&mut app);
-    let (rows, targets) = rendered(&app, 80, 24);
-    assert!(!rows[0].contains("Esc returns"));
-    let footer = rows
-        .iter()
-        .position(|row| row.contains("Esc close"))
-        .expect("the item view names Esc in its footer");
+    let (rows, targets) = rendered(&app, 160, 48);
+    let buf = rendered_buf(&app, 160, 48);
+    let title_y = row_with(&buf, "Delegate");
+    assert!(!rows[usize::from(title_y)].contains("Esc returns"));
+    assert!(!rows[usize::from(title_y)].contains('✕'));
+
     let close = targets
         .iter()
         .find(|target| target.id == TargetId::Item(Spot::Close))
-        .expect("the item view has a close target");
-    assert_eq!(usize::from(close.rect.y), footer);
+        .map(|target| target.rect);
+    assert!(close.is_some(), "no footer close target in {targets:?}");
+    let Some(close) = close else { return };
+    let footer_y = row_with(&buf, "Esc close");
+    assert_eq!(close.y, footer_y);
+    assert_eq!(usize::from(close.width), crate::format::width("Esc close"));
+    for (dx, ch) in "Esc close".chars().enumerate() {
+        let x = close.x + u16::try_from(dx).unwrap_or(u16::MAX);
+        assert_eq!(buf[(x, footer_y)].symbol(), ch.to_string());
+        assert_eq!(
+            crate::mouse::hit(&targets, x, footer_y),
+            Some(TargetId::Item(Spot::Close))
+        );
+    }
+    for x in 0..160 {
+        assert_ne!(
+            crate::mouse::hit(&targets, x, title_y),
+            Some(TargetId::Item(Spot::Close)),
+            "the title has no close target at {x}"
+        );
+    }
+
+    // The stop target still wins on its status-card row, independent of
+    // the close target now drawn at the footer.
+    let stop = targets
+        .iter()
+        .find(|target| target.id == TargetId::Item(Spot::Stop))
+        .unwrap();
+    assert_eq!(
+        crate::mouse::hit(&targets, stop.rect.x, stop.rect.y),
+        Some(TargetId::Item(Spot::Stop))
+    );
+    let mut pointer = crate::mouse::Pointer::default();
+    let clock = fakes::clock::FakeClock::new();
+    let now = clock.now();
+    app.set_now(now, wall_ms(&clock));
+    let press = Mouse {
+        kind: MouseKind::Press(Button::Left),
+        col: close.x,
+        row: close.y,
+    };
+    let release = Mouse {
+        kind: MouseKind::Release,
+        ..press
+    };
+    assert_eq!(
+        app.on_mouse_inner(&press, &targets, &mut pointer, false, now),
+        crate::app::Effect::None
+    );
+    assert_eq!(
+        app.on_mouse_inner(&release, &targets, &mut pointer, false, now),
+        crate::app::Effect::None
+    );
+    assert!(!app.item_open());
 }
 
 #[test]
@@ -853,14 +906,14 @@ fn a_drag_selection_starts_at_the_transcript_first_row() {
     let drag = Mouse {
         kind: MouseKind::Drag(Button::Left),
         col: area.x.saturating_add(10),
-        row: area.y.saturating_add(2),
+        row: area.y,
     };
     assert_eq!(app.on_select(&drag, &targets), crate::app::Effect::None);
     match app.on_select(
         &Mouse {
             kind: MouseKind::Release,
             col: area.x.saturating_add(10),
-            row: area.y.saturating_add(2),
+            row: area.y,
         },
         &targets,
     ) {
@@ -1002,8 +1055,8 @@ fn header_draws_each_row_only_with_room_for_it() {
                 .iter()
                 .filter(|target| target.id == TargetId::Item(Spot::Close))
                 .count(),
-            1,
-            "height {height}"
+            0,
+            "header height {height}"
         );
     }
 }
@@ -1307,8 +1360,9 @@ fn job_header_draws_the_status_and_live_screen_line() {
     open_job(&mut app, "j_2");
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows[0].contains("Job  /jobs"));
-    assert!(rows[0].contains("Esc returns"));
+    assert!(!rows[0].contains("Esc returns"));
     assert!(!rows[0].contains('✕'));
+    assert!(rows.iter().any(|row| row.contains("Esc close")));
     assert!(rows[1].contains("fix the parser › ▸ build the workspace"));
     assert!(rows[2].contains("job j_2"));
     assert!(rows[3].contains("running 11s"));
