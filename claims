@@ -106,3 +106,4 @@ crates/main/tests/providers/bedrock.rs	fiber-5157	grant	2026-12-05T22:13:41Z	rou
 crates/main/tests/providers/scripted.rs	fiber-5157	grant	2026-12-05T22:13:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-providers-kinds	
 crates/main/tests/providers/vertex.rs	fiber-5157	grant	2026-12-05T22:13:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-providers-kinds	
 crates/main/tests/providers/web_search.rs	fiber-5157	grant	2026-12-05T22:13:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-providers-kinds	
+docs/dependencies.md	fiber-5383	grant	2026-12-05T23:04:27Z	roundhouse-7010-plus-1:/home/aakshintala	
