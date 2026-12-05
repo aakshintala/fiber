@@ -75,3 +75,7 @@ crates/tui/src/swapped_tests.rs	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-
 crates/tui/src/snapshots/tui__skills_view__tests__skills_80x24.snap	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
 crates/tui/src/snapshots/tui__skills_view__tests__skills_text_80x24.snap	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
 docs/tui.md	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
+crates/support/src/deadline.rs	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline_tests.rs	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+docs/testing/running.md	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+scripts/check-docs	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
