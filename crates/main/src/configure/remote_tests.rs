@@ -54,7 +54,7 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
     let home = dirs.home();
     let person = dirs.workspace("person");
     claude_person(&person);
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let result = import(&seam, &person, None).unwrap().unwrap();
     assert_eq!(result["imported"]["skills"], json!(["review"]));
     assert_eq!(result["imported"]["instructions"], json!(["CLAUDE.md"]));
@@ -84,7 +84,7 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
 fn import_pending_reads_the_seam_homes_receipts() {
     let dirs = Dirs::new();
     let home = dirs.home();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     assert_eq!(
         result(&seam, "import_pending", json!({})),
         json!({"pending": true})
@@ -102,7 +102,7 @@ fn login_targets_carries_the_label_only_while_signed_in() {
     // it, and a stored credential marks with the default label.
     let dirs = Dirs::new();
     let home = dirs.home();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     install(&home);
     assert_eq!(
         result(&seam, "login_targets", json!({})),
@@ -179,7 +179,7 @@ fn blocking_hooks_wire_keeps_absence_override_precedence_and_config_errors() {
         let dirs = Dirs::new();
         let workspace = dirs.workspace("one");
         let home = dirs.home();
-        let seam = Seam::new(home.clone());
+        let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
         // Empty with no blockers (`docs/invocation.md`, "What the hub speaks").
         assert_eq!(
             result(&seam, "blocking_hooks", json!({"workspace":workspace})),
@@ -249,7 +249,7 @@ fn remote_operations_round_trip_their_wire_shapes() {
     let dirs = Dirs::new();
     let home = dirs.home();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     install(&home);
     write(
         &home.join("config.json"),
@@ -415,7 +415,7 @@ fn remote_client_keys_are_filtered_and_refused_without_writes() {
     let dirs = Dirs::new();
     let home = dirs.home();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let file = home.join("config.json");
     write(
         &file,
@@ -462,7 +462,7 @@ fn remote_settings_apply_ordered_overrides_and_refuse_malformed_ones() {
     let dirs = Dirs::new();
     let home = dirs.home();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     write(&home.join("config.json"), r#"{"thinking":"minimal"}"#);
     let thinking = |rows: &Value| {
         rows["rows"]
@@ -521,7 +521,7 @@ fn remote_reset_removes_a_hub_value_and_refuses_client_keys_and_stale_values() {
     let home = dirs.home();
     let workspace = dirs.workspace("one");
     let file = home.join("config.json");
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     write(
         &file,
         r#"{"thinking":"low","tui":{"theme":"dark"},"keys":{"app.quit":["ctrl+q"]}}"#,
@@ -579,7 +579,7 @@ fn remote_reset_removes_a_hub_value_and_refuses_client_keys_and_stale_values() {
 #[test]
 fn remote_operations_reject_unknown_extra_missing_null_and_bad_types() {
     let dirs = Dirs::new();
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let workspace = dirs.workspace("one");
     let cases = [
         ("settings", json!({"workspace":workspace})),
@@ -800,7 +800,7 @@ fn remote_config_files_allow_only_the_views_paths() {
     let dirs = Dirs::new();
     let home = dirs.home();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let project = dirs.project_file(&workspace);
     let allowed = [
         home.join("config.json"),
@@ -867,7 +867,7 @@ fn remote_config_versions_cover_missing_stale_and_byte_changes() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
     let path = dirs.home().join("config.json");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     assert_eq!(
         seam.read_config(&workspace, &path).unwrap(),
         (String::new(), "missing".into())
@@ -905,7 +905,7 @@ fn remote_config_versions_cover_missing_stale_and_byte_changes() {
 fn remote_config_caps_count_bytes_at_both_edges_and_never_cut() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let path = workspace.join("SKILL.md");
     for length in [65_535, 65_536, 65_537] {
         let text = "x".repeat(length);
@@ -955,7 +955,7 @@ fn remote_config_write_takes_the_lock_before_comparing_the_version() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
     let path = dirs.home().join("config.json");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     write(&path, "old");
     let (_, version) = seam.read_config(&workspace, &path).unwrap();
     let lock = fs::File::create(path.with_file_name("config.json.lock")).unwrap();
@@ -1051,7 +1051,7 @@ fn remote_setting_shapes_preserve_values_layers_and_scope() {
 fn remote_rules_report_rows_removals_and_parse_errors() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let text = r#"{"decision":"allow","tool":"shell","prefix":"git status"}"#;
     write(&dirs.home().join("rules"), text);
     let rules = result(&seam, "rules", json!({"workspace":workspace}));
@@ -1085,7 +1085,7 @@ fn remote_rules_report_rows_removals_and_parse_errors() {
 fn remote_operations_preserve_other_layers_and_switch_forms() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     install(&dirs.home());
     for (layer, file) in [
         ("project", dirs.project_file(&workspace)),
@@ -1172,7 +1172,7 @@ fn remote_operations_preserve_other_layers_and_switch_forms() {
 fn remote_config_io_failures_name_the_file_and_skill_symlinks_are_allowed() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let directory = workspace.join("SKILL.md");
     fs::create_dir(&directory).unwrap();
     assert_eq!(
@@ -1205,7 +1205,7 @@ fn remote_config_io_failures_name_the_file_and_skill_symlinks_are_allowed() {
 fn remote_revoke_removes_a_project_rule_through_configure() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let text = r#"{"decision":"allow","tool":"shell","prefix":"git status"}"#;
     let file = dirs.project_file(&workspace).with_file_name("rules");
     write(&file, &format!("{text}\n"));
@@ -1224,7 +1224,7 @@ fn remote_revoke_removes_a_project_rule_through_configure() {
 fn remote_config_open_failures_other_than_missing_are_io_failures() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     // `SKILL.md` is editable at any absolute path, so a file standing
     // where a directory must be makes `File::open` fail with
     // `NotADirectory` (never `NotFound`). Treating every open failure as
@@ -1269,7 +1269,7 @@ fn remote_search_uses_the_workspaces_listing_and_the_given_home() {
     let dirs = Dirs::new();
     let home = dirs.home();
     let workspace = dirs.workspace("search");
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     write(&workspace.join("alpha.rs"), "tracked");
     write(&workspace.join("untracked.rs"), "not tracked");
     write(&home.join("from-home"), "home");
@@ -1308,7 +1308,7 @@ fn remote_search_reports_the_first_git_error_line_and_caps_both_modes() {
     let home = dirs.home();
     let workspace = dirs.workspace("not-git");
     fs::create_dir_all(&workspace).unwrap();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let mut search = seam.file_search(&workspace, Some(&home));
     let result = fakes::within(
         "git error",
@@ -1461,13 +1461,14 @@ fn remote_device_login_shows_the_code_and_stores_or_cancels_during_the_poll() {
             parked,
         });
         let (shown, codes) = std::sync::mpsc::channel();
-        let login = Seam::new(home.clone()).device_login(
-            "codex",
-            Box::new(move |url, code| {
-                shown.send((url.to_owned(), code.to_owned())).unwrap();
-            }),
-            timed,
-        );
+        let login = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System))
+            .device_login(
+                "codex",
+                Box::new(move |url, code| {
+                    shown.send((url.to_owned(), code.to_owned())).unwrap();
+                }),
+                timed,
+            );
         let run = RemoteLoginRun::start(login);
         let deadline = Deadline::after(Duration::from_secs(10));
         assert_eq!(
@@ -1527,7 +1528,7 @@ fn remote_device_login_refuses_a_provider_that_opens_a_browser() {
         ),
     );
     let (shown, codes) = std::sync::mpsc::channel();
-    let login = Seam::new(home.clone()).device_login(
+    let login = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System)).device_login(
         "acme",
         Box::new(move |url, code| {
             shown.send((url.to_owned(), code.to_owned())).unwrap();
@@ -1592,7 +1593,7 @@ fn remote_operation_documentation_lists_the_complete_wire_surface() {
 fn logout_operations_answer_their_wire_shapes() {
     let dirs = Dirs::new();
     let home = dirs.home();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     install(&home);
     crate::test_support::install_extension(
         &home,
@@ -1686,7 +1687,7 @@ fn seam_prune_dry_run_previews_across_projects_without_removing() {
         0,
     );
     let clock = fakes::clock::FakeClock::new();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
         calls.push((id.0.clone(), cascade, expect.cloned()));
@@ -1751,7 +1752,7 @@ fn seam_prune_confirm_removes_previewed_items_through_the_callback() {
         .unwrap()
         .set_modified(clock.wall() - std::time::Duration::from_secs(31 * 24 * 60 * 60))
         .unwrap();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
         calls.push((id.0.clone(), cascade, expect.cloned()));
@@ -1825,7 +1826,7 @@ fn seam_prune_older_than_boundary_and_invalid_duration() {
         None,
         now - thirty_days - 60_000,
     );
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let mut delete = |_: &SessionId, _: bool, _: Option<&BTreeSet<SessionId>>| Ok(());
     let outcome = seam
         .prune(
@@ -1901,7 +1902,7 @@ fn seam_prune_running_worktree_mismatch_rejects_before_any_removal() {
         .open(running.join("session.lock"))
         .unwrap();
     lock.try_lock().unwrap();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let mut calls = 0;
     let mut delete = |_: &SessionId, _: bool, _: Option<&BTreeSet<SessionId>>| {
         calls += 1;
@@ -1946,7 +1947,7 @@ fn seam_prune_confirm_without_expect_removes_the_current_selection() {
         0,
     );
     let clock = fakes::clock::FakeClock::new();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
         calls.push((id.0.clone(), cascade, expect.cloned()));
@@ -1992,7 +1993,7 @@ fn seam_prune_confirm_without_expect_removes_the_current_selection() {
 fn save_reviewer_notes_round_trips_entries_in_both_layers() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let notes = result(&seam, "reviewer_notes", json!({"workspace":workspace}));
     let global = notes["global"]["version"].as_str().unwrap().to_owned();
     let project = notes["project"]["version"].as_str().unwrap().to_owned();
@@ -2051,7 +2052,7 @@ fn save_reviewer_notes_round_trips_entries_in_both_layers() {
 fn save_reviewer_notes_refuses_misshapen_entry_layers() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     write(
         &dirs.home().join("config.json"),
         r#"{"reviewer": {"context": "old global"}}"#,
@@ -2088,7 +2089,7 @@ fn save_reviewer_notes_refuses_misshapen_entry_layers() {
 fn save_reviewer_notes_names_the_entry_it_refuses() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     write(
         &dirs.home().join("config.json"),
         r#"{"reviewer": {"context": "old global"}}"#,
@@ -2136,7 +2137,7 @@ fn workspace_files_stay_inside_the_workspace() {
     use std::os::unix::fs::symlink;
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     write(&workspace.join("inside.txt"), "inside");
     let outside = dirs.home().parent().unwrap().join("outside");
     fs::create_dir_all(&outside).unwrap();
@@ -2192,7 +2193,7 @@ fn workspace_files_stay_inside_the_workspace() {
 fn workspace_files_round_trip_missing_and_stale() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let path = workspace.join("note.txt");
     assert_eq!(
         seam.read_workspace_file(&workspace, &path).unwrap(),
@@ -2227,7 +2228,7 @@ fn workspace_files_round_trip_missing_and_stale() {
 fn workspace_files_cap_at_10_mib() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let limit = 10 * 1024 * 1024;
     let path = workspace.join("exact.txt");
     fs::write(&path, vec![b'x'; limit]).unwrap();
@@ -2352,7 +2353,7 @@ fn seam_keepers_counts_only_keeper_or_gone() {
         .join("s_0000000000000003");
     fs::create_dir_all(&keeper_dir).unwrap();
     fs::write(keeper_dir.join("session.lock"), "keeper 4242\n").unwrap();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     assert_eq!(
         seam.keepers(&home, fakes::clock::FakeClock::new()),
         vec![contract::SessionId("s_0000000000000003".to_owned())]
@@ -2380,7 +2381,7 @@ fn seam_keepers_leaves_out_keeper_or_gone_without_a_keeper_lock() {
         .join("s_0000000000000002");
     fs::create_dir_all(&stale_dir).unwrap();
     fs::write(stale_dir.join("session.lock"), "4242\n").unwrap();
-    let seam = Seam::new(home.clone());
+    let seam = Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
     assert_eq!(
         seam.keepers(&home, fakes::clock::FakeClock::new()),
         Vec::<contract::SessionId>::new()
@@ -2391,7 +2392,7 @@ fn seam_keepers_leaves_out_keeper_or_gone_without_a_keeper_lock() {
 fn workspace_files_refuse_non_utf8_and_directories() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let binary = workspace.join("binary");
     fs::write(&binary, [0xff]).unwrap();
     let error = seam.read_workspace_file(&workspace, &binary).unwrap_err();
@@ -2419,7 +2420,7 @@ fn settings_omits_client_owned_hub_rows_but_keeps_hub_owned_rows() {
         &home.join("config.json"),
         r#"{"hub":{"default":"remote","port":45123,"allowed_origins":["https://example.test"],"idle_exit_ms":1200},"hubs":{"remote":{"address":"ws://127.0.0.1:1"}}}"#,
     );
-    let seam = Seam::new(home);
+    let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
     let rows = result(&seam, "settings", json!({"workspace":workspace}))["rows"]
         .as_array()
         .unwrap()
@@ -2435,7 +2436,7 @@ fn settings_omits_client_owned_hub_rows_but_keeps_hub_owned_rows() {
 #[test]
 fn hub_owned_configure_rejects_client_owned_keys() {
     let dirs = Dirs::new();
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let workspace = dirs.workspace("one");
     for key in ["hub.default", "hubs.\"remote\".address"] {
         let set = call(

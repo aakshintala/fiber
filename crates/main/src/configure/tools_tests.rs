@@ -47,7 +47,7 @@ fn switches_list_each_server_and_extension_that_has_tool_lists() {
         &dirs.project_file(&workspace),
         r#"{"extensions": {"memory": {"tools": {"enabled": ["x"]}}}}"#,
     );
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let groups: Vec<ToolGroup> = switches(&seam, &workspace)
         .into_iter()
         .map(|switches| switches.group)
@@ -67,7 +67,7 @@ fn this_project_is_the_effective_lists_and_everywhere_the_globals() {
         &dirs.project_file(&workspace),
         r#"{"mcp": {"servers": {"gh": {"tools": {"disabled": ["b"]}}}}}"#,
     );
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let found = switches(&seam, &workspace)
         .into_iter()
         .find(|switches| switches.group == gh())
@@ -86,7 +86,7 @@ fn switching_off_everywhere_writes_only_the_global_file() {
         &dirs.project_file(&workspace),
         r#"{"mcp": {"servers": {"gh": {"tools": {"disabled": ["p"]}}}}}"#,
     );
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     seam.write_switch(&workspace, &gh(), "b", SwitchScope::Everywhere, false)
         .unwrap_or_else(|e| panic!("switch: {e}"));
     assert_eq!(
@@ -107,7 +107,7 @@ fn a_name_holding_a_quote_is_left_out() {
         &dirs.home().join("config.json"),
         r#"{"mcp": {"servers": {"a\"b": {"tools": {"disabled": ["x"]}}}}, "extensions": {"a\"b": {"tools": {"disabled": ["x"]}}}}"#,
     );
-    let seam = Seam::new(dirs.home());
+    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
     let groups: Vec<ToolGroup> = switches(&seam, &workspace)
         .into_iter()
         .map(|switches| switches.group)

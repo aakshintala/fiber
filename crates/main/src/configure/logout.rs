@@ -235,7 +235,7 @@ mod tests {
         }
 
         fn seam(&self) -> Seam {
-            Seam::new(self.home())
+            Seam::new(self.home(), std::sync::Arc::new(support::clock::System))
         }
     }
 

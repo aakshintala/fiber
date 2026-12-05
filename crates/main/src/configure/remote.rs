@@ -428,8 +428,16 @@ impl hub::Machine for Seam {
             workspace.clone(),
             home.map(|home| home.as_os_str().to_owned()),
         );
+        let clock = Arc::clone(&self.clock);
         Box::new(FileSearch {
-            listing: tui::files::Listing::new(move || tui::files::list(&workspace)),
+            listing: tui::files::Listing::new(move || {
+                tui::files::list(
+                    &workspace,
+                    "git",
+                    tui::files::FILES_LIST_BOUND,
+                    clock.as_ref(),
+                )
+            }),
             roots,
         })
     }

@@ -170,7 +170,7 @@ pub(super) fn execute(
     protection: Option<&ProtectedPaths>,
     session_id: Option<&contract::SessionId>,
 ) -> io::Result<Ran> {
-    let guard = command::acquire_protection(settings, workspace, protection)?;
+    let guard = command::acquire_protection(settings, workspace, protection, clock)?;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = format!(
         "call_{}",

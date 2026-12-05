@@ -42,7 +42,10 @@ fn approve(rig: &Rig, project: &config::ProjectKey, name: &str) {
 fn query_keeps_override_order_and_returns_only_absent_blockers() {
     fakes::within("hooks query layers", Deadline::start(), || {
         let rig = Rig::new("hooks-query-layers");
-        let seam = Seam::new(rig.home.clone());
+        let seam = Seam::new(
+            rig.home.clone(),
+            std::sync::Arc::new(support::clock::System),
+        );
         assert_eq!(
             seam.blocking_hooks(&rig.workspace, &[]).unwrap(),
             Vec::<String>::new()
@@ -100,7 +103,10 @@ fn query_withholds_unapproved_only_repository_hooks() {
             &rig.workspace.join(".fiber/config/hooks.json"),
             json!({"withheld":hook}),
         );
-        let seam = Seam::new(rig.home.clone());
+        let seam = Seam::new(
+            rig.home.clone(),
+            std::sync::Arc::new(support::clock::System),
+        );
         assert!(seam.blocking_hooks(&rig.workspace, &[]).unwrap().is_empty());
     });
 }
@@ -117,7 +123,10 @@ fn query_filters_repository_names_without_starting_any_vm() {
             &rig.workspace.join(".fiber/config/hooks.json"),
             json!({"approved":repo_entry,"withheld":repo_entry,"personal":entry("non-blocking")}),
         );
-        let seam = Seam::new(rig.home.clone());
+        let seam = Seam::new(
+            rig.home.clone(),
+            std::sync::Arc::new(support::clock::System),
+        );
         let (_, project) = ::cli::project_of(&rig.home, &rig.workspace).unwrap();
         approve(&rig, &project, "approved");
         hook_file(
@@ -159,7 +168,10 @@ fn query_resolves_both_project_settings_and_approvals_after_cache_priming() {
                 .join("config/hooks.json"),
             json!({"old":entry("blocking")}),
         );
-        let seam = Seam::new(rig.home.clone());
+        let seam = Seam::new(
+            rig.home.clone(),
+            std::sync::Arc::new(support::clock::System),
+        );
         seam.settings(&rig.workspace, &[]).unwrap();
         fakes::git::git(&rig.workspace, &["init", "-q"]);
         let (_, fresh) = ::cli::project_of(&rig.home, &rig.workspace).unwrap();
@@ -190,7 +202,10 @@ fn query_resolves_both_project_settings_and_approvals_after_cache_priming() {
 fn query_preserves_config_syntax_and_read_errors() {
     fakes::within("hooks query errors", Deadline::start(), || {
         let rig = Rig::new("hooks-query-errors");
-        let seam = Seam::new(rig.home.clone());
+        let seam = Seam::new(
+            rig.home.clone(),
+            std::sync::Arc::new(support::clock::System),
+        );
         let absent = Path::new("/invalid\0workspace");
         let expected: contract::shapes::Failure =
             ::cli::project_of(&rig.home, absent).unwrap_err().into();

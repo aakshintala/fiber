@@ -1706,8 +1706,9 @@ impl<B: Backend> Loop<B> {
             return;
         };
         let roots = files::Roots::new(workspace.clone(), std::env::var_os("HOME"));
+        let clock = Arc::clone(&self.clock);
         let search = files::Search::spawn(
-            move || files::list(&workspace),
+            move || files::list(&workspace, "git", files::FILES_LIST_BOUND, clock.as_ref()),
             roots,
             self.files_out.clone(),
         );
