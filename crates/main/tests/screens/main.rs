@@ -23,6 +23,7 @@ mod image_png;
 mod inline_images;
 mod journeys;
 mod line_start_end;
+mod overlay_scroll;
 mod pinned_call_row;
 mod placeholders_picker;
 mod pty_sync_output;

@@ -60,6 +60,8 @@ pub(super) struct Chooser {
 pub(super) struct Picker {
     /// The recent workspaces, refreshed until a key touches the picker.
     recents: Vec<String>,
+    /// The first scrollable body row shown after any fixed typed row.
+    top: usize,
     /// The selected recent while the recents show alone.
     selected: usize,
     /// The typed path's state, kept for the opening.
@@ -249,26 +251,35 @@ impl App {
     pub(in crate::app) fn picker_key(&mut self, key: &Key) -> Option<Effect> {
         match key {
             Key::CtrlC => return None,
-            Key::Up => self.move_picker(false),
-            Key::Down => self.move_picker(true),
+            Key::Up => {
+                self.move_picker(false);
+                self.keep_picker_focus_visible();
+            }
+            Key::Down => {
+                self.move_picker(true);
+                self.keep_picker_focus_visible();
+            }
+            Key::PageUp => self.page_picker(false),
+            Key::PageDown => self.page_picker(true),
             Key::Enter => return self.enter_picker(),
             Key::Esc => self.close_picker(),
             Key::Char(c) => {
                 self.type_picker(*c);
+                self.keep_picker_focus_visible();
                 return Some(self.picker_send());
             }
             Key::Backspace => {
                 self.backspace_picker();
                 self.home.refill_picker();
+                self.keep_picker_focus_visible();
                 return Some(self.picker_send());
             }
             Key::Tab => {
                 self.tab_picker();
+                self.keep_picker_focus_visible();
                 return Some(self.picker_send());
             }
             Key::CtrlO
-            | Key::PageUp
-            | Key::PageDown
             | Key::End
             | Key::AltA
             | Key::BackTab
@@ -302,6 +313,7 @@ impl App {
         let typed = Typed::at(&home.picker_root());
         home.chooser.picker = Some(Picker {
             recents: home.picker_recents(),
+            top: 0,
             selected: 0,
             typed,
             untouched: true,
@@ -497,6 +509,105 @@ impl App {
         }
     }
 
+    /// The workspace picker's shared-frame offset after its fixed typed row.
+    pub(crate) fn workspace_picker_top(&self) -> usize {
+        self.home
+            .chooser
+            .picker
+            .as_ref()
+            .map_or(0, |picker| picker.top)
+    }
+
+    /// Scrolls the picker body by `rows`, moving focus only when the
+    /// current choice leaves the window.
+    pub(crate) fn scroll_picker(&mut self, down: bool, rows: usize) {
+        let (width, height) = self.screen_size();
+        let area = ratatui::layout::Rect::new(0, 0, width, height);
+        let visible = crate::view::home::picker::visible_rows(self, area);
+        if visible == 0 {
+            return;
+        }
+        let fixed_body = usize::from(
+            self.home
+                .picker_screen()
+                .is_some_and(|picker| picker.typed.is_some()),
+        );
+        let body_len = crate::view::home::picker::body_len(self).saturating_sub(fixed_body);
+        let max = body_len.saturating_sub(visible);
+        let old_top = self.workspace_picker_top();
+        let current_top = old_top.min(max);
+        if let Some(picker) = self.home.chooser.picker.as_mut() {
+            picker.top = current_top;
+        }
+        if body_len <= visible {
+            return;
+        }
+        let top = if down {
+            current_top.saturating_add(rows).min(max)
+        } else {
+            current_top.saturating_sub(rows)
+        };
+        if top == current_top {
+            return;
+        }
+        let previous_body = crate::view::home::picker::focused_body_index(self)
+            .map(|body| body.saturating_sub(fixed_body));
+        let previous_focus = self.home.picker_screen().and_then(|picker| picker.focus);
+        if let Some(picker) = self.home.chooser.picker.as_mut() {
+            picker.top = top;
+        }
+        let Some(focus) =
+            crate::view::home::picker::focus_in_window(self, top, visible, previous_body)
+        else {
+            return;
+        };
+        let Some(previous) = previous_focus else {
+            for _ in 0..=focus {
+                self.move_picker(true);
+            }
+            return;
+        };
+        let down = focus.cmp(&previous).is_gt();
+        for _ in 0..focus.abs_diff(previous) {
+            self.move_picker(down);
+        }
+    }
+
+    /// Moves the picker focus by one displayed body page.
+    fn page_picker(&mut self, down: bool) {
+        let (width, height) = self.screen_size();
+        let page = crate::view::home::picker::visible_rows(
+            self,
+            ratatui::layout::Rect::new(0, 0, width, height),
+        );
+        self.scroll_picker(down, page);
+    }
+
+    /// Keeps the focus row in the current frame window after navigation.
+    fn keep_picker_focus_visible(&mut self) {
+        let (width, height) = self.screen_size();
+        let area = ratatui::layout::Rect::new(0, 0, width, height);
+        let Some(focus) = crate::view::home::picker::focused_body_index(self) else {
+            return;
+        };
+        let fixed_body = usize::from(
+            self.home
+                .picker_screen()
+                .is_some_and(|picker| picker.typed.is_some()),
+        );
+        let focus = focus.saturating_sub(fixed_body);
+        let visible = crate::view::home::picker::visible_rows(self, area);
+        if visible == 0 {
+            return;
+        }
+        if let Some(picker) = self.home.chooser.picker.as_mut() {
+            picker.top = picker.top.min(focus);
+            if focus >= picker.top.saturating_add(visible) {
+                picker.top = focus.saturating_add(1).saturating_sub(visible);
+            }
+        }
+    }
+
     /// Moves the picker's selection one row: through the completions,
     /// then the recents while typing, else wrapping through the recents.
     fn move_picker(&mut self, down: bool) {
@@ -518,6 +629,7 @@ impl App {
     fn type_picker(&mut self, c: char) {
         if let Some(picker) = self.home.chooser.picker.as_mut() {
             picker.untouched = false;
+            picker.top = 0;
             picker.typed.push(c);
         }
     }
@@ -530,6 +642,7 @@ impl App {
             && picker.typing()
         {
             picker.untouched = false;
+            picker.top = 0;
             if !picker.typed.pop() {
                 picker.selected = 0;
             }
@@ -543,6 +656,7 @@ impl App {
             && picker.typing()
         {
             picker.untouched = false;
+            picker.top = 0;
             picker.typed.tab();
         }
     }

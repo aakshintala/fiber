@@ -365,7 +365,7 @@ impl App {
             Surface::Focus => self.focus_key(key),
             Surface::Job => self.item_job_key(key),
             Surface::Feedback => self.feedback_overlay_key(key),
-            Surface::Notice => (*key == Key::Esc && self.notices.close()).then_some(Effect::None),
+            Surface::Notice => self.notice_overlay_key(key),
             Surface::Draft => Some(self.input_key(key)),
         }
     }

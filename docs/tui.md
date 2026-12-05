@@ -2315,7 +2315,9 @@ what it started keeps running. Large images go to the terminal in chunks (Images
   filtered as the person types. Each row is a name, a one-line description, a
   skill's `argument-hint` when it has one, and a tag: command, skill,
   template, the extension's name, or the MCP server's name. Tab completes and
-  Enter runs. The panel is an overlay above the input box ("Look",
+  Enter runs. PageUp and PageDown move focus by one displayed body page, and
+  the wheel moves three displayed rows. The focused match stays in view. The
+  panel is an overlay above the input box ("Look",
   "Overlays") with no title and at most eight rows. A row is the name in
   `accent` in one column as wide as the longest name shown, the letters
   that match the query bold; the description dim, cut with … so the tag
@@ -2829,8 +2831,10 @@ Esc, the ✕ or a click outside the frame closes only the overlay.
 
 When the link cannot carry the full report, the overlay shows `The full report
 was too long for a link: attach the report file.` on its own line under the
-link. The shared frame does not scroll when content is too tall; `y` still
-copies the complete link.
+link. If the body overflows, PageUp and PageDown and the wheel scroll it while
+the title and footer stay fixed. Dim ↑ and ↓ in the trailing pad mark content
+above or below; when the body fits, the frame shows no scroll markers or
+labels. `y` still copies the complete link.
 
 A failed `/feedback` still shows its `feedback` notice and keeps the draft.
 The separate notice for a session with no diagnostic lines also stays unchanged.
@@ -3058,6 +3062,13 @@ inside its view.
   body. It breaks only at a " · ", which is dropped at the break, and fills
   each row before starting the next. An entry wider than the row gets a row
   of its own, cut to fit.
+- **Scrolling.** When the body overflows, PageUp and PageDown move one
+  displayed body page and the wheel moves three body rows. Dim ↑ and ↓ in the
+  trailing pad mark content above and below without using a body column. The
+  title and footer stay fixed. The footer names scroll keys only while the
+  body overflows; it also names Up and Down when the body has no choices. When
+  content fits, the frame shows no scroll markers or labels. Choices keep
+  their existing Up and Down behavior. **Not built yet: see #5108.**
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
