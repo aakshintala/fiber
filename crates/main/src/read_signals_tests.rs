@@ -22,7 +22,7 @@ use super::{CancelAndSettle, CancelOnSignal, FOREGROUND, TERMINAL, guarded};
 use crate::switch::Reads;
 use fakes::Deadline;
 use fakes::children::Ready;
-use fakes::clock::FakeClock;
+use fakes::clock::{FakeClock, SystemClock};
 use support::group::GROUP_POLL;
 
 /// The deadline of each wait in these tests.
@@ -160,7 +160,9 @@ fn the_watcher_drains_a_listed_group_before_it_finishes() {
     reads.pause_at_listed(listed_entered, listed_freed);
     let listed = {
         let reads = Arc::clone(&reads);
-        std::thread::spawn(move || reads.command(&mut sh(&script)))
+        std::thread::spawn(move || {
+            reads.command(&mut sh(&script), Duration::from_secs(600), &SystemClock)
+        })
     };
     let pgid = ready.wait(fakes::Deadline::after(DEADLINE))[0];
     let watchdog = fakes::Watchdog::group(pgid);

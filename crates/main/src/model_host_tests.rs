@@ -870,7 +870,7 @@ struct GatedProvider {
     requests: Mutex<Vec<ModelRequest>>,
     /// Fires once the first `run` starts.
     entered: mpsc::Sender<()>,
-    /// Releases the first `run`; later runs fail `Cancelled`.
+    /// Releases the first `run`; later runs answer immediately.
     release: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
@@ -889,11 +889,34 @@ impl Provider for GatedProvider {
     }
 }
 
-/// One gated call: the first blocks for the test's release and ignores
-/// `cancel`; any later one ends `Cancelled` at once.
+/// One call: the first blocks for the test's release and ignores `cancel`;
+/// a later call answers immediately.
 struct GatedCall {
     entered: mpsc::Sender<()>,
     release: Mutex<Option<mpsc::Receiver<()>>>,
+}
+
+fn gated_reply(text: &str, generation: &str) -> Reply {
+    Reply {
+        actions: vec![ReplyAction::Text(TextCompleted {
+            text: text.to_owned(),
+            provider_item: None,
+        })],
+        finish: Finish::Completed,
+        generation_id: Some(GenerationId(generation.to_owned())),
+        tokens: Tokens {
+            input: 10,
+            cache_read: 0,
+            cache_write: BTreeMap::new(),
+            output: 3,
+        },
+        web_searches: None,
+        cost: None,
+        input_size: InputSize {
+            bytes: 1000,
+            media: false,
+        },
+    }
 }
 
 impl ModelCall for GatedCall {
@@ -902,33 +925,9 @@ impl ModelCall for GatedCall {
         match self.release.lock().unwrap().take() {
             Some(release) => {
                 let _released = release.recv();
-                Ok(Reply {
-                    actions: vec![ReplyAction::Text(TextCompleted {
-                        text: "slow".to_owned(),
-                        provider_item: None,
-                    })],
-                    finish: Finish::Completed,
-                    generation_id: Some(GenerationId("g_slow".to_owned())),
-                    tokens: Tokens {
-                        input: 10,
-                        cache_read: 0,
-                        cache_write: BTreeMap::new(),
-                        output: 3,
-                    },
-                    web_searches: None,
-                    cost: None,
-                    input_size: InputSize {
-                        bytes: 1000,
-                        media: false,
-                    },
-                })
+                Ok(gated_reply("slow", "g_slow"))
             }
-            None => Err(CallError::Cancelled {
-                usage: Box::new(CallUsage::unnamed(InputSize {
-                    bytes: 1000,
-                    media: false,
-                })),
-            }),
+            None => Ok(gated_reply("fast", "g_fast")),
         }
     }
 
@@ -1006,6 +1005,153 @@ fn gate_holds_one_call_and_times_out_the_next() {
     let reply = ok(Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&a_rx, "call A to answer"));
     assert_eq!(reply.text, "slow");
     assert_eq!(first_lines.lock().unwrap().len(), 1);
+}
+
+/// Cancelling a no-deadline call waiting for the send slot ends `timeout`;
+/// the wait is still a bounded park through the session clock.
+#[test]
+fn acquire_without_deadline_ends_timeout_on_cancel() {
+    let root = TempDir::new("fiber-model-host");
+    let sessions = root.path().join("sessions");
+    let clock = test_clock();
+    let dir = seed(&sessions, "s_1", &clock, &[]);
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let provider = Arc::new(GatedProvider {
+        sends: AtomicUsize::new(0),
+        requests: Mutex::new(Vec::new()),
+        entered: entered_tx,
+        release: Mutex::new(Some(release_rx)),
+    });
+    let host = Arc::new(test_host(
+        provider.clone(),
+        dir,
+        "s_1",
+        None,
+        immediate_retry(),
+    ));
+    let first_lines = Arc::new(Mutex::new(Vec::new()));
+    let (first_tx, first_rx) = mpsc::channel();
+    std::thread::spawn({
+        let host = Arc::clone(&host);
+        let clock = Arc::clone(&clock);
+        let lines = Arc::clone(&first_lines);
+        move || {
+            let _sent = first_tx.send(host.call(
+                "a",
+                request("scripted/s.json"),
+                bound(clock, None, lines),
+            ));
+        }
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "call A to hold the slot");
+
+    let cancel = Arc::new(CancelToken::new());
+    let second_lines = Arc::new(Mutex::new(Vec::new()));
+    let line_sink = Arc::clone(&second_lines);
+    let (second_tx, second_rx) = mpsc::channel();
+    std::thread::spawn({
+        let host = Arc::clone(&host);
+        let clock = Arc::clone(&clock);
+        let cancel = Arc::clone(&cancel);
+        move || {
+            let bound = Bound {
+                deadline: None,
+                clock,
+                cancel,
+                lines: Arc::new(move |line| line_sink.lock().unwrap().push(line)),
+            };
+            let _sent = second_tx.send(host.call("b", request("scripted/s.json"), bound));
+        }
+    });
+    let parked = clock.await_parked_unbounded(Deadline::after(MUST_SUCCEED_WITHIN));
+    cancel.cancel();
+    let failure = err(Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&second_rx, "the cancelled gate waiter to end"));
+    assert!(
+        parked,
+        "the no-deadline gate wait uses the clock's bounded park"
+    );
+    assert_eq!(failure.code, ErrorCode::Timeout);
+    assert_eq!(provider.sends.load(Ordering::SeqCst), 1);
+    assert!(second_lines.lock().unwrap().is_empty());
+
+    release_tx.send(()).unwrap();
+    let reply = ok(Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&first_rx, "call A to finish and release the slot"));
+    assert_eq!(reply.text, "slow");
+    assert_eq!(first_lines.lock().unwrap().len(), 1);
+}
+
+/// Releasing a held no-deadline call lets the waiting call take the slot.
+#[test]
+fn acquire_without_deadline_takes_the_freed_slot() {
+    let root = TempDir::new("fiber-model-host");
+    let sessions = root.path().join("sessions");
+    let clock = test_clock();
+    let dir = seed(&sessions, "s_1", &clock, &[]);
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let provider = Arc::new(GatedProvider {
+        sends: AtomicUsize::new(0),
+        requests: Mutex::new(Vec::new()),
+        entered: entered_tx,
+        release: Mutex::new(Some(release_rx)),
+    });
+    let host = Arc::new(test_host(
+        provider.clone(),
+        dir,
+        "s_1",
+        None,
+        immediate_retry(),
+    ));
+    let first_lines = Arc::new(Mutex::new(Vec::new()));
+    let (first_tx, first_rx) = mpsc::channel();
+    std::thread::spawn({
+        let host = Arc::clone(&host);
+        let clock = Arc::clone(&clock);
+        let lines = Arc::clone(&first_lines);
+        move || {
+            let _sent = first_tx.send(host.call(
+                "a",
+                request("scripted/s.json"),
+                bound(clock, None, lines),
+            ));
+        }
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered_rx, "call A to hold the slot");
+
+    let second_lines = Arc::new(Mutex::new(Vec::new()));
+    let (waiting_tx, waiting_rx) = mpsc::channel();
+    let (second_tx, second_rx) = mpsc::channel();
+    std::thread::spawn({
+        let host = Arc::clone(&host);
+        let clock = Arc::clone(&clock);
+        let lines = Arc::clone(&second_lines);
+        move || {
+            let _started = waiting_tx.send(());
+            let _sent = second_tx.send(host.call(
+                "b",
+                request("scripted/s.json"),
+                bound(clock, None, lines),
+            ));
+        }
+    });
+    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&waiting_rx, "call B to start waiting");
+    assert_eq!(provider.sends.load(Ordering::SeqCst), 1);
+    release_tx.send(()).unwrap();
+
+    let first =
+        ok(Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&first_rx, "call A to release the slot"));
+    let second =
+        ok(Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&second_rx, "call B to acquire the slot"));
+    assert_eq!(first.text, "slow");
+    assert_eq!(second.text, "fast");
+    assert_eq!(provider.sends.load(Ordering::SeqCst), 2);
+    assert_eq!(first_lines.lock().unwrap().len(), 1);
+    assert_eq!(second_lines.lock().unwrap().len(), 1);
 }
 
 /// A provider that blocks every call until `cancel` releases it, then ends

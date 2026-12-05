@@ -486,7 +486,7 @@ pub(crate) fn new_session(
     // so a signal kills git and its hook together.
     shutdown::arm(signals, &reads);
     let isolation = match doors::isolate(&launch, &home, &id, Arc::clone(&clock), &|command| {
-        reads.command(command)
+        reads.command(command, crate::switch::COMMAND_BOUND, &*clock)
     }) {
         Ok(isolation) => isolation,
         Err(failure) => return report(signals, Failure::from(failure)),
