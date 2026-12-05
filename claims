@@ -766,3 +766,4 @@ crates/fakes-contract/src/event_kinds_tests.rs	fiber-5482	grant	2026-12-05T06:02
 crates/fakes-contract/src/lib.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/loop_job_cancel.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+xtask/tests/models_dev.rs	fiber-5560	grant	2026-12-05T06:03:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
