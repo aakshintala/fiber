@@ -442,9 +442,11 @@ fn a_supervised_subscribe_can_receive_clients_before_session_started() {
         .expect("the start answers with a session id")
         .to_owned();
     let held = dir.join("held");
-    fakes::wait_until("supervised MCP startup to reach its hold", setup.deadline, move || {
-        held.is_file()
-    });
+    fakes::wait_until(
+        "supervised MCP startup to reach its hold",
+        setup.deadline,
+        move || held.is_file(),
+    );
 
     control.send(&format!(
         "{{\"id\":\"c_sub\",\"session_id\":\"{id}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
