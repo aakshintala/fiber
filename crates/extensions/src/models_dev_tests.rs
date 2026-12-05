@@ -367,7 +367,7 @@ fn streaming_projection_keeps_duplicate_keys_last_wins_and_mistyped_siblings() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     let input = br#"{"provider":{"models":{"x":{"status":"active"}}},"provider":{"models":{"x":{"status":"stale"}},"models":{"x":{"name":5,"status":"deprecated"}}},"other":{"large":"ignored"}}"#;
@@ -385,7 +385,7 @@ fn streaming_catalog_parsers_reject_trailing_bytes() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     assert!(retained_rows(&b"{} trailing"[..], &models, &meta).is_err());
@@ -401,7 +401,7 @@ fn streaming_visitors_report_expected_object_shapes_and_ignore_non_map_providers
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     for value in [
@@ -433,7 +433,7 @@ fn provider_visitor_retains_negative_integer_as_an_empty_object() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     let retained = retained_rows(br#"{"provider":-1}"#.as_slice(), &models, &meta).unwrap();
@@ -447,7 +447,7 @@ fn provider_visitor_retains_escaped_string_as_an_empty_object() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     // This escaped string still reaches visit_str through serde_json's from_reader deserializer.
@@ -463,7 +463,7 @@ fn catalog_visitor_error_names_expected_json_object() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["provider".into()],
+        source: Some("provider".into()),
         ..Default::default()
     };
     let error = retained_rows(&b"[]"[..], &models, &meta).unwrap_err();
@@ -512,11 +512,10 @@ fn retained_rows_keeps_only_resolved_catalog_entries() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        source: None,
+        source: Some("provider".into()),
         pins: Default::default(),
         strip_prefix: None,
         split_source: false,
-        sources: vec!["provider".into()],
         source_aliases: Default::default(),
     };
 
@@ -568,7 +567,7 @@ fn large_catalogue_read_count_is_buffered() {
     ]))
     .unwrap();
     let meta = CatalogMeta {
-        sources: vec!["fake".into()],
+        source: Some("fake".into()),
         ..Default::default()
     };
 

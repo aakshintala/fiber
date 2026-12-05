@@ -43,8 +43,6 @@ pub struct CatalogMeta {
     pub strip_prefix: Option<String>,
     /// Resolve vendor/model ids by their source and model segments.
     pub split_source: bool,
-    /// Ordered catalog sources for multi-vendor entries.
-    pub sources: Vec<String>,
     /// Per-served-id catalog source overrides.
     pub source_aliases: BTreeMap<String, String>,
 }
@@ -997,10 +995,7 @@ fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
         .as_deref()
         .and_then(|prefix| id.strip_prefix(prefix))
         .unwrap_or(id);
-    (
-        meta.sources.first().cloned().unwrap_or_default(),
-        bare.to_owned(),
-    )
+    (String::new(), bare.to_owned())
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.
@@ -1050,16 +1045,6 @@ pub fn meta_of(file: &Value) -> Option<CatalogMeta> {
             .get("split_source")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        sources: value
-            .get("sources")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default(),
         source_aliases: strings("source_aliases"),
     })
 }
