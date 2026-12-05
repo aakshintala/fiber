@@ -27,7 +27,7 @@ use ratatui::backend::Backend;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGWINCH};
 use signal_hook::iterator::Signals;
 
-use crate::app::{App, Effect, Sent};
+use crate::app::{App, Effect, Kind, Sent};
 use crate::catalogue;
 use crate::graphics::logo;
 use crate::home::Launch;
@@ -68,6 +68,8 @@ impl ExitCause {
 }
 
 type LoopResult = Result<Option<i32>, ExitCause>;
+
+const CODE_FIELD: &str = "code";
 
 fn draw_cause(error: impl std::fmt::Display) -> ExitCause {
     ExitCause::new(
@@ -751,7 +753,7 @@ impl<B: Backend> Loop<B> {
     fn settle_and_send(&mut self, result: Option<i32>) -> LoopResult {
         let lines = self.app.settle_and_find_outgoing_if_up();
         if result.is_none()
-            && let Some(unsent) = self.hub.send(&lines, &mut self.app)
+            && let Some(unsent) = self.send_lines(&lines)
         {
             return self.handle(Input::WriteFailed(unsent));
         }
@@ -760,9 +762,114 @@ impl<B: Backend> Loop<B> {
 
     /// Sends lines during an input route, before that input's settlement.
     fn send_inner(&mut self, lines: &[String]) {
-        if let Some(unsent) = self.hub.send(lines, &mut self.app) {
+        if let Some(unsent) = self.send_lines(lines) {
             self.app.write_failed_inner(&unsent);
         }
+    }
+
+    /// Sends command lines and records the TUI's steering writes. The
+    /// pre-write connection state and returned unsent suffix distinguish
+    /// a completed write from a command held for a later connection.
+    fn send_lines(&mut self, lines: &[String]) -> Option<Vec<String>> {
+        #[derive(serde::Deserialize)]
+        struct SteerIdentity<'a> {
+            #[serde(borrow)]
+            id: &'a str,
+            #[serde(borrow)]
+            session_id: &'a str,
+        }
+
+        let steering = lines
+            .iter()
+            .filter_map(|line| {
+                let steer: SteerIdentity<'_> = serde_json::from_str(line).ok()?;
+                if !matches!(
+                    self.app.outbox.pending.get(steer.id),
+                    Some((Kind::Steer, _))
+                ) {
+                    return None;
+                }
+                Some((steer.id, steer.session_id, line))
+            })
+            .collect::<Vec<_>>();
+        let connected = self.hub.has_stream();
+        let unsent = self.hub.send(lines, &mut self.app);
+        for (command_id, session, line) in steering {
+            let written = connected
+                && !unsent
+                    .as_ref()
+                    .is_some_and(|unsent| unsent.iter().any(|failed| failed == line));
+            self.diag
+                .for_session(&SessionId(session.to_owned()))
+                .debug_event(
+                    "steer_sent",
+                    "The TUI attempted to write a steering command to the hub.",
+                    &serde_json::json!({"command_id":command_id,"written":written}),
+                );
+        }
+        unsent
+    }
+
+    /// The pending TUI steer answered by this session line, if any.
+    fn steer_answer(
+        &self,
+        line: &Line,
+    ) -> Option<(SessionId, String, &'static str, Option<ErrorCode>)> {
+        let Line::Session(envelope) = line else {
+            return None;
+        };
+        let kind = envelope.kind();
+        let accepted = kind == contract::events::EventKind::CommandAccepted;
+        let rejected = kind == contract::events::EventKind::CommandRejected;
+        if !accepted && !rejected {
+            return None;
+        }
+        let outcome = if accepted { "accepted" } else { "rejected" };
+        let code = if rejected {
+            let value = envelope.payload.get(CODE_FIELD)?.clone();
+            Some(serde_json::from_value(value).ok()?)
+        } else {
+            None
+        };
+        let command_id = envelope
+            .payload
+            .get("command_id")
+            .and_then(serde_json::Value::as_str)?;
+        if !matches!(
+            self.app.outbox.pending.get(command_id),
+            Some((Kind::Steer, _))
+        ) {
+            return None;
+        }
+        Some((
+            envelope.session_id.clone(),
+            command_id.to_owned(),
+            outcome,
+            code,
+        ))
+    }
+
+    /// Records a steer answer only after the app has consumed it.
+    fn log_steer_answer(
+        &self,
+        (session, command_id, outcome, code): (SessionId, String, &'static str, Option<ErrorCode>),
+    ) {
+        let data = match code {
+            Some(code) => serde_json::json!({
+                "command_id": command_id,
+                "outcome": outcome,
+                "code": code.name(),
+            }),
+            None => serde_json::json!({
+                "command_id": command_id,
+                "outcome": outcome,
+            }),
+        };
+        self.diag.for_session(&session).debug_event(
+            "steer_answered",
+            "The TUI consumed a steering command answer.",
+            &data,
+        );
     }
 
     /// Sends tracked lines during an input route, before that input's
@@ -1033,7 +1140,36 @@ impl<B: Backend> Loop<B> {
                 return self.handle_events_inner(events);
             }
             Input::Hub(line) => {
+                let steer_answer = self.steer_answer(&line);
+                let queue_fold = if let Line::Session(envelope) = &line
+                    && envelope.kind() == contract::events::EventKind::SteeringQueue
+                {
+                    Some((
+                        envelope.session_id.clone(),
+                        self.app.steering_messages().len(),
+                    ))
+                } else {
+                    None
+                };
                 let lines = self.app.on_line_inner(line);
+                if let Some(answer) = steer_answer
+                    && !self.app.outbox.pending.contains_key(&answer.1)
+                {
+                    self.log_steer_answer(answer);
+                }
+                if let Some((session, before)) = queue_fold {
+                    let count = self.app.steering_messages().len();
+                    let message = if before == count {
+                        "The TUI folded a steering queue with no count change."
+                    } else {
+                        "The TUI folded a steering queue with a count change."
+                    };
+                    self.diag.for_session(&session).debug_event(
+                        "steering_queue_folded",
+                        message,
+                        &serde_json::json!({"count":count}),
+                    );
+                }
                 self.send_inner(&lines);
             }
             Input::Connected(stream, hello) => {
@@ -2163,3 +2299,166 @@ mod reconnect_tests;
 #[cfg(test)]
 #[path = "remote_run_tests.rs"]
 mod remote_run_tests;
+
+#[cfg(test)]
+mod steer_diagnostic_tests {
+    use super::{CODE_FIELD, Input, tests};
+    use crate::app::{Kind, testkit};
+    use crate::link::Line;
+    use contract::SessionId;
+    use diag::diag::{Diag, Level, Process};
+    use fakes::clock::FakeClock;
+    use ratatui::backend::TestBackend;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+
+    #[test]
+    fn steer_debug_records_match_ids_and_are_absent_at_info() {
+        for level in [Level::Debug, Level::Info] {
+            let home = fakes::TempDir::new("tui-steer-diagnostics");
+            let session = SessionId("s_steer_diagnostics".to_owned());
+            let (mut lp, _) = tests::new_loop(TestBackend::new(60, 12), None);
+            lp.diag = Arc::new(Diag::new(
+                home.path(),
+                Process::Tui,
+                level,
+                FakeClock::new(),
+            ));
+            lp.app.attach(session.clone());
+            let ids = [
+                "c_steer_accepted",
+                "c_steer_rejected",
+                "c_steer_unwritten",
+                "c_steer_write_failed",
+            ];
+            for id in ids {
+                lp.app
+                    .outbox
+                    .insert(id.to_owned(), Kind::Steer, Default::default());
+            }
+            let (stream, peer) = UnixStream::pair().expect("hub stream pair");
+            lp.hub.store(stream);
+            let lines = ids[..2]
+                .iter()
+                .map(|id| steer_line(id, &session))
+                .collect::<Vec<_>>();
+            lp.send_inner(&lines);
+            let mut reader = BufReader::new(peer);
+            for _ in 0..2 {
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("steer line was written");
+                assert!(!line.is_empty());
+            }
+            lp.hub.hang_up();
+            lp.send_inner(&[steer_line(ids[2], &session)]);
+            if level == Level::Debug {
+                let (failed_stream, failed_peer) = UnixStream::pair().expect("failed write pair");
+                lp.hub.store(failed_stream);
+                drop(failed_peer);
+                lp.send_inner(&[steer_line(ids[3], &session)]);
+            }
+            lp.handle_inner(Input::Hub(Line::Session(testkit::envelope(
+                &session.0,
+                "command_accepted",
+                serde_json::json!({"command_id": ids[0]}),
+            ))))
+            .expect("accepted steer answer folds");
+            lp.handle_inner(Input::Hub(Line::Session(testkit::envelope(
+                &session.0,
+                "command_rejected",
+                serde_json::json!({
+                    "command_id": ids[1],
+                    "code": contract::ErrorCode::Busy,
+                    "message": "private rejection text",
+                }),
+            ))))
+            .expect("rejected steer answer folds");
+            lp.handle_inner(Input::Hub(Line::Session(testkit::envelope(
+                &session.0,
+                "steering_queue",
+                serde_json::json!({"messages": [{
+                    "content": [{"type": "text", "text": "private queue text"}],
+                    "source": "driver",
+                    "command_id": ids[0],
+                }]}),
+            ))))
+            .expect("steering queue folds");
+
+            let path = home
+                .path()
+                .join("logs")
+                .join(format!("tui-{}.log", session.0));
+            if level == Level::Info {
+                assert!(!path.exists(), "info does not write steer debug lines");
+                continue;
+            }
+            let text = std::fs::read_to_string(path).expect("debug steer log exists");
+            let records = text
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .collect::<Vec<_>>();
+            for (id, written) in [
+                (ids[0], true),
+                (ids[1], true),
+                (ids[2], false),
+                (ids[3], false),
+            ] {
+                let sent = records
+                    .iter()
+                    .find(|line| {
+                        line[CODE_FIELD] == "steer_sent" && line["data"]["command_id"] == id
+                    })
+                    .expect("steer write is recorded");
+                assert_eq!(
+                    sent["data"],
+                    serde_json::json!({
+                        "command_id": id,
+                        "written": written,
+                    })
+                );
+                assert_eq!(sent["session_id"], session.0);
+            }
+            for (id, outcome) in [(ids[0], "accepted"), (ids[1], "rejected")] {
+                let answered = records
+                    .iter()
+                    .find(|line| {
+                        line[CODE_FIELD] == "steer_answered" && line["data"]["command_id"] == id
+                    })
+                    .expect("matching steer answer is recorded");
+                let data = if outcome == "rejected" {
+                    serde_json::json!({
+                        "command_id": id,
+                        "outcome": outcome,
+                        "code": "busy",
+                    })
+                } else {
+                    serde_json::json!({"command_id": id, "outcome": outcome})
+                };
+                assert_eq!(answered["data"], data);
+                assert_eq!(answered["session_id"], session.0);
+            }
+            let folded = records
+                .iter()
+                .find(|line| line[CODE_FIELD] == "steering_queue_folded")
+                .expect("queue fold is recorded");
+            assert_eq!(folded["data"], serde_json::json!({"count": 1}));
+            assert_eq!(
+                folded["message"],
+                "The TUI folded a steering queue with a count change."
+            );
+            assert_eq!(folded["session_id"], session.0);
+            assert!(!text.contains("private"), "steer content stays out");
+        }
+    }
+
+    fn steer_line(id: &str, session: &SessionId) -> String {
+        serde_json::json!({
+            "id": id,
+            "session_id": session.0,
+            "command": "steer",
+            "args": {"content": [{"type": "text", "text": "private steer text"}]},
+        })
+        .to_string()
+    }
+}
