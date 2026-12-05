@@ -43,8 +43,6 @@ pub struct CatalogMeta {
     pub strip_prefix: Option<String>,
     /// Resolve vendor/model ids by their source and model segments.
     pub split_source: bool,
-    /// Ordered catalog sources for multi-vendor entries.
-    pub sources: Vec<String>,
     /// Per-served-id catalog source overrides.
     pub source_aliases: BTreeMap<String, String>,
 }
@@ -311,6 +309,12 @@ impl ProviderMetadata {
 pub(crate) struct PreparedProvider {
     pub(crate) metadata: ProviderMetadata,
     pub(crate) rows: Value,
+}
+
+struct CatalogRequest {
+    name: String,
+    metadata: ProviderMetadata,
+    projection_index: usize,
 }
 
 /// Whether the loader found a usable catalog projection for the application pass.
@@ -739,20 +743,17 @@ impl ModelDeprecations {
     }
 }
 
-fn prepare_current_projection(
+fn catalog_requests(
     home: &Path,
     providers: &Providers,
-) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
-    let reader = open_catalog(home)?;
-    let version = catalog_version(&reader)?;
+) -> (Vec<ProjectionRequest>, Vec<CatalogRequest>) {
     let mut requests = Vec::new();
     let mut pending = Vec::new();
     for name in providers.names().map(str::to_owned) {
         let base = providers
             .provider_source_dir(&name)
             .unwrap_or_else(|| home.join("providers").join(&name));
-        let metadata = provider_metadata(&base, &name);
-        let Some(metadata) = metadata else {
+        let Some(metadata) = provider_metadata(&base, &name) else {
             continue;
         };
         let Some(meta) = metadata.meta.clone() else {
@@ -763,25 +764,121 @@ fn prepare_current_projection(
             models: providers.data(&name).models,
             meta,
         });
-        pending.push((name, metadata, index));
+        pending.push(CatalogRequest {
+            name,
+            metadata,
+            projection_index: index,
+        });
     }
+    (requests, pending)
+}
+
+fn prepare_current_projection(
+    home: &Path,
+    providers: &Providers,
+) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
+    let reader = open_catalog(home)?;
+    let version = catalog_version(&reader)?;
+    let (requests, pending) = catalog_requests(home, providers);
     if requests.is_empty() {
         return Some((BTreeMap::new(), version));
     }
     let projection = PreparedProjection::prepare(reader, &requests).ok()?;
     let prepared = pending
         .into_iter()
-        .map(|(name, metadata, index)| {
+        .map(|request| {
             Some((
-                name,
+                request.name,
                 PreparedProvider {
-                    metadata,
-                    rows: projection.rows(index)?.clone(),
+                    metadata: request.metadata,
+                    rows: projection.rows(request.projection_index)?.clone(),
                 },
             ))
         })
         .collect::<Option<BTreeMap<String, PreparedProvider>>>()?;
     Some((prepared, version))
+}
+
+/// The number of a provider's models retained from its requested catalog source.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct MatchCount {
+    /// The installed provider's name.
+    pub provider: String,
+    /// Requested models with a catalog row.
+    pub matched: usize,
+    /// Models the provider requested from the catalog.
+    pub total: usize,
+    /// Whether the catalog listed a requested source.
+    pub listed: bool,
+}
+
+impl MatchCount {
+    /// The doctor warning when a listed source matched none of its models.
+    pub fn warning_line(&self) -> Option<String> {
+        (self.listed && self.total > 0 && self.matched == 0).then(|| {
+            format!(
+                "models.dev: 0 of {} {} models matched",
+                self.total, self.provider
+            )
+        })
+    }
+}
+
+fn count_matches(
+    provider: &str,
+    models: &[ModelData],
+    meta: &CatalogMeta,
+    rows: &Value,
+) -> MatchCount {
+    let requested = requested_rows(models, meta);
+    let listed = requested.keys().any(|source| rows.get(source).is_some());
+    let matched = models
+        .iter()
+        .filter(|model| {
+            let (source, id) = resolve(&model.id, meta);
+            rows.get(&source)
+                .and_then(|source| source.get(&id))
+                .is_some()
+        })
+        .count();
+    MatchCount {
+        provider: provider.to_owned(),
+        matched,
+        total: models.len(),
+        listed,
+    }
+}
+
+fn current_projection(
+    home: &Path,
+    providers: &Providers,
+) -> Option<(BTreeMap<String, PreparedProvider>, CatalogVersion)> {
+    match providers.models_dev.as_ref() {
+        Some(PreparedApply::Ready {
+            providers: prepared,
+            version: Some(version),
+        }) if CatalogVersion::current(home).as_ref() == Some(version) => {
+            Some((prepared.clone(), version.clone()))
+        }
+        Some(PreparedApply::Ready { .. }) | Some(PreparedApply::Unavailable) | None => {
+            prepare_current_projection(home, providers)
+        }
+    }
+}
+
+/// Read the current catalog match counts for providers with catalog metadata.
+pub fn match_counts(home: &Path, providers: &Providers) -> Vec<MatchCount> {
+    let Some((prepared, _)) = current_projection(home, providers) else {
+        return Vec::new();
+    };
+    prepared
+        .iter()
+        .filter_map(|(name, provider)| {
+            let meta = provider.metadata.meta.as_ref()?;
+            let models = providers.data(name).models;
+            Some(count_matches(name, &models, meta, &provider.rows))
+        })
+        .collect()
 }
 
 /// Merge cached catalog fields into installed provider rows without adding models.
@@ -795,21 +892,7 @@ pub fn apply(
     if !enabled {
         return Applied::default();
     }
-    let prepared = match providers.models_dev.as_ref() {
-        Some(PreparedApply::Ready {
-            providers: prepared,
-            version,
-        }) => {
-            if let Some(version) = version
-                && CatalogVersion::current(home).as_ref() == Some(version)
-            {
-                Some((prepared.clone(), version.clone()))
-            } else {
-                prepare_current_projection(home, providers)
-            }
-        }
-        Some(PreparedApply::Unavailable) | None => prepare_current_projection(home, providers),
-    };
+    let prepared = current_projection(home, providers);
     let Some((prepared, version)) = prepared else {
         return Applied::default();
     };
@@ -997,10 +1080,7 @@ fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
         .as_deref()
         .and_then(|prefix| id.strip_prefix(prefix))
         .unwrap_or(id);
-    (
-        meta.sources.first().cloned().unwrap_or_default(),
-        bare.to_owned(),
-    )
+    (String::new(), bare.to_owned())
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.
@@ -1050,16 +1130,6 @@ pub fn meta_of(file: &Value) -> Option<CatalogMeta> {
             .get("split_source")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        sources: value
-            .get("sources")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default(),
         source_aliases: strings("source_aliases"),
     })
 }

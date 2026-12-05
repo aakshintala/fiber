@@ -1464,7 +1464,14 @@ impl<B: Backend> Loop<B> {
                 );
                 continue;
             };
-            crate::convert::spawn(&argv, convert, &self.files_out, crate::convert::OUTPUT_CAP);
+            crate::convert::spawn(
+                &argv,
+                convert,
+                &self.files_out,
+                crate::convert::OUTPUT_CAP,
+                crate::convert::CONVERTER_READ_BOUND,
+                &self.clock,
+            );
             return;
         }
     }

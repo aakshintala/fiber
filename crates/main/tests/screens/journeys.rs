@@ -16,7 +16,8 @@ use crate::support;
 
 use std::collections::VecDeque;
 use std::fs;
-use std::path::Path;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 #[cfg(target_os = "macos")]
 use std::time::Duration;
@@ -71,6 +72,61 @@ fn recorded_provider(
         response
     })?;
     Ok((server, transcript))
+}
+
+/// An MCP fixture held before its handshake, until the test sends on its
+/// existing FIFO control. The startup acknowledgment is a file, not a
+/// delay, so the test owns the exact point its server parks.
+struct HeldMcp {
+    directory: PathBuf,
+    command: PathBuf,
+    hold: Option<fakes::Hold>,
+}
+
+impl HeldMcp {
+    fn new(setup: &Setup, name: &str) -> Self {
+        let directory = setup.root.path().join(format!("mcp-{name}"));
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("tools.json"), "[]").unwrap();
+        let release = directory.join("release");
+        fakes::fifo(&release);
+        let path = directory.to_str().unwrap().to_owned();
+        let hold = fakes::Hold::on(&release, &path);
+        let launchers = setup.root.path().join("launchers");
+        fs::create_dir_all(&launchers).unwrap();
+        let command = fakes::script(
+            &launchers,
+            &format!("mcp-{name}"),
+            "dir=\"$1\"\nprintf 'held\\n' > \"$dir/held\"\nread -r _ < \"$dir/release\"\nexec \"$2\" \"$dir\"\n",
+        );
+        Self {
+            directory,
+            command,
+            hold: Some(hold),
+        }
+    }
+
+    fn wait_held(&self, deadline: support::Deadline, name: &str) {
+        let held = self.directory.join("held");
+        fakes::wait_until(&format!("{name} to reach its hold"), deadline, move || {
+            held.is_file()
+        });
+    }
+
+    fn release(&mut self, deadline: support::Deadline, name: &str) {
+        self.hold
+            .as_mut()
+            .expect("the server remains held")
+            .release()
+            .write_all(b"go\n")
+            .unwrap();
+        let pid = self.directory.join("pid.txt");
+        fakes::wait_until(&format!("{name} to start"), deadline, move || pid.is_file());
+        self.hold
+            .take()
+            .expect("the server remains held")
+            .stand_down(deadline.cleanup_phase());
+    }
 }
 
 #[test]
@@ -965,6 +1021,59 @@ fn working_elapsed_needs_the_count() {
     assert!(!working_elapsed("Working · Esc to interrupt"));
     assert!(!working_elapsed("Working"));
     assert!(!working_elapsed("idle"));
+}
+
+/// A turn's first model call waits for two session-starting MCP servers:
+/// each held handshake is released separately, and the line counts the
+/// servers that have not finished starting yet.
+#[test]
+fn the_working_line_shows_mcp_startup_progress() {
+    let setup = Setup::new_with_mcp_fixture();
+    let model = ProviderServer::start([stalled()]).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    let mut alpha = HeldMcp::new(&setup, "alpha");
+    let mut beta = HeldMcp::new(&setup, "beta");
+    let fixture = fakes::mcp_fixture();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {
+                "alpha": {"command": alpha.command.clone(), "args": [alpha.directory.clone(), fixture.clone()], "startup_timeout_ms": 60000},
+                "beta": {"command": beta.command.clone(), "args": [beta.directory.clone(), fixture], "startup_timeout_ms": 60000},
+            }},
+        }),
+    );
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    run.write(b"say hi\r");
+    alpha.wait_held(setup.deadline, "alpha");
+    beta.wait_held(setup.deadline, "beta");
+    run.wait_screen("both MCP servers connecting", |screen| {
+        shows(screen, "Connecting 2 MCP servers…")
+    });
+
+    alpha.release(setup.deadline, "alpha");
+    run.wait_screen("one MCP server connecting", |screen| {
+        shows(screen, "Connecting 1 MCP server…")
+    });
+    beta.release(setup.deadline, "beta");
+    run.wait_screen("the model request running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    assert!(
+        model.await_partial(1, setup.deadline),
+        "the first model request started"
+    );
+    run.write(b"\x03\x03\r");
+    run.wait_screen("the primary screen with the resume line", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
 }
 
 /// An interrupted turn, then a turn whose first model call fails with a

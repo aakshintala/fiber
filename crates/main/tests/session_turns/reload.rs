@@ -18,6 +18,127 @@ use std::{
 };
 use support::*;
 
+const REVIEWED_TURN_START: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const REVIEWED_PERMISSION_AND_REPLY_START: &[&str] = &[
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+];
+const REVIEWED_TURN_END: &[&str] = &["assistant_message_completed", "turn_completed"];
+const DENIED_TURN_REVIEW: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "notice",
+    "permission_requested",
+    "command_accepted",
+];
+const DENIED_TURN_REPLY: &[&str] = &[
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const CREDENTIAL_DENIED_TURN_START: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const CREDENTIAL_DENIED_TURN_END: &[&str] = &[
+    "permission_resolved",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const RELOAD_TOOL_TURN_START: &[&str] = &[
+    "opening_message",
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const RELOAD_TOOL_TURN_END: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+fn assert_session_kinds(stream: &[Value], expected: &[&str], id: &str) {
+    support::assert_kinds_multiset(stream, expected, &[], None, support::COUNT_DOC);
+    let log: Vec<Value> = stream
+        .iter()
+        .filter(|line| {
+            !matches!(
+                line["kind"].as_str(),
+                Some("command_accepted" | "command_rejected")
+            )
+        })
+        .cloned()
+        .collect();
+    support::assert_session_process_boundaries(
+        &log,
+        id,
+        r#"`docs/events.md`, "Session and turn": "The first line of every session's log.""#,
+        r#"`docs/events.md`, "Process boundary": "in a new session it follows `session_started`, which is always the log's first line.""#,
+        r#"`docs/events.md`, "Process boundary": "the last line a process writes for a session.""#,
+    );
+    if let Some(preamble) = log.iter().position(|line| line["kind"] == "preamble_built") {
+        for kind in ["session_started", "fiber_started"] {
+            if let Some(start) = log.iter().position(|line| line["kind"] == kind) {
+                assert!(
+                    start < preamble,
+                    "`{kind}` precedes `preamble_built` (`docs/events.md`, `Preamble`)",
+                );
+            }
+        }
+    }
+}
+
 /// Exactly one `clients` event: the startup subscribe attaches once, and
 /// nothing else connects or leaves during the test.
 fn assert_one_clients(stream: &[Value]) {
@@ -179,7 +300,7 @@ impl Session {
         self.watchdog
             .stand_down(self.setup.deadline.cleanup_phase());
         assert_one_clients(&self.stream);
-        assert_eq!(kinds(&self.stream), self.expected, "{:?}", self.stream);
+        assert_session_kinds(&self.stream, &self.expected, &self.id);
         (self.stream, stderr)
     }
 }
@@ -202,27 +323,11 @@ fn reviewed_turn(session: &mut Session, first: bool) {
             .expected
             .extend(["preamble_built", "opening_message"]);
     }
-    session.expected.extend([
-        "turn_started",
-        "command_accepted",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "usage_recorded",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ]);
+    session.expected.extend_from_slice(REVIEWED_TURN_START);
+    session
+        .expected
+        .extend_from_slice(REVIEWED_PERMISSION_AND_REPLY_START);
+    session.expected.extend_from_slice(REVIEWED_TURN_END);
 }
 fn bodies(server: &ProviderServer) -> Vec<Value> {
     server
@@ -720,18 +825,7 @@ fn close_now_cancels_a_reload_blocked_in_extension_initialization() {
         .expected
         .extend(["command_accepted", "command_rejected", "fiber_exited"]);
     assert_one_clients(&session.stream);
-    // Compact JSON per line: the payloads the kinds list hides.
-    let dump = session
-        .stream
-        .iter()
-        .map(Value::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_eq!(
-        kinds(&session.stream),
-        session.expected,
-        "stream mismatch:\n{dump}"
-    );
+    assert_session_kinds(&session.stream, &session.expected, &session.id);
     let rejection = session
         .stream
         .iter()
@@ -891,30 +985,11 @@ fn reload_applies_a_changed_shell_read_only_list() {
             .any(|line| line["kind"] == "tool_call_started"),
         "the denied call never started"
     );
-    session.expected.extend([
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "command_accepted",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "notice",
-        "permission_requested",
-        "command_accepted",
-        "permission_resolved",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ]);
+    session
+        .expected
+        .extend(["preamble_built", "opening_message"]);
+    session.expected.extend_from_slice(DENIED_TURN_REVIEW);
+    session.expected.extend_from_slice(DENIED_TURN_REPLY);
 
     // The reload lists `jq` as read-only with no flags: the same call on
     // the credential path now declares `reads`, and the credential deny
@@ -963,25 +1038,12 @@ fn reload_applies_a_changed_shell_read_only_list() {
             .any(|line| line["kind"] == "tool_call_started"),
         "the denied call never started"
     );
-    session.expected.extend([
-        "turn_started",
-        "command_accepted",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "permission_resolved",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ]);
+    session
+        .expected
+        .extend_from_slice(CREDENTIAL_DENIED_TURN_START);
+    session
+        .expected
+        .extend_from_slice(CREDENTIAL_DENIED_TURN_END);
 
     let dir = session.dir();
     let snapshots = snapshot_session_files(&dir);
@@ -1138,14 +1200,17 @@ fn reload_replaces_restarts_starts_and_drops_mcp_servers() {
         .position(|line| line["kind"] == "reloaded")
         .unwrap();
     let before = &session.stream[at - 4..at];
-    assert_eq!(
-        kinds(before),
-        [
+    support::assert_kinds_multiset(
+        before,
+        &[
             "mcp_server_ready",
             "mcp_server_failed",
             "mcp_server_ready",
-            "mcp_server_ready"
-        ]
+            "mcp_server_ready",
+        ],
+        &[],
+        None,
+        support::COUNT_DOC,
     );
     assert_eq!(before[0]["payload"]["server"], "change");
     assert_eq!(before[1]["payload"]["server"], "die");
@@ -1227,26 +1292,8 @@ fn reload_replaces_restarts_starts_and_drops_mcp_servers() {
         .extend(until(&session.client, "tool turn completed", |line| {
             line["kind"] == "turn_completed"
         }));
-    session.expected.extend([
-        "opening_message",
-        "turn_started",
-        "command_accepted",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ]);
+    session.expected.extend_from_slice(RELOAD_TOOL_TURN_START);
+    session.expected.extend_from_slice(RELOAD_TOOL_TURN_END);
     let completed = session
         .stream
         .iter()

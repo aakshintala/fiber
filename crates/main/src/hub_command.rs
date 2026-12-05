@@ -23,7 +23,7 @@ pub(crate) fn run(command: cli::HubCommands, process: &crate::startup::Process) 
         } => ::cli::hub_add(&name, &address, default, clock),
         cli::HubCommands::Remove { name } => ::cli::hub_remove(&name),
         cli::HubCommands::Install { port } => ::cli::hub_install(port, clock),
-        cli::HubCommands::Uninstall => ::cli::hub_uninstall(),
+        cli::HubCommands::Uninstall => ::cli::hub_uninstall(clock),
         cli::HubCommands::Status { json } => ::cli::hub_status(json, clock),
         cli::HubCommands::Refresh { hub } => client_command(
             hub.as_deref(),

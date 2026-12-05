@@ -117,7 +117,7 @@ pub fn update(
         &binary,
         origin,
         &|from, to| fs::rename(from, to),
-        &crate::hub_service::hub_restart,
+        &|home| crate::hub_service::hub_restart(home, clock),
     ))
 }
 
