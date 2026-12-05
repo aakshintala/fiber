@@ -42,14 +42,17 @@ pub(crate) struct Identity {
 pub(crate) fn identity(
     workspace: &Path,
     program: &str,
-    _bound: Duration,
-    _clock: &dyn Clock,
+    bound: Duration,
+    clock: &dyn Clock,
 ) -> Result<Identity, String> {
     config::ProjectKey::new(support::project_key::project_key(workspace))
         .map_err(|source| source.to_string())?;
     let mut command = git_identity_command(workspace, program);
     command.process_group(0);
-    identity_from_output(workspace, support::git::output(&mut command))
+    identity_from_output(
+        workspace,
+        support::git::output_bounded(&mut command, bound, clock),
+    )
 }
 
 fn git_identity_command(workspace: &Path, program: &str) -> Command {
@@ -950,6 +953,44 @@ mod sandbox_tests {
         path.to_string_lossy().into_owned()
     }
 
+    fn bounded_identity_result(
+        clock: &FakeClock,
+        result: &mpsc::Receiver<Result<Identity, String>>,
+    ) -> Result<Identity, String> {
+        const FIRST_POLL: Duration = Duration::from_millis(1);
+        const LATER_POLL: Duration = Duration::from_millis(10);
+
+        let deadline = Deadline::after(TEST_DEADLINE);
+        let mut first_poll = true;
+        loop {
+            match result.try_recv() {
+                Ok(identity) => return identity,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    panic!("identity worker disconnected")
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            let elapsed = clock.now().saturating_duration_since(clock.origin());
+            let interval = if first_poll { FIRST_POLL } else { LATER_POLL };
+            let poll = interval.min(BASELINE_IDENTITY_BOUND.saturating_sub(elapsed));
+            if poll.is_zero() {
+                thread::yield_now();
+                continue;
+            }
+            let pause = poll.min(deadline.left());
+            assert!(
+                !pause.is_zero(),
+                "identity lookup did not finish before its deadline"
+            );
+            let expected = clock.now() + poll;
+            match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
+                Ok(_) => first_poll = false,
+                Err(fakes::clock::Miss::NoPark) => {}
+                Err(miss) => panic!("identity lookup parked unexpectedly: {miss}"),
+            }
+        }
+    }
+
     #[test]
     fn a_hung_identity_lookup_fails_within_its_bound_and_kills_the_group() {
         let root = fakes::TempDir::new("fiber-baseline-identity-bound");
@@ -982,16 +1023,7 @@ mod sandbox_tests {
         let pids = ready.wait(Deadline::after(TEST_DEADLINE));
         let group = *pids.first().expect("fake git reports its process group");
         let watchdog = fakes::Watchdog::group(group);
-        let due = clock.origin() + BASELINE_IDENTITY_BOUND;
-        clock.advance_when_parked(
-            Some(due),
-            None,
-            BASELINE_IDENTITY_BOUND,
-            &Deadline::after(TEST_DEADLINE),
-        );
-        let error = Deadline::after(TEST_DEADLINE)
-            .recv(&result)
-            .expect("the identity lookup answers after its bound")
+        let error = bounded_identity_result(&clock, &result)
             .expect_err("a timed-out repository lookup fails closed");
         assert!(error.contains("did not finish before its bound"), "{error}");
         assert!(
