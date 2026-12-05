@@ -26,7 +26,6 @@ xtask/src/bench/lower.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-pl
 xtask/src/main.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 xtask/src/bench_tests.rs	fiber-5383	plan	2026-12-05T11:23:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-05T13:45:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
-crates/main/tests/delegation/supervised.rs	fiber-4913	grant	2026-12-05T14:39:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
 crates/main/tests/support/mod.rs	fiber-4913	grant	2026-12-05T14:39:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
 crates/tui/src/event_loop.rs	fiber-5564	grant	2026-12-05T14:45:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
 docs/state.md	fiber-5564	grant	2026-12-05T14:45:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
@@ -100,3 +99,6 @@ crates/cli/src/doctor/doctor_tests.rs	fiber-5545	plan	2026-12-05T17:34:11Z	round
 crates/cli/src/doctor/socket_path_tests.rs	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/extensions/src/models_dev.rs	fiber-5545	grant	2026-12-05T17:46:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/extensions/src/models_dev_tests.rs	fiber-5545	grant	2026-12-05T17:46:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
+crates/main/tests/delegation/supervised.rs:16-17	fiber-4913	plan	2026-12-05T17:49:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
+crates/main/tests/delegation/supervised.rs:146-146	fiber-4913	plan	2026-12-05T17:49:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
+crates/main/tests/delegation/supervised.rs:392-393	fiber-4913	plan	2026-12-05T17:49:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
