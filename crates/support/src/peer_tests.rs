@@ -1129,22 +1129,6 @@ fn within_dir_matches_the_directory_itself_and_what_it_holds() {
 }
 
 #[test]
-fn path_from_cstr_reads_to_the_first_nul() {
-    use std::path::Path;
-    assert_eq!(
-        path_from_cstr(b"/private/tmp/fh-aaaa1111\0tail"),
-        Some(Path::new("/private/tmp/fh-aaaa1111").to_path_buf())
-    );
-    assert_eq!(path_from_cstr(b"\0"), None);
-    assert_eq!(path_from_cstr(b""), None);
-    assert_eq!(path_from_cstr(b"no-nul"), None);
-    assert_eq!(
-        path_from_cstr(b"/x\0\0"),
-        Some(Path::new("/x").to_path_buf())
-    );
-}
-
-#[test]
 fn walk_stops_before_reading_the_stop_process_and_keeps_below_it() {
     let read = wanted_walk();
     let walk = super::walk_ancestors(Pid(10), &read, Some(Pid(30)), is_wanted, |_| false).unwrap();

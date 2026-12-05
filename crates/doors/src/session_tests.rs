@@ -420,7 +420,7 @@ mod refusal_tests {
         let temp = super::support::Temp::new();
         let home = temp.0.join("h");
         let sessions = home.join("projects/p/sessions");
-        let id = contract::SessionId(crate::mint("s_"));
+        let id = contract::SessionId(::support::mint("s_"));
         let dir = sessions.join(&id.0);
         let clock = fakes::clock::FakeClock::new();
         let timed = Arc::clone(&clock);
