@@ -3,6 +3,80 @@ use std::cell::Cell;
 use contract::clock::Clock;
 use serde_json::{Value, json};
 
+fn empty_lookup(_: &str) -> Option<String> {
+    None
+}
+
+fn templated_composition_fixture() -> (
+    fakes::TempDir,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    config::Config,
+    crate::Providers,
+) {
+    use std::fs;
+
+    let root = fakes::TempDir::new("fiber-model-composition");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    fs::create_dir_all(home.join("extensions/acme-ext/providers")).unwrap();
+    fs::create_dir_all(home.join("config")).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    let model = json!({
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    });
+    let extension = home.join("extensions/acme-ext");
+    fs::write(
+        extension.join("extension.json"),
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": crate::API,
+            "providers": {"acme": ["https://{host}.example/v1"]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fakes::write_record(&extension);
+    fs::write(
+        extension.join("providers/acme.json"),
+        json!({
+            "name": "acme",
+            "credential": {"env": "FIBER_TEST_ACME_KEY"},
+            "placeholders": {"host": {}},
+            "models_dev": {"source": "acme", "pins": {}},
+            "models": [model]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(home.join("config/acme-ext.json"), r#"{"host":"api"}"#).unwrap();
+    config::write_models_dev(
+        &home,
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.clone(),
+        workspace: workspace.clone(),
+        project: config::ProjectKey::new("composition-test").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    let (providers, notices) =
+        crate::Providers::load_repository(&home, &config, &crate::RepositorySet::default())
+            .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    (root, home, workspace, config, providers)
+}
+
 fn providers_with_catalog(models: Value, catalog: &[u8]) -> (fakes::TempDir, crate::Providers) {
     use std::fs;
 
@@ -46,6 +120,106 @@ fn providers_with_catalog(models: Value, catalog: &[u8]) -> (fakes::TempDir, cra
             .unwrap();
     assert!(notices.is_empty(), "{notices:?}");
     (home, providers)
+}
+
+#[test]
+fn composition_applies_catalog_before_filling_a_templated_provider() {
+    let (_root, home, _workspace, config, providers) = templated_composition_fixture();
+    let lookup = empty_lookup;
+    let composed = super::compose(
+        providers,
+        super::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(std::time::Duration::from_secs(60)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &lookup,
+            fill: super::PlaceholderFill::Grouped,
+        },
+        Vec::new(),
+        |_, _| Vec::new(),
+    )
+    .unwrap();
+    let data = composed.providers.get("acme").unwrap();
+    let [model] = data.models.as_slice() else {
+        panic!("the composed provider retains its model: {:?}", data.models);
+    };
+    assert_eq!(model.id, "m");
+    assert_eq!(model.base_url, "https://api.example/v1");
+    assert_eq!(model.name.as_deref(), Some("Catalog model"));
+    assert_eq!(model.context_window, Some(16000));
+    assert!(composed.unconfigured.is_empty());
+}
+
+#[test]
+fn composition_keeps_a_refreshed_host_url_admitted_by_its_template() {
+    let (_root, home, _workspace, config, providers) = templated_composition_fixture();
+    let previous = providers.get("acme").unwrap().models.clone();
+    let refreshed = serde_json::from_value(json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://api.example/v1",
+        "context_window": 1000
+    }]))
+    .unwrap();
+    let lookup = empty_lookup;
+    let composed = super::compose(
+        providers,
+        super::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(std::time::Duration::from_secs(60)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &lookup,
+            fill: super::PlaceholderFill::Grouped,
+        },
+        [super::RefreshedModels {
+            provider: "acme".to_owned(),
+            models: refreshed,
+            previous,
+        }],
+        |_, _| Vec::new(),
+    )
+    .unwrap();
+    let data = composed.providers.get("acme").unwrap();
+    let [model] = data.models.as_slice() else {
+        panic!(
+            "the refreshed model remains in the composed list: {:?}",
+            data.models
+        );
+    };
+    assert_eq!(model.id, "m");
+    assert_eq!(model.base_url, "https://api.example/v1");
+}
+
+#[test]
+fn composition_reports_placeholder_settings_failure() {
+    use std::fs;
+
+    let (_root, home, workspace, _config, providers) = templated_composition_fixture();
+    fs::write(home.join("config/acme-ext.json"), "not JSON").unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.clone(),
+        workspace,
+        project: config::ProjectKey::new("composition-test").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    let lookup = empty_lookup;
+    let result = super::compose(
+        providers,
+        super::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(std::time::Duration::from_secs(60)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &lookup,
+            fill: super::PlaceholderFill::Grouped,
+        },
+        Vec::new(),
+        |_, _| Vec::new(),
+    );
+    assert!(result.is_err(), "composition must fail closed");
 }
 
 #[test]

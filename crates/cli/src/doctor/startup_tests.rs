@@ -125,6 +125,7 @@ impl Setup {
                 .collect::<Vec<_>>(),
             &|name| env.get(name).cloned(),
             &|url| url.contains('@'),
+            std::time::SystemTime::UNIX_EPOCH,
         )
     }
 
@@ -251,10 +252,79 @@ fn doctor_composition_parity() {
 }
 
 #[test]
+fn doctor_reports_a_composition_failure_as_a_blocker() {
+    let setup = Setup::new();
+    let mut data = provider(
+        "acme",
+        &[model("m", "openai-responses", 1_000, None)],
+        None,
+        None,
+    );
+    data["models"][0]["base_url"] = json!("https://{host}.example/v1");
+    data["placeholders"] = json!({"host": {}});
+    setup.place(
+        "acme-ext",
+        &[data],
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": 1,
+            "providers": {"acme": ["https://{host}.example/v1"]}
+        }),
+    );
+    setup.store("acme", "default", "key");
+    setup.write_config(&json!({"model": "acme/m"}));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(setup.home().join("config/acme-ext.json"), "not JSON").unwrap();
+
+    let checked = setup.check(&[], &HashMap::new());
+    let blocker = checked.blocker.unwrap();
+    assert_eq!(blocker.code, ErrorCode::ConfigInvalid);
+    assert!(
+        blocker.line.starts_with("extensions do not load:"),
+        "composition failure is reported: {}",
+        blocker.line
+    );
+    assert_eq!(checked.lines, [blocker.line]);
+}
+
+#[test]
+fn doctor_keeps_a_deprecated_model_resolvable() {
+    let setup = Setup::new();
+    setup.fake();
+    setup.store("fake", "default", "key");
+    setup.write_config(&json!({
+        "model": "fake/m",
+        "model_lists": {"models_dev": true}
+    }));
+    config::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("fake", json!({"m": {"status": "deprecated"}})),
+    )
+    .unwrap();
+
+    let lines = setup.ready(&[], &HashMap::new());
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == "model: fake/m (provider fake)"),
+        "a deprecated model named by id remains resolvable: {lines:?}"
+    );
+}
+
+#[test]
 fn an_empty_missing_home_gives_no_model() {
     let setup = Setup::new();
     let home = setup.home().join("missing");
-    let checked = startup(&home, &setup.workspace(), &[], &|_| None, &|_| false);
+    let checked = startup(
+        &home,
+        &setup.workspace(),
+        &[],
+        &|_| None,
+        &|_| false,
+        std::time::SystemTime::UNIX_EPOCH,
+    );
     let blocker = checked.blocker.unwrap();
     assert_eq!(blocker.code, ErrorCode::NoModel);
     assert!(!blocker.key);

@@ -223,19 +223,36 @@ fn run(
     // and the process environment serves, as before.
     let lookup = crate::hub_env::placeholder_lookup(home, &providers, clock.as_ref());
     notices.extend(providers.add_session(&extensions, &config, run, &lookup));
-    let catalog = extensions::models_dev::apply(
-        home,
-        config::models_dev_enabled(&config),
-        Some(config::refresh_after(&config)),
-        clock.wall(),
-        &mut providers,
-    );
-    let filter_notices = catalog.retain_listed(&mut providers);
+    let composition = extensions::models_dev::compose(
+        providers,
+        extensions::models_dev::ComposeInputs {
+            home,
+            config: &config,
+            max_age: Some(config::refresh_after(&config)),
+            now: clock.wall(),
+            lookup: &lookup,
+            fill: extensions::models_dev::PlaceholderFill::Grouped,
+        },
+        Vec::new(),
+        |providers, catalog| {
+            let notices = catalog.retain_listed(providers);
+            // Only switched-on providers list: the presence gate drops the
+            // rest before the host fill, so no per-model group leaks through.
+            providers.retain_credentialed(&config);
+            notices
+        },
+    )?;
+    let extensions::models_dev::Composition {
+        providers,
+        applied: catalog,
+        refresh_notices,
+        before_fill_notices: filter_notices,
+        placeholder_notices: not_hosts,
+        unconfigured,
+    } = composition;
+    notices.extend(refresh_notices);
     notices.extend(catalog.notices);
     notices.extend(filter_notices);
-    // Only switched-on providers list: the presence gate drops the rest
-    // before the host fill, so no per-model group leaks through for them.
-    providers.retain_credentialed(&config);
     // A search selects rows and counts the models a placeholder with no
     // value leaves out by the one rule: an ASCII-case-insensitive
     // substring of `provider/model`.
@@ -245,7 +262,6 @@ fn run(
             .as_ref()
             .is_none_or(|needle| reference.to_ascii_lowercase().contains(needle))
     };
-    let (not_hosts, unconfigured) = providers.fill_placeholders_grouped(&config, &lookup)?;
     // The `model_unconfigured` lead counts models, not notice rows: a
     // group notice already covers several models, so two notices can
     // cover three models (`docs/model-routing.md`, "A per-account host":

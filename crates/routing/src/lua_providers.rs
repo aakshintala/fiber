@@ -96,45 +96,12 @@ pub fn add_lua(
     run: config::Runner<'_>,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<AddedLua, Failure> {
-    add_lua_with(
-        extensions,
-        providers,
-        config,
-        run,
-        lookup,
-        |_| Vec::new(),
-        &mut |_, _, _| {},
-    )
-}
-
-/// As [`add_lua`], running `before_fill` on the merged providers before
-/// placeholders fill. A step that re-admits models against the manifest,
-/// such as `extensions::models_dev::apply`, runs here: the manifest lists
-/// the templated URLs, so a filled one is left out as unlisted. Reports each
-/// stage's providers and notices through `on_stage`; the catalog notices are
-/// reported there but are not included in the returned startup notices, so
-/// the caller can append them once alongside its other notices.
-pub fn add_lua_with(
-    extensions: &SessionExtensions,
-    providers: &mut Providers,
-    config: &Config,
-    run: config::Runner<'_>,
-    lookup: &dyn Fn(&str) -> Option<String>,
-    before_fill: impl FnOnce(&mut Providers) -> Vec<Notice>,
-    on_stage: &mut dyn FnMut(Stage, &Providers, &[Notice]),
-) -> Result<AddedLua, Failure> {
     let mut notices = providers.add_session(extensions, config, run, lookup);
     let naming = providers.naming();
-    on_stage(Stage::LuaAdded, providers, &notices);
-    let catalog_notices = before_fill(providers);
-    on_stage(Stage::CatalogApplied, providers, &catalog_notices);
     let fill_notices = providers
         .fill_placeholders(config, lookup)
         .map_err(|e| failure(e.code(), e))?;
-    on_stage(Stage::PlaceholdersFilled, providers, &fill_notices);
     notices.extend(fill_notices);
-    // Detached: nothing joins them, and `fiber ask` does not wait on them
-    // to exit.
     let started = extensions::refresh_lists(
         &extensions
             .lua_providers()
@@ -149,6 +116,69 @@ pub fn add_lua_with(
     );
     let _detached = started;
     Ok((naming, notices))
+}
+
+/// As [`add_lua`], composing the installed models through
+/// [`extensions::models_dev::compose`] and reporting each composition stage
+/// through `on_stage`. Catalog notices are returned in the composition, not
+/// in the startup notices, so the caller appends them once with its others.
+pub fn add_lua_with(
+    extensions: &SessionExtensions,
+    mut providers: Providers,
+    inputs: extensions::models_dev::ComposeInputs<'_>,
+    run: config::Runner<'_>,
+    on_stage: &mut dyn FnMut(Stage, &Providers, &[Notice]),
+) -> Result<(AddedLua, extensions::models_dev::Composition), Failure> {
+    let extensions::models_dev::ComposeInputs {
+        home,
+        config,
+        max_age,
+        now,
+        lookup,
+        fill,
+    } = inputs;
+    let mut notices = providers.add_session(extensions, config, run, lookup);
+    let naming = providers.naming();
+    on_stage(Stage::LuaAdded, &providers, &notices);
+    let composition = extensions::models_dev::compose(
+        providers,
+        extensions::models_dev::ComposeInputs {
+            home,
+            config,
+            max_age,
+            now,
+            lookup,
+            fill,
+        },
+        Vec::new(),
+        |providers, applied| {
+            on_stage(Stage::CatalogApplied, providers, &applied.notices);
+            Vec::new()
+        },
+    )
+    .map_err(|error| failure(error.code(), error))?;
+    on_stage(
+        Stage::PlaceholdersFilled,
+        &composition.providers,
+        &composition.placeholder_notices,
+    );
+    notices.extend(composition.placeholder_notices.iter().cloned());
+    // Detached: nothing joins them, and `fiber ask` does not wait on them
+    // to exit.
+    let started = extensions::refresh_lists(
+        &extensions
+            .lua_providers()
+            .iter()
+            .map(|(_, provider)| Arc::clone(provider))
+            .collect::<Vec<_>>(),
+        &composition.providers,
+        config,
+        Some(config::refresh_after(config)),
+        run,
+        lookup,
+    );
+    let _detached = started;
+    Ok(((naming, notices), composition))
 }
 
 /// The session's key and signer for `provider`, whose Lua provider is

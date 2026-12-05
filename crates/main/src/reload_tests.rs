@@ -1034,8 +1034,22 @@ fn provider_reload_composition_parity() {
     let prepared = fixture.prepare();
     (prepared.installed)();
     let after = fixture.delegates.resolve_snapshot().catalogue.to_string();
-    assert!(after.contains("fiber:fake/m"), "reloaded list: {after}");
-    assert_eq!(after, before);
+    let fake_models = |catalog: &str| {
+        let references = catalog.split_once("References:\n").unwrap().1;
+        let fake = references.split_once("fake (").unwrap().1;
+        let models = fake.split_once("):\n").unwrap().1;
+        models
+            .lines()
+            .take_while(|line| !line.contains(" ("))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fake_models(&before), ["fiber:fake/m"]);
+    assert_eq!(
+        fake_models(&after),
+        fake_models(&before),
+        "reloaded list: {after}"
+    );
 }
 
 #[test]

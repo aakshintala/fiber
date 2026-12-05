@@ -71,6 +71,7 @@ pub(crate) fn startup(
     overrides: &[String],
     env: &dyn Fn(&str) -> Option<String>,
     has_userinfo: &dyn Fn(&str) -> bool,
+    now: std::time::SystemTime,
 ) -> Startup {
     // A `FIBER_HOME` too long for a session socket stops every session
     // regardless of configuration, so it is the first blocker.
@@ -108,7 +109,7 @@ pub(crate) fn startup(
     // read the same disabled provider data and secrets, so a malformed
     // provider file fails either one the same way.
     let inventory = Providers::load(home);
-    let mut enabled = match Providers::load_enabled(home, &config) {
+    let enabled = match Providers::load_enabled(home, &config) {
         Ok((providers, loaded)) => {
             notices.extend(loaded);
             providers
@@ -123,10 +124,24 @@ pub(crate) fn startup(
             };
         }
     };
-    let mut presentation = enabled.clone();
-    presentation.retain_credentialed(&config);
-    let (model_notices, unconfigured) = match presentation.fill_placeholders_grouped(&config, env) {
-        Ok(filled) => filled,
+    let resolver_base = enabled.clone();
+    let composition = match extensions::models_dev::compose(
+        enabled,
+        extensions::models_dev::ComposeInputs {
+            home,
+            config: &config,
+            max_age: Some(config::refresh_after(&config)),
+            now,
+            lookup: env,
+            fill: extensions::models_dev::PlaceholderFill::Grouped,
+        },
+        Vec::new(),
+        |providers, _| {
+            providers.retain_credentialed(&config);
+            Vec::new()
+        },
+    ) {
+        Ok(composition) => composition,
         Err(error) => {
             let blocker = extension_blocker(&error);
             return Startup {
@@ -137,29 +152,54 @@ pub(crate) fn startup(
             };
         }
     };
-    notices.extend(model_notices);
+    let extensions::models_dev::Composition {
+        applied,
+        refresh_notices,
+        before_fill_notices,
+        placeholder_notices,
+        unconfigured,
+        ..
+    } = composition;
+    notices.extend(refresh_notices);
+    notices.extend(applied.notices);
+    notices.extend(before_fill_notices);
+    notices.extend(placeholder_notices);
     notices.extend(
         unconfigured
             .iter()
             .filter_map(|group| group.notice(&|_| true)),
     );
-    // Resolver state keeps its per-model removals for blocker checks. The
-    // report uses only the credential-filtered presentation fill above.
-    if let Err(error) = enabled.fill_placeholders(&config, env) {
-        let blocker = extension_blocker(&error);
-        return Startup {
-            lines: vec![blocker.line.clone()],
-            blocker: Some(blocker),
-            secrets: Vec::new(),
-            notices,
-        };
-    }
+    let resolver = match extensions::models_dev::compose(
+        resolver_base,
+        extensions::models_dev::ComposeInputs {
+            home,
+            config: &config,
+            max_age: Some(config::refresh_after(&config)),
+            now,
+            lookup: env,
+            fill: extensions::models_dev::PlaceholderFill::Individual,
+        },
+        Vec::new(),
+        |_, _| Vec::new(),
+    ) {
+        Ok(composition) => composition,
+        Err(error) => {
+            let blocker = extension_blocker(&error);
+            return Startup {
+                lines: vec![blocker.line.clone()],
+                blocker: Some(blocker),
+                secrets: Vec::new(),
+                notices,
+            };
+        }
+    };
+    let mut providers = resolver.providers;
     if let Some((serde_json::Value::String(typed), _)) = config.get("model", None) {
-        enabled.add_scripted(&typed);
+        providers.add_scripted(&typed);
     }
     let display: &Providers = match &inventory {
         Ok((providers, _)) => providers,
-        Err(_) => &enabled,
+        Err(_) => &providers,
     };
     let mut checked = Checked {
         lines: Vec::new(),
@@ -168,7 +208,7 @@ pub(crate) fn startup(
         workspace,
         config: &config,
         inventory: display,
-        enabled: &enabled,
+        enabled: &providers,
         env,
         has_userinfo,
     };
@@ -181,7 +221,7 @@ pub(crate) fn startup(
     checked.mcp();
     if config::models_dev_enabled(&config) {
         checked.lines.extend(
-            extensions::models_dev::match_counts(home, &enabled)
+            extensions::models_dev::match_counts(home, &providers)
                 .iter()
                 .filter_map(extensions::models_dev::MatchCount::warning_line)
                 .map(|line| clean(&line)),

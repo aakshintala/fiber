@@ -488,7 +488,7 @@ fn parts_inner(
         diag.debugging()
             .then(|| Arc::clone(&diag) as Arc<dyn contract::diag::DebugLog>),
     );
-    let (mut providers, notices) =
+    let (providers, notices) =
         Providers::load_repository(&home, &config, &set).map_err(|e| failed(e.code(), e))?;
     let mut model_snapshot = diag
         .debugging()
@@ -561,26 +561,25 @@ fn parts_inner(
         reads.credential(command, timeout, &*clock)
     };
     let lookup = placeholders::lookup(&home, &providers, clock.as_ref());
-    // The catalog merge re-admits each model against the manifest's
-    // templated URLs, so it runs before placeholders fill, as `fiber
-    // models` orders it.
-    let mut catalog = extensions::models_dev::Applied::default();
-    let (naming, notices) = settle(
+    // Lua discovery and catalog admission precede the one shared
+    // placeholder fill, so templated manifest URLs survive composition.
+    let ((naming, notices), composition) = settle(
         lua_providers::add_lua_with(
             &extensions,
-            &mut providers,
-            &config,
+            providers,
+            extensions::models_dev::ComposeInputs {
+                home: &home,
+                config: &config,
+                max_age: Some(config::refresh_after(&config)),
+                now: clock.wall(),
+                lookup: &lookup,
+                fill: extensions::models_dev::PlaceholderFill::Individual,
+            },
             &run,
-            &lookup,
-            |providers| {
-                catalog = extensions::models_dev::apply(
-                    &home,
-                    config::models_dev_enabled(&config),
-                    Some(config::refresh_after(&config)),
-                    clock.wall(),
-                    providers,
-                );
-                if config::models_dev_enabled(&config) {
+            &mut |stage, providers, stage_notices| {
+                if stage == lua_providers::Stage::CatalogApplied
+                    && config::models_dev_enabled(&config)
+                {
                     let matches = extensions::models_dev::match_counts(&home, providers);
                     diag.debug_event(
                         "models_dev_match",
@@ -588,9 +587,6 @@ fn parts_inner(
                         &matches,
                     );
                 }
-                catalog.notices.clone()
-            },
-            &mut |stage, providers, stage_notices| {
                 if let Some(previous) = model_snapshot.take() {
                     let current = provider_model_snapshot(providers);
                     let dropped = dropped_models(&previous, &current);
@@ -622,8 +618,10 @@ fn parts_inner(
         &extensions,
         &launch,
     )?;
+    let mut providers = composition.providers;
+    let catalog = composition.applied;
     startup_notices.extend(notices);
-    startup_notices.extend(catalog.notices);
+    startup_notices.extend(catalog.notices.clone());
     let model_deprecations = Arc::new(extensions::models_dev::ModelDeprecations::new(
         catalog.deprecated,
     ));

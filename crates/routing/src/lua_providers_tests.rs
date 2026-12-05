@@ -10,7 +10,6 @@ use std::sync::mpsc;
 
 use config::Config;
 use contract::ErrorCode;
-use contract::events::Notice;
 use contract::signing::SignRequest;
 use extensions::Providers;
 use serde_json::json;
@@ -106,11 +105,11 @@ fn an_unconfigured_model_is_left_out_and_a_setting_fills_it() {
 }
 
 #[test]
-fn add_lua_with_reports_each_stages_own_notices_without_duplicating_catalog_notices() {
+fn add_lua_with_reports_the_shared_composition_stages() {
     let (_root, home, workspace) = setup_home("fiber-lua-stage-reports");
     install_acme(&home);
     let config = load_config(&home, &workspace, &[]);
-    let (mut providers, _) = Providers::load(&home).unwrap();
+    let (providers, _) = Providers::load(&home).unwrap();
     let extensions = extensions::SessionExtensions::load(
         &home,
         &config,
@@ -118,23 +117,19 @@ fn add_lua_with_reports_each_stages_own_notices_without_duplicating_catalog_noti
         Arc::new(fakes::NoLock),
         None,
     );
-    let catalog_notice = Notice {
-        code: ErrorCode::ModelInvalid,
-        message: "The catalog rejected `acme/m`.".to_owned(),
-        extension: Some("acme".to_owned()),
-    };
-    let mut catalog_notices = Vec::new();
     let mut stages = Vec::new();
-    let (naming, returned_notices) = add_lua_with(
+    let ((naming, returned_notices), composition) = add_lua_with(
         &extensions,
-        &mut providers,
-        &config,
-        &fakes::children::grouped_output,
-        &|name| std::env::var(name).ok(),
-        |_| {
-            catalog_notices = vec![catalog_notice.clone()];
-            catalog_notices.clone()
+        providers,
+        extensions::models_dev::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(config::refresh_after(&config)),
+            now: std::time::SystemTime::UNIX_EPOCH,
+            lookup: &|name| std::env::var(name).ok(),
+            fill: extensions::models_dev::PlaceholderFill::Individual,
         },
+        &fakes::children::grouped_output,
         &mut |stage, providers, notices| {
             stages.push((stage, providers.data("acme").models.len(), notices.to_vec()));
         },
@@ -168,25 +163,13 @@ fn add_lua_with_reports_each_stages_own_notices_without_duplicating_catalog_noti
         [1, 1, 0]
     );
     assert!(stages[0].2.is_empty());
-    assert_eq!(
-        stages[1].2.as_slice(),
-        std::slice::from_ref(&catalog_notice)
-    );
+    assert!(stages[1].2.is_empty());
     assert_eq!(stages[2].2.len(), 1);
     assert!(stages[2].2[0].message.contains("acme/m"));
     assert!(stages[2].2[0].message.contains("workspace"));
 
-    assert!(!returned_notices.contains(&catalog_notice));
     assert_eq!(returned_notices, stages[2].2);
-    let mut startup_notices = returned_notices;
-    startup_notices.extend(catalog_notices);
-    assert_eq!(
-        startup_notices
-            .iter()
-            .filter(|notice| notice == &&catalog_notice)
-            .count(),
-        1
-    );
+    assert_eq!(composition.placeholder_notices, stages[2].2);
 }
 
 #[test]

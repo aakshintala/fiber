@@ -87,6 +87,34 @@ fn models_composition_parity() {
 }
 
 #[test]
+fn models_fail_closed_on_a_placeholder_settings_error() {
+    let setup = Setup::new();
+    let models = json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": "https://{host}.example/v1",
+        "context_window": 1000
+    }]);
+    setup.install("acme-ext", "acme", &models);
+    let provider = setup.home().join("extensions/acme-ext/providers/acme.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&provider).unwrap()).unwrap();
+    data["placeholders"] = json!({"host": {}});
+    fs::write(provider, data.to_string()).unwrap();
+    setup.write_config(&json!({"model": "acme/m"}));
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(setup.home().join("config/acme-ext.json"), "not JSON").unwrap();
+
+    let no_spawn = |_| Ok(());
+    let (result, _, _) = setup.run(None, true, &no_spawn, fakes::clock::FakeClock::new());
+    let error = result.expect_err("a broken placeholder setting prevents a model list");
+    assert_eq!(error.code(), contract::ErrorCode::ConfigInvalid);
+    assert!(
+        error.to_string().contains("config/acme-ext.json"),
+        "{error}"
+    );
+}
+
+#[test]
 fn catalogue_and_cached_model_lists_follow_project_configuration() {
     fakes::within(
         "project model catalogue",
