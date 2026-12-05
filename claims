@@ -952,3 +952,7 @@ crates/main/src/switch/read_tests.rs:2862-2862	fiber-5509	plan	2026-12-05T02:40:
 crates/main/src/switch/read_tests.rs:2898-2898	fiber-5509	plan	2026-12-05T02:40:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/switch/read_tests.rs:2967-2967	fiber-5509	plan	2026-12-05T02:40:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/switch/read_tests.rs:3037-3037	fiber-5509	plan	2026-12-05T02:40:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
+crates/fakes/src/lib.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
+crates/fakes/src/provider_server.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
+crates/fakes/src/provider_server_tests.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
+crates/fakes/src/within_tests.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
