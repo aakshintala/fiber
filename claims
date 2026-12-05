@@ -793,3 +793,15 @@ crates/tui/src/swapped_tests.rs:1165-1166	fiber-5197	plan	2026-12-04T23:50:52Z	r
 crates/tui/src/swapped_tests.rs:1168-1168	fiber-5197	plan	2026-12-04T23:50:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-04T23:50:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/main/tests/hub_daemon/keeper.rs	fiber-4351	grant	2026-12-05T00:05:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4351-empty-handover-resume	
+crates/tui/src/screen_tests.rs:7-7	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:905-906	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:925-925	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1001-1005	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1007-1007	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1009-1011	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1026-1026	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1029-1031	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1036-1037	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1042-1043	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1045-1047	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
+crates/tui/src/screen_tests.rs:1053-1054	fiber-5366	plan	2026-12-05T00:10:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5366-terminal-background-2	
