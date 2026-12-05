@@ -604,7 +604,18 @@ fn parts_inner(
             .map_err(|e| failed(e.code(), e)),
         &extensions,
         &launch,
-    )?;
+    )
+    .map_err(|mut failure| {
+        if !startup_notices.is_empty() {
+            let notices = startup_notices
+                .iter()
+                .map(|notice| format!("- {}", notice.message))
+                .collect::<Vec<_>>()
+                .join("\n");
+            failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
+        }
+        failure
+    })?;
     if let Some(notice) = model_deprecations.notice_for(&model.reference()) {
         startup_notices.push(notice);
     }
