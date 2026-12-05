@@ -4563,6 +4563,153 @@ fn installed_hook_failure_does_not_log_state_writes() {
     assert_eq!(owner.drain(), CloseReason::Eof);
 }
 
+/// An invalid decoded hook result fails the hook and discards its state writes.
+#[test]
+fn installed_hook_decode_failure_does_not_commit_state_writes() {
+    let script = json!([
+        {"read": {}},
+        {"send": {"id": "h1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", {"$json": "args.0"}]}}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"as": "delivery", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s1", "command": "call", "args": {"call": "state.set", "args": ["k", 1], "request_id": {"$ref": "delivery.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"send": {"id": "p1", "command": "reply", "args": {"request_id": {"$ref": "delivery.payload.request_id"}, "result": "not a hook result"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}}
+    ]).to_string();
+    let owner = Harness::start_with_services(
+        &script,
+        &[&wire_hook_spec().to_string()],
+        serde_json::Map::new(),
+        None,
+        production_services,
+        FakeServices::new(),
+    );
+    owner.pump();
+    owner.pump();
+    let hook = {
+        let registry = support::lock(&owner.registry);
+        registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
+    };
+    let runtime = owner.extension.runtime().clone();
+    let delivered = std::thread::spawn(move || {
+        runtime.hook_with::<Value>(&hook, json!({"event": "turn_end"}), None, |_| {
+            Err(crate::Error::BadReturn {
+                extension: "fiber.test/proc".to_owned(),
+                callback: "turn_end".to_owned(),
+                why: "a string is not a hook result".to_owned(),
+            })
+        })
+    });
+    owner.pump();
+    owner.pump();
+    let outcome = fakes::within(
+        "the installed hook decoder",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || delivered.join().expect("the hook thread ends"),
+    );
+    assert!(
+        outcome.is_err(),
+        "the invalid hook result fails: {outcome:?}"
+    );
+    assert_eq!(owner.extension.shared().state.get("k"), None);
+    assert!(owner.state_registry.take_outbox().is_empty());
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}
+
+/// Concurrent installed hooks close only their own state transactions.
+#[test]
+fn overlapping_installed_hooks_keep_state_calls_separate() {
+    let out = fakes::TempDir::new("fiber-process-state-overlap");
+    let first_path = out.path().join("first.json");
+    let done_path = out.path().join("done.json");
+    let script = json!([
+        {"read": {}},
+        {"send": {"id": "h1", "command": "call", "args": {"call": "fiber.hook", "args": ["turn_end", {"$json": "args.2"}]}}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"repeat": {"count": 2, "actions": [{"read": {"expect": {"kind": "command_accepted"}}}]}},
+        {"read": {"as": "first", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s1", "command": "call", "args": {"call": "state.set", "args": ["failed", 1], "request_id": {"$ref": "first.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"write_file": {"path": {"$ref": "args.0"}, "value": {"first": true}}},
+        {"read": {"expect": {"test_release": true}}},
+        {"send": {"id": "p1", "command": "reply", "args": {"request_id": {"$ref": "first.payload.request_id"}, "error": {"code": "extension_failed", "message": "the first hook failed"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"as": "second", "expect": {"kind": "extension_request"}}},
+        {"send": {"id": "s2", "command": "call", "args": {"call": "state.set", "args": ["successful", 2], "request_id": {"$ref": "second.payload.request_id"}}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"send": {"id": "p2", "command": "reply", "args": {"request_id": {"$ref": "second.payload.request_id"}, "result": "done"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"write_file": {"path": {"$ref": "args.1"}, "value": {"done": true}}}
+    ]).to_string();
+    let owner = Harness::start_with_services(
+        &script,
+        &[
+            first_path.to_str().unwrap(),
+            done_path.to_str().unwrap(),
+            &wire_hook_spec().to_string(),
+        ],
+        serde_json::Map::new(),
+        None,
+        production_services,
+        FakeServices::new(),
+    );
+    owner.pump();
+    owner.pump();
+    let hook = {
+        let registry = support::lock(&owner.registry);
+        registry.hook_runs()[&("turn_end".to_owned(), 0)].clone()
+    };
+    let runtime = owner.extension.runtime().clone();
+    let first_runtime = runtime.clone();
+    let first_hook = hook.clone();
+    let first = std::thread::spawn(move || {
+        first_runtime.hook_with(&first_hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
+    });
+    owner.pump();
+    let seen = read_json_file(&first_path, "the first pending hook");
+    assert_eq!(seen, json!({"first": true}));
+    let waiting = owner.extension.shared().table.observe_next_stream_wait();
+    let second = std::thread::spawn(move || {
+        runtime.hook_with(&hook, json!({"event": "turn_end"}), None, |value| {
+            Ok((value, false))
+        })
+    });
+    fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&waiting, "the second hook to wait behind the first");
+    owner
+        .extension
+        .transport()
+        .send(br#"{"test_release":true}"#.to_vec())
+        .expect("release the first hook reply");
+    owner.pump();
+    owner.pump();
+    owner.pump();
+    let first = fakes::within(
+        "the failed first hook",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || first.join().expect("the first hook thread ends"),
+    );
+    assert!(first.is_err(), "the first hook fails: {first:?}");
+    let done = read_json_file(&done_path, "the second hook reply");
+    assert_eq!(done, json!({"done": true}));
+    let second = fakes::within(
+        "the successful second hook",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || second.join().expect("the second hook thread ends"),
+    );
+    assert!(second.is_ok(), "the second hook succeeds: {second:?}");
+    assert_eq!(owner.extension.shared().state.get("failed"), None);
+    assert_eq!(
+        owner.extension.shared().state.get("successful"),
+        Some(json!(2))
+    );
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}
+
 /// A hook delivery discards its state writes when it times out: the set
 /// joined the hook's transaction, and the missed reply drops it.
 #[test]
