@@ -792,3 +792,4 @@ crates/tui/src/swapped_tests.rs:1163-1164	fiber-5197	plan	2026-12-04T23:50:52Z	r
 crates/tui/src/swapped_tests.rs:1165-1166	fiber-5197	plan	2026-12-04T23:50:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/swapped_tests.rs:1168-1168	fiber-5197	plan	2026-12-04T23:50:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-04T23:50:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/main/tests/hub_daemon/keeper.rs	fiber-4351	grant	2026-12-05T00:05:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4351-empty-handover-resume	
