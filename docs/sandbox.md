@@ -85,9 +85,13 @@ files; each registered submodule's `.git` pointer and
 workspace-local `.fiber/`. Unregistered nested repositories are out of scope.
 On Linux, Fiber records the named files and hooks directory before the call
 and restores changes afterward; it never snapshots a whole metadata
-directory. Git grants use the recorded pointer and `commondir` bytes, never a
-running call's edits. The main repository's writable Git objects, refs and
-logs are not protected: commits must be able to update them. On macOS, the
+directory. Fiber finds the repository's shared metadata with `git rev-parse
+--git-common-dir`, given 10 s. In a workspace with a `.git` entry, a lookup
+that fails or times out fails the call, as an unapplied sandbox does; without
+one, the workspace itself is the identity. Git grants use the recorded
+pointer and `commondir` bytes, never a running call's edits. The main
+repository's writable Git objects, refs and logs are not protected: commits
+must be able to update them. On macOS, the
 policy denies shared Git metadata, every registered worktree's
 `config.worktree`, registered submodule metadata, and the active worktree's
 `.git`, `commondir` and `.fiber/` paths. A registered gitlink whose `.git`
