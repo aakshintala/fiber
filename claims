@@ -893,8 +893,6 @@ crates/tui/src/view.rs:616-617	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7
 crates/tui/src/view.rs:632-632	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/view.rs:790-791	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
-crates/hub/src/connection.rs	fiber-5544	grant	2026-12-05T05:05:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
-crates/hub/src/connection_tests.rs	fiber-5544	grant	2026-12-05T05:05:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
 xtask/tests/models-dev.json	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 xtask/src/models_dev_table.rs	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 providers/opencode/providers/opencode-zen.json	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
@@ -907,3 +905,18 @@ crates/main/tests/support/pty.rs	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse
 docs/testing/screens.md	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 crates/tui/src/app/search_look.rs	fiber-5185	plan	2026-12-05T05:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
 crates/main/tests/hub_daemon/changed_files_remote.rs	fiber-5185	plan	2026-12-05T05:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/hub/src/connection.rs:1289-1289	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection.rs:1291-1291	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection.rs:1293-1293	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection.rs:1320-1320	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection.rs:1341-1344	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection.rs:1347-1353	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:562-563	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:564-564	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:568-569	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:582-582	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:590-595	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:617-618	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:621-622	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:646-647	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs:653-659	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
