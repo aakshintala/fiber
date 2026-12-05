@@ -898,3 +898,10 @@ crates/hub/src/connection_tests.rs	fiber-5544	grant	2026-12-05T05:05:54Z	roundho
 xtask/tests/models-dev.json	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 xtask/src/models_dev_table.rs	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 providers/opencode/providers/opencode-zen.json	fiber-5560	grant	2026-12-05T05:07:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+crates/tui/src/view/snapshots/tui__view__item__tests__job_view_120_finished.snap	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/tui/src/view/snapshots/tui__view__item__tests__job_view_120_running.snap	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/tui/src/view/snapshots/tui__view__item__tests__job_view_80_finished.snap	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/tui/src/view/snapshots/tui__view__item__tests__job_view_80_running.snap	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/main/tests/screen_looks/item_views_look.rs	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/main/tests/support/pty.rs	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+docs/testing/screens.md	fiber-5185	plan	2026-12-05T05:11:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
