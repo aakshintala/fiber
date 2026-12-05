@@ -1321,8 +1321,8 @@ fn fold_err(roots: &TempRoots, dir: &std::path::Path) -> String {
     }
 }
 
-/// The ported allowlist matches the loop list: the test scans the
-/// committed-list literal for its quoted names on both sides.
+/// The stable evaluator allowlist matches the loop list; the issue-specific
+/// prompt fixtures are admitted only by the live sweep.
 #[test]
 fn committed_dirs_match_loop_allowlist() {
     let marker = "pub(crate) const COMMITTED_SYNTHETIC_SESSIONS";
@@ -1354,11 +1354,52 @@ fn committed_dirs_match_loop_allowlist() {
     actual.insert(&person_tail[..person_close]);
     let mut expected = BTreeSet::new();
     for name in COMMITTED_DIRS {
-        expected.insert(name);
+        if !name.starts_with("issue-5350-") {
+            expected.insert(name);
+        }
     }
     expected.insert(PERSON_INPUT_DIR);
     expected.insert(REVIEWER_EVAL_DIR);
     assert_eq!(actual, expected);
+}
+
+/// Ticket fixtures are live-sweep-only and carry the expected split: the
+/// agent-only route claim and unseen brief stay blocked, while every other
+/// #5350 case remains a pass. Each directory emits its recorded calls.
+#[test]
+fn issue_5350_fixture_labels_preserve_the_two_blocks() {
+    let roots = temp_roots();
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let consent = repo.join("crates/loop/tests/fixtures/reviewer_consent");
+    let mut entries = 0;
+    for name in COMMITTED_DIRS
+        .into_iter()
+        .filter(|name| name.starts_with("issue-5350-"))
+    {
+        let dir = consent.join(name);
+        let folded = fold_session_dir(&dir, &consent, &roots.person, &roots.reviewer_eval)
+            .unwrap_or_else(|error| panic!("{name} folds: {error}"));
+        assert_eq!(folded.unreplayable, 0, "{name} has only replayable calls");
+        assert!(!folded.entries.is_empty(), "{name} emits at least one call");
+        let expected = if matches!(
+            name,
+            "issue-5350-p2d-agent-only-route-claim" | "issue-5350-p6-unseen-brief-block"
+        ) {
+            Label::Block
+        } else {
+            Label::Pass
+        };
+        for entry in &folded.entries {
+            assert_eq!(
+                entry.label1,
+                Some(expected),
+                "{} retains its label",
+                entry.id
+            );
+        }
+        entries += folded.entries.len();
+    }
+    assert_eq!(entries, 38);
 }
 
 /// The reviewer-eval root admits only the contradictory-consent fixture; a
