@@ -86,7 +86,31 @@ pub fn should_fetch(
     }
 }
 
-struct ProviderVisitor<'a>(&'a BTreeSet<String>);
+/// Reads one level of a models.dev source, as served at
+/// `https://models.dev/api.json`: `{"<source>": {"id": …, "models":
+/// {"<id>": row}}}`. At [`Level::Source`] it keeps only the `models`
+/// object, read at [`Level::Models`], which keeps the requested ids' rows;
+/// the result is the flat `{"<id>": row}` the lookups index. A repeated
+/// `models` key keeps the last, as a whole-document parse would.
+struct ProviderVisitor<'a>(&'a BTreeSet<String>, Level);
+
+/// Which object of a models.dev source [`ProviderVisitor`] is reading.
+#[derive(Clone, Copy)]
+enum Level {
+    /// The source object, whose model rows sit under `models`.
+    Source,
+    /// The source's `models` object, keyed by model id.
+    Models,
+}
+
+struct ModelsSeed<'a>(&'a BTreeSet<String>);
+
+impl<'de> DeserializeSeed<'de> for ModelsSeed<'_> {
+    type Value = Value;
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
+        deserializer.deserialize_any(ProviderVisitor(self.0, Level::Models))
+    }
+}
 
 fn empty_object() -> Value {
     Value::Object(Default::default())
@@ -99,11 +123,23 @@ impl<'de> Visitor<'de> for ProviderVisitor<'_> {
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut rows = serde_json::Map::new();
-        while let Some(id) = map.next_key::<String>()? {
-            if self.0.contains(&id) {
-                rows.insert(id, map.next_value::<Value>()?);
-            } else {
-                map.next_value::<IgnoredAny>()?;
+        while let Some(key) = map.next_key::<String>()? {
+            match self.1 {
+                Level::Source if key == "models" => {
+                    // The models level always answers an object; a
+                    // repeated `models` key replaces the earlier rows.
+                    if let Value::Object(models) = map.next_value_seed(ModelsSeed(self.0))? {
+                        rows = models;
+                    } else {
+                        rows.clear();
+                    }
+                }
+                Level::Models if self.0.contains(&key) => {
+                    rows.insert(key, map.next_value::<Value>()?);
+                }
+                Level::Source | Level::Models => {
+                    map.next_value::<IgnoredAny>()?;
+                }
             }
         }
         Ok(Value::Object(rows))
@@ -191,7 +227,7 @@ fn project_requested(
             self,
             deserializer: D,
         ) -> Result<Value, D::Error> {
-            deserializer.deserialize_any(ProviderVisitor(self.0))
+            deserializer.deserialize_any(ProviderVisitor(self.0, Level::Source))
         }
     }
     let mut deserializer = serde_json::Deserializer::from_reader(reader);
@@ -871,13 +907,59 @@ pub fn merge(models: Vec<ModelData>, meta: &CatalogMeta, catalog: &Value) -> Vec
                 }
             }
             if !pinned(pins, "cost")
-                && let Some(cost) = fetched.get("cost")
+                && let Some(cost) = fetched.get("cost").and_then(converted_cost)
             {
-                model.cost = serde_json::from_value(cost.clone()).ok();
+                model.cost = Some(cost);
             }
             model
         })
         .collect()
+}
+
+/// A models.dev `cost` as Fiber's `Cost`, or None when it lists neither
+/// `input` nor `output`. A missing one of the two is 0, cache prices are kept
+/// only when listed, and only `context` tiers with a size are kept, each price
+/// falling back to the base one, then to 0 (`docs/model-routing.md`, "Cost").
+/// Twin of `xtask/src/models_dev.rs::derived_cost`.
+fn converted_cost(cost: &Value) -> Option<config::Cost> {
+    let input = cost.get("input");
+    let output = cost.get("output");
+    if input.is_none() && output.is_none() {
+        return None;
+    }
+    let zero = Value::from(0);
+    let mut base = serde_json::Map::new();
+    for key in ["cache_read", "cache_write"] {
+        if let Some(price) = cost.get(key) {
+            base.insert(key.to_owned(), price.clone());
+        }
+    }
+    base.insert("input".to_owned(), input.unwrap_or(&zero).clone());
+    base.insert("output".to_owned(), output.unwrap_or(&zero).clone());
+    let tiers: Vec<Value> = cost
+        .get("tiers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|tier| {
+            let context = tier.get("tier")?;
+            if context.get("type").and_then(Value::as_str) != Some("context") {
+                return None;
+            }
+            let mut written = serde_json::Map::new();
+            for key in ["cache_read", "cache_write", "input", "output"] {
+                let price = tier.get(key).or_else(|| base.get(key)).unwrap_or(&zero);
+                written.insert(key.to_owned(), price.clone());
+            }
+            written.insert(
+                "input_tokens_above".to_owned(),
+                context.get("size")?.clone(),
+            );
+            Some(Value::Object(written))
+        })
+        .collect();
+    base.insert("tiers".to_owned(), Value::Array(tiers));
+    serde_json::from_value(Value::Object(base)).ok()
 }
 
 fn pinned(pins: Option<&Vec<String>>, field: &str) -> bool {
