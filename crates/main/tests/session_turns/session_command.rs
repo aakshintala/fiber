@@ -504,25 +504,10 @@ fn until_session_close(client: &Socket) -> Vec<Value> {
 /// The socket's event kinds for one prompt and `close`: the subscribe, the
 /// prompt's turn, and the close. The prompt-over-the-socket, skill and
 /// same-id tests run exactly this shape, so they share it.
-const SOCKET_KINDS_ONE_TURN_AND_CLOSE: [&str; 18] = [
-    "command_accepted",
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "command_accepted",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-    "command_accepted",
-    "fiber_exited",
+const SOCKET_KINDS_ONE_TURN_AND_CLOSE: &[&[&str]] = &[
+    SESSION_COMMAND_SOCKET_SESSION_START,
+    SESSION_COMMAND_SOCKET_TEXT_TURN,
+    SESSION_COMMAND_SOCKET_CLOSE,
 ];
 
 /// The verbatim count rule the multiset calls cite
@@ -541,6 +526,322 @@ const PROCESS_START_DOC: &str = r#"`docs/events.md`, "`fiber_started`": Durable.
 const PROCESS_END_DOC: &str =
     r#"`docs/events.md`, "`fiber_exited`": Durable. The last line a process writes for a session."#;
 
+const SESSION_COMMAND_SESSION_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_SESSION_START_WITH_ACK: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_SUBSCRIBED_SESSION_START: &[&str] = &[
+    "clients",
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_TEXT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SOCKET_TEXT_TURN: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_QUIET_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SOCKET_SESSION_START: &[&str] = &[
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const SESSION_COMMAND_SOCKET_CLOSE: &[&str] = &["command_accepted", "fiber_exited"];
+const SESSION_COMMAND_PROCESS_EXIT: &[&str] = &["fiber_exited"];
+const SESSION_COMMAND_RESUME_START: &[&str] =
+    &["fiber_started", "extensions_loaded", "preamble_built"];
+const SESSION_COMMAND_REVIEWED_SOCKET_START: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "command_accepted",
+];
+const SESSION_COMMAND_REVIEWED_SOCKET_RESULT_START: &[&str] = &[
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_delta",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+];
+const SESSION_COMMAND_REVIEWED_SOCKET_RESULT_END: &[&str] =
+    &["assistant_message_completed", "turn_completed"];
+const SESSION_COMMAND_REVIEWED_STDOUT_START: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_delta",
+];
+const SESSION_COMMAND_REVIEWED_STDOUT_END: &[&str] = &[
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_COMMAND_REVIEWED_SOCKET_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SOCKET_SESSION_START,
+    SESSION_COMMAND_REVIEWED_SOCKET_START,
+    SESSION_COMMAND_REVIEWED_SOCKET_RESULT_START,
+    SESSION_COMMAND_REVIEWED_SOCKET_RESULT_END,
+    SESSION_COMMAND_SOCKET_CLOSE,
+];
+const SESSION_COMMAND_REVIEWED_STDOUT_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_REVIEWED_STDOUT_START,
+    SESSION_COMMAND_REVIEWED_STDOUT_END,
+];
+const SESSION_COMMAND_PENDING_APPROVAL_INITIAL_START: &[&str] = &[
+    "clients",
+    "command_accepted",
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const SESSION_COMMAND_PENDING_APPROVAL_INITIAL_END: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "fiber_exited",
+];
+const SESSION_COMMAND_PENDING_APPROVAL_RESUMED_END: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "permission_requested",
+    "command_accepted",
+    "command_accepted",
+    "fiber_exited",
+];
+const SESSION_COMMAND_PENDING_APPROVAL_KINDS: &[&[&str]] = &[
+    SESSION_COMMAND_PENDING_APPROVAL_INITIAL_START,
+    SESSION_COMMAND_PENDING_APPROVAL_INITIAL_END,
+    SESSION_COMMAND_PENDING_APPROVAL_RESUMED_END,
+];
+const SESSION_COMMAND_JOBS_PENDING_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "jobs_pending_notified",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_JOB_COMPLETION_AND_TURN: &[&str] = &[
+    "job_completed",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_JOB_EXIT: &[&str] = &["job_completed", "fiber_exited"];
+const SESSION_COMMAND_FAST_TOOL_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SHORT_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_COMMAND_SOCKET_TEXT_TURN_WITHOUT_EXIT: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START_WITH_ACK,
+    SESSION_COMMAND_SOCKET_TEXT_TURN,
+];
+const SESSION_COMMAND_SKILL_TOOL_START: &[&str] = &[
+    "skills_changed",
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const SESSION_COMMAND_SKILL_TOOL_START_WITHOUT_ACK: &[&str] = &[
+    "skills_changed",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const SESSION_COMMAND_SKILL_TOOL_END: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+const SESSION_COMMAND_SKILL_TOOL_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SKILL_TOOL_START,
+    SESSION_COMMAND_SKILL_TOOL_END,
+];
+const SESSION_COMMAND_RESUMED_INTERRUPTED_TURN: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "usage_recorded",
+    "turn_completed",
+    "fiber_exited",
+];
+const SESSION_COMMAND_RESUMED_DELEGATE_KINDS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+    SESSION_COMMAND_RESUME_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_INTERRUPTED_DELEGATE_KINDS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+    SESSION_COMMAND_RESUME_START,
+    SESSION_COMMAND_RESUMED_INTERRUPTED_TURN,
+];
+const SESSION_COMMAND_SUBSCRIBED_ONE_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SUBSCRIBED_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_TWO_SOCKET_TURNS: &[&[&str]] = &[
+    SESSION_COMMAND_SOCKET_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_SOCKET_TEXT_TURN,
+    SESSION_COMMAND_SOCKET_CLOSE,
+];
+const SESSION_COMMAND_TWO_TEXT_TURNS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_JOB_COMPLETION_STREAM: &[&[&str]] = &[
+    SESSION_COMMAND_JOBS_PENDING_TURN,
+    SESSION_COMMAND_JOB_COMPLETION_AND_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_JOB_PENDING_STREAM: &[&[&str]] =
+    &[SESSION_COMMAND_JOBS_PENDING_TURN, SESSION_COMMAND_JOB_EXIT];
+const SESSION_COMMAND_SINGLE_QUIET_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_QUIET_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_SINGLE_FAST_TOOL_TURN: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_FAST_TOOL_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+const SESSION_COMMAND_SHORT_SESSION_TURN: &[&[&str]] =
+    &[SESSION_COMMAND_SESSION_START, SESSION_COMMAND_SHORT_TURN];
+const SESSION_COMMAND_THREE_SKILL_TURNS: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_SKILL_TOOL_START_WITHOUT_ACK,
+    SESSION_COMMAND_SKILL_TOOL_END,
+    SESSION_COMMAND_SKILL_TOOL_START_WITHOUT_ACK,
+    SESSION_COMMAND_SKILL_TOOL_END,
+    SESSION_COMMAND_PROCESS_EXIT,
+];
+
 #[track_caller]
 fn assert_session_edges(setup: &Setup, id: &str) {
     let log = support::complete_lines(
@@ -557,22 +858,10 @@ fn assert_session_edges(setup: &Setup, id: &str) {
 
 /// The same run's stdout kinds: the loop's own lines, without the
 /// socket's `command_accepted` echoes.
-const STDOUT_KINDS_ONE_TURN_AND_CLOSE: [&str; 15] = [
-    "session_started",
-    "fiber_started",
-    "extensions_loaded",
-    "preamble_built",
-    "opening_message",
-    "turn_started",
-    "step_started",
-    "assistant_message_started",
-    "assistant_message_delta",
-    "assistant_message_delta",
-    "text_completed",
-    "usage_recorded",
-    "assistant_message_completed",
-    "turn_completed",
-    "fiber_exited",
+const STDOUT_KINDS_ONE_TURN_AND_CLOSE: &[&[&str]] = &[
+    SESSION_COMMAND_SESSION_START,
+    SESSION_COMMAND_TEXT_TURN,
+    SESSION_COMMAND_PROCESS_EXIT,
 ];
 
 /// Collects lines up to this connection's own `clients` line. The
@@ -658,12 +947,18 @@ fn a_prompt_over_the_socket_runs_a_turn_and_close_ends_the_session() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -740,12 +1035,18 @@ fn a_prompt_naming_a_skill_sends_the_expanded_text_as_one_message() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -803,48 +1104,14 @@ fn an_idle_session_exits_with_a_client_still_connected() {
     // the close. The one `clients` line is fixed, so it is counted too.
     assert_kinds_multiset(
         &stream,
-        &[
-            "clients",
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SUBSCRIBED_ONE_TURN.concat(),
         &["clients"],
         None,
         COUNT_DOC,
     );
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -945,67 +1212,14 @@ fn a_session_started_with_a_prompt_keeps_serving_after_that_turn() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_TWO_SOCKET_TURNS.concat(),
         &[],
         None,
         COUNT_DOC,
     );
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_TWO_TEXT_TURNS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -1273,70 +1487,14 @@ fn an_escalation_reaches_a_connected_client_and_its_allow_runs_the_call() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "command_accepted",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_REVIEWED_SOCKET_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
     );
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_delta",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_REVIEWED_STDOUT_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -1411,12 +1569,18 @@ fn a_second_session_with_the_same_id_fails_and_leaves_the_first_alone() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -1914,30 +2078,7 @@ fn a_resumed_session_answers_skills_from_its_recorded_workspace() {
     // durable log asserting the lifecycle edges below.
     assert_kinds_multiset(
         &events,
-        &[
-            "clients",
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "permission_requested",
-            "command_accepted",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_PENDING_APPROVAL_KINDS.concat(),
         &["clients"],
         None,
         COUNT_DOC,
@@ -2782,7 +2923,7 @@ fn close_now_while_idle_with_no_jobs_exits_0() {
     assert_eq!(server.requests().len(), 1);
     assert_kinds_multiset(
         &out,
-        &STDOUT_KINDS_ONE_TURN_AND_CLOSE,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         Some(IGNORE_JOB_DELTA_DOC),
         COUNT_DOC,
@@ -2827,29 +2968,7 @@ fn close_without_now_waits_for_the_job_to_finish() {
             CLOSE_START.as_slice(),
             CLOSE_BG_STEP.as_slice(),
             CLOSE_REPLY.as_slice(),
-            &[
-                "turn_started",
-                "step_started",
-                "jobs_pending_notified",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "turn_started",
-                "step_started",
-                "job_completed",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "fiber_exited",
-            ],
+            &SESSION_COMMAND_JOB_COMPLETION_STREAM.concat(),
         ]
         .concat(),
         &[],
@@ -2941,20 +3060,7 @@ fn close_now_after_close_stops_the_job_it_was_waiting_for() {
             CLOSE_START.as_slice(),
             CLOSE_BG_STEP.as_slice(),
             CLOSE_REPLY.as_slice(),
-            &[
-                "turn_started",
-                "step_started",
-                "jobs_pending_notified",
-                "assistant_message_started",
-                "assistant_message_delta",
-                "assistant_message_delta",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "job_completed",
-                "fiber_exited",
-            ],
+            &SESSION_COMMAND_JOB_PENDING_STREAM.concat(),
         ]
         .concat(),
         &[],
@@ -3246,21 +3352,7 @@ fn a_delegate_runs_one_turn_and_exits_with_its_parent_recorded() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SINGLE_QUIET_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3301,23 +3393,7 @@ fn an_ask_user_call_ends_a_delegate_turn_with_its_questions() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SINGLE_FAST_TOOL_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3354,19 +3430,7 @@ fn dropping_a_delegate_lifeline_exits_129_within_the_bound() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_SHORT_SESSION_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3506,12 +3570,18 @@ fn the_prompt_command_runs_a_servers_prompt() {
     stream.extend(tail);
     assert_kinds_multiset(
         &stream,
-        &SOCKET_KINDS_ONE_TURN_AND_CLOSE,
+        &SOCKET_KINDS_ONE_TURN_AND_CLOSE.concat(),
         &[],
         None,
         COUNT_DOC,
     );
-    assert_kinds_multiset(&out, &STDOUT_KINDS_ONE_TURN_AND_CLOSE, &[], None, COUNT_DOC);
+    assert_kinds_multiset(
+        &out,
+        &STDOUT_KINDS_ONE_TURN_AND_CLOSE.concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_session_edges(&setup, &id);
 }
 
@@ -3660,30 +3730,7 @@ fn a_resumed_session_answers_commands_with_its_servers_prompts() {
     // durable log asserting the lifecycle edges below.
     assert_kinds_multiset(
         &events,
-        &[
-            "clients",
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_requested",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "permission_requested",
-            "command_accepted",
-            "command_accepted",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_PENDING_APPROVAL_KINDS.concat(),
         &["clients"],
         None,
         COUNT_DOC,
@@ -3748,24 +3795,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     stream.extend(first.clone());
     assert_kinds_multiset(
         &stream,
-        &[
-            "command_accepted",
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &SESSION_COMMAND_SOCKET_TEXT_TURN_WITHOUT_EXIT.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3794,26 +3824,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     });
     assert_kinds_multiset(
         &second,
-        &[
-            "skills_changed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &SESSION_COMMAND_SKILL_TOOL_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3857,26 +3868,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     });
     assert_kinds_multiset(
         &third,
-        &[
-            "skills_changed",
-            "turn_started",
-            "command_accepted",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &SESSION_COMMAND_SKILL_TOOL_TURN.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -3908,57 +3900,7 @@ fn a_skill_added_mid_session_reaches_the_model_and_loads() {
     assert!(status.success(), "stderr: {stderr}");
     assert_kinds_multiset(
         &out,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "skills_changed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "skills_changed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_THREE_SKILL_TURNS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -4130,32 +4072,7 @@ fn a_resumed_delegate_runs_its_prompt_as_one_turn_and_exits() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_RESUMED_DELEGATE_KINDS.concat(),
         &[],
         None,
         COUNT_DOC,
@@ -4223,30 +4140,7 @@ fn dropping_a_resumed_delegate_lifeline_exits_129_within_the_bound() {
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "turn_completed",
-            "fiber_exited",
-        ],
+        &SESSION_COMMAND_INTERRUPTED_DELEGATE_KINDS.concat(),
         &[],
         None,
         COUNT_DOC,
