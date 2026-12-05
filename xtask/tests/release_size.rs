@@ -12,6 +12,7 @@
 )]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -79,9 +80,23 @@ impl Repo {
         fail_in: &str,
         env: &[(&str, &str)],
     ) -> (Option<i32>, String) {
+        self.release_size_with_tools(base, fail_in, env, None)
+    }
+
+    fn release_size_with_tools(
+        &self,
+        base: Option<&str>,
+        fail_in: &str,
+        env: &[(&str, &str)],
+        extra_path: Option<&Path>,
+    ) -> (Option<i32>, String) {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/release_size_fixture/bin");
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/release-size");
-        let path = format!("{}:{}", fixture.display(), std::env::var("PATH").unwrap());
+        let system_path = std::env::var("PATH").unwrap();
+        let path = match extra_path {
+            Some(prefix) => format!("{}:{}:{}", prefix.display(), fixture.display(), system_path),
+            None => format!("{}:{}", fixture.display(), system_path),
+        };
         let mut command = Command::new("bash");
         command
             .arg(script)
@@ -97,6 +112,26 @@ impl Repo {
             .current_dir(self.dir.path())
             .stdin(Stdio::null());
         common::run("scripts/release-size", command, &[], CHILD_WITHIN)
+    }
+
+    fn release_size_with_keeper_bytes(&self, bytes: u64) -> (Option<i32>, String) {
+        let tools = TempDir::new("release-size-strip");
+        tools.write(
+            "strip",
+            "#!/usr/bin/env bash\nset -euo pipefail\ncp \"$3\" \"$2\"\ncase \"$3\" in *fiber-keeper) truncate -s \"$FAKE_KEEPER_BYTES\" \"$2\" ;; esac\n",
+        );
+        fs::set_permissions(
+            tools.path().join("strip"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let bytes = bytes.to_string();
+        self.release_size_with_tools(
+            None,
+            NEVER,
+            &[("FAKE_KEEPER_BYTES", &bytes)],
+            Some(tools.path()),
+        )
     }
 
     /// The backstop's run at `rev`: a push, which leaves its binary and
@@ -302,4 +337,24 @@ fn a_head_that_does_not_build_fails_the_script() {
         !out.contains("release-size: base"),
         "the base is never reached: {out}"
     );
+}
+
+#[test]
+fn keeper_size_must_be_strictly_below_its_measured_byte_cap() {
+    const LIMIT: u64 = 3_622_720;
+    for (bytes, expected_status) in [(LIMIT - 1, Some(0)), (LIMIT, Some(1)), (LIMIT + 1, Some(1))] {
+        let repo = Repo::new();
+        let (status, out) = repo.release_size_with_keeper_bytes(bytes);
+        assert_eq!(status, expected_status, "{bytes} bytes: {out}");
+        assert!(
+            out.contains(&format!("fiber-keeper is {bytes} bytes")),
+            "{out}"
+        );
+        if bytes >= LIMIT {
+            assert!(
+                out.contains(&format!("at or over the {LIMIT} byte limit")),
+                "{out}"
+            );
+        }
+    }
 }
