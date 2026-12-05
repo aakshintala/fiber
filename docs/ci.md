@@ -702,7 +702,7 @@ never blocks a merge.
 
 The backstop is the only run that saves the build cache. Pull requests
 restore it and never write it, so branches do not fill the repository's
-10 GB cache. Pull requests also save the separately keyed Part 1 executable
+10 GB cache. Pull requests and the release gates also save the separately keyed Part 1 executable
 cache on a miss, for the cross-version stop test; this cache is independent
 of the build cache. When the backstop saves a new generation of the build cache, a final job
 (`scripts/cache-prune`, the only one with `actions: write`) deletes the older
@@ -906,9 +906,9 @@ twice its cold-cache duration, since a pull request's first run after a cache
 eviction or a `Cargo.lock` change builds cold. The median behind each bound is a comment beside its
 `timeout-minutes` line. A job that gains work past its bound has the bound
 raised in its workflow. The release gates (`release-gate` and `nightly-gate`)
-bound macOS at 50 minutes because a macOS cold build plus the full suite
+bound macOS at 56 minutes because a macOS cold build plus the full suite
 measures 24-26 minutes (runs 39679547149/39660697905), twice that per the
-cold-cache rule; Linux is 30, the backstop test job's bound, because the Linux gate measures 17-20 minutes (runs 40487347149/40677917738/40865045602, the last cancelled by the earlier bound of 20).
+cold-cache rule, plus 6 minutes for a Part 1 binary cache miss as in the test job; Linux is 33, because the Linux gate measures 17-20 minutes (runs 40487347149/40677917738/40865045602, the last cancelled by the earlier bound of 20), bounded at 30, plus 3 for the Part 1 cache miss.
 
 Every `apt-get` step sets a 5-minute `timeout-minutes` and passes the workflow's
 `APT_OPTS` (three retries, 20-second HTTP and HTTPS timeouts), so a silent mirror

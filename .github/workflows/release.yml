@@ -488,7 +488,8 @@ jobs:
     # The backstop's test job runs this same full suite within these bounds (docs/ci.md, "Job time limits").
     # macOS cold build + full suite 24-26 min (runs 39679547149/39660697905); bound twice cold.
     # Linux full suite 17-20 min (runs 40487347149/40677917738/40865045602, the last cancelled at the old bound of 20); bound 30, as the backstop test job.
-    timeout-minutes: ${{ matrix.runner == 'macos-26' && 50 || 30 }}
+    # The Part 1 cache miss adds 3 minutes on Linux and 6 on macOS, as in ci.yml's test job.
+    timeout-minutes: ${{ matrix.runner == 'macos-26' && 56 || 33 }}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
     steps:
@@ -523,6 +524,38 @@ jobs:
         with:
           name: release-assets
           path: ${{ runner.temp }}/assets
+      # The cross-version stop test needs the pinned Part 1 binary, built as
+      # in ci.yml's test job (docs/testing/running.md).
+      - name: Key the Part 1 binary cache
+        id: older-key
+        run: |
+          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+      - name: Restore the Part 1 binary
+        id: older-cache
+        if: steps.older-key.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Build Part 1 binary for cross-version test
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/older-source" ad0aa27eff8521eed48565b298ad7d1db611fdf9
+          time FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          mkdir -p "$RUNNER_TEMP/older-bin"
+          cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
+          git worktree remove "$RUNNER_TEMP/older-source"
+      - name: Save the Part 1 binary
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Export the Part 1 binary
+        if: steps.older-key.outcome == 'success'
+        run: |
+          test -x "$RUNNER_TEMP/older-bin/fiber"
+          echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
       - name: The full test suite, with no selection
         # The ci profile retries a failed binary-level test once, as on a
         # pull request (docs/ci.md). The root commit as base selects
@@ -580,7 +613,8 @@ jobs:
     # The backstop's test job runs this same full suite within these bounds (docs/ci.md, "Job time limits").
     # macOS cold build + full suite 24-26 min (runs 39679547149/39660697905); bound twice cold.
     # Linux full suite 17-20 min (runs 40487347149/40677917738/40865045602, the last cancelled at the old bound of 20); bound 30, as the backstop test job.
-    timeout-minutes: ${{ matrix.runner == 'macos-26' && 50 || 30 }}
+    # The Part 1 cache miss adds 3 minutes on Linux and 6 on macOS, as in ci.yml's test job.
+    timeout-minutes: ${{ matrix.runner == 'macos-26' && 56 || 33 }}
     env:
       VERSION: ${{ needs.nightly-preflight.outputs.nightly-version }}
     steps:
@@ -615,6 +649,38 @@ jobs:
         with:
           name: release-assets
           path: ${{ runner.temp }}/assets
+      # The cross-version stop test needs the pinned Part 1 binary, built as
+      # in ci.yml's test job (docs/testing/running.md).
+      - name: Key the Part 1 binary cache
+        id: older-key
+        run: |
+          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+      - name: Restore the Part 1 binary
+        id: older-cache
+        if: steps.older-key.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Build Part 1 binary for cross-version test
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/older-source" ad0aa27eff8521eed48565b298ad7d1db611fdf9
+          time FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          mkdir -p "$RUNNER_TEMP/older-bin"
+          cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
+          git worktree remove "$RUNNER_TEMP/older-source"
+      - name: Save the Part 1 binary
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Export the Part 1 binary
+        if: steps.older-key.outcome == 'success'
+        run: |
+          test -x "$RUNNER_TEMP/older-bin/fiber"
+          echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
       - name: The full test suite, with no selection
         # The ci profile retries a failed binary-level test once, as on a
         # pull request (docs/ci.md). The root commit as base selects
