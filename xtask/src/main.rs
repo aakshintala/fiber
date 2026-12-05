@@ -55,6 +55,11 @@
 //!   takes the path the skip list for the remeasure run is written to, when a
 //!   gated timing row breaches on a pull request; `--head-extra` and
 //!   `--base-extra` judge again with the remeasure run's samples merged in
+//! - `release-lower --commit SHA --doc FILE [--report FILE] --output FILE`:
+//!   lowers only numeric budget ceilings more than twice the measured value
+//!   in the exact release-commit backstop report; `--report` reads its commit
+//!   from a sibling `commit` file. Missing or mismatched evidence writes the
+//!   document unchanged (`docs/performance.md`, "When a budget is exceeded")
 //! - `models-dev [--from FILE]`: regenerates the first-party model lists
 //!   from models.dev, or from FILE instead of fetching
 //!   (`docs/model-routing.md`)
@@ -834,6 +839,25 @@ fn run(args: &[String]) -> Result<bool, String> {
             Ok(true)
         }
         "logo-mask" => logo::run(rest),
+        "release-lower" => {
+            let commit = flag(rest, "--commit")?;
+            let doc_path = flag(rest, "--doc")?;
+            let output_path = flag(rest, "--output")?;
+            let document = read(&doc_path)?;
+            let report = optional(rest, "--report")
+                .map(|path| read_release_lower_report(&path))
+                .transpose()?
+                .flatten();
+            let (document, message) = bench::release_lower(
+                &commit,
+                &document,
+                report.as_ref().map(|(commit, _)| commit.as_str()),
+                report.as_ref().map(|(_, report)| report.as_str()),
+            )?;
+            fs::write(&output_path, document).map_err(|error| format!("{output_path}: {error}"))?;
+            println!("release-lower: {message}");
+            Ok(true)
+        }
         "bench-report" => {
             let event = bench::Event::parse(&flag(rest, "--event")?)?;
             let comment_path = flag(rest, "--comment")?;
@@ -977,6 +1001,24 @@ fn env_object(name: &str) -> Result<serde_json::Map<String, Value>, String> {
 
 fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Reads one benchmark report and its adjacent commit identity sidecar. A
+/// missing part means there is no evidence.
+fn read_release_lower_report(path: &str) -> Result<Option<(String, String)>, String> {
+    let report = match fs::read_to_string(path) {
+        Ok(report) => report,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{path}: {error}")),
+    };
+    let commit_path = Path::new(path).with_file_name("commit");
+    let commit_path_text = commit_path.display().to_string();
+    let commit = match fs::read_to_string(&commit_path) {
+        Ok(commit) => commit.trim().to_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{commit_path_text}: {error}")),
+    };
+    Ok(Some((commit, report)))
 }
 
 /// Looks up a reusable mutants pass from optional API output. Any absent or

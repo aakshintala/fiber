@@ -7393,3 +7393,111 @@ fn a_single_http_request_is_recorded_not_none_recorded() {
     );
     assert!(!out.comment.contains("none recorded"), "{}", out.comment);
 }
+
+fn lower_release_doc(
+    commit: &str,
+    document: &str,
+    report_commit: Option<&str>,
+    report: Option<&Value>,
+) -> (String, String) {
+    let report_text = report.map(Value::to_string);
+    super::release_lower(commit, document, report_commit, report_text.as_deref()).unwrap()
+}
+
+// `docs/performance.md`, "When a budget is exceeded": without evidence for
+// the exact release commit, the release lowers no ceilings.
+#[test]
+fn release_lower_leaves_budgets_unchanged_without_the_exact_commit_report() {
+    let original = DOC.to_owned();
+    let absent = lower_release_doc("release-sha", DOC, None, None);
+    assert_eq!(absent.0, original);
+    assert!(absent.1.contains("no backstop report"), "{}", absent.1);
+    assert!(absent.1.contains("no ceilings lowered"), "{}", absent.1);
+
+    let wrong = lower_release_doc("release-sha", DOC, Some("other-sha"), Some(&head()));
+    assert_eq!(wrong.0, original);
+    assert!(
+        wrong.1.contains("not release commit release-sha"),
+        "{}",
+        wrong.1
+    );
+
+    let matching = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&head()));
+    assert_ne!(matching.0, original);
+    assert!(matching.1.contains("lowered"), "{}", matching.1);
+}
+
+// `docs/performance.md`, "When a budget is exceeded": ceilings more than
+// twice measured drop to twice measured; equal or lower ceilings never rise.
+#[test]
+fn release_lower_reduces_only_ceilings_strictly_over_twice_the_measurement() {
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    for (ceiling, expected) in [
+        ("10,001 KiB peak RSS", "10,000 KiB peak RSS"),
+        ("10,000 KiB peak RSS", "10,000 KiB peak RSS"),
+        ("9,999 KiB peak RSS", "9,999 KiB peak RSS"),
+        ("4,000 KiB peak RSS", "4,000 KiB peak RSS"),
+    ] {
+        let document = doc_with("12 MiB peak RSS", ceiling);
+        let lowered =
+            lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+        let budget_row = lowered
+            .0
+            .lines()
+            .find(|line| line.starts_with("| Session, idle, headless |"))
+            .unwrap();
+        assert!(budget_row.contains(expected), "{budget_row}");
+    }
+
+    // The keeper's current 13,760 KiB ceiling equals twice its median.
+    // An exact match stays put, as do formula-shaped rows.
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&head()));
+    assert!(
+        lowered
+            .0
+            .contains("| Keeper, one running job | 13,760 KiB peak RSS |"),
+        "{}",
+        lowered.0
+    );
+    assert!(
+        lowered
+            .0
+            .contains("| `web_fetch` converting a 10 MiB HTML page, the download cap | within the busy session's 24 MiB peak RSS |"),
+        "{}",
+        lowered.0
+    );
+}
+
+#[test]
+fn release_lower_keeps_derived_ceilings_in_sync_with_their_source() {
+    let mut report = head();
+    for id in [
+        "busy_turn_rss_kib",
+        "resume_20k_rss_kib",
+        "resume_2m_rss_kib",
+    ] {
+        report["metrics"][id] = json!([5000, 5000, 5000, 5000, 5000]);
+    }
+
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&report));
+    let row = |budget: &str| {
+        lowered
+            .0
+            .lines()
+            .find(|line| line.starts_with(budget))
+            .unwrap()
+    };
+    let busy = row("| Session, busy or resumed |");
+    let source_ceiling = busy.split('|').nth(2).unwrap().trim();
+    let web_fetch = row("| `web_fetch` converting");
+    assert_eq!(
+        web_fetch.split('|').nth(2).unwrap().trim(),
+        format!("within the busy session's {source_ceiling}")
+    );
+    assert!(
+        source_ceiling.starts_with("9.765625 MiB peak RSS"),
+        "{busy}"
+    );
+}
