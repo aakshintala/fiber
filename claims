@@ -470,7 +470,6 @@ crates/extensions/src/models_dev_tests.rs:5-6	fiber-5552	plan	2026-12-05T09:20:5
 crates/extensions/src/models_dev_tests.rs:324-325	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 crates/main/src/parts.rs:577-578	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 docs/invocation.md:180-180	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
-scripts/test-check-rules-by-path	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 scripts/check	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 .github/workflows/bench.yml	fiber-5131	grant	2026-12-05T09:28:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5131-bench-action-from-workflow-sha	
 rail_look.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
@@ -538,3 +537,5 @@ xtask/src/stale_wait_ratchet.rs:1085-1087	fiber-5575	plan	2026-12-05T09:52:18Z	r
 xtask/src/stale_wait_ratchet_tests.rs:369-370	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
 xtask/src/stale_wait_ratchet_tests.rs:372-373	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
 xtask/src/stale_wait_ratchet_tests.rs:1136-1137	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+scripts/test-check-rules-by-path:38-58	fiber-5576	plan	2026-12-05T09:55:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
+scripts/test-check-rules-by-path:262-263	fiber-5576	plan	2026-12-05T09:55:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
