@@ -712,11 +712,13 @@ fn the_item_views_esc_close_target_closes_them() {
             && grid.contents.contains("or click to interrupt")
             && grid.rows.iter().any(|row| row.contains("Esc close"))
     });
+    // settled: the wait above checked this item's final title, footer and working line.
     assert!(!grid.rows[0].contains("Esc returns"));
     let footer = row_with(&grid, "Esc close");
     assert_bold(&grid, footer, "Esc");
     assert_dim(&grid, footer, " close");
     run.click_where("the item's Esc close footer", |grid| {
+        // settled: click_where resolves this target in the frame it will act on.
         let y = grid.rows.iter().position(|row| row.contains("Esc close"))?;
         let y = u16::try_from(y).ok()?;
         Some((col_at(grid, y, "Esc close").saturating_add(4), y))
@@ -725,8 +727,10 @@ fn the_item_views_esc_close_target_closes_them() {
         grid.contents.contains("Done.") && !grid.contents.contains(top)
     });
     assert!(
+        // settled: the close wait above checked the final parent conversation.
         !closed.contents.contains("no step for request"),
         "the two-request delegate script was exhausted:\n{}",
+        // settled: this is the same final frame returned by the close wait.
         closed.contents
     );
 

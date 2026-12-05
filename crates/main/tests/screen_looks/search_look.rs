@@ -1229,10 +1229,14 @@ fn the_item_views_footer_closes_them() {
                     && row_with_or(&grid.rows, "Esc close").is_some()
             },
         );
+        // settled: the wait above checked the final title, footer and working state.
         assert!(grid.rows[0].contains(&crumb));
+        // settled: the same completed frame shows whether the legacy cross is present.
         assert!(!grid.rows[0].contains('✕'));
+        // settled: the same completed frame shows the title-row Esc affordance is gone.
         assert!(!grid.rows[0].contains("Esc returns"));
         run.click_where("the item's Esc close footer", |grid| {
+            // settled: click_where resolves this target in the frame it will act on.
             let y = row_with_or(&grid.rows, "Esc close")?;
             let x = col_at_or(grid, y, "Esc close")?;
             Some((x.saturating_add(4), y))
