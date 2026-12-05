@@ -15,12 +15,15 @@ use crate::test_support::MUST_SUCCEED_WITHIN;
 
 use crate::clock::{Clock, Manual as FakeClock};
 
-#[cfg(target_os = "linux")]
-use super::grant_gdb_ptrace;
+#[cfg(target_os = "macos")]
+use super::sample_macos;
 use super::{
     BUDGET, CLEANUP, Deadline, SamplerState, WAIT, WAITS, bounded_sampler, clear_sampler_group,
-    register_sampler_group, sampler_output, sampler_start_failure, stop_sampler, timeout_note,
+    kill_and_reap, register_sampler_group, run_sampler_command, sampler_output,
+    sampler_start_failure, stop_sampler, thread_backtrace, timeout_note,
 };
+#[cfg(target_os = "linux")]
+use super::{grant_gdb_ptrace, sample_linux};
 
 /// The span `after_ten_seconds_left_stays_within_its_span` asserts on: the
 /// must-succeed floor, with the base's one-second slack kept below.
@@ -34,6 +37,10 @@ fn fake_clock() -> &'static Arc<FakeClock> {
 
 fn zero_deadline() -> Deadline {
     Deadline::on(&**fake_clock()).within(Duration::ZERO)
+}
+
+fn short_deadline() -> Deadline {
+    Deadline::on(&**fake_clock()).within(MUST_SUCCEED_WITHIN)
 }
 
 fn panic_text(result: Result<(), Box<dyn std::any::Any + Send>>) -> String {
@@ -364,6 +371,49 @@ fn recv_or_fail_sampler_timeout_cleans_up_and_joins_its_worker() {
 }
 
 #[test]
+fn recv_or_fail_thread_backtrace_returns_the_injected_sampler_result() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let result = thread_backtrace(
+        state,
+        short_deadline(),
+        |_| Ok("captured stack".to_owned()),
+        |_| panic!("cleanup is not needed for a completed sampler"),
+    );
+    assert_eq!(result, "captured stack");
+}
+
+#[test]
+fn recv_or_fail_sampler_command_captures_output_and_clears_its_group() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let mut command = std::process::Command::new("/bin/sh");
+    command.args(["-c", "printf 'captured stack'"]);
+    let result = run_sampler_command(&state, &mut command, "fake", |_, _| Ok(()));
+    assert_eq!(result, Ok("captured stack".to_owned()));
+    assert!(crate::lock(&state).group.is_none());
+}
+
+#[test]
+fn recv_or_fail_sampler_kill_and_reap_stops_the_process_group() {
+    use std::os::unix::process::CommandExt;
+
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .process_group(0);
+    let mut child = command.spawn().unwrap();
+    let group = child.id();
+    let cleanup = kill_and_reap(&mut child, group);
+    let exited = child.try_wait().unwrap();
+    if exited.is_none() {
+        let _signal = crate::group::signal(group, rustix::process::Signal::KILL);
+        let _reaped = child.wait();
+    }
+    assert!(cleanup.is_ok(), "{cleanup:?}");
+    assert!(exited.is_some(), "the sampler child was not reaped");
+}
+
+#[test]
 fn recv_or_fail_sampler_group_is_not_registered_after_cancellation() {
     let state = Arc::new(Mutex::new(SamplerState::default()));
     stop_sampler(&state, |_| panic!("no sampler group was registered")).unwrap();
@@ -412,6 +462,47 @@ fn recv_or_fail_ptrace_refusal_is_reported_without_calling_the_kernel() {
         message.starts_with("gdb attach permission was refused:"),
         "{message}"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recv_or_fail_linux_sampler_writes_attach_commands_and_clears_permission() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let mut command = std::process::Command::new("/bin/sh");
+    command.args(["-c", "cat"]);
+    let granted = Arc::new(AtomicBool::new(false));
+    let granted_by_sampler = Arc::clone(&granted);
+    let cleared = Arc::new(AtomicBool::new(false));
+    let cleared_by_sampler = Arc::clone(&cleared);
+    let result = sample_linux(
+        &state,
+        command,
+        1234,
+        move |_| {
+            granted_by_sampler.store(true, Ordering::SeqCst);
+            Ok(())
+        },
+        move || {
+            cleared_by_sampler.store(true, Ordering::SeqCst);
+            Ok(())
+        },
+    );
+    assert_eq!(
+        result,
+        Ok("attach 1234\nthread apply all bt\ndetach\nquit\n".to_owned())
+    );
+    assert!(granted.load(Ordering::SeqCst));
+    assert!(cleared.load(Ordering::SeqCst));
+    assert!(crate::lock(&state).group.is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn recv_or_fail_macos_sampler_uses_the_target_and_duration() {
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let mut command = std::process::Command::new("/bin/sh");
+    command.args(["-c", "printf '%s %s' \"$0\" \"$1\""]);
+    assert_eq!(sample_macos(&state, command, 1234), Ok("1234 1".to_owned()));
 }
 
 #[test]
