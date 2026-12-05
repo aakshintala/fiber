@@ -35,7 +35,7 @@ fn handler(value: Value) -> ProcessInvoke {
               _scope: Option<CredentialFor>,
               _cancel: &dyn Cancel,
               _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
-              _state_call: Option<u64>| { Ok((Some(value.clone()), Vec::new())) },
+              _state_call: Option<u64>| { Ok((Some(value.clone()), None)) },
     )
 }
 
@@ -224,7 +224,7 @@ fn process_hook_dispatch_applies_decode() {
              _scope: Option<CredentialFor>,
              _cancel: &dyn Cancel,
              _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
-             _state_call: Option<u64>| Ok((None, Vec::new())),
+             _state_call: Option<u64>| Ok((None, None)),
         )),
     );
     assert!(
@@ -254,7 +254,7 @@ fn process_tool_run_returns_handler_value() {
              _scope: Option<CredentialFor>,
              _cancel: &dyn Cancel,
              _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
-             _state_call: Option<u64>| Ok((None, Vec::new())),
+             _state_call: Option<u64>| Ok((None, None)),
         )),
     );
     assert_eq!(
@@ -308,7 +308,7 @@ fn process_tool_runner_threading() {
         let seen = Arc::clone(&seen);
         Arc::new(move |_args, _scope, _cancel, inner_calls, _state_call| {
             *seen.lock().unwrap() = inner_calls;
-            Ok((Some(json!({"ran": true})), Vec::new()))
+            Ok((Some(json!({"ran": true})), None))
         })
     };
     let made = runtime.register_function(
@@ -475,7 +475,7 @@ fn process_watcher_push_and_drain() {
                   _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
                   _state_call: Option<u64>| {
                 ran.store(true, Ordering::SeqCst);
-                Ok((Some(json!({})), Vec::new()))
+                Ok((Some(json!({})), None))
             },
         )
     };
@@ -562,7 +562,7 @@ fn process_command_runner_delivers_invocation_and_waits_in_flight() {
                         extension: "fiber.test/proc".to_owned(),
                         message,
                     })?;
-                Ok((Some(json!("callback-result")), Vec::new()))
+                Ok((Some(json!("callback-result")), None))
             }),
         )
     };
@@ -643,7 +643,7 @@ fn process_command_runner_returns_cancelled_when_callback_ends() {
                 });
                 fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
                     .recv_or_fail(&continue_rx.lock().unwrap(), "command callback release");
-                Ok((Some(json!("callback-result")), Vec::new()))
+                Ok((Some(json!("callback-result")), None))
             }),
         )
     };
@@ -704,7 +704,7 @@ fn process_command_runner_returns_cancelled_without_live_inbox() {
                         message,
                     })?;
                 assert_eq!(result.status, CallStatus::Cancelled);
-                Ok((Some(json!("returned")), Vec::new()))
+                Ok((Some(json!("returned")), None))
             }),
         );
         let queued = Arc::new(
@@ -747,7 +747,7 @@ fn process_command_none_answer_completes() {
              _scope: Option<CredentialFor>,
              _cancel: &dyn Cancel,
              _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
-             _state_call: Option<u64>| Ok((None, Vec::new())),
+             _state_call: Option<u64>| Ok((None, None)),
         ),
     );
     let queued = runtime.queue_command(&none, command("q"), "go").unwrap();
@@ -777,7 +777,7 @@ fn process_dispatch_carries_the_invocation_scope() {
                       _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
                       _state_call: Option<u64>| {
                     seen.lock().unwrap().push(scope);
-                    Ok((Some(json!(true)), Vec::new()))
+                    Ok((Some(json!(true)), None))
                 },
             ),
         )
@@ -822,7 +822,7 @@ fn concurrent_process_dispatches_keep_their_own_scope() {
                         None => "none".to_owned(),
                     };
                     seen.lock().unwrap().push(label);
-                    Ok((Some(json!(true)), Vec::new()))
+                    Ok((Some(json!(true)), None))
                 },
             ),
         )
@@ -874,7 +874,7 @@ fn process_queued_command_releases_unscoped() {
                       _inner_calls: Option<Arc<dyn contract::tool::InnerCalls>>,
                       _state_call: Option<u64>| {
                     seen.lock().unwrap().push(scope.is_some());
-                    Ok((Some(json!(true)), Vec::new()))
+                    Ok((Some(json!(true)), None))
                 },
             ),
         )

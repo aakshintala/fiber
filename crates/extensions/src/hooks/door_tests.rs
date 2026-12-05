@@ -710,7 +710,7 @@ fn process_command_inner_call_refuses_owner_hooks() {
                 extension: "fiber.test/x".to_owned(),
                 message,
             })?;
-        Ok((Some(json!("returned")), Vec::new()))
+        Ok((Some(json!("returned")), None))
     });
     let command = session.runtime.install_process_handler(
         "fiber.test/x",

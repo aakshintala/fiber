@@ -1566,7 +1566,7 @@ fn positional_references_share_the_generation_triple() {
     let positional = registry.set_handler(
         &CommandId("c1".to_owned()),
         "1",
-        Shared::new(|_, _, _, _, _| Ok((Some(json!({"positional": true})), Vec::new()))),
+        Shared::new(|_, _, _, _, _| Ok((Some(json!({"positional": true})), None))),
     );
     assert_eq!(positional.command, CommandId("c1".to_owned()));
     assert_eq!(positional.key, "1");
@@ -6853,7 +6853,7 @@ fn rebound_runs_replace_stale_references() {
                 *seen_handler.lock().unwrap() = scope;
                 Ok((
                     Some(json!({"token": "tok-rebound", "expires_at": FRESH_EXPIRES})),
-                    Vec::new(),
+                    None,
                 ))
             },
         ),

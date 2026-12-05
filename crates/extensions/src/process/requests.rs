@@ -22,11 +22,11 @@ use std::time::{Duration, Instant};
 
 use contract::RequestId;
 use contract::clock::Clock;
-use contract::hook::StateLine;
 use contract::tool::{Cancel, InnerCalls};
+use serde_json::Value;
 
 use crate::Error;
-use serde_json::Value;
+use crate::host::state::HookStateCall;
 
 use super::{Shared, envelope_line, hang_guard, lifecycle, line::ProcessLineKind, transport};
 
@@ -735,18 +735,19 @@ fn bad_request(shared: &Shared, key: &str, why: String) -> Error {
 /// Sends one request and waits for its answer: the stream gate first
 /// for stream items, then the line, then the reply, the deadline, the
 /// cancel or the hang guard, whichever is first. The request settles
-/// exactly once on every path, releasing the stream gate. A free function
-/// over the shared owner, so installed handlers own it beside the
-/// dispatches.
+/// exactly once on every path, releasing the stream gate. A successful
+/// hook returns its open state call to the runtime, which commits only
+/// after the hook result is accepted; dropping it discards the writes.
+/// A free function over the shared owner, so installed handlers own it
+/// beside the dispatches.
 pub(crate) fn run_request(
     shared: &Shared,
     dispatch: Dispatch,
     caller: &dyn contract::tool::Cancel,
-) -> Result<(Option<Value>, Vec<StateLine>), Error> {
-    let state_call = dispatch.state_call;
-    if let Some(call) = state_call {
-        shared.state.begin(call);
-    }
+) -> Result<(Option<Value>, Option<HookStateCall>), Error> {
+    let transaction = dispatch
+        .state_call
+        .map(|call| HookStateCall::begin(shared.state.clone(), call));
     let outcome = (|| {
         // The callback's clock starts when Fiber asks, so time spent waiting
         // behind earlier stream items counts against it.
@@ -839,14 +840,9 @@ pub(crate) fn run_request(
             Outcome::Cancelled => Err(stopped(shared)),
         }
     })();
-    match (state_call, outcome) {
-        (Some(call), Ok(answer)) => Ok((answer, shared.state.take_call(call))),
-        (Some(call), Err(error)) => {
-            shared.state.discard_call(call);
-            Err(error)
-        }
-        (None, Ok(answer)) => Ok((answer, Vec::new())),
-        (None, Err(error)) => Err(error),
+    match outcome {
+        Ok(answer) => Ok((answer, transaction)),
+        Err(error) => Err(error),
     }
 }
 

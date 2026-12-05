@@ -277,7 +277,7 @@ fn process_search_receives_the_query_and_returns_its_results() {
                     Some(serde_json::json!([
                         {"title": "Rust", "url": "https://rust-lang.org", "snippet": "Language"}
                     ])),
-                    Vec::new(),
+                    None,
                 ))
             }),
         )

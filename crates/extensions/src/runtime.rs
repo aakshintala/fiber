@@ -269,9 +269,11 @@ impl Runtime {
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
                 let state_call = self.next_state_call();
-                let (returned, lines) = invoke(arg, scope, &cancel, None, Some(state_call))?;
+                let (returned, transaction) = invoke(arg, scope, &cancel, None, Some(state_call))?;
                 let returned = returned.ok_or_else(|| no_answer(func, &resolved.owner))?;
-                accept(returned).map(|(value, changed)| (value, lines, changed))
+                let (value, changed) = accept(returned)?;
+                let lines = transaction.map(|call| call.commit()).unwrap_or_default();
+                Ok((value, lines, changed))
             }
         }
     }
