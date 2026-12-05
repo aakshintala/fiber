@@ -475,7 +475,7 @@ fn provider_visitor_error_names_expected_provider_object() {
     let ids = std::collections::BTreeSet::new();
     let error = <serde_json::Error as serde::de::Error>::invalid_type(
         serde::de::Unexpected::Bool(true),
-        &ProviderVisitor(&ids),
+        &ProviderVisitor(&ids, super::Level::Source),
     );
     assert!(error.to_string().contains("a provider object"), "{error}");
 }
