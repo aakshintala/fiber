@@ -516,13 +516,6 @@ docs/invocation.md:501-501	fiber-5415	plan	2026-12-04T20:24:09Z	roundhouse-7010-
 docs/invocation.md:503-503	fiber-5415	plan	2026-12-04T20:24:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md:314-315	fiber-5415	plan	2026-12-04T20:24:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md:1105-1114	fiber-5415	plan	2026-12-04T20:24:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
-crates/main/src/configure/models_tests.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/main/src/configure/models.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/cli/src/model_lists.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/extensions/src/lua_provider.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/extensions/src/providers.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/fakes/src/within.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/fakes/src/deadline.rs	fiber-5210	plan	2026-12-04T20:56:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/tui/src/window.rs	fiber-5457	plan	2026-12-05T00:13:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-rest	
 crates/cli/src/hub_service.rs:34-34	fiber-5508	plan	2026-12-05T02:31:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
 crates/cli/src/hub_service.rs:51-63	fiber-5508	plan	2026-12-05T02:31:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-1	
@@ -662,10 +655,6 @@ crates/main/src/switch/read_tests.rs:2862-2862	fiber-5509	plan	2026-12-05T02:40:
 crates/main/src/switch/read_tests.rs:2898-2898	fiber-5509	plan	2026-12-05T02:40:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/switch/read_tests.rs:2967-2967	fiber-5509	plan	2026-12-05T02:40:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
 crates/main/src/switch/read_tests.rs:3037-3037	fiber-5509	plan	2026-12-05T02:40:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5509-bound-foreign-waits	
-crates/fakes/src/lib.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/fakes/src/provider_server.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/fakes/src/provider_server_tests.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
-crates/fakes/src/within_tests.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/routing/src/lua_providers.rs	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
 crates/routing/src/lua_providers_tests.rs	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
 crates/main/src/parts.rs	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
