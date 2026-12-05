@@ -1336,6 +1336,39 @@ fn buf_col(buf: &Buffer, y: u16, width: u16, needle: &str) -> u16 {
     u16::try_from(row[..byte].chars().count()).expect("the column fits")
 }
 
+/// The rendered title and footer for `/skills` at 80 by 24.
+fn rendered_title_and_footer(skills: &Skills) -> (String, String) {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    render(&skills.frame(80, 24), area, &mut buf, &mut Vec::new());
+    (
+        buf_row(&buf, 0, 80).trim_end().to_owned(),
+        buf_row(&buf, 23, 80).trim_end().to_owned(),
+    )
+}
+
+#[test]
+fn skills_rows_name_esc_close_only_in_the_footer() {
+    let fake = Fake::new(Vec::new());
+    let skills = opened(&fake, &[repository("tdd")]);
+    let (title, footer) = rendered_title_and_footer(&skills);
+    assert_eq!(title, " Skills  /skills");
+    assert_eq!(
+        footer,
+        "↑↓ move · ←→ switch · Enter/Space open or toggle · Ctrl+G open file · Esc close"
+    );
+}
+
+#[test]
+fn skills_text_names_esc_back_only_in_the_footer() {
+    let fake = text_fake("Skill text");
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    skills.key(&Key::Enter, &ctx(&fake));
+    let (title, footer) = rendered_title_and_footer(&skills);
+    assert_eq!(title, " Skill tdd  /skills");
+    assert_eq!(footer, "↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back");
+}
+
 #[test]
 fn initial_frame_selects_the_first_skill() {
     let winner = "/w/.fiber/skills/review/SKILL.md";
