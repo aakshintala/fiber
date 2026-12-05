@@ -28,7 +28,7 @@ use support::group::GROUP_POLL;
 const CLOSING: &str = "The session is shutting down.";
 
 /// Bound for creating an isolated worktree, including its Git hooks.
-pub(crate) const COMMAND_BOUND: Duration = Duration::from_secs(30);
+pub(crate) const COMMAND_BOUND: Duration = worktree::DELEGATE_WORKTREE_BOUND;
 
 /// The reads of one session: whether shutdown cancelled them, who waits on
 /// one, and the process group of every credential command they started.
