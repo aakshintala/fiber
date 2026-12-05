@@ -945,3 +945,8 @@ crates/fakes/src/lib.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plu
 crates/fakes/src/provider_server.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/provider_server_tests.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
 crates/fakes/src/within_tests.rs	fiber-5210	plan	2026-12-05T02:46:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5210-models-info-refresh-flake	
+crates/routing/src/lua_providers.rs	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
+crates/routing/src/lua_providers_tests.rs	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
+crates/main/src/parts.rs	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
+crates/main/src/timing_tests.rs	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
+docs/state.md	fiber-5546	grant	2026-12-05T03:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5546-debug-diagnostics	
