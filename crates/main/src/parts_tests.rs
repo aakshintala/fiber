@@ -11,6 +11,69 @@ use contract::ErrorCode;
 use contract::commands::ModelArgs;
 
 #[test]
+fn a_failed_model_selection_includes_manifest_notices() {
+    let temp = fakes::TempDir::new("fiber-session-failed-model-notice");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let model = json!({
+        "name": "acme",
+        "models": [{
+            "id": "m",
+            "protocol": "openai-responses",
+            "base_url": "https://model.example/v1",
+            "context_window": 1000
+        }]
+    });
+    install_extension(
+        &home,
+        "extensions/acme-ext",
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": extensions::API,
+            "providers": {"acme": ["https://manifest.example/v1"]}
+        }),
+        &[("acme", model)],
+    );
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"acme/m"}).to_string(),
+    )
+    .unwrap();
+
+    let failure = match parts_in(
+        home,
+        workspace,
+        Vec::new(),
+        None,
+        Labels::default(),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    ) {
+        Ok(_) => panic!("the unlisted model must fail session startup"),
+        Err(failure) => failure,
+    };
+
+    assert_eq!(failure.code, ErrorCode::NoModel);
+    assert!(
+        failure
+            .message
+            .contains("manifest does not list for `acme`"),
+        "failure omitted the manifest notice: {}",
+        failure.message
+    );
+}
+
+#[test]
 fn protected_path_notice_distinguishes_empty_and_restored_reports() {
     let empty = contract::shapes::ProtectedPaths {
         restored: Vec::new(),

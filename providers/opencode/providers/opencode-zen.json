@@ -2072,6 +2072,54 @@
         "xhigh",
         "max"
       ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 4194304,
+      "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "subq-savant-1.4-free",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 4194304,
+      "name": "SubQ Savant 1.4 Free",
+      "protocol": "openai-responses",
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "tinsel-alpha-free",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 524288,
+      "name": "Tinsel Alpha Free",
+      "protocol": "openai-responses",
+      "thinking_levels": [
+        "max"
+      ]
     }
   ],
   "models_dev": {
@@ -2289,6 +2337,12 @@
         "compat"
       ],
       "qwen3.8-max": [
+        "compat"
+      ],
+      "subq-savant-1.4-free": [
+        "compat"
+      ],
+      "tinsel-alpha-free": [
         "compat"
       ]
     },

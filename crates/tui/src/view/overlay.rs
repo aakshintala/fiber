@@ -185,7 +185,10 @@ pub(crate) fn wrapped_text_rows(
 
 /// Marks `row` as the focused choice. Later bodies bar their focused
 /// row through it.
-#[allow(dead_code, reason = "later bodies bar their focused row through it")]
+#[allow(
+    dead_code,
+    reason = "overlay tests use this test-only seam to mark a focused row"
+)]
 pub(crate) fn bar(mut row: Row) -> Row {
     row.barred = true;
     row

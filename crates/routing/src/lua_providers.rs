@@ -50,6 +50,28 @@ impl Access {
 /// the discovery and placeholder notices for the session's startup lines.
 pub type AddedLua = (Vec<(String, String)>, Vec<Notice>);
 
+/// A provider-model composition stage reported by [`add_lua_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// Lua providers' models have been added.
+    LuaAdded,
+    /// The caller's catalog hook has run.
+    CatalogApplied,
+    /// Account-specific host placeholders have been filled.
+    PlaceholdersFilled,
+}
+
+impl Stage {
+    /// The stable stage name written in startup diagnostics.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::LuaAdded => "lua_add",
+            Self::CatalogApplied => "catalog_apply",
+            Self::PlaceholdersFilled => "placeholder_fill",
+        }
+    }
+}
+
 /// Merges every Lua provider's models into `providers`
 /// (`docs/model-routing.md`, "Model discovery"): with no cached copy
 /// `models()` runs synchronously once at startup for a provider with a
@@ -74,29 +96,43 @@ pub fn add_lua(
     run: config::Runner<'_>,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<AddedLua, Failure> {
-    add_lua_with(extensions, providers, config, run, lookup, |_| {})
+    add_lua_with(
+        extensions,
+        providers,
+        config,
+        run,
+        lookup,
+        |_| Vec::new(),
+        &mut |_, _, _| {},
+    )
 }
 
 /// As [`add_lua`], running `before_fill` on the merged providers before
 /// placeholders fill. A step that re-admits models against the manifest,
 /// such as `extensions::models_dev::apply`, runs here: the manifest lists
-/// the templated URLs, so a filled one is left out as unlisted.
+/// the templated URLs, so a filled one is left out as unlisted. Reports each
+/// stage's providers and notices through `on_stage`; the catalog notices are
+/// reported there but are not included in the returned startup notices, so
+/// the caller can append them once alongside its other notices.
 pub fn add_lua_with(
     extensions: &SessionExtensions,
     providers: &mut Providers,
     config: &Config,
     run: config::Runner<'_>,
     lookup: &dyn Fn(&str) -> Option<String>,
-    before_fill: impl FnOnce(&mut Providers),
+    before_fill: impl FnOnce(&mut Providers) -> Vec<Notice>,
+    on_stage: &mut dyn FnMut(Stage, &Providers, &[Notice]),
 ) -> Result<AddedLua, Failure> {
     let mut notices = providers.add_session(extensions, config, run, lookup);
     let naming = providers.naming();
-    before_fill(providers);
-    notices.extend(
-        providers
-            .fill_placeholders(config, lookup)
-            .map_err(|e| failure(e.code(), e))?,
-    );
+    on_stage(Stage::LuaAdded, providers, &notices);
+    let catalog_notices = before_fill(providers);
+    on_stage(Stage::CatalogApplied, providers, &catalog_notices);
+    let fill_notices = providers
+        .fill_placeholders(config, lookup)
+        .map_err(|e| failure(e.code(), e))?;
+    on_stage(Stage::PlaceholdersFilled, providers, &fill_notices);
+    notices.extend(fill_notices);
     // Detached: nothing joins them, and `fiber ask` does not wait on them
     // to exit.
     let started = extensions::refresh_lists(
