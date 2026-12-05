@@ -776,3 +776,6 @@ crates/main/src/configure/tools_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	ro
 crates/main/src/configure_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/parts.rs	fiber-5543	grant	2026-12-05T06:06:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
 crates/main/src/parts_tests.rs	fiber-5543	grant	2026-12-05T06:06:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
+crates/extensions/src/hooks.rs	fiber-5457	grant	2026-12-05T06:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs	fiber-5457	grant	2026-12-05T06:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/main/src/main.rs	fiber-5457	grant	2026-12-05T06:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
