@@ -442,13 +442,6 @@ docs/workflow.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/sr
 docs/tui.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 docs/testing.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 docs/testing/running.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/fakes-contract/src/models_dev_catalog.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
-crates/fakes-contract/src/lib.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
-crates/extensions/tests/models.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
-crates/cli/src/models_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
-crates/main/src/parts_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
-crates/main/src/reload_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
-crates/main/src/model_list_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
 crates/main/tests/tool_calls/	fiber-5157	plan	2026-12-05T10:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-tool-calls-segments	
 crates/main/src/builtin_tests.rs:1667-1669	fiber-5508	plan	2026-12-05T10:31:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/configure/remote.rs:432-432	fiber-5508	plan	2026-12-05T10:31:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
