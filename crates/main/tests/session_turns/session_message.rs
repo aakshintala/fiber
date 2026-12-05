@@ -616,17 +616,26 @@ fn assert_sender_order(lines: &[Value]) {
     let texts = positions(&ordered, "text_completed");
     let completed = positions(&ordered, "assistant_message_completed");
     let settled = positions(&ordered, "turn_completed");
-    assert!(turns[0] < steps[0] && steps[0] < messages[0]);
+    assert!(
+        turns[0] < steps[0] && steps[0] < messages[0],
+        "the turn starts before its step, which opens before the model request (`docs/loop.md`, `Starting a turn` and `One step`; `docs/events.md`, `Actions`)"
+    );
     assert!(
         messages[0] < calls[0] && calls[0] < completed[0],
         "model reply items follow `assistant_message_started` and completion closes it (`docs/events.md`, `Actions`)",
     );
-    assert!(steps[1] < messages[1]);
+    assert!(
+        steps[1] < messages[1],
+        "the step opens before its model request (`docs/loop.md`, `One step`; `docs/events.md`, `Actions`)"
+    );
     assert!(
         messages[1] < texts[0] && texts[0] < completed[1],
         "text reply follows its start and completion closes it (`docs/events.md`, `Actions`)",
     );
-    assert!(completed[1] < settled[0]);
+    assert!(
+        completed[1] < settled[0],
+        "the final reply closes before the turn settles (`docs/events.md`, `Actions`; `docs/loop.md`, `Ending a turn`)"
+    );
 }
 
 /// Assert the two quiet turns in the target log at their documented boundaries.
