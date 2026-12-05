@@ -660,3 +660,7 @@ crates/main/tests/timings/hub_timing.rs:81-81	fiber-5482	plan	2026-12-05T11:26:2
 crates/main/tests/timings/hub_timing.rs:254-254	fiber-5482	plan	2026-12-05T11:26:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 docs/testing/fakes.md	fiber-5350	plan	2026-12-05T11:27:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5350	plan	2026-12-05T11:27:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
+crates/main/tests/hub_daemon/hub.rs	fiber-5585	grant	2026-12-05T11:40:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5585-setup-guard-kill	
+crates/main/src/session_command.rs	fiber-5585	grant	2026-12-05T11:40:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5585-setup-guard-kill	
+crates/hub/src/start.rs	fiber-5585	grant	2026-12-05T11:40:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5585-setup-guard-kill	
+crates/main/src/mcp_servers.rs	fiber-5585	grant	2026-12-05T11:40:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5585-setup-guard-kill	
