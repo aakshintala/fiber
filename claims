@@ -201,7 +201,6 @@ crates/tui/src/view.rs:530-531	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7
 crates/tui/src/view.rs:616-617	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/view.rs:632-632	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/view.rs:790-791	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
-docs/tui.md:657-658	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/hub/src/connection.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/hub/src/relay.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/hub/src/connection_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
@@ -266,3 +265,5 @@ crates/extensions/src/hooks_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundh
 crates/extensions/src/search_tests.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
 crates/extensions/src/runtime/queued.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
 crates/extensions/src/process/registry.rs	fiber-4971	plan	2026-12-05T15:41:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+docs/tui.md:657-658	fiber-5197	plan	2026-12-05T16:01:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-swapped-focus-rule	
+docs/tui.md:944-965	fiber-5197	plan	2026-12-05T16:01:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-swapped-focus-rule	
