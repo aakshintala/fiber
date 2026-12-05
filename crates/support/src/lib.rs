@@ -32,6 +32,9 @@ pub mod clock;
 /// One deadline for a test's waits (`docs/testing.md`, "Waits and timeouts").
 pub mod deadline;
 
+/// Whole milliseconds in elapsed durations.
+pub mod duration;
+
 /// The process-group guard, the process-wide list and the signals
 /// (`docs/testing.md`, "Running tests").
 pub mod group;
