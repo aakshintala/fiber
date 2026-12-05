@@ -256,6 +256,24 @@ impl ProtectedPaths {
             .map_err(Clone::clone)
     }
 
+    #[cfg(test)]
+    pub(super) fn initialized_for_test(
+        home: &Path,
+        workspace: &Path,
+        deferred_identity: bool,
+        dir: baseline::StatePaths,
+    ) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            dir: OnceLock::from(Ok(dir)),
+            workspace: workspace
+                .canonicalize()
+                .unwrap_or_else(|_| workspace.to_path_buf()),
+            deferred_identity,
+            pending: Arc::default(),
+        }
+    }
+
     /// Takes or reuses the project baseline for a confined call in
     /// `workspace` and returns the guard that owns the call's end. Fails
     /// before spawn when protection cannot be established, so the call

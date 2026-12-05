@@ -2080,6 +2080,66 @@ fn retarget_after_open_refuses_begin_and_foreign_workspace_refuses_approved_writ
     );
 }
 
+#[test]
+fn begin_identity_lookup_depends_on_workspace_and_deferral() {
+    for (same_workspace, deferred_identity, should_begin) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+        (false, false, false),
+    ] {
+        let temp = fakes::TempDir::new("fiber-protected-begin-identity-selector");
+        let home = temp.path().join("home");
+        let state_workspace = temp.path().join("state-workspace");
+        std::fs::create_dir(&state_workspace).expect("state workspace created");
+        let program = temp.path().join("no-git-program");
+        let program = program.to_str().expect("program path is UTF-8");
+        let dir = baseline::state_paths(
+            &home,
+            &state_workspace,
+            program,
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("the unmarked state workspace falls back to its own identity");
+
+        let workspace = temp.path().join("workspace");
+        std::fs::create_dir_all(workspace.join(".git")).expect("Git marker created");
+        let requested = if same_workspace {
+            workspace.clone()
+        } else {
+            let other = temp.path().join("other-workspace");
+            std::fs::create_dir_all(other.join(".git")).expect("other Git marker created");
+            other
+        };
+        let handle = super::protected::ProtectedPaths::initialized_for_test(
+            &home,
+            &workspace,
+            deferred_identity,
+            dir,
+        );
+
+        // The missing program fails identity lookup before any child starts.
+        let result = handle.begin(
+            &requested,
+            program,
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        );
+        assert_eq!(
+            result.is_ok(),
+            should_begin,
+            "same_workspace={same_workspace}, deferred_identity={deferred_identity}"
+        );
+        if should_begin {
+            drop(result.unwrap().guard.finish());
+        } else {
+            let error = result.expect_err("this case must look up the marked workspace");
+            assert!(error.message.contains("could not be read"), "{error:?}");
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn recorded_git_grants_require_the_workspaces_back_pointer() {
