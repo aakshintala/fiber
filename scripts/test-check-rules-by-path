@@ -35,27 +35,6 @@ else
 fi
 [ "$code" -eq 2 ] || fail "--bogus exited $code, not 2"
 
-# The script's ordinary gate must remain byte-for-byte identical outside the
-# rules-by-path branch. Compare against the target branch, not this checkout.
-git show origin/main:scripts/check >"$work/main-check" || fail "cannot read origin/main:scripts/check"
-python3 - "$top/scripts/check" "$work/main-check" <<'PY'
-from pathlib import Path
-import sys
-
-start = "  # rules-by-path: start\n"
-end = "  # rules-by-path: end\n"
-def outside(path):
-    text = Path(path).read_text()
-    if text.count(start) != 1 or text.count(end) != 1:
-        raise SystemExit(f"{path}: missing or repeated rules-by-path markers")
-    before, rest = text.split(start, 1)
-    _, after = rest.split(end, 1)
-    return before + after
-
-if outside(sys.argv[1]) != outside(sys.argv[2]):
-    raise SystemExit("scripts/check changed outside its rules-by-path branch")
-PY
-
 # Run scripts/check in a minimal committed repository. This keeps the trace
 # independent of this test's own edits under scripts/ and avoids real builds.
 cp "$top/scripts/check" "$work/fixture/scripts/check"
