@@ -563,7 +563,7 @@ every push ("The backstop on `main`").
 
 One more Linux x86_64 job builds the release profile for the target that
 ships, `x86_64-unknown-linux-musl` (`docs/releasing.md`), at the pushed
-commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 4 MiB (4,194,304 bytes), then
+commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
 runs the benchmarks that judge each push, every row at 5 runs including the
 10-busy-turns workload (`docs/performance.md`). A breach
 fails the backstop, which files an issue instead of stopping a merge. A
@@ -675,7 +675,8 @@ and stores that commit's stripped binary pair in the build cache and its
 benchmark results, the full suite at 5 runs, including the 10-busy-turns workload, as the `benchmarks-<sha>`
 artifact, both for a later pull request's base. A push runs every gating row, as does the release workflow: neither passes `--skip-rows`. The results file records the stripped `fiber` binary's size in bytes; the
 release-size log reports each executable's size. A size history is one
-artifact per commit.
+artifact per commit. The `backstop_report` job also waits for `stress`, so a
+stress failure files an issue without becoming a merge verdict.
 
 One backstop runs and one waits. All pushes to `main` share a concurrency group
 (`ci-main`) with non-rehearsal nightly releases, and the group never cancels
@@ -762,12 +763,15 @@ step's output tail.
 ## Releases
 
 `.github/workflows/release.yml` runs on a push to `main` that changes the
-fiber version in `crates/main/Cargo.toml`. A nightly schedule, or a manual
-dispatch of the workflow from main, builds a pre-release once a day, only when
-main changed since the last nightly: its skip-when-unchanged preflight
-computes the next nightly version, skips when that version's tag already
-exists (a scheduled nightly after a manual one the same day), and every later
-nightly job runs only when it publishes, reusing the same gate. A nightly build first sets the fiber crate's version, in `crates/main/Cargo.toml` and `Cargo.lock` together, to the nightly version, so the binary it builds reports that version. A `preflight`
+version in the `main` package (`crates/main/Cargo.toml`). A nightly schedule,
+or a manual dispatch of the workflow from main, builds a pre-release once a
+day, only when main changed since the last nightly: its skip-when-unchanged
+preflight computes the next nightly version, skips when that version's tag
+already exists (a scheduled nightly after a manual one the same day), and
+every later nightly job runs only when it publishes, reusing the same gate. A
+nightly build first sets the `main` package's version in
+`crates/main/Cargo.toml` and `Cargo.lock` together, so the binary it builds
+reports that version. A `preflight`
 job compares the version at the push's base and head, and every release job runs only when
 it changed: any other push runs no release. A version decrease, a missing
 `CHANGELOG.md` section or an existing `v<version>` fails the run before
@@ -778,15 +782,21 @@ anything builds. Before the release workflow publishes anything, it:
 - runs the full test suite, with no selection, on all three platforms, with
   binary-level tests run against those exact artifacts, including the built
   binary's fresh-home install of the built docs and extensions archives
-- verifies the Linux arm64 release binary is a static PIE and starts it with
-  `--version` (in both the stable and nightly build jobs)
+- verifies both Linux musl release binaries are static PIEs and starts them
+  with `--version` (in both the stable and nightly build jobs)
 - runs cargo-deny's advisory check
-- measures the benchmarks on Linux arm64 and macOS arm64 and reports them,
-  without gating (`docs/performance.md`)
+- gates the Linux x86_64 benchmark rows that judge budgets, and reports the
+  Linux arm64 and macOS arm64 measurements without gating
+  (`docs/performance.md`)
 
 The Release is created as a draft and published last, with the version's
 `CHANGELOG.md` section as its notes; publishing is what creates
 `v<version>`, so a failure leaves no tag and no Release.
+
+After a stable release, the workflow looks up the backstop report for that
+exact release commit and opens or updates a pull request that lowers only
+ceilings above twice their measured values. If the report is missing, it logs
+the absence and changes no ceilings. Nightly releases do not lower budgets.
 
 A rehearsal dispatch (`gh workflow run release.yml --ref main -f rehearse=true`)
 runs only the `rehearsal` job: every nightly and stable job skips. The job
@@ -855,9 +865,9 @@ regenerates it and fails when the committed copy differs.
 
 ## Manually dispatched workflows
 
-Six workflows never run on a push or a pull request. Someone starts them with
-`gh workflow run <file> --ref <branch>`, and GitHub allows that only once the
-workflow file is on `main`.
+Six workflows run only on manual dispatch. They never run on a push, pull
+request or schedule. Start one with `gh workflow run <file> --ref <branch>`;
+GitHub allows that only once the workflow file is on `main`.
 
 - `bench.yml` runs the Linux arm64 release benchmark at its required `ref` input and uploads the benchmark artifact without publishing a release.
 - `tui-demo.yml` builds the two static Linux binaries of the tui-prototype demo
@@ -877,9 +887,10 @@ workflow file is on `main`.
   x86_64 and macOS arm64 from a warm dependency cache, times an incremental
   rebuild after touching one file each in `crates/tui` and `crates/support`,
   and uploads both timing reports as artifacts (#3789, step 1).
-- `models-catalog.yml` regenerates model lists from models.dev on a manual
-  dispatch, and opens or updates a pull request only when generated files
-  differ from `main`.
+- `allocator-compare.yml` compares release binaries built with the musl
+  system allocator, mimalloc and glibc's allocator. It also reruns the
+  mimalloc build with `MIMALLOC_PURGE_DELAY=0`; its results are comparison
+  data, not budget evidence (`research/allocator/README.md`).
 
 ## Job time limits
 
