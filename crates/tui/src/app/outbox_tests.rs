@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect};
 use super::{Kind, Link, Outbox, RecentAsk, Waiting};
+use crate::app::outbox::StartupMcp;
 use crate::app::testkit::{SESSION, hello, now};
 use crate::input::Draft;
 use contract::commands::{Command, CommandLine, ContentArgs, SubscribeArgs, SubscribeLevel};
@@ -22,6 +23,26 @@ fn wait_then_settled_returns_the_tag_once() {
     assert_eq!(outbox.settled("c_wait"), Some(tag));
     assert_eq!(outbox.waiting("c_wait"), None);
     assert_eq!(outbox.settled("c_wait"), None);
+}
+
+#[test]
+fn startup_mcp_polls_keep_and_settle_their_query_tag() {
+    let mut outbox = up();
+    let id = "c_mcp_status";
+    outbox.startup_mcp = Some(StartupMcp {
+        session: contract::SessionId(SESSION.to_owned()),
+        starting: None,
+        request: Some(id.to_owned()),
+        next_poll: None,
+    });
+    outbox.wait(id, Waiting::ConfigAsk);
+    outbox.insert(id.to_owned(), Kind::Command, Draft::default());
+
+    assert_eq!(outbox.waiting(id), Some(Waiting::ConfigAsk));
+    assert!(outbox.answered(id).is_some());
+    assert_eq!(outbox.settled(id), Some(Waiting::ConfigAsk));
+    assert_eq!(outbox.waiting(id), None);
+    assert!(outbox.startup_mcp.is_some());
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Parallel start, filtering, overrides and failures, through
 //! [`Setup::start`] and [`start_observed_tracked`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use contract::shapes::Effect;
 use fakes::Deadline;
 use serde_json::json;
 
-use super::{DEFAULT_STARTUP_TIMEOUT, start, start_observed_tracked};
+use super::{DEFAULT_STARTUP_TIMEOUT, StartProgress, StartState, start, start_observed_tracked};
 use crate::effects::Hints;
 use crate::error::McpError;
 use crate::test_support::{FakeImages, Setup, WITHIN};
@@ -244,6 +244,20 @@ fn held_spec_with_reached(
     std::sync::mpsc::Sender<()>,
     std::sync::mpsc::Receiver<()>,
 ) {
+    held_spec_with_reached_result(setup, name, false)
+}
+
+/// As [`held_spec_with_reached`], but refuses the spawn after the test
+/// releases it when `fail` is true.
+fn held_spec_with_reached_result(
+    setup: &Setup,
+    name: &str,
+    fail: bool,
+) -> (
+    super::ServerSpec,
+    std::sync::mpsc::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+) {
     let (release, held) = std::sync::mpsc::channel();
     let (reached, arrived) = std::sync::mpsc::channel();
     let held = std::sync::Mutex::new(held);
@@ -258,10 +272,152 @@ fn held_spec_with_reached(
             held.lock()
                 .expect("the test holds the release")
                 .recv()
-                .map_err(|_| "the test dropped the release".to_owned())
+                .map_err(|_| "the test dropped the release".to_owned())?;
+            if fail {
+                Err("the held spawn was refused".to_owned())
+            } else {
+                Ok(())
+            }
         }),
     });
     (spec, release, arrived)
+}
+
+fn session_start_snapshot(progress: &StartProgress) -> Option<BTreeMap<String, StartState>> {
+    let progress = progress.clone();
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        done.send(progress.session_start_snapshot_timeout(Duration::from_millis(20)))
+            .unwrap_or(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("the session-start snapshot returns within {WITHIN:?}"))
+}
+
+#[test]
+fn finish_classification_publishes_an_empty_snapshot() {
+    let progress = StartProgress::default();
+    progress.finish_classification();
+    assert_eq!(session_start_snapshot(&progress), Some(BTreeMap::new()));
+}
+
+#[test]
+fn session_start_snapshot_waits_for_classification() {
+    let progress = StartProgress::default();
+    assert_eq!(
+        progress.session_start_snapshot_timeout(Duration::ZERO),
+        None,
+        "unclassified startup has no session-start snapshot",
+    );
+
+    let (done, result) = std::sync::mpsc::channel();
+    let (calling, called) = std::sync::mpsc::channel();
+    let waiting = progress.clone();
+    std::thread::spawn(move || {
+        calling.send(()).unwrap_or(());
+        done.send(waiting.session_start_snapshot_timeout(Duration::from_secs(5)))
+            .unwrap_or(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&called, "the unclassified snapshot wait to start");
+    assert!(
+        matches!(
+            Deadline::after(Duration::from_millis(20)).recv(&result),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "the snapshot wait returns before classification",
+    );
+
+    progress.finish_classification();
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&result, "the classified session-start snapshot",),
+        Some(BTreeMap::new()),
+    );
+}
+
+#[test]
+fn tracked_start_publishes_each_server_settlement() {
+    let ready_setup = Setup::new();
+    let failed_setup = Setup::new();
+    let (ready, release_ready, reached_ready) = held_spec_with_reached(&ready_setup, "ready");
+    let (failed, release_failed, reached_failed) =
+        held_spec_with_reached_result(&failed_setup, "failed", true);
+    let progress = StartProgress::default();
+    let watching = progress.clone();
+    let workspace = ready_setup.workspace();
+    let artifacts = ready_setup.artifacts();
+    let cache = ready_setup.cache();
+    let clock = ready_setup.clock();
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        done.send(start_observed_tracked(
+            vec![ready, failed],
+            &workspace,
+            &artifacts,
+            FakeImages::ok(),
+            &cache,
+            &clock,
+            "0.0.0",
+            None,
+            None,
+            Some(watching),
+        ))
+        .unwrap_or(());
+    });
+
+    let wait = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    wait.recv_or_fail(&reached_ready, "ready server reaches its held spawn");
+    wait.recv_or_fail(&reached_failed, "failed server reaches its held spawn");
+    let starting = BTreeMap::from([
+        ("failed".to_owned(), StartState::Starting),
+        ("ready".to_owned(), StartState::Starting),
+    ]);
+    assert_eq!(progress.snapshot(), starting);
+    assert_eq!(session_start_snapshot(&progress), Some(starting));
+
+    release_failed
+        .send(())
+        .expect("the failed spawn is released");
+    crate::test_support::await_until("failed server settles", {
+        let progress = progress.clone();
+        move || progress.state("failed") == Some(StartState::Failed)
+    });
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Failed),
+            ("ready".to_owned(), StartState::Starting),
+        ]),
+        "one normal result settles without changing the other server",
+    );
+    assert!(
+        progress
+            .failure_message("failed")
+            .is_some_and(|message| message.contains("the held spawn was refused"))
+    );
+
+    release_ready.send(()).expect("the ready spawn is released");
+    crate::test_support::await_until("ready server settles", {
+        let progress = progress.clone();
+        move || progress.state("ready") == Some(StartState::Ready)
+    });
+    let started = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("both starts settle within the required bound"));
+    assert_eq!(
+        progress.snapshot(),
+        BTreeMap::from([
+            ("failed".to_owned(), StartState::Failed),
+            ("ready".to_owned(), StartState::Ready),
+        ]),
+        "both normal results settle exactly once",
+    );
+    assert_eq!(started.failed.len(), 1);
+    assert_eq!(started.failed[0].server, "failed");
+    assert_eq!(started.failed[0].reason, ServerFailure::StartFailed);
+    started.servers.stop();
 }
 
 /// A start where one server never answers `initialize` still declares
@@ -618,10 +774,10 @@ fn servers_stop_at_once() {
     let workspace = setups[0].workspace();
     let artifacts = setups[0].artifacts();
     let cache = workspace.join("cache");
-    // Each server leaves the outstanding set when its start reports, so
+    // Each server settles its progress state when its start reports, so
     // a missed deadline names exactly the servers that did not report.
-    let outstanding: Arc<Mutex<BTreeSet<String>>> = Arc::new(Mutex::new(BTreeSet::new()));
-    let watching = Arc::clone(&outstanding);
+    let progress = StartProgress::default();
+    let watching = progress.clone();
     // The sink observes the stop: stdio servers make no HTTP requests,
     // so it stays empty through the start and the stop.
     let lines = Arc::new(Lines::default());
@@ -644,11 +800,10 @@ fn servers_stop_at_once() {
             .expect("collected");
     });
     let started = Deadline::after(WITHIN).recv(&started).unwrap_or_else(|_| {
-        let waiting = outstanding
-            .lock()
-            .expect("the outstanding set")
-            .iter()
-            .cloned()
+        let waiting = progress
+            .snapshot()
+            .into_iter()
+            .filter_map(|(name, state)| (state == StartState::Starting).then_some(name))
             .collect::<Vec<_>>()
             .join(", ");
         panic!("waited {WITHIN:?} for the start, waiting on [{waiting}]")

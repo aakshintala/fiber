@@ -2169,6 +2169,8 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
         {"name": "up", "layer": "global", "state": "ready",
          "reason": "", "tools": 1, "approved": true},
         {"name": "new", "layer": "project", "state": "not-started",
+         "reason": "", "approved": true},
+        {"name": "connecting", "layer": "project", "state": "starting",
          "reason": "", "approved": true}]} }));
     let CommandResult::McpServers { servers } = &result else {
         panic!("not mcp_servers: {result:?}");
@@ -2203,6 +2205,15 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
             approved: true,
             auth_url: None,
         },
+        McpServerRow {
+            name: "connecting".into(),
+            layer: McpServerLayer::Project,
+            state: McpServerState::Starting,
+            reason: String::new(),
+            tools: None,
+            approved: true,
+            auth_url: None,
+        },
     ];
     expected.sort_by(|left, right| left.name.cmp(&right.name));
     assert_eq!(servers, expected);
@@ -2214,7 +2225,9 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
          "tools": 3, "approved": false,
          "auth_url": "http://127.0.0.1:9/cb?code=a"},
         {"name": "up", "layer": "global", "state": "ready",
-         "reason": "", "tools": 1, "approved": true}]}}));
+         "reason": "", "tools": 1, "approved": true},
+        {"name": "connecting", "layer": "project", "state": "starting",
+         "reason": "", "approved": true}]}}));
     let CommandResult::McpServers { servers } = &shuffled else {
         panic!("not mcp_servers: {shuffled:?}");
     };
@@ -2230,6 +2243,8 @@ fn an_mcp_servers_result_reads_its_rows_and_omits_absent_keys() {
     assert!(by_name["up"].get("auth_url").is_none(), "{written}");
     assert!(by_name["new"].get("tools").is_none(), "{written}");
     assert!(by_name["new"].get("auth_url").is_none(), "{written}");
+    assert_eq!(by_name["connecting"]["state"], "starting", "{written}");
+    assert!(by_name["connecting"].get("tools").is_none(), "{written}");
     assert_eq!(
         result_of(json!({"command_id": "c_1", "result": {"servers": []}})),
         CommandResult::McpServers { servers: vec![] }
