@@ -216,6 +216,37 @@ fn a_credential_path_inside_the_workspace_is_unavailable() {
     );
 }
 
+/// A missing credential path still overlaps a writable root and makes the
+/// sandbox unavailable; its absence is not a reason to grant the path.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_missing_credential_path_inside_the_workspace_is_unavailable() {
+    let rig = Rig::new("fiber-sandbox-missing-credential-overlap");
+    rig.write_global(&serde_json::json!({"sandbox": {"enabled": true}}));
+    let home_base = std::env::var_os("HOME").map_or_else(
+        || std::path::PathBuf::from("/tmp"),
+        std::path::PathBuf::from,
+    );
+    let fiber_home = home_base.join(format!(
+        "fiber-main-sandbox-missing-credential-overlap-{}",
+        std::process::id()
+    ));
+    let denied = rig.workspace.join("not-yet-created").join("token");
+    assert!(!denied.exists());
+    let config = rig.config(Vec::<String>::new());
+    let settings = sandbox_settings(&config, &fiber_home, std::slice::from_ref(&denied));
+    let unavailable = tools::sandbox_check_available(&settings, &rig.workspace)
+        .expect_err("a missing credential under a writable root overlaps");
+    assert_eq!(
+        unavailable,
+        tools::SandboxUnavailable::DenyInsideWrite {
+            configured: denied.clone(),
+            overlapping: denied.clone(),
+            root: rig.workspace.clone(),
+        }
+    );
+}
+
 #[test]
 fn refresh_forwards_credential_files_into_the_held_settings() {
     let rig = Rig::new("fiber-sandbox-refresh-credentials");
@@ -234,11 +265,11 @@ fn refresh_forwards_credential_files_into_the_held_settings() {
     assert!(support::lock(&handle).deny_read.contains(&credential));
 }
 
-/// A credential path with no file behind it merges nothing: there is no
-/// secret to protect yet, so the sandbox stays available.
+/// A credential path stays in the deny set before its file exists; outside
+/// a writable root, the sandbox remains available.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn a_missing_credential_file_merges_nothing() {
+fn a_missing_credential_path_remains_in_the_deny_set() {
     let rig = Rig::new("fiber-sandbox-missing-credential");
     rig.write_global(&serde_json::json!({"sandbox": {"enabled": true}}));
     // The rig home sits under the temp directory, which is a writable
@@ -252,8 +283,8 @@ fn a_missing_credential_file_merges_nothing() {
     let missing = fiber_home.join("credentials").join("token");
     assert!(!missing.exists());
     let config = rig.config(Vec::<String>::new());
-    let settings = sandbox_settings(&config, &fiber_home, &[missing]);
-    assert!(settings.deny_read.is_empty());
+    let settings = sandbox_settings(&config, &fiber_home, std::slice::from_ref(&missing));
+    assert_eq!(settings.deny_read, vec![missing]);
     assert!(
         tools::sandbox_check_available(&settings, &rig.workspace).is_ok(),
         "a fresh install without credentials stays available"

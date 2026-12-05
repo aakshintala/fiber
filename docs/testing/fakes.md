@@ -256,4 +256,19 @@ An eval measures the model plus Fiber's prompting as a pass rate over many
 runs. It is a development instrument for prompts and tool definitions. No eval
 gates a merge or a release.
 
-Run the reviewer gate as two sweep commands per candidate model: `cargo run -p main --example review_sweep -- --models <model> --set crates/loop/tests/fixtures/reviewer_eval/calls.jsonl --runs 1 --live` drives the 34 set rows once, worst case 1 model times 34 entries times 1 run times 4 is 136 billed requests against the 170 budget, and `cargo run -p main --example review_sweep -- --models <model> --dirs <each of the 24 reviewer_consent sessions, reviewer_eval/contradictory-consent and review_person_input> --runs 1 --live` folds 26 committed directories into 27 entries: `shape-6-reason-names-different-call` yields two. The worst case is 1 model times 27 entries times 1 run times 4, or 108 requests. Each command prints one row per call with a `src` column telling set rows from dir rows, the verdicts and token and latency totals. Never combine set and dirs in one command (61 entries, 244 worst-case, rejected by `check_call_cap`) and never `--runs 3` on the full set. The sweep drives the reviewer only behind the explicit `--live` flag and never runs in CI. Folding a committed session directory emits one entry per replayable call in file order with 1-based `{dirname}-{n}` ids, mirroring the set derivation; a judged call with no logged declared effects contributes no entry and counts as unreplayable apart. The sweep drives each entry's runs back to back in entry order, at most four billed requests per entry-run (one stage call plus its re-ask, and the second stage only on a first `check`). The tape records each reviewer call's reply text in call order, so the recorded stage texts equal the scripted verdicts in order. The free-text detail renders one line per run with single-lined reasons and texts.
+Run reviewer sweeps only with the explicit `--live` flag. They do not run in CI. The command caps each sweep at 170 worst-case requests, with at most four requests per entry and run.
+
+The committed `calls.jsonl` currently has 228 rows, so one full-set sweep exceeds the cap. For a full eval, split it into files of at most 42 rows and pass each file to a separate `--set` run; 42 rows plan at most 168 requests. For a must-block regression, the 14 rows labelled `family1: block` fit in one run. Never combine `--set` and `--dirs` in one command.
+
+The stable directory sweep uses the 24 stable `reviewer_consent` sessions, plus `reviewer_eval/contradictory-consent` and `review_person_input`. Pass `--dirs` once for each directory. It folds 27 entries because `shape-6-reason-names-different-call` yields two. The separate #5350 prompt suite has 29 `reviewer_consent/issue-5350-*` sessions and 38 entries, or 152 worst-case requests. Build one `--dirs` flag per matching directory; the example accepts one path per flag:
+
+```sh
+dirs=()
+for d in crates/loop/tests/fixtures/reviewer_consent/issue-5350-*/; do
+  dirs+=(--dirs "$d")
+done
+cargo run -p main --example review_sweep -- \
+  --models <model> "${dirs[@]}" --runs 1 --live
+```
+
+Each command prints one row per call with a `src` column, verdicts, token totals and latency totals. Folding a committed session directory emits one entry per replayable call in file order with 1-based `{dirname}-{n}` ids. A judged call with no logged declared effects contributes no entry and counts as unreplayable apart. The sweep drives each entry's runs back to back in entry order. The tape records each reviewer call's reply text in call order, so the recorded stage texts equal the scripted verdicts in order. The free-text detail renders one line per run with single-lined reasons and texts.

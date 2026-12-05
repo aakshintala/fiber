@@ -649,23 +649,26 @@ fn render_frame(
             );
             app.frames().note(Surface::Notice, slab);
         }
-        // An item view swaps into the conversation area and takes all of
-        // it: its header on the top rows, then the delegate's transcript
-        // or the item's body (`docs/tui.md`, "Swapped views").
+        // An item view fills the conversation area with its header, the
+        // delegate's transcript or item's body, and the footer on the
+        // final row (`docs/tui.md`, "Swapped views").
         None if app.item_open() => {
-            let height = usize::from(conversation.height);
-            let header_rows = item::ITEM_HEADER_ROWS.min(height);
-            let header_height = to_u16(header_rows);
-            let header = Rect::new(
+            let footer_rows = to_u16(item::ITEM_FOOTER_ROWS).min(conversation.height);
+            let content_height = conversation.height.saturating_sub(footer_rows);
+            let content = Rect::new(
                 conversation.x,
                 conversation.y,
                 conversation.width,
-                header_height,
+                content_height,
             );
+            let height = usize::from(content.height);
+            let header_rows = item::ITEM_HEADER_ROWS.min(height);
+            let header_height = to_u16(header_rows);
+            let header = Rect::new(content.x, content.y, content.width, header_height);
             item::draw_header(app, header, buf, &mut targets);
-            let body_y = conversation.y.saturating_add(header_height);
-            let body_height = conversation.height.saturating_sub(header_height);
-            let body = Rect::new(conversation.x, body_y, conversation.width, body_height);
+            let body_y = content.y.saturating_add(header_height);
+            let body_height = content.height.saturating_sub(header_height);
+            let body = Rect::new(content.x, body_y, content.width, body_height);
             if app.item_view().is_some_and(|view| view.has_transcript) {
                 let inset = crate::layout::past_gutter(body, app.chrome().gutter());
                 let keys = conversation::draw(app, inset, buf, &mut targets);
@@ -673,9 +676,16 @@ fn render_frame(
             } else {
                 item::draw_body(app, body, buf);
             }
+            let footer = Rect::new(
+                conversation.x,
+                conversation.y.saturating_add(content_height),
+                conversation.width,
+                footer_rows,
+            );
+            item::draw_footer(footer, buf, &mut targets);
             let slab = notice_rows::overlay(
                 app,
-                conversation,
+                content,
                 buf,
                 &mut targets,
                 &notice_rows::frame_bound(app),

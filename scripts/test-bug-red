@@ -155,6 +155,35 @@ rc=0
 GITHUB_EVENT_PATH="$tmp/event-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-main-malformed.txt" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof exited $rc, want 1"; }
 grep -Fq 'no main-only proof section' "$tmp/out-main-malformed.txt" || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof does not name the missing valid marker"; }
+
+# A well-formed live-sweep marker reports its model and both comments without
+# fetching or judging the comments. The collector requires both legs to agree.
+printf '{"pull_request":{"body":"<!-- fiber-live-sweep: model=\\\"codex/gpt-6-luna\\\" base-comment=123 head-comment=456 -->"}}\n' >"$tmp/event-live.json"
+: >"$tmp/github-output-live.txt"
+cd "$repo2"
+GITHUB_EVENT_PATH="$tmp/event-live.json" GITHUB_OUTPUT="$tmp/github-output-live.txt" PATH="$tmp/bin-main" "$bug_red" --report "$base2" "$head2" >"$tmp/out-live.txt" 2>&1 || {
+  cat "$tmp/out-live.txt" >&2
+  fail "well-formed live-sweep proof was rejected"
+}
+[ ! -e "$tmp/gh-called" ] || fail "live-sweep proof invoked gh"
+grep -Fxq 'status=live-sweep' "$tmp/github-output-live.txt" || fail "live-sweep proof was not reported"
+grep -Fq 'live sweep model=codex/gpt-6-luna; base comment 123; head comment 456' "$tmp/out-live.txt" || { cat "$tmp/out-live.txt" >&2; fail "live-sweep success does not name its model and both comments"; }
+"$bug_red" --collect live-sweep live-sweep >"$tmp/out-collect-live.txt" 2>&1 || { cat "$tmp/out-collect-live.txt" >&2; fail "agreed live-sweep results were rejected"; }
+grep -Fq 'both legs confirm a well-formed live-sweep marker; the reviewer checks the comments' "$tmp/out-collect-live.txt" || { cat "$tmp/out-collect-live.txt" >&2; fail "live-sweep collector claims to have checked the comments"; }
+rc=0
+"$bug_red" --collect live-sweep docs >"$tmp/out-collect-live-mixed.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-live-mixed.txt" >&2; fail "disagreeing live-sweep results exited $rc, want 1"; }
+grep -Fq 'live-sweep result disagrees between legs' "$tmp/out-collect-live-mixed.txt" || { cat "$tmp/out-collect-live-mixed.txt" >&2; fail "disagreeing live-sweep results lack the disagreement message"; }
+
+for malformed_marker in \
+  '<!-- fiber-live-sweep: model="codex/gpt-6-luna" base-comment=bad head-comment=456 -->' \
+  '<!-- fiber-live-sweep: base-comment=123 head-comment=456 -->'; do
+  jq -n --arg body "$malformed_marker" '{"pull_request":{"body":$body}}' >"$tmp/event-live-malformed.json"
+  rc=0
+  GITHUB_EVENT_PATH="$tmp/event-live-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-live-malformed.txt" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$tmp/out-live-malformed.txt" >&2; fail "malformed live-sweep proof exited $rc, want 1"; }
+  grep -Fq 'no main-only proof section (expected fiber-main-only-job with job, base-run and head-run, or fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id>)' "$tmp/out-live-malformed.txt" || { cat "$tmp/out-live-malformed.txt" >&2; fail "malformed live-sweep proof does not name the expected marker shape"; }
+done
 cd "$top"
 
 # Every other nextest exit code fails with its own message: the stub

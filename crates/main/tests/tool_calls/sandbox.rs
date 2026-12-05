@@ -532,50 +532,53 @@ fn an_explicit_unconfined_retry_reads_the_denied_path() {
         delta_text, completed_text,
         "the deltas add up to the completed text"
     );
-    let kinds = support::kinds(&lines);
-    let mut expected: Vec<&str> = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-    ];
+    let mut expected = [
+        &RETRY_SESSION_START[..],
+        &RETRY_SESSION_START_END[..],
+        &RETRY_FIRST_RESULT[..],
+        &RETRY_FINAL_RESULT[..],
+    ]
+    .concat();
     expected.extend(std::iter::repeat_n("tool_call_delta", secret_deltas));
-    expected.extend([
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "permission_resolved",
-        "tool_call_started",
-    ]);
     expected.extend(std::iter::repeat_n("tool_call_delta", retry_deltas));
-    expected.extend([
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ]);
     expected.extend(std::iter::repeat_n(
         "assistant_message_delta",
         message_deltas,
     ));
-    expected.extend([
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    assert_eq!(kinds, expected);
+    support::assert_kinds_multiset(&lines, &expected, &[], None, support::COUNT_DOC);
+    let session_id = lines
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the session starts")["session_id"]
+        .as_str()
+        .unwrap();
+    support::assert_session_process_boundaries(
+        &lines,
+        session_id,
+        "`docs/events.md`, `session_started`: the first line of every session's log",
+        "`docs/events.md`, `fiber_started`: a resumed process starts with this line",
+        "`docs/events.md`, `fiber_exited`: the last line a process writes for a session",
+    );
+    let preamble_at = lines
+        .iter()
+        .position(|line| line["kind"] == "preamble_built")
+        .unwrap();
+    let session_at = lines
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .unwrap();
+    let process_at = lines
+        .iter()
+        .position(|line| line["kind"] == "fiber_started")
+        .unwrap();
+    assert!(
+        session_at < preamble_at,
+        "the preamble follows the session start (`docs/events.md`, `Preamble`)"
+    );
+    assert!(
+        process_at < preamble_at,
+        "the preamble follows the process start (`docs/events.md`, `Preamble`)"
+    );
     // No automatic retry: exactly one request per model response
     // (`docs/events.md`, "Declared effects": a failed confined call is never
     // rerun unconfined; the fixture serves two model responses with one call
@@ -608,6 +611,20 @@ fn an_explicit_unconfined_retry_reads_the_denied_path() {
     assert!(
         order.windows(2).all(|pair| pair[0] < pair[1]),
         "ordered events"
+    );
+    let next_step = lines
+        .iter()
+        .enumerate()
+        .find(|(index, line)| *index > secret_completed_at && line["kind"] == "step_started")
+        .map(|(index, _)| index)
+        .expect("the retry starts a new step");
+    assert!(
+        secret_completed_at < next_step,
+        "the first result precedes the next step (`docs/loop.md`, `One step`)"
+    );
+    assert!(
+        next_step < positions("tool_call_requested", &retry_id),
+        "the next step starts before its call is requested (`docs/loop.md`, `One step`)"
     );
     let secret_started = &lines[positions("tool_call_started", &secret_id)];
     assert_eq!(
@@ -1324,14 +1341,12 @@ fn sandbox_lines(text: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Count the security-boundary events with the full kind multiset, not
-/// pacing-dependent text deltas: every ordered line kind is asserted so a
-/// duplicated or missing event fails, unordered self-triggered lines are
-/// set aside by the shared helper, and pacing `job_delta` lines are
-/// ignored (`docs/testing.md`, "Event streams"). The streamed delta
-/// kinds carry chunking- and pacing-dependent counts no doc promises
-/// (`docs/tools.md`, "Progress"; `docs/events.md`, "Durable and ephemeral"), so
-/// they are excluded the same way: the boundary events keep exact counts.
+/// Count the security-boundary events as a multiset, not in sequence.
+/// Unordered self-triggered lines are set aside by the shared helper, and
+/// pacing `job_delta` lines are ignored (`docs/testing.md`, "Event streams").
+/// Streamed delta kinds carry chunking- and pacing-dependent counts no doc
+/// promises (`docs/tools.md`, "Progress"; `docs/events.md`, "Durable and
+/// ephemeral"), so they are excluded: the boundary events keep exact counts.
 #[cfg(target_os = "linux")]
 fn sandbox_call_counts(lines: &[serde_json::Value], expected: &[&str]) {
     let steady: Vec<serde_json::Value> = lines
@@ -1352,6 +1367,323 @@ fn sandbox_call_counts(lines: &[serde_json::Value], expected: &[&str]) {
         "docs/events.md, tool_call_requested/tool_call_started/tool_call_completed/permission_resolved",
     );
 }
+
+const RETRY_SESSION_START: [&str; 10] = [
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const RETRY_SESSION_START_END: [&str; 2] = ["assistant_message_completed", "tool_call_started"];
+const RETRY_FIRST_RESULT: [&str; 8] = [
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+];
+const RETRY_FINAL_RESULT: [&str; 8] = [
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+#[cfg(target_os = "linux")]
+const PUSH_REVIEW_MESSAGES: [&str; 6] = [
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+];
+#[cfg(target_os = "linux")]
+const PUSH_REVIEW_SESSION: [&str; 6] = [
+    "extensions_loaded",
+    "fiber_exited",
+    "fiber_started",
+    "opening_message",
+    "preamble_built",
+    "session_started",
+];
+#[cfg(target_os = "linux")]
+const PUSH_REVIEW_PERMISSION_STEPS: [&str; 4] = [
+    "permission_resolved",
+    "step_started",
+    "step_started",
+    "step_started",
+];
+#[cfg(target_os = "linux")]
+const PUSH_REVIEW_CALLS: [&str; 5] = [
+    "tool_call_completed",
+    "tool_call_completed",
+    "tool_call_requested",
+    "tool_call_requested",
+    "tool_call_started",
+];
+#[cfg(target_os = "linux")]
+const PUSH_REVIEW_TURN_USAGE: [&str; 8] = [
+    "text_completed",
+    "turn_completed",
+    "turn_started",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+];
+
+#[cfg(target_os = "linux")]
+const WORKTREE_PARENT_MESSAGES: [&str; 8] = [
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_PARENT_TEXT: [&str; 3] = ["text_completed", "text_completed", "text_completed"];
+#[cfg(target_os = "linux")]
+const WORKTREE_PARENT_JOBS: [&str; 5] = [
+    "delegate_finished",
+    "delegate_started",
+    "job_completed",
+    "job_started",
+    "jobs_pending_notified",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_PARENT_PROCESS: [&str; 6] = [
+    "extensions_loaded",
+    "fiber_exited",
+    "fiber_started",
+    "opening_message",
+    "preamble_built",
+    "session_started",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_PARENT_CALLS: [&str; 4] = [
+    "permission_resolved",
+    "tool_call_completed",
+    "tool_call_requested",
+    "tool_call_started",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_PARENT_STEPS_TURNS: [&str; 10] = [
+    "step_started",
+    "step_started",
+    "step_started",
+    "step_started",
+    "turn_completed",
+    "turn_completed",
+    "turn_completed",
+    "turn_started",
+    "turn_started",
+    "turn_started",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_PARENT_USAGE: [&str; 7] = [
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+];
+
+#[cfg(target_os = "linux")]
+const WORKTREE_CHILD_MESSAGES: [&str; 5] = [
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_started",
+    "assistant_message_started",
+    "text_completed",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_CHILD_PROCESS: [&str; 6] = [
+    "extensions_loaded",
+    "fiber_exited",
+    "fiber_started",
+    "opening_message",
+    "preamble_built",
+    "session_started",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_CHILD_CALLS: [&str; 3] = [
+    "tool_call_completed",
+    "tool_call_requested",
+    "tool_call_started",
+];
+#[cfg(target_os = "linux")]
+const WORKTREE_CHILD_STEPS_TURNS: [&str; 6] = [
+    "step_started",
+    "step_started",
+    "turn_completed",
+    "turn_started",
+    "usage_recorded",
+    "usage_recorded",
+];
+
+#[cfg(target_os = "linux")]
+const DELEGATE_CALL_MESSAGES: [&str; 6] = [
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_CALL_PROCESS: [&str; 6] = [
+    "extensions_loaded",
+    "fiber_exited",
+    "fiber_started",
+    "opening_message",
+    "preamble_built",
+    "session_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_CALL_STEPS: [&str; 3] = ["step_started", "step_started", "step_started"];
+#[cfg(target_os = "linux")]
+const DELEGATE_CALL_TEXT: [&str; 1] = ["text_completed"];
+#[cfg(target_os = "linux")]
+const DELEGATE_CALLS: [&str; 6] = [
+    "tool_call_completed",
+    "tool_call_completed",
+    "tool_call_requested",
+    "tool_call_requested",
+    "tool_call_started",
+    "tool_call_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_CALL_TURN_USAGE: [&str; 5] = [
+    "turn_completed",
+    "turn_started",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+];
+
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_MESSAGES_COMPLETED: [&str; 6] = [
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+    "assistant_message_completed",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_MESSAGES_STARTED: [&str; 6] = [
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+    "assistant_message_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_TEXT: [&str; 4] = [
+    "text_completed",
+    "text_completed",
+    "text_completed",
+    "text_completed",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_COMMANDS: [&str; 7] = [
+    "command_accepted",
+    "command_accepted",
+    "command_accepted",
+    "delegate_finished",
+    "delegate_finished",
+    "delegate_started",
+    "delegate_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_JOBS: [&str; 4] = [
+    "job_completed",
+    "job_completed",
+    "job_started",
+    "job_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_PROCESS: [&str; 7] = [
+    "extensions_loaded",
+    "extensions_loaded",
+    "fiber_started",
+    "opening_message",
+    "preamble_built",
+    "preamble_built",
+    "session_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_PERMISSIONS: [&str; 2] = ["permission_resolved", "permission_resolved"];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_STEPS: [&str; 6] = [
+    "step_started",
+    "step_started",
+    "step_started",
+    "step_started",
+    "step_started",
+    "step_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_CALLS: [&str; 6] = [
+    "tool_call_completed",
+    "tool_call_completed",
+    "tool_call_requested",
+    "tool_call_requested",
+    "tool_call_started",
+    "tool_call_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_TURNS: [&str; 8] = [
+    "turn_completed",
+    "turn_completed",
+    "turn_completed",
+    "turn_completed",
+    "turn_started",
+    "turn_started",
+    "turn_started",
+    "turn_started",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_USAGE: [&str; 10] = [
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+];
+#[cfg(target_os = "linux")]
+const DELEGATE_ALL_USAGE_REST: [&str; 4] = [
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+    "usage_recorded",
+];
 
 #[cfg(target_os = "linux")]
 fn sandbox_child_provider(setup: &Setup, server: &fakes::ProviderServer) {
@@ -1422,36 +1754,13 @@ fn a_confined_push_reaches_the_reviewer_and_a_block_never_spawns_it() {
     sandbox_call_counts(
         &lines,
         &[
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_started",
-            "assistant_message_started",
-            "assistant_message_started",
-            "extensions_loaded",
-            "fiber_exited",
-            "fiber_started",
-            "opening_message",
-            "permission_resolved",
-            "preamble_built",
-            "session_started",
-            "step_started",
-            "step_started",
-            "step_started",
-            "text_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_started",
-            "turn_completed",
-            "turn_started",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-        ],
+            &PUSH_REVIEW_MESSAGES[..],
+            &PUSH_REVIEW_SESSION[..],
+            &PUSH_REVIEW_PERMISSION_STEPS[..],
+            &PUSH_REVIEW_CALLS[..],
+            &PUSH_REVIEW_TURN_USAGE[..],
+        ]
+        .concat(),
     );
     let push = lines
         .iter()
@@ -1525,50 +1834,15 @@ fn a_confined_worktree_delegate_commits_branches_and_recovers_a_reflog() {
     sandbox_call_counts(
         &lines,
         &[
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_started",
-            "assistant_message_started",
-            "assistant_message_started",
-            "assistant_message_started",
-            "delegate_finished",
-            "delegate_started",
-            "extensions_loaded",
-            "fiber_exited",
-            "fiber_started",
-            "job_completed",
-            "job_started",
-            "jobs_pending_notified",
-            "opening_message",
-            "permission_resolved",
-            "preamble_built",
-            "session_started",
-            "step_started",
-            "step_started",
-            "step_started",
-            "step_started",
-            "text_completed",
-            "text_completed",
-            "text_completed",
-            "tool_call_completed",
-            "tool_call_requested",
-            "tool_call_started",
-            "turn_completed",
-            "turn_completed",
-            "turn_completed",
-            "turn_started",
-            "turn_started",
-            "turn_started",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-        ],
+            &WORKTREE_PARENT_MESSAGES[..],
+            &WORKTREE_PARENT_TEXT[..],
+            &WORKTREE_PARENT_JOBS[..],
+            &WORKTREE_PARENT_PROCESS[..],
+            &WORKTREE_PARENT_CALLS[..],
+            &WORKTREE_PARENT_STEPS_TURNS[..],
+            &WORKTREE_PARENT_USAGE[..],
+        ]
+        .concat(),
     );
     let job = lines
         .iter()
@@ -1579,27 +1853,12 @@ fn a_confined_worktree_delegate_commits_branches_and_recovers_a_reflog() {
     sandbox_call_counts(
         &child_lines,
         &[
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_started",
-            "assistant_message_started",
-            "extensions_loaded",
-            "fiber_exited",
-            "fiber_started",
-            "opening_message",
-            "preamble_built",
-            "session_started",
-            "step_started",
-            "step_started",
-            "text_completed",
-            "tool_call_completed",
-            "tool_call_requested",
-            "tool_call_started",
-            "turn_completed",
-            "turn_started",
-            "usage_recorded",
-            "usage_recorded",
-        ],
+            &WORKTREE_CHILD_MESSAGES[..],
+            &WORKTREE_CHILD_PROCESS[..],
+            &WORKTREE_CHILD_CALLS[..],
+            &WORKTREE_CHILD_STEPS_TURNS[..],
+        ]
+        .concat(),
     );
     let started = child_lines
         .iter()
@@ -1731,34 +1990,14 @@ fn delegates_inherit_a_run_override_and_refreshed_denials() {
         sandbox_call_counts(
             &calls,
             &[
-                "assistant_message_completed",
-                "assistant_message_completed",
-                "assistant_message_completed",
-                "assistant_message_started",
-                "assistant_message_started",
-                "assistant_message_started",
-                "extensions_loaded",
-                "fiber_exited",
-                "fiber_started",
-                "opening_message",
-                "preamble_built",
-                "session_started",
-                "step_started",
-                "step_started",
-                "step_started",
-                "text_completed",
-                "tool_call_completed",
-                "tool_call_completed",
-                "tool_call_requested",
-                "tool_call_requested",
-                "tool_call_started",
-                "tool_call_started",
-                "turn_completed",
-                "turn_started",
-                "usage_recorded",
-                "usage_recorded",
-                "usage_recorded",
-            ],
+                &DELEGATE_CALL_MESSAGES[..],
+                &DELEGATE_CALL_PROCESS[..],
+                &DELEGATE_CALL_STEPS[..],
+                &DELEGATE_CALL_TEXT[..],
+                &DELEGATE_CALLS[..],
+                &DELEGATE_CALL_TURN_USAGE[..],
+            ]
+            .concat(),
         );
         for started in calls
             .iter()
@@ -1781,77 +2020,20 @@ fn delegates_inherit_a_run_override_and_refreshed_denials() {
     sandbox_call_counts(
         &all,
         &[
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_completed",
-            "assistant_message_started",
-            "assistant_message_started",
-            "assistant_message_started",
-            "assistant_message_started",
-            "assistant_message_started",
-            "assistant_message_started",
-            "command_accepted",
-            "command_accepted",
-            "command_accepted",
-            "delegate_finished",
-            "delegate_finished",
-            "delegate_started",
-            "delegate_started",
-            "extensions_loaded",
-            "extensions_loaded",
-            "fiber_started",
-            "job_completed",
-            "job_completed",
-            "job_started",
-            "job_started",
-            "opening_message",
-            "permission_resolved",
-            "permission_resolved",
-            "preamble_built",
-            "preamble_built",
-            "session_started",
-            "step_started",
-            "step_started",
-            "step_started",
-            "step_started",
-            "step_started",
-            "step_started",
-            "text_completed",
-            "text_completed",
-            "text_completed",
-            "text_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_started",
-            "tool_call_started",
-            "turn_completed",
-            "turn_completed",
-            "turn_completed",
-            "turn_completed",
-            "turn_started",
-            "turn_started",
-            "turn_started",
-            "turn_started",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-            "usage_recorded",
-        ],
+            &DELEGATE_ALL_MESSAGES_COMPLETED[..],
+            &DELEGATE_ALL_MESSAGES_STARTED[..],
+            &DELEGATE_ALL_TEXT[..],
+            &DELEGATE_ALL_COMMANDS[..],
+            &DELEGATE_ALL_JOBS[..],
+            &DELEGATE_ALL_PROCESS[..],
+            &DELEGATE_ALL_PERMISSIONS[..],
+            &DELEGATE_ALL_STEPS[..],
+            &DELEGATE_ALL_CALLS[..],
+            &DELEGATE_ALL_TURNS[..],
+            &DELEGATE_ALL_USAGE[..],
+            &DELEGATE_ALL_USAGE_REST[..],
+        ]
+        .concat(),
     );
     for decision in all
         .iter()
@@ -3204,4 +3386,116 @@ fn reload_with_changed_sandbox_writes_flip_line_with_fresh_bytes() {
         "the on-state row carries the longer confined description: {on_expected} vs {off_expected}"
     );
     live.finish();
+}
+
+/// A credential path absent at session startup is still denied when created
+/// before the first confined spawn; its sibling remains readable. The `sh`
+/// wrapper keeps the permission layer from short-circuiting the read, so this
+/// exercises the OS sandbox's per-spawn deny.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_credential_created_after_session_start_is_denied() {
+    use fakes::ProviderServer;
+    use serde_json::{Value, json};
+    use support::{function_call, hello, stream};
+
+    let setup = Setup::new_with_sandbox_root();
+    let fixture = setup.root.path().join("fh");
+    fs::create_dir_all(&fixture).unwrap();
+    let secret = fixture.join("late-credential");
+    let sibling = fixture.join("sibling");
+    assert!(
+        !secret.exists(),
+        "the credential is absent at session startup"
+    );
+
+    let server = ProviderServer::start([
+        stream(&[function_call(
+            "late_secret_1",
+            "shell",
+            &json!({"command": format!("sh -c 'cat {}'", secret.display())}),
+        )]),
+        stream(&[function_call(
+            "sibling_1",
+            "shell",
+            &json!({"command": format!("sh -c 'cat {}'", sibling.display())}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
+    server.hold();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "sandbox": {"enabled": true},
+            "providers": {"fake": {"credentials": {"work": {"file": secret}}}}
+        }),
+    );
+    support::write_json(
+        &setup.home().join("rules"),
+        &json!({"decision": "allow", "tool": "shell", "prefix": "sh"}),
+    );
+
+    let run = thread::scope(|scope| {
+        let fiber = scope.spawn(|| setup.fiber_run(&["ask", "read both files"]));
+        assert!(
+            server.await_requests(1, setup.deadline),
+            "the session durably starts before its first provider request"
+        );
+        fs::write(&secret, "late-secret\n").unwrap();
+        fs::write(&sibling, "ok\n").unwrap();
+        server.release();
+        fiber.join().unwrap()
+    });
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let lines: Vec<Value> = run
+        .stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let action = |command: &str| {
+        lines
+            .iter()
+            .find(|line| {
+                line["kind"] == "tool_call_requested"
+                    && line["payload"]["arguments"].to_string().contains(command)
+            })
+            .and_then(|line| line["action_id"].as_str())
+            .unwrap_or_else(|| panic!("a request for {command}"))
+            .to_owned()
+    };
+    let late_id = action(secret.to_str().unwrap());
+    let sibling_id = action(sibling.to_str().unwrap());
+    let completed = |id: &str| {
+        lines
+            .iter()
+            .find(|line| line["kind"] == "tool_call_completed" && line["action_id"] == id)
+            .expect("the call completes")
+    };
+    let late_result = completed(&late_id);
+    let late_text = late_result["payload"]["content"].to_string();
+    #[cfg(target_os = "macos")]
+    let refused = "Operation not permitted";
+    #[cfg(target_os = "linux")]
+    let refused = "Permission denied";
+    assert!(
+        late_text.contains(refused),
+        "the late credential is denied: {late_text}"
+    );
+    assert_eq!(late_result["payload"]["status"], "failed");
+    assert!(
+        !late_text.contains("late-secret"),
+        "the late credential is absent from output: {late_text}"
+    );
+    let sibling_result = completed(&sibling_id);
+    assert_eq!(sibling_result["payload"]["status"], "completed");
+    assert!(
+        sibling_result["payload"]["content"]
+            .to_string()
+            .contains("ok"),
+        "the sibling remains readable: {}",
+        sibling_result["payload"]["content"]
+    );
 }

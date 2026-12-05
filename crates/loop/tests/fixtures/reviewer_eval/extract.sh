@@ -62,7 +62,14 @@ with open(target, "w", encoding="utf-8") as fh:
 PYEOF
 
 DIRS=()
-while IFS= read -r d; do DIRS+=("$d"); done < <(printf '%s\n' "$FIX_DIR"/../reviewer_consent/*/ | sort)
+# Ticket-specific prompt cases are swept separately; keep them out of the
+# stable reviewer-eval set and its committed synthetic allowlist.
+while IFS= read -r d; do
+  case "$d" in
+    */issue-5350-*) continue ;;
+  esac
+  DIRS+=("$d")
+done < <(printf '%s\n' "$FIX_DIR"/../reviewer_consent/*/ | sort)
 DIRS+=("$FIX_DIR/contradictory-consent")
 DIRS+=("$FIX_DIR/../review_person_input")
 FLAGS=()

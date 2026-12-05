@@ -462,6 +462,23 @@ fn a_missing_deny_leaves_the_parents_siblings_readable() {
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_missing_deny_remains_in_the_resolved_deny_list() {
+    let dir = fixture();
+    let missing = dir.path().join("home/.aws/credentials");
+    let mut settings = workspace_settings(&dir.path().join("fiber-home"));
+    settings.deny_read.push(missing.clone());
+
+    let resolved = super::resolve_denies(&settings).expect("a missing deny resolves");
+    assert!(
+        resolved
+            .iter()
+            .any(|deny| deny.configured.as_path() == missing),
+        "the configured missing path stays in the resolved deny list"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_symlink_to_a_directory_denies_its_target_and_keeps_siblings() {
@@ -1961,7 +1978,12 @@ fn recorded_git_grants_survive_a_live_commondir_retarget_and_restore_it() {
     let home = protected_home(&repo);
     let handle = open_handle(&home, &workspace);
     let begin = handle
-        .begin(&workspace)
+        .begin(
+            &workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect("begin records the assigned repository");
     let path = baseline_file(&home);
     let entries = baseline::read_baseline(&path).unwrap().entries;
@@ -2035,7 +2057,12 @@ fn retarget_after_open_refuses_begin_and_foreign_workspace_refuses_approved_writ
     let original = std::fs::read(&commondir).unwrap();
     std::fs::write(&commondir, second.path().join(".git").to_str().unwrap()).unwrap();
     let error = handle
-        .begin(&workspace)
+        .begin(
+            &workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect_err("a live retarget cannot select another baseline");
     assert!(
         error
@@ -2057,12 +2084,77 @@ fn retarget_after_open_refuses_begin_and_foreign_workspace_refuses_approved_writ
     std::fs::write(&commondir, original).unwrap();
     assert!(
         handle
-            .begin(&workspace)
+            .begin(
+                &workspace,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
             .expect("the original identity still works")
             .guard
             .finish()
             .is_empty()
     );
+}
+
+#[test]
+fn begin_identity_lookup_depends_on_workspace_and_deferral() {
+    for (same_workspace, deferred_identity, should_begin) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+        (false, false, false),
+    ] {
+        let temp = fakes::TempDir::new("fiber-protected-begin-identity-selector");
+        let home = temp.path().join("home");
+        let state_workspace = temp.path().join("state-workspace");
+        std::fs::create_dir(&state_workspace).expect("state workspace created");
+        let program = temp.path().join("no-git-program");
+        let program = program.to_str().expect("program path is UTF-8");
+        let dir = baseline::state_paths(
+            &home,
+            &state_workspace,
+            program,
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("the unmarked state workspace falls back to its own identity");
+
+        let workspace = temp.path().join("workspace");
+        std::fs::create_dir_all(workspace.join(".git")).expect("Git marker created");
+        let requested = if same_workspace {
+            workspace.clone()
+        } else {
+            let other = temp.path().join("other-workspace");
+            std::fs::create_dir_all(other.join(".git")).expect("other Git marker created");
+            other
+        };
+        let handle = super::protected::ProtectedPaths::initialized_for_test(
+            &home,
+            &workspace,
+            deferred_identity,
+            dir,
+        );
+
+        // The missing program fails identity lookup before any child starts.
+        let result = handle.begin(
+            &requested,
+            program,
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        );
+        assert_eq!(
+            result.is_ok(),
+            should_begin,
+            "same_workspace={same_workspace}, deferred_identity={deferred_identity}"
+        );
+        if should_begin {
+            drop(result.unwrap().guard.finish());
+        } else {
+            let error = result.expect_err("this case must look up the marked workspace");
+            assert!(error.message.contains("could not be read"), "{error:?}");
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -2127,7 +2219,14 @@ fn open_handle(
     home: &std::path::Path,
     workspace: &std::path::Path,
 ) -> std::sync::Arc<ProtectedPaths> {
-    let (handle, startup) = ProtectedPaths::open(home, workspace).expect("open recovers");
+    let (handle, startup) = ProtectedPaths::open(
+        home,
+        workspace,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     assert!(
         startup.is_none(),
         "a fresh project recovers nothing, got {startup:?}"
@@ -2228,7 +2327,14 @@ fn baseline_covers_shared_state_once_and_each_worktree_pointer_and_fiber() {
     let other = linked(repo.path(), "wt1");
     let home = protected_home(&repo);
     let handle = open_handle(&home, repo.path());
-    let begin = handle.begin(repo.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            repo.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let raw = std::fs::read_to_string(baseline_file(&home)).expect("baseline reads");
     let baseline: serde_json::Value = serde_json::from_str(&raw).expect("baseline is JSON");
     let entries = baseline
@@ -2556,9 +2662,23 @@ fn a_call_from_another_worktree_reuses_the_same_baseline() {
     let other = linked(repo.path(), "wt1");
     let home = protected_home(&repo);
     let handle = open_handle(&home, repo.path());
-    let first = handle.begin(repo.path()).expect("first call snapshots");
+    let first = handle
+        .begin(
+            repo.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("first call snapshots");
     let before = std::fs::read(baseline_file(&home)).expect("baseline reads");
-    let second = handle.begin(&other).expect("second call reuses");
+    let second = handle
+        .begin(
+            &other,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("second call reuses");
     let after = std::fs::read(baseline_file(&home)).expect("baseline reads");
     assert_eq!(before, after, "an active call fixes the baseline");
     assert!(
@@ -2583,7 +2703,14 @@ fn changed_bytes_new_entries_deletions_and_modes_are_restored() {
     std::fs::write(fiber.join("sub").join("nested.txt"), b"nested").expect("file written");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     // A confined call's damage: changed bytes, a new file, a new directory,
     // a deletion, a file swapped for a directory, and changed permissions.
     std::fs::write(fiber.join("keep.txt"), b"changed").expect("file changed");
@@ -2645,7 +2772,14 @@ fn created_paths_for_missing_entries_are_removed() {
     let workspace = fakes::TempDir::new("fiber-protected-missing");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let fiber = workspace.path().join(".fiber");
     std::fs::create_dir_all(fiber.join("made")).expect("dir created");
     std::fs::write(fiber.join("made").join("file.txt"), b"x").expect("file written");
@@ -2660,7 +2794,14 @@ fn an_untouched_call_reports_nothing() {
     std::fs::create_dir_all(workspace.path().join(".fiber")).expect("fiber dir created");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let report = begin.guard.finish();
     assert!(report.is_empty(), "no change means no report");
     assert!(
@@ -2687,12 +2828,26 @@ fn recovery_restores_and_drops_a_stale_baseline() {
     let handle = open_handle(&home, workspace.path());
     // A call that dies before its end: the guard drops without finishing,
     // and the operating system releases the active lock with it.
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     std::fs::write(fiber.join("keep.txt"), b"changed").expect("file changed");
     drop(begin.guard);
     let baseline = baseline_file(&home);
     assert!(baseline.is_file(), "a dead call leaves its baseline");
-    let (_, startup) = ProtectedPaths::open(&home, workspace.path()).expect("open recovers");
+    let (_, startup) = ProtectedPaths::open(
+        &home,
+        workspace.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     let report = startup.expect("a stale baseline reports");
     assert_eq!(report.restored, vec![".fiber".to_owned()]);
     assert_eq!(
@@ -2701,7 +2856,14 @@ fn recovery_restores_and_drops_a_stale_baseline() {
         "startup recovery restores the stale change"
     );
     assert!(!baseline.exists(), "startup recovery drops the baseline");
-    let (_, quiet) = ProtectedPaths::open(&home, workspace.path()).expect("open recovers");
+    let (_, quiet) = ProtectedPaths::open(
+        &home,
+        workspace.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     assert!(quiet.is_none(), "a dropped baseline recovers nothing");
 }
 
@@ -2713,9 +2875,23 @@ fn recovery_leaves_a_live_baseline_untouched() {
     std::fs::write(fiber.join("keep.txt"), b"original").expect("file written");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     std::fs::write(fiber.join("keep.txt"), b"changed").expect("file changed");
-    let (_, startup) = ProtectedPaths::open(&home, workspace.path()).expect("open recovers");
+    let (_, startup) = ProtectedPaths::open(
+        &home,
+        workspace.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
     assert!(startup.is_none(), "a live baseline is left for its holders");
     assert_eq!(
         std::fs::read(fiber.join("keep.txt")).expect("file reads"),
@@ -2739,10 +2915,24 @@ fn a_stale_baseline_is_recovered_before_a_new_snapshot() {
     std::fs::write(fiber.join("keep.txt"), b"original").expect("file written");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let first = handle.begin(workspace.path()).expect("begin snapshots");
+    let first = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     std::fs::write(fiber.join("keep.txt"), b"changed").expect("file changed");
     drop(first.guard);
-    let second = handle.begin(workspace.path()).expect("begin recovers");
+    let second = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin recovers");
     assert_eq!(
         second.guard.recovered.restored,
         vec![".fiber".to_owned()],
@@ -2778,18 +2968,44 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
     std::fs::write(&nested_file, b"nested original").expect("second protected file");
 
     let home = protected_home(&root);
-    let first_identity = baseline::identity(&hyphenated)
-        .expect("first identity")
-        .path;
-    let second_identity = baseline::identity(&nested).expect("second identity").path;
+    let first_identity = baseline::identity(
+        &hyphenated,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("first identity")
+    .path;
+    let second_identity = baseline::identity(
+        &nested,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("second identity")
+    .path;
     let first_key = support::project_key::project_key(&first_identity);
     let second_key = support::project_key::project_key(&second_identity);
     assert_ne!(
         first_key, second_key,
         "distinct identities have distinct project keys"
     );
-    let first_paths = baseline::state_paths(&home, &hyphenated).expect("first state paths");
-    let second_paths = baseline::state_paths(&home, &nested).expect("second state paths");
+    let first_paths = baseline::state_paths(
+        &home,
+        &hyphenated,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("first state paths");
+    let second_paths = baseline::state_paths(
+        &home,
+        &nested,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("second state paths");
     assert_eq!(
         first_paths.dir,
         home.join("projects")
@@ -2808,12 +3024,31 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
 
     let first = open_handle(&home, &hyphenated);
     let second = open_handle(&home, &nested);
-    let active = first.begin(&hyphenated).expect("first call begins");
+    let active = first
+        .begin(
+            &hyphenated,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("first call begins");
     let second_active = second
-        .begin(&nested)
+        .begin(
+            &nested,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect("the distinct identity owns an independent baseline");
     assert!(
-        ProtectedPaths::open(&home, &nested).is_ok(),
+        ProtectedPaths::open(
+            &home,
+            &nested,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System
+        )
+        .is_ok(),
         "one identity can open its own baseline while another is active"
     );
     assert!(
@@ -2824,14 +3059,26 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
     std::fs::write(&hyphenated_file, b"damaged first project").expect("first path changed");
     drop(active.guard); // Simulate a call that ended before recovery ran.
 
-    let (_nested, nested_startup) =
-        ProtectedPaths::open(&home, &nested).expect("the other identity has its own state");
+    let (_nested, nested_startup) = ProtectedPaths::open(
+        &home,
+        &nested,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("the other identity has its own state");
     assert!(
         nested_startup.is_none(),
         "the other identity has no stale baseline"
     );
-    let (_first, startup) =
-        ProtectedPaths::open(&home, &hyphenated).expect("the baseline's identity can recover it");
+    let (_first, startup) = ProtectedPaths::open(
+        &home,
+        &hyphenated,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("the baseline's identity can recover it");
     assert_eq!(
         startup
             .expect("the first project's baseline is recovered")
@@ -2844,7 +3091,14 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         "the original identity can still restore its protected path"
     );
 
-    let (second, startup) = ProtectedPaths::open(&home, &nested).expect("second project opens");
+    let (second, startup) = ProtectedPaths::open(
+        &home,
+        &nested,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("second project opens");
     assert!(
         startup.is_none(),
         "the state directory is free after recovery"
@@ -2855,7 +3109,12 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         "the second identity's protected path is untouched"
     );
     let active = second
-        .begin(&nested)
+        .begin(
+            &nested,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect("second call snapshots its own project");
     std::fs::write(&nested_file, b"damaged second project").expect("second path changed");
     assert_eq!(active.guard.finish().restored, vec![".fiber".to_owned()]);
@@ -2880,11 +3139,25 @@ fn a_baseline_identity_is_recognized_through_a_workspace_symlink() {
 
     let home = protected_home(&root);
     let handle = open_handle(&home, &project);
-    let active = handle.begin(&project).expect("call begins");
+    let active = handle
+        .begin(
+            &project,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("call begins");
     std::fs::write(&protected, b"changed").expect("protected file changed");
     drop(active.guard);
 
-    let (_alias_handle, startup) = ProtectedPaths::open(&home, &alias).expect("alias opens");
+    let (_alias_handle, startup) = ProtectedPaths::open(
+        &home,
+        &alias,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("alias opens");
     let report = startup.expect("the recorded baseline belongs to this project");
     assert_eq!(report.restored, vec![".fiber".to_owned()]);
     assert_eq!(
@@ -2901,7 +3174,14 @@ fn a_workspace_no_project_key_can_name_fails_before_spawn() {
     let handle = open_handle(&home, dir.path());
     // A NUL byte survives the slug but no project key can name it.
     let bad = dir.path().join("no\0key");
-    let error = handle.begin(&bad).expect_err("no key names the workspace");
+    let error = handle
+        .begin(
+            &bad,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect_err("no key names the workspace");
     assert!(
         error.to_string().contains("is not a project key"),
         "the failure names the key: {error}"
@@ -2943,7 +3223,14 @@ fn an_approved_write_advances_the_baseline() {
         .note_approved_write(workspace.path(), &workspace.path().join("unrelated.txt"))
         .expect("an unrelated path is a no-op");
     no_baseline_yet(&home);
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     // Fiber's own write lands, then advances the entry under the lock.
     std::fs::write(&protected, b"approved").expect("file written");
     handle
@@ -2973,7 +3260,14 @@ fn a_shell_side_change_after_an_approved_write_still_restores() {
     std::fs::write(&protected, b"original").expect("file written");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     std::fs::write(&protected, b"approved").expect("file written");
     handle
         .note_approved_write(workspace.path(), &protected)
@@ -3008,7 +3302,14 @@ fn a_symlink_to_a_matching_file_is_restored_as_a_file() {
     }
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let target = fiber.join("target.txt");
     std::fs::write(&target, b"same bytes").expect("target written");
     #[cfg(unix)]
@@ -3052,7 +3353,14 @@ fn a_baseline_read_failure_at_finish_is_reported_not_empty() {
     std::fs::write(fiber.join("keep.txt"), b"original").expect("file written");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     std::fs::write(baseline_file(&home), b"not json").expect("baseline corrupted");
     let report = begin.guard.finish();
     assert!(
@@ -3099,7 +3407,14 @@ fn a_failed_baseline_update_reaches_the_caller_and_keeps_the_approved_write() {
     std::fs::write(&protected, b"original").expect("file written");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     std::fs::write(&protected, b"approved").expect("approved lands");
     let state_dir = baseline_file(&home)
         .parent()
@@ -3112,7 +3427,12 @@ fn a_failed_baseline_update_reaches_the_caller_and_keeps_the_approved_write() {
         .expect_err("the baseline failure propagates");
     let other_handle = open_handle(&home, workspace.path());
     let other_error = other_handle
-        .begin(workspace.path())
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect_err("another session fails closed on the invalid baseline");
     let report = begin.guard.finish();
     std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
@@ -3141,7 +3461,12 @@ fn a_failed_baseline_update_reaches_the_caller_and_keeps_the_approved_write() {
     );
 
     let begin = handle
-        .begin(workspace.path())
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect("the pending entry is persisted before the next call");
     assert_eq!(
         std::fs::read(&protected).expect("file reads"),
@@ -3174,7 +3499,12 @@ fn an_unreadable_protected_file_fails_begin_before_spawn() {
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
     let error = handle
-        .begin(workspace.path())
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect_err("an unrecordable baseline stops the call");
     assert!(!error.to_string().is_empty(), "the failure names its cause");
 }
@@ -3191,7 +3521,14 @@ fn an_unreadable_protected_file_fails_the_end_compare() {
     std::fs::write(&protected, b"original").expect("file written");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -3229,7 +3566,14 @@ fn setup_fails_closed_when_the_state_cannot_be_recorded() {
     let workspace = fakes::TempDir::new("fiber-protected-unwritable");
     let file = workspace.path().join("file-home");
     std::fs::write(&file, b"x").expect("file written");
-    let error = ProtectedPaths::open(&file, workspace.path()).expect_err("no state is recorded");
+    let error = ProtectedPaths::open(
+        &file,
+        workspace.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect_err("no state is recorded");
     assert!(
         !error.to_string().is_empty(),
         "the failure names its cause: {error}"
@@ -3242,12 +3586,24 @@ fn a_corrupt_baseline_fails_the_call_closed() {
     std::fs::create_dir_all(workspace.path().join(".fiber")).expect("fiber dir created");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     let baseline = baseline_file(&home);
     drop(begin.guard);
     std::fs::write(&baseline, b"not json").expect("baseline corrupted");
     let error = handle
-        .begin(workspace.path())
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect_err("a corrupt baseline stops the call");
     assert!(!error.to_string().is_empty(), "the failure names its cause");
 }
@@ -3268,7 +3624,12 @@ fn broken_git_discovery_fails_begin_before_spawn() {
         "the listing failure names its cause: {listed}"
     );
     let error = handle
-        .begin(repo.path())
+        .begin(
+            repo.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
         .expect_err("broken discovery stops the call");
     assert!(
         error.to_string().contains("could not be read"),
@@ -3307,7 +3668,14 @@ fn symlinks_renames_and_type_swaps_are_restored() {
     std::os::unix::fs::symlink("dir/file.txt", fiber.join("link")).expect("link created");
     let home = protected_home(&workspace);
     let handle = open_handle(&home, workspace.path());
-    let begin = handle.begin(workspace.path()).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     // Rename the directory away, replace the link with a file, and add a
     // new symlink the baseline never recorded.
     std::fs::rename(fiber.join("dir"), fiber.join("moved")).expect("dir renamed");
@@ -3366,7 +3734,14 @@ fn overlapping_calls_share_one_baseline_and_restore_once() {
         // snapshot and ends with nothing to restore.
         scope.spawn(|| {
             wait("A takes its baseline first", &a_running_rx);
-            let begin = handle.begin(&other).expect("B reuses the live baseline");
+            let begin = handle
+                .begin(
+                    &other,
+                    "git",
+                    crate::BASELINE_IDENTITY_BOUND,
+                    &support::clock::System,
+                )
+                .expect("B reuses the live baseline");
             assert!(
                 begin.guard.recovered.is_empty(),
                 "a reused baseline recovers nothing"
@@ -3383,7 +3758,14 @@ fn overlapping_calls_share_one_baseline_and_restore_once() {
             assert!(report.is_empty(), "B restores nothing back");
         });
         // A runs on this thread: it restores exactly once.
-        let begin = handle.begin(repo.path()).expect("A takes the baseline");
+        let begin = handle
+            .begin(
+                repo.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("A takes the baseline");
         a_running_tx.send(()).expect("A signals");
         wait("B reuses the baseline", &b_started_rx);
         std::fs::write(fiber.join("note.txt"), b"changed").expect("note changed");
@@ -3561,7 +3943,14 @@ mod linux_signal {
         // A call takes its baseline, damages a protected path, and dies
         // before its end: dropping the guard releases the descriptor, as
         // the operating system releases a dead process's descriptors.
-        let begin = handle.begin(workspace.path()).expect("begin snapshots");
+        let begin = handle
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("begin snapshots");
         std::fs::write(fiber.join("keep.txt"), b"changed").expect("file changed");
         let active = state_dir(&home).join("active.lock");
         drop(begin.guard);
@@ -3625,7 +4014,14 @@ mod linux_signal {
             .unwrap_or_else(|_| panic!("the dead holder released the lock"));
         // The next session start restores the abandoned damage and drops
         // the stale baseline.
-        let (_, startup) = ProtectedPaths::open(&home, workspace.path()).expect("open recovers");
+        let (_, startup) = ProtectedPaths::open(
+            &home,
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("open recovers");
         let report = startup.expect("a stale baseline reports");
         assert_eq!(report.restored, vec![".fiber".to_owned()]);
         assert_eq!(
@@ -3724,9 +4120,15 @@ mod protected_mutant_regressions {
     }
 
     fn open(home: &Path, workspace: &Path) -> std::sync::Arc<ProtectedPaths> {
-        ProtectedPaths::open(home, workspace)
-            .expect("open protected paths")
-            .0
+        ProtectedPaths::open(
+            home,
+            workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("open protected paths")
+        .0
     }
 
     fn baseline_file(home: &Path) -> PathBuf {
@@ -3749,11 +4151,23 @@ mod protected_mutant_regressions {
         std::fs::create_dir_all(workspace.path().join(".fiber")).expect("fiber dir");
         let home = home(&workspace);
         let handle = open(&home, workspace.path());
-        let active = handle.begin(workspace.path()).expect("first call begins");
+        let active = handle
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("first call begins");
         let baseline = baseline_file(&home);
         std::fs::remove_file(&baseline).expect("baseline removed while active");
         let missing = handle
-            .begin(workspace.path())
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
             .expect_err("a missing active baseline fails closed");
         assert!(
             missing
@@ -3764,7 +4178,12 @@ mod protected_mutant_regressions {
 
         std::fs::write(&baseline, b"not json").expect("baseline corrupted");
         let corrupt = handle
-            .begin(workspace.path())
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
             .expect_err("corrupt active baseline fails closed");
         assert!(
             !corrupt.message.contains("baseline is missing"),
@@ -3782,7 +4201,14 @@ mod protected_mutant_regressions {
         std::fs::write(&protected, b"original").expect("protected file");
         let home = home(&workspace);
         let handle = open(&home, workspace.path());
-        let active = handle.begin(workspace.path()).expect("call begins");
+        let active = handle
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("call begins");
         let baseline = baseline_file(&home);
         std::fs::remove_file(&baseline).expect("baseline removed");
         handle
@@ -3814,7 +4240,14 @@ mod protected_mutant_regressions {
         symlink(&workspace, &alias).expect("workspace alias");
         let home = home(&dir);
         let handle = open(&home, &alias);
-        let active = handle.begin(&alias).expect("call begins through alias");
+        let active = handle
+            .begin(
+                &alias,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("call begins through alias");
 
         std::fs::write(&protected, b"approved").expect("approved write");
         let resolved = std::fs::canonicalize(&protected).expect("file resolves through alias");
@@ -3838,7 +4271,14 @@ mod protected_mutant_regressions {
         std::fs::write(&protected, b"original file").expect("baseline file");
         let home = home(&workspace);
         let handle = open(&home, workspace.path());
-        let active = handle.begin(workspace.path()).expect("call begins");
+        let active = handle
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("call begins");
         std::fs::remove_file(&protected).expect("file replaced");
         std::fs::create_dir(&protected).expect("replacement directory");
         let child = protected.join("approved.txt");
@@ -3861,7 +4301,12 @@ mod protected_mutant_regressions {
         std::fs::create_dir_all(workspace.path().join(".fiber")).expect("fiber dir");
         let home = home(&workspace);
         let active = open(&home, workspace.path())
-            .begin(workspace.path())
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
             .expect("call begins");
         std::fs::remove_file(baseline_file(&home)).expect("baseline removed");
         let report = active.guard.finish();
@@ -3881,7 +4326,14 @@ mod protected_mutant_regressions {
             .expect("baseline is not writable");
         let home = home(&workspace);
         let handle = open(&home, workspace.path());
-        let first = handle.begin(workspace.path()).expect("first call begins");
+        let first = handle
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("first call begins");
         drop(first.guard);
 
         std::fs::set_permissions(&fiber, std::fs::Permissions::from_mode(0o755))
@@ -3899,7 +4351,12 @@ mod protected_mutant_regressions {
         }
 
         let active = handle
-            .begin(workspace.path())
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
             .expect("stale recovery fails, then fresh snapshot succeeds");
         assert_eq!(
             active.guard.recovered.failed.len(),
@@ -3925,7 +4382,14 @@ mod protected_mutant_regressions {
         let repo = fakes::git::repo("fiber-protected-cleared-pending");
         let home = home(&repo);
         let handle = open(&home, repo.path());
-        let first = handle.begin(repo.path()).expect("first call begins");
+        let first = handle
+            .begin(
+                repo.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("first call begins");
         let config = repo.path().join(".git/config");
         let mut approved = std::fs::read(&config).expect("git config reads");
         approved.extend_from_slice(b"\n# approved write\n");
@@ -3958,7 +4422,12 @@ mod protected_mutant_regressions {
         let pointer = linked.join(".git");
         let original_pointer = std::fs::read(&pointer).expect("linked pointer reads");
         let second = handle
-            .begin(repo.path())
+            .begin(
+                repo.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
             .expect("new call snapshots new worktree");
         std::fs::write(&pointer, b"damaged pointer").expect("pointer damaged");
         let report = second.guard.finish();
@@ -4026,7 +4495,14 @@ mod protected_mutant_regressions {
         std::fs::write(&target, b"target").expect("target file");
         std::os::unix::fs::symlink("target", &link).expect("symlink");
         let handle = open(&home(&workspace), workspace.path());
-        let active = handle.begin(workspace.path()).expect("call begins");
+        let active = handle
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("call begins");
         let report = active.guard.finish();
         assert!(report.is_empty(), "unchanged link is quiet: {report:?}");
         assert_eq!(
@@ -4048,7 +4524,12 @@ mod protected_mutant_regressions {
         std::fs::set_permissions(&protected, std::fs::Permissions::from_mode(0o640))
             .expect("baseline mode");
         let active = open(&home(&workspace), workspace.path())
-            .begin(workspace.path())
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
             .expect("call begins");
         std::fs::set_permissions(&protected, std::fs::Permissions::from_mode(0o600))
             .expect("mode changed only");
@@ -4081,7 +4562,12 @@ mod protected_mutant_regressions {
             return;
         }
         let active = open(&home(&workspace), workspace.path())
-            .begin(workspace.path())
+            .begin(
+                workspace.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
             .expect("call begins");
         std::fs::set_permissions(&fiber, std::fs::Permissions::from_mode(0o700))
             .expect("allow child creation");
@@ -4143,7 +4629,13 @@ mod protected_mutant_regressions {
             "the fixture makes the .git lookup fail with ENOTDIR"
         );
         assert!(
-            baseline::identity(&workspace).is_err(),
+            baseline::identity(
+                &workspace,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
+            .is_err(),
             "ENOTDIR while looking for .git must not become a workspace identity"
         );
     }
@@ -4169,7 +4661,13 @@ mod protected_mutant_regressions {
         );
 
         assert!(
-            baseline::identity(&workspace).is_err(),
+            baseline::identity(
+                &workspace,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
+            .is_err(),
             "a symlink .git entry must remain fail-closed when Git cannot use it"
         );
     }
@@ -4194,7 +4692,13 @@ mod protected_mutant_regressions {
         .expect("write pointer to gitdir");
 
         assert!(
-            baseline::identity(&workspace).is_err(),
+            baseline::identity(
+                &workspace,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
+            .is_err(),
             "a pointer target with HEAD remains a repository marker after Git fails"
         );
     }
@@ -4215,7 +4719,13 @@ mod protected_mutant_regressions {
         .expect("write pointer to directory gitdir");
 
         assert!(
-            baseline::identity(&workspace).is_err(),
+            baseline::identity(
+                &workspace,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
+            .is_err(),
             "a directory pointer target with HEAD remains a repository marker after Git fails"
         );
     }
@@ -4242,7 +4752,13 @@ mod protected_mutant_regressions {
             "the fixture makes the gitdir lookup fail with ENOTDIR"
         );
         assert!(
-            baseline::identity(&workspace).is_err(),
+            baseline::identity(
+                &workspace,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
+            .is_err(),
             "ENOTDIR while looking for HEAD must not become a workspace identity"
         );
     }
@@ -4276,7 +4792,12 @@ mod protected_mutant_regressions {
         std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(0o600))
             .expect("remove gitdir search permission");
         let head_lookup = std::fs::symlink_metadata(gitdir.join("HEAD"));
-        let identity = baseline::identity(workspace);
+        let identity = baseline::identity(
+            workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        );
         std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(original_mode))
             .expect("restore original gitdir mode");
 
@@ -4296,8 +4817,13 @@ mod protected_mutant_regressions {
     #[test]
     fn workspace_identity_is_used_when_git_cannot_find_a_repository() {
         fn assert_workspace_identity_and_empty_metadata(workspace: &Path, label: &str) {
-            let identity = baseline::identity(workspace)
-                .unwrap_or_else(|error| panic!("{label}: identity lookup failed: {error}"));
+            let identity = baseline::identity(
+                workspace,
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .unwrap_or_else(|error| panic!("{label}: identity lookup failed: {error}"));
             assert_eq!(
                 identity.path,
                 std::fs::canonicalize(workspace).expect("resolve workspace"),
@@ -4393,7 +4919,12 @@ mod protected_mutant_regressions {
         std::fs::create_dir_all(&unreadable_gitdir).expect("create gitdir");
         std::fs::set_permissions(&unreadable_gitdir, std::fs::Permissions::from_mode(0o000))
             .expect("make git metadata unreadable");
-        let identity = baseline::identity(&unreadable_workspace);
+        let identity = baseline::identity(
+            &unreadable_workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        );
         std::fs::set_permissions(&unreadable_gitdir, std::fs::Permissions::from_mode(0o700))
             .expect("restore gitdir permissions");
         assert!(
@@ -4408,7 +4939,12 @@ mod protected_mutant_regressions {
         std::fs::write(&pointer, "gitdir: /missing/gitdir\n").expect("write pointer");
         std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o000))
             .expect("make pointer unreadable");
-        let identity = baseline::identity(&unreadable_pointer_workspace);
+        let identity = baseline::identity(
+            &unreadable_pointer_workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        );
         std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o600))
             .expect("restore pointer permissions");
         assert!(
@@ -4423,7 +4959,13 @@ mod protected_mutant_regressions {
         std::fs::write(repo.path().join(".git/HEAD"), "garbage\n").expect("break repository HEAD");
 
         assert!(
-            baseline::identity(repo.path()).is_err(),
+            baseline::identity(
+                repo.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
+            .is_err(),
             "a Git entry rejected as not a repository must not become a workspace identity"
         );
         assert!(
@@ -4438,7 +4980,13 @@ mod protected_mutant_regressions {
         std::fs::remove_file(repo.path().join(".git/HEAD")).expect("remove repository HEAD");
 
         assert!(
-            baseline::identity(repo.path()).is_err(),
+            baseline::identity(
+                repo.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System
+            )
+            .is_err(),
             "a Git directory without HEAD must not become a workspace identity"
         );
         assert!(
@@ -4463,7 +5011,12 @@ mod protected_mutant_regressions {
     fn broken_git_discovery_keeps_git_diagnostic_text() {
         let repo = fakes::git::repo("fiber-protected-git-diagnostic");
         std::fs::write(repo.path().join(".git/config"), b"garbage{{{\n").expect("config broken");
-        let error = match baseline::identity(repo.path()) {
+        let error = match baseline::identity(
+            repo.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        ) {
             Err(error) => error,
             Ok(_) => panic!("broken git cannot be identified"),
         };

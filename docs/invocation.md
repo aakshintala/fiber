@@ -177,7 +177,9 @@ from, the selected label marked, the permission mode, the
 number of MCP servers, and whether the hub is running. When it is, `doctor`
 also prints the environment its sessions get: the `PATH`, the names of the
 other variables and whether the login-shell capture succeeded ("A session's
-environment"). A line that stops a
+environment"). When a cached models.dev catalog lists a provider's source
+but matches none of its models, `doctor` prints
+`models.dev: 0 of N <provider> models matched`. A line that stops a
 session from starting carries its fix, such as
 `` no key for openrouter: run `fiber login openrouter` ``. A provider whose
 data declares `credential_label` (`docs/model-routing.md`, "What a provider
@@ -1120,6 +1122,9 @@ Every client reaches sessions through the hub, the local terminal included.
   systemd on Linux) that never exits for being idle. With `--port`, it also
   listens on that port of `127.0.0.1`, and on no other address. `fiber update`
   restarts it through the service manager (`docs/releasing.md`).
+  Each `launchctl` or `systemctl` command that install, uninstall and
+  restart run is given 10 s; past that its process group is killed and the
+  command fails, naming the manager program.
   The service is named after Fiber home's path, at
   `~/Library/LaunchAgents/<name>.plist` on macOS and
   `~/.config/systemd/user/<name>.service` on Linux, so each Fiber home has

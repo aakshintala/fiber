@@ -109,8 +109,14 @@ fn a_confined_read_only_call_needs_no_writable_protection_state() {
     std::fs::create_dir_all(&workspace).expect("create workspace");
     std::fs::create_dir_all(&fiber_home).expect("create Fiber home");
     std::fs::write(workspace.join("note.txt"), "readable").expect("write note");
-    let (protection, startup) =
-        ProtectedPaths::open(&fiber_home, &workspace).expect("open protection");
+    let (protection, startup) = ProtectedPaths::open(
+        &fiber_home,
+        &workspace,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open protection");
     assert!(startup.is_none());
     // A read-only call needs no baseline. Refuse baseline storage so an
     // unnecessary transaction is visible as a failed tool call.
@@ -164,8 +170,14 @@ fn only_confined_non_read_only_effects_restore_and_report_changes() {
         let fiber_home = dir.path().join("fiber-home");
         std::fs::create_dir_all(workspace.join(".fiber")).expect("create protected directory");
         std::fs::write(workspace.join(".fiber/note.txt"), "original").expect("write note");
-        let (protection, _) =
-            ProtectedPaths::open(&fiber_home, &workspace).expect("open protection");
+        let (protection, _) = ProtectedPaths::open(
+            &fiber_home,
+            &workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("open protection");
         let shell = Shell::new(workspace.clone(), fakes::clock::FakeClock::new())
             .with_sandbox(Arc::new(Mutex::new(Settings {
                 enabled: true,

@@ -18,6 +18,9 @@ use crate::theme::{Role, style};
 /// The header's rows: the top row, the breadcrumb and the status rows.
 pub(crate) const ITEM_HEADER_ROWS: usize = 5;
 
+/// The item view's footer row.
+pub(crate) const ITEM_FOOTER_ROWS: usize = 1;
+
 /// One status row's styled parts over the card's `surface` tint, cut at
 /// the row's cells: the tint fills the row first, then each part draws
 /// its cells in its own style, so the tint shows past short text
@@ -43,9 +46,9 @@ fn card_row(buf: &mut Buffer, x: u16, y: u16, width: usize, parts: &[(&str, Styl
     }
 }
 
-/// Draws the item view's header: the top row, whose whole row returns,
-/// the bold breadcrumb, then the delegate's status card or the job's
-/// status rows (`docs/tui.md`, "Swapped views").
+/// Draws the item view's header: a title-only top row, the bold
+/// breadcrumb, then the delegate's status card or the job's status rows
+/// (`docs/tui.md`, "Swapped views").
 pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
     let Some(view) = app.item_view() else {
         return;
@@ -53,8 +56,8 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
     if area.height == 0 || area.width == 0 {
         return;
     }
-    // The top row names the view on the `surface` tint: the whole row is
-    // one close target, with no ✕ drawn.
+    // The top row names the view on the `surface` tint; its close target
+    // is the visible footer, not the title.
     let delegate = view.kind_glyph == "◆";
     let name = if delegate { "Delegate" } else { "Job" };
     let command = if delegate {
@@ -62,13 +65,11 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
     } else {
         "/jobs".to_owned()
     };
-    swapped::draw_top_row(
+    swapped::draw_top_row_title_only(
         buf,
         Rect::new(area.x, area.y, area.width, 1),
         name,
         &command,
-        TargetId::Item(Spot::Close),
-        targets,
     );
     if area.height < 2 {
         return;
@@ -92,6 +93,21 @@ pub(crate) fn draw_header(app: &App, area: Rect, buf: &mut Buffer, targets: &mut
     } else {
         draw_job_rows(&view, area, elapsed, buf, targets);
     }
+}
+
+/// Draws the item view's visible Esc close footer and target.
+pub(crate) fn draw_footer(area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    if area.is_empty() {
+        return;
+    }
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    swapped::draw_footer(
+        buf,
+        area,
+        [("Esc", bold), (" close", swapped::Ink::Muted.style())],
+        TargetId::Item(Spot::Close),
+        targets,
+    );
 }
 
 /// The delegate's status card on the `surface` tint: the harness, the
