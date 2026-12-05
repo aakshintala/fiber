@@ -767,3 +767,4 @@ xtask/src/models_dev_table.rs:777-778	fiber-5560	plan	2026-12-05T06:42:23Z	round
 xtask/tests/models-dev.json:13393-13394	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 xtask/tests/models-dev.json:13415-13416	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
 xtask/tests/models_dev.rs:226-227	fiber-5560	plan	2026-12-05T06:42:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+crates/main/tests/session_turns/	fiber-5157	plan	2026-12-05T06:46:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-session-turns-kinds	
