@@ -402,17 +402,40 @@ fn a_session_stuck_in_setup_is_killed_by_its_guard() {
     assert_eq!(locks, 0, "the session is still in setup: no lock yet");
     let run = setup.home().join("run");
     fakes::wait_until(
-        "the session socket to accept while MCP setup is held",
+        "the session socket to bind while MCP setup is held",
         setup.deadline,
         move || {
             fs::read_dir(&run).is_ok_and(|entries| {
-                entries.flatten().any(|entry| {
-                    entry.file_name().to_string_lossy().starts_with("s_")
-                        && std::os::unix::net::UnixStream::connect(entry.path()).is_ok()
-                })
+                entries
+                    .flatten()
+                    .any(|entry| entry.file_name().to_string_lossy().starts_with("s_"))
             })
         },
     );
+    let session_socket = fs::read_dir(setup.home().join("run"))
+        .unwrap()
+        .flatten()
+        .find(|entry| entry.file_name().to_string_lossy().starts_with("s_"))
+        .expect("the held session bound its socket")
+        .path();
+    let session = Socket::connect(setup.deadline, &session_socket);
+    session.send(r#"{"id":"c_progress_sub","command":"subscribe","args":{"level":"summary"}}"#);
+    assert_eq!(
+        recv_answer(&session, "c_progress_sub", "the progress subscription")["kind"],
+        "command_accepted"
+    );
+    session.send(r#"{"id":"c_progress","command":"mcp_servers"}"#);
+    let progress = recv_answer(&session, "c_progress", "the MCP startup progress");
+    assert_eq!(progress["kind"], "command_accepted", "{progress}");
+    assert_eq!(
+        progress["payload"]["result"]["servers"][0]["name"],
+        "blocked"
+    );
+    assert_eq!(
+        progress["payload"]["result"]["servers"][0]["state"],
+        "starting"
+    );
+    drop(session);
     guard.stand_down_watchdog();
     drop(guard);
     let rejected = recv_answer(&client, "c_start", "the start rejection");

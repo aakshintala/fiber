@@ -1,9 +1,11 @@
 //! `start`: minting the session id, running the session command, waiting
-//! for `run/<id>` to accept, and holding `content` as the first prompt.
+//! for `run/<id>` to accept and the session to write `session_started`, then
+//! holding `content` as the first prompt.
 //!
 //! The hub mints the id with the session-id format and starts the internal
 //! session command, never `--prompt`. It waits for `run/<id>` to accept a
-//! connection before answering. With `content`, it subscribes `summary` on
+//! connection and write `session_started` before answering. With `content`,
+//! it subscribes `summary` on
 //! a connection of its own before answering, and sends the prompt on that
 //! connection after answering (`crate::first`).
 
@@ -23,8 +25,8 @@ use crate::connection::{Hub, Refused};
 /// How long a session started by `start` has to bind `run/<id>` or exit.
 pub(crate) const START_DEADLINE: Duration = Duration::from_secs(30);
 
-/// How often `start` retries the session's socket on the injected clock:
-/// the step the bind-wait tests park on.
+/// How often `start` retries a missing socket or incomplete startup log on
+/// the injected clock: the step the bind-wait tests park on.
 pub(crate) const START_POLL: Duration = Duration::from_millis(10);
 
 /// How long the `content` handshake waits for the session's acknowledgement.
@@ -32,8 +34,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What `start` answers with.
 pub(crate) enum Outcome {
-    /// The session bound its socket, and accepted the hub's `summary`
-    /// subscription when `content` was sent.
+    /// The session wrote `session_started`, and accepted the hub's
+    /// `summary` subscription when `content` was sent.
     Accepted {
         /// The minted session id.
         session_id: SessionId,
@@ -84,19 +86,18 @@ pub(crate) fn run_with_pre_session_exit(
     content: Option<&Value>,
     continues: Option<&SessionId>,
     supervised: bool,
-    pre_session_exit: Option<Box<dyn FnOnce(String) + Send>>,
+    mut pre_session_exit: Option<Box<dyn FnOnce(String) + Send>>,
 ) -> Outcome {
     // Admission first: the increment precedes the flag load, so a
     // sessions stop stored before this refuses it, and one stored
-    // after waits for this bind in its zero-wait. The guard drops only
-    // after `await_bind` returns, and on any arm but `Connected` after
-    // `started.kill()`.
+    // after waits for this start to settle in its zero-wait. The admission
+    // guard stays held through session setup; failed waits kill first.
     let _admitted = match hub.admit() {
         Ok(admitted) => admitted,
         Err(refused) => return Outcome::Rejected(refused),
     };
-    // Stamped at bind, emitted at return: a failure measures through
-    // the failure, and an invalid request is an entered start.
+    // Stamped before start, emitted at return: a failure measures through
+    // startup, and an invalid request is an entered start.
     let mut timer = log::diag::timed(&hub.diag, Op::HubSessionStart, None, None);
     let workspace_path = Path::new(workspace);
     if !workspace_path.is_absolute() {
@@ -135,12 +136,28 @@ pub(crate) fn run_with_pre_session_exit(
         log::find_session(&hub.home, &id).is_some_and(|(_, dir)| crate::resume::keeper_holds(&dir))
     }) {
         Bind::Connected(stream) => {
-            // The session's socket accepts here: the content handshake
-            // after this is its own wait, not this start's.
-            if let Some(timer) = timer.as_mut() {
-                timer.stop();
+            if let Some(callback) = pre_session_exit.take() {
+                started.watch_pre_session_exit(callback);
             }
-            stream
+            match await_session_started(hub, &id, started.as_ref(), stream) {
+                Ok(stream) => {
+                    if let Some(timer) = timer.as_mut() {
+                        timer.stop();
+                    }
+                    stream
+                }
+                Err(StartupWaitError::Exited) => return exited_or_io(hub, &id, started.as_ref()),
+                Err(StartupWaitError::Corrupt(error)) => {
+                    started.kill();
+                    return io_failed(
+                        hub,
+                        &id,
+                        Cause::BindFailed,
+                        &format!("its first session log line is corrupt: {error}."),
+                        None,
+                    );
+                }
+            }
         }
         Bind::Exited => return exited_or_io(hub, &id, started.as_ref()),
         Bind::Stopping => {
@@ -168,9 +185,6 @@ pub(crate) fn run_with_pre_session_exit(
             return io_failed(hub, &id, Cause::BindFailed, &detail, None);
         }
     };
-    if let Some(callback) = pre_session_exit {
-        started.watch_pre_session_exit(callback);
-    }
     let first = match content {
         Some(content) => {
             if let Err(outcome) = subscribe_summary(&stream, &id, started.as_ref(), hub) {
@@ -257,6 +271,49 @@ pub(crate) fn await_bind(
             }
             Err(error) => return Bind::Failed(format!("{error}.")),
         }
+    }
+}
+
+/// Why waiting for a session's first log line ended after its socket bound.
+enum StartupWaitError {
+    Exited,
+    Corrupt(log::FirstLineError),
+}
+
+/// Waits for a newly bound session to write `session_started`. The bind
+/// deadline has already elapsed; session-start MCP workers keep their own
+/// configured deadline, and the child's exit ends this wait on failure.
+fn await_session_started(
+    hub: &Hub,
+    id: &SessionId,
+    started: &dyn crate::Started,
+    stream: UnixStream,
+) -> Result<UnixStream, StartupWaitError> {
+    // Real sessions create their log directory before binding. A socket
+    // without a matching log has no durable startup event to await.
+    let Some((_, dir)) = log::find_session(&hub.home, id) else {
+        return Ok(stream);
+    };
+    loop {
+        match session_started_logged(&dir) {
+            Ok(true) => return Ok(stream),
+            Ok(false) => {
+                if started.exited().is_some() {
+                    return Err(StartupWaitError::Exited);
+                }
+                hub.clock.sleep(START_POLL);
+            }
+            Err(error) => return Err(StartupWaitError::Corrupt(error)),
+        }
+    }
+}
+
+/// Whether `dir` has a complete, valid `session_started` first line.
+fn session_started_logged(dir: &Path) -> Result<bool, log::FirstLineError> {
+    match log::started_first(dir) {
+        Ok(_) => Ok(true),
+        Err(log::FirstLineError::Incomplete) => Ok(false),
+        Err(log::FirstLineError::Corrupt) => Err(log::FirstLineError::Corrupt),
     }
 }
 

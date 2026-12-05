@@ -765,3 +765,173 @@ fn a_start_whose_session_rejects_the_summary_subscribe_is_rejected_with_its_code
         "no clock wait on a rejected subscription"
     );
 }
+
+#[test]
+fn startup_wait_recognizes_only_a_complete_session_started_line() {
+    let home = fakes::TempDir::new("hub-start-ready");
+    let dir = home.path().join("session");
+    fs::create_dir_all(&dir).unwrap();
+    let events = dir.join("events.jsonl");
+    fs::write(&events, "").unwrap();
+    assert_eq!(session_started_logged(&dir), Ok(false));
+    fs::write(&events, b"{\"kind\":\"session_started\"").unwrap();
+    assert_eq!(session_started_logged(&dir), Ok(false));
+    fs::write(&events, "{}\n").unwrap();
+    assert_eq!(
+        session_started_logged(&dir),
+        Err(log::FirstLineError::Corrupt)
+    );
+    fs::write(
+        &events,
+        format!(
+            "{}\n",
+            json!({"kind": "session_started", "payload": {"workspace": "/w"}})
+        ),
+    )
+    .unwrap();
+    assert_eq!(session_started_logged(&dir), Ok(true));
+}
+
+struct ExitsAfterOnePoll(std::sync::atomic::AtomicUsize);
+
+impl crate::Started for ExitsAfterOnePoll {
+    fn exited(&self) -> Option<contract::shapes::Failure> {
+        if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+            None
+        } else {
+            Some(failure(ErrorCode::IoFailed, "the fake start exited."))
+        }
+    }
+}
+
+#[test]
+fn a_bound_start_waits_for_session_started_or_process_exit() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
+    let workspace = temp.workspace();
+    let sessions = log::sessions_dir(&temp.dir, Path::new(&workspace));
+    let id = SessionId("s_0000000000000001".to_owned());
+    let dir = sessions.join(&id.0);
+    fs::create_dir_all(&dir).unwrap();
+    let events = dir.join("events.jsonl");
+    fs::write(&events, "").unwrap();
+    let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let result = await_session_started(
+        &hub,
+        &id,
+        &ExitsAfterOnePoll(std::sync::atomic::AtomicUsize::new(0)),
+        stream,
+    );
+    assert!(matches!(result, Err(StartupWaitError::Exited)));
+    assert_eq!(temp.clock.now(), temp.clock.origin() + START_POLL);
+
+    fs::write(
+        &events,
+        format!(
+            "{}\n",
+            json!({"kind": "session_started", "payload": {"workspace": workspace}})
+        ),
+    )
+    .unwrap();
+    let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let result = await_session_started(
+        &hub,
+        &id,
+        &ExitsAfterOnePoll(std::sync::atomic::AtomicUsize::new(0)),
+        stream,
+    );
+    assert!(result.is_ok());
+    assert_eq!(temp.clock.now(), temp.clock.origin() + START_POLL);
+}
+
+struct ExitsAfterStart {
+    checks: std::sync::atomic::AtomicUsize,
+    started: Box<dyn crate::Started>,
+}
+
+impl crate::Started for ExitsAfterStart {
+    fn exited(&self) -> Option<contract::shapes::Failure> {
+        if self.checks.fetch_add(1, Ordering::SeqCst) == 0 {
+            self.started.exited()
+        } else {
+            Some(failure(ErrorCode::IoFailed, "the fake start exited."))
+        }
+    }
+
+    fn watch_pre_session_exit(&self, callback: Box<dyn FnOnce(String) + Send>) {
+        self.started.watch_pre_session_exit(callback);
+    }
+
+    fn kill(&self) {
+        self.started.kill();
+    }
+}
+
+struct StartWithPendingLog {
+    home: PathBuf,
+    fake: FakeStarter,
+    id: Arc<std::sync::Mutex<Option<SessionId>>>,
+}
+
+impl crate::Starter for StartWithPendingLog {
+    fn start(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        model: Option<&str>,
+        overrides: &[&str],
+        worktree: bool,
+        continues: Option<&SessionId>,
+        supervised: bool,
+    ) -> io::Result<Box<dyn crate::Started>> {
+        let dir = log::sessions_dir(&self.home, workspace).join(&id.0);
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("events.jsonl"), "")?;
+        *self.id.lock().unwrap() = Some(id.clone());
+        let started = crate::Starter::start(
+            &self.fake, id, workspace, model, overrides, worktree, continues, supervised,
+        )?;
+        Ok(Box::new(ExitsAfterStart {
+            checks: std::sync::atomic::AtomicUsize::new(0),
+            started,
+        }))
+    }
+
+    fn resume(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        credential: Option<&str>,
+    ) -> io::Result<Box<dyn crate::Started>> {
+        crate::Starter::resume(&self.fake, id, workspace, credential)
+    }
+
+    fn rewind(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        from: &SessionId,
+    ) -> io::Result<Box<dyn crate::Started>> {
+        crate::Starter::rewind(&self.fake, id, workspace, from)
+    }
+}
+
+#[test]
+fn start_does_not_accept_a_bound_session_without_its_start_line() {
+    let temp = Temp::new();
+    let fake = FakeStarter::bind_and_hold(&temp.dir);
+    let started_id = Arc::new(std::sync::Mutex::new(None));
+    let hub = temp.hub_with(StartWithPendingLog {
+        home: temp.dir.clone(),
+        fake: fake.clone(),
+        id: Arc::clone(&started_id),
+    });
+    let outcome = started(hub, temp.workspace(), None, false, None);
+    let id = started_id.lock().unwrap().clone().expect("the starter ran");
+    assert!(fake.stop(&id, DEADLINE));
+    let Outcome::Rejected(refused) = outcome else {
+        panic!("the start waits for the first session log line");
+    };
+    assert_eq!(refused.code, ErrorCode::IoFailed);
+    assert_eq!(temp.clock.now(), temp.clock.origin());
+}
