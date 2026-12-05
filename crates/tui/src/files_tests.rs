@@ -5,6 +5,7 @@ use super::{
     split,
 };
 use crate::Input;
+use contract::clock::Clock;
 use fakes::Deadline;
 use std::cell::Cell;
 use std::ffi::OsString;
@@ -967,6 +968,42 @@ fn dropping_the_worker_abandons_the_search_it_was_asked_for() {
 const LIST_TEST_BOUND: Duration = super::FILES_LIST_BOUND;
 const LIST_TEST_DEADLINE: Duration = Duration::from_secs(25);
 
+fn bounded_list_result(
+    clock: &fakes::clock::FakeClock,
+    result: &Receiver<Result<Vec<String>, String>>,
+) -> Result<Vec<String>, String> {
+    const FIRST_POLL: Duration = Duration::from_millis(1);
+    const LATER_POLL: Duration = Duration::from_millis(10);
+
+    let deadline = Deadline::after(LIST_TEST_DEADLINE);
+    let mut first_poll = true;
+    loop {
+        match result.try_recv() {
+            Ok(paths) => return paths,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("listing worker disconnected"),
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        let elapsed = clock.now().saturating_duration_since(clock.origin());
+        let interval = if first_poll { FIRST_POLL } else { LATER_POLL };
+        let poll = interval.min(LIST_TEST_BOUND.saturating_sub(elapsed));
+        if poll.is_zero() {
+            std::thread::yield_now();
+            continue;
+        }
+        let pause = poll.min(deadline.left());
+        assert!(
+            !pause.is_zero(),
+            "file listing did not finish before its deadline"
+        );
+        let expected = clock.now() + poll;
+        match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
+            Ok(_) => first_poll = false,
+            Err(fakes::clock::Miss::NoPark) => {}
+            Err(miss) => panic!("file listing parked unexpectedly: {miss}"),
+        }
+    }
+}
+
 fn fake_program(dir: &Path, name: &str, script: &str) -> String {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -1014,16 +1051,7 @@ fn a_hung_file_listing_returns_at_its_bound_and_kills_the_group() {
     let pids = ready.wait(Deadline::after(LIST_TEST_DEADLINE));
     let group = *pids.first().expect("fake git reports its process group");
     let watchdog = fakes::Watchdog::group(group);
-    let due = clock.origin() + LIST_TEST_BOUND;
-    clock.advance_when_parked(
-        Some(due),
-        None,
-        LIST_TEST_BOUND,
-        &Deadline::after(LIST_TEST_DEADLINE),
-    );
-    let result = Deadline::after(LIST_TEST_DEADLINE)
-        .recv(&result)
-        .expect("the file listing answers after its bound");
+    let result = bounded_list_result(&clock, &result);
     assert_eq!(
         result,
         Err("git command did not finish before its bound".to_owned())
