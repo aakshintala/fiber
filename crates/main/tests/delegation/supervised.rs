@@ -144,7 +144,14 @@ const SUPERVISED_RESUMED_DENIAL_END: &[&str] = &[
 
 #[track_caller]
 fn assert_supervised_order(lines: &[Value]) {
-    super::ask::assert_session_order(lines);
+    // `seq` marks durable lines only (`docs/events.md`, "Event streams");
+    // unsequenced lines such as `clients` belong to the subscriber, not its log.
+    let durable: Vec<Value> = lines
+        .iter()
+        .filter(|line| line.get("seq").is_some())
+        .cloned()
+        .collect();
+    super::ask::assert_session_order(&durable);
 
     for (resolved_index, resolved) in lines
         .iter()
@@ -454,6 +461,10 @@ fn a_supervised_subscribe_can_receive_clients_before_session_started() {
         lines.first().expect("the stream has a first line")["kind"],
         "clients",
         "the full attach is visible before the held startup commits: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line["kind"] == "session_started"),
+        "the held startup commits after release: {lines:?}"
     );
     assert_supervised_order(&lines);
 
