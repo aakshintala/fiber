@@ -454,7 +454,6 @@ crates/main/tests/hub_daemon/keeper.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roun
 crates/tui/src/files_tests.rs	fiber-5508	plan	2026-12-05T08:24:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/tools/src/lib.rs	fiber-5508	plan	2026-12-05T08:24:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 scripts/check	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
-.github/workflows/bench.yml	fiber-5131	grant	2026-12-05T09:28:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5131-bench-action-from-workflow-sha	
 rail_look.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 crates/main/tests/screen_looks/item_views_look.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 crates/tui/src/app/attention.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
@@ -546,3 +545,5 @@ xtask/src/stale_wait_ratchet.rs:1085-1087	fiber-5575	plan	2026-12-05T10:25:31Z	r
 xtask/src/stale_wait_ratchet_tests.rs:369-370	fiber-5575	plan	2026-12-05T10:25:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
 xtask/src/stale_wait_ratchet_tests.rs:372-373	fiber-5575	plan	2026-12-05T10:25:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
 xtask/src/stale_wait_ratchet_tests.rs:1136-1137	fiber-5575	plan	2026-12-05T10:25:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+.github/workflows/bench.yml:34-35	fiber-5131	plan	2026-12-05T10:27:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5131-bench-action-from-workflow-sha	
+.github/workflows/bench.yml:57-57	fiber-5131	plan	2026-12-05T10:27:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5131-bench-action-from-workflow-sha	
