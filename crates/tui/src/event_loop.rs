@@ -1707,7 +1707,14 @@ impl<B: Backend> Loop<B> {
         };
         let roots = files::Roots::new(workspace.clone(), std::env::var_os("HOME"));
         let search = files::Search::spawn(
-            move || files::list(&workspace),
+            move || {
+                files::list(
+                    &workspace,
+                    "git",
+                    files::FILES_LIST_BOUND,
+                    &support::clock::System,
+                )
+            },
             roots,
             self.files_out.clone(),
         );

@@ -35,6 +35,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use contract::clock::Clock;
+
 type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 
 /// One session's handle on the protected paths of its project. The handle
@@ -154,9 +156,12 @@ impl ProtectedPaths {
     pub fn open(
         home: &Path,
         workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
     ) -> Result<(Arc<Self>, Option<Report>), ProtectedPathsOpenError> {
-        let dir =
-            baseline::state_paths(home, workspace).map_err(ProtectedPathsOpenError::Project)?;
+        let dir = baseline::state_paths(home, workspace, program, bound, clock)
+            .map_err(ProtectedPathsOpenError::Project)?;
         let normalized_workspace = workspace
             .canonicalize()
             .unwrap_or_else(|_| workspace.to_path_buf());
@@ -204,9 +209,12 @@ impl ProtectedPaths {
     pub fn open_or_defer(
         home: &Path,
         workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
     ) -> Result<(Arc<Self>, Option<Report>), ProtectedPathsOpenError> {
         if config::has_project_state(home) {
-            Self::open(home, workspace)
+            Self::open(home, workspace, program, bound, clock)
         } else {
             Self::deferred(home, workspace).map(|handle| (handle, None))
         }
@@ -234,11 +242,36 @@ impl ProtectedPaths {
     }
 
     #[cfg(any(target_os = "linux", test))]
-    fn state_paths(&self) -> Result<&baseline::StatePaths, String> {
+    fn state_paths(
+        &self,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+    ) -> Result<&baseline::StatePaths, String> {
         self.dir
-            .get_or_init(|| baseline::state_paths(&self.home, &self.workspace))
+            .get_or_init(|| {
+                baseline::state_paths(&self.home, &self.workspace, program, bound, clock)
+            })
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    #[cfg(test)]
+    pub(super) fn initialized_for_test(
+        home: &Path,
+        workspace: &Path,
+        deferred_identity: bool,
+        dir: baseline::StatePaths,
+    ) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            dir: OnceLock::from(Ok(dir)),
+            workspace: workspace
+                .canonicalize()
+                .unwrap_or_else(|_| workspace.to_path_buf()),
+            deferred_identity,
+            pending: Arc::default(),
+        }
     }
 
     /// Takes or reuses the project baseline for a confined call in
@@ -246,16 +279,23 @@ impl ProtectedPaths {
     /// before spawn when protection cannot be established, so the call
     /// never runs unprotected.
     #[cfg(any(target_os = "linux", test))]
-    pub(crate) fn begin(&self, workspace: &Path) -> Result<Begin, SetupError> {
+    pub(crate) fn begin(
+        &self,
+        workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+    ) -> Result<Begin, SetupError> {
         let requested = workspace
             .canonicalize()
             .unwrap_or_else(|_| workspace.to_path_buf());
         let dir = self
-            .state_paths()
+            .state_paths(program, bound, clock)
             .map_err(|message| SetupError { message })?
             .clone();
         if requested != self.workspace {
-            let live = baseline::identity(workspace).map_err(|message| SetupError { message })?;
+            let live = baseline::identity(workspace, program, bound, clock)
+                .map_err(|message| SetupError { message })?;
             let _key = config::ProjectKey::new(support::project_key::project_key(&live.path))
                 .map_err(|source| SetupError {
                     message: source.to_string(),
@@ -267,7 +307,8 @@ impl ProtectedPaths {
                 });
             }
         } else if !self.deferred_identity {
-            let live = baseline::identity(workspace).map_err(|message| SetupError { message })?;
+            let live = baseline::identity(workspace, program, bound, clock)
+                .map_err(|message| SetupError { message })?;
             if live.path != dir.identity.path {
                 return Err(SetupError {
                     message: "the protected-path baseline belongs to another project identity"
@@ -782,8 +823,14 @@ mod deferred_tests {
         let workspace = temp.path().join("workspace");
         std::fs::create_dir(&workspace).expect("workspace created");
 
-        let (handle, _) =
-            ProtectedPaths::open_or_defer(&home, &workspace).expect("existing project state opens");
+        let (handle, _) = ProtectedPaths::open_or_defer(
+            &home,
+            &workspace,
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("existing project state opens");
         assert!(!handle.deferred_identity);
     }
 

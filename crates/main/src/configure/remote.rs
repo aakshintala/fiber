@@ -429,7 +429,14 @@ impl hub::Machine for Seam {
             home.map(|home| home.as_os_str().to_owned()),
         );
         Box::new(FileSearch {
-            listing: tui::files::Listing::new(move || tui::files::list(&workspace)),
+            listing: tui::files::Listing::new(move || {
+                tui::files::list(
+                    &workspace,
+                    "git",
+                    tui::files::FILES_LIST_BOUND,
+                    &support::clock::System,
+                )
+            }),
             roots,
         })
     }

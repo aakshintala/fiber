@@ -1466,9 +1466,11 @@ impl App {
 
     pub(crate) fn conversation_height(&self) -> usize {
         let height = self.conversation_area_height();
-        // The item view's header takes the conversation's top rows.
+        // The item view's header and footer leave only its body to scroll.
         if self.item_open() {
-            height.saturating_sub(crate::view::item::ITEM_HEADER_ROWS)
+            height.saturating_sub(
+                crate::view::item::ITEM_HEADER_ROWS + crate::view::item::ITEM_FOOTER_ROWS,
+            )
         } else {
             height
         }

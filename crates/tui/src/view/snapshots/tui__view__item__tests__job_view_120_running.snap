@@ -2,7 +2,7 @@
 source: crates/tui/src/view/item_tests.rs
 expression: screen
 ---
-  Job  /jobs                                                                   Esc returns
+  Job  /jobs
  fix the parser › ▸ build the workspace                                                    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  job j_5191                                                                                  Session status        auto
  running 11s · ■ stop
@@ -20,7 +20,7 @@ expression: screen
                                                                                            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 
                                                                                            ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-                                                                                             Jobs           1 running ▸
+ Esc close                                                                                   Jobs           1 running ▸
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  ▌ ›                                                                     type into the job
  ▌───────────────────────────────────────────────────────────────────────────────────────

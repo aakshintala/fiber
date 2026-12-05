@@ -10,6 +10,7 @@ mod compaction;
 pub mod emit;
 pub mod jobs;
 mod locks;
+pub mod models_dev_catalog;
 mod rules;
 mod scripted_provider;
 mod skills;

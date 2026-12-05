@@ -847,6 +847,90 @@ fn a_one_row_view_draws_no_footer_over_its_header() {
 }
 
 #[test]
+fn a_title_only_top_row_uses_the_space_for_its_command() {
+    let area = Rect::new(0, 0, 20, 2);
+    let mut buf = Buffer::empty(area);
+    super::draw_top_row_title_only(&mut buf, area, "Settings", "/settings");
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+
+    // One column short leaves the title visible without a cut command.
+    let narrow = Rect::new(0, 0, 19, 1);
+    let mut narrow_buf = Buffer::empty(narrow);
+    super::draw_top_row_title_only(&mut narrow_buf, narrow, "Settings", "/settings");
+    assert_eq!(text(&narrow_buf, 0), " Settings");
+}
+
+#[test]
+fn footer_close_targets_cover_only_the_drawn_suffix_in_plain_and_styled_footers() {
+    let area = Rect::new(0, 0, 40, 4);
+    let expected = Rect::new(35, 3, 5, 1);
+
+    let mut plain = frame(0);
+    plain.below.clear();
+    plain.footer = format!("{}Esc close", "x".repeat(35));
+    let mut plain_buf = Buffer::empty(area);
+    let mut plain_targets = Vec::new();
+    render(&plain, area, &mut plain_buf, &mut plain_targets);
+    assert_eq!(text(&plain_buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert!(!plain_targets.iter().any(|target| target.rect.y == 3));
+    super::draw_footer(
+        &mut plain_buf,
+        area,
+        std::iter::once((plain.footer.as_str(), Ink::Muted.style())),
+        TargetId::View(Spot::Close),
+        &mut plain_targets,
+    );
+    assert_eq!(
+        plain_targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Close) && target.rect.y == 3)
+            .map(|target| target.rect),
+        Some(expected)
+    );
+
+    let styled = [
+        ("x".repeat(35), Style::default()),
+        ("Esc".to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+        (" close".to_owned(), Ink::Muted.style()),
+    ];
+    let mut styled_buf = Buffer::empty(area);
+    let mut styled_targets = Vec::new();
+    super::draw_footer(
+        &mut styled_buf,
+        area,
+        styled.iter().map(|(text, style)| (text.as_str(), *style)),
+        TargetId::View(Spot::Close),
+        &mut styled_targets,
+    );
+    assert_eq!(text(&styled_buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert_eq!(
+        styled_targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Close))
+            .map(|target| target.rect),
+        Some(expected)
+    );
+
+    let no_suffix_area = Rect::new(0, 0, 35, 1);
+    let no_suffix = format!("{}Esc close", "x".repeat(35));
+    let mut no_suffix_buf = Buffer::empty(no_suffix_area);
+    let mut no_suffix_targets = Vec::new();
+    super::draw_footer(
+        &mut no_suffix_buf,
+        no_suffix_area,
+        std::iter::once((no_suffix.as_str(), Style::default())),
+        TargetId::View(Spot::Close),
+        &mut no_suffix_targets,
+    );
+    assert!(no_suffix_targets.is_empty());
+
+    for x in 0..area.width {
+        let hit = crate::mouse::hit(&styled_targets, x, 3);
+        assert_eq!(hit, (x >= 35).then_some(TargetId::View(Spot::Close)));
+    }
+}
+
+#[test]
 fn a_caret_past_the_field_is_not_drawn() {
     // Two columns hold `> ` and no text, so the caret has no cell here.
     let mut buf = Buffer::empty(Rect::new(0, 0, 6, 4));
@@ -1458,4 +1542,36 @@ fn a_drag_copies_the_inline_field_as_drawn_scrolled_to_its_caret() {
     assert!(copied.contains("rst"), "{copied:?}");
     assert!(!copied.contains("qrst"), "{copied:?}");
     assert!(!copied.contains("abc"), "{copied:?}");
+}
+
+#[test]
+fn swapped_page_uncovered_cells_use_background() {
+    use crate::look::{Look, ThemeSetting};
+    use ratatui::backend::TestBackend;
+
+    for setting in [ThemeSetting::Dark, ThemeSetting::Light] {
+        let mut app = crate::app::testkit::attached(80, 24);
+        assert_eq!(
+            app.open_session_view(crate::app::SessionView::Jobs),
+            crate::app::Effect::None
+        );
+        let mut screen = crate::screen::Screen::new(TestBackend::new(80, 24), 80, 24)
+            .unwrap_or_else(|err| panic!("screen: {err}"));
+        let (look, notice) = Look::new(setting.clone(), &|name| {
+            (name == "COLORTERM").then(|| "truecolor".to_owned())
+        });
+        assert_eq!(notice, None);
+        screen.set_look(look);
+        screen
+            .draw_with(&mut app, None, crate::view::render)
+            .unwrap_or_else(|err| panic!("draw: {err}"));
+
+        let frame = &screen.last().expect("a drawn frame").0;
+        assert_eq!(
+            frame[(79, 23)].bg,
+            Role::Background.color(),
+            "uncovered bottom-right cell in {setting:?}; bottom row: {:?}",
+            text(frame, 23)
+        );
+    }
 }

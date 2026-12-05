@@ -784,7 +784,7 @@ fn models_omits_catalog_deprecated_rows_but_keeps_other_models() {
     setup.write_config(&json!({"model_lists":{"models_dev":true,"refresh_after":"1h"}}));
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+        &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
     .unwrap();
 
@@ -1175,8 +1175,9 @@ fn the_refresh_child_writes_the_catalogue_and_keeps_it_on_failure() {
     for fail in [false, true] {
         let setup = Setup::new();
         setup.write_config(&json!({"model_lists":{"models_dev":true,"refresh_after":"60s"}}));
-        let expected = br#"{"acme":{"m":{"limit":{"context":200}}}}"#.to_vec();
-        let old = br#"{"acme":{"m":{"limit":{"context":150}}}}"#.to_vec();
+        let expected =
+            fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":200}}}));
+        let old = fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":150}}}));
         if fail {
             config::write_models_dev(&setup.home(), &old).unwrap();
             let file = config::models_dev_cache_file(&setup.home()).unwrap();
