@@ -587,9 +587,6 @@ crates/main/src/configure/tools_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	ro
 crates/main/src/configure_tests.rs	fiber-5508	plan	2026-12-05T06:05:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/parts.rs	fiber-5543	grant	2026-12-05T06:06:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
 crates/main/src/parts_tests.rs	fiber-5543	grant	2026-12-05T06:06:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
-crates/extensions/src/hooks.rs	fiber-5457	grant	2026-12-05T06:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
-crates/extensions/src/hooks_tests.rs	fiber-5457	grant	2026-12-05T06:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
-crates/main/src/main.rs	fiber-5457	grant	2026-12-05T06:11:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
 crates/contract/src/events/host.rs:743-744	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 crates/contract/src/events_tests.rs:2171-2172	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 crates/contract/src/events_tests.rs:2205-2206	fiber-5415	plan	2026-12-05T06:19:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
@@ -779,3 +776,15 @@ crates/main/tests/support/mod.rs:3018-3040	fiber-5482	plan	2026-12-05T06:54:39Z	
 crates/main/tests/support/mod.rs:3042-3049	fiber-5482	plan	2026-12-05T06:54:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs:3051-3054	fiber-5482	plan	2026-12-05T06:54:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs:3056-3067	fiber-5482	plan	2026-12-05T06:54:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+crates/extensions/src/hooks.rs:1888-1888	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks.rs:1914-1915	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks.rs:1917-1917	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3058-3058	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3098-3098	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3128-3128	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3197-3197	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3250-3250	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3275-3275	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3314-3314	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/extensions/src/hooks_tests.rs:3360-3360	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
+crates/main/src/main.rs:1092-1092	fiber-5457	plan	2026-12-05T07:03:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5457-drain-watchers-seq	
