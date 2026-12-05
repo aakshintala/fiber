@@ -519,3 +519,5 @@ crates/main/src/parts.rs:577-578	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse
 docs/invocation.md:180-180	fiber-5552	plan	2026-12-05T09:20:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 xtask/src/stale_wait_ratchet.rs	fiber-5575	grant	2026-12-05T09:21:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
 xtask/src/stale_wait_ratchet_tests.rs	fiber-5575	grant	2026-12-05T09:21:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
+scripts/test-check-rules-by-path	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
+scripts/check	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
