@@ -3387,3 +3387,115 @@ fn reload_with_changed_sandbox_writes_flip_line_with_fresh_bytes() {
     );
     live.finish();
 }
+
+/// A credential path absent at session startup is still denied when created
+/// before the first confined spawn; its sibling remains readable. The `sh`
+/// wrapper keeps the permission layer from short-circuiting the read, so this
+/// exercises the OS sandbox's per-spawn deny.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_credential_created_after_session_start_is_denied() {
+    use fakes::ProviderServer;
+    use serde_json::{Value, json};
+    use support::{function_call, hello, stream};
+
+    let setup = Setup::new_with_sandbox_root();
+    let fixture = setup.root.path().join("fh");
+    fs::create_dir_all(&fixture).unwrap();
+    let secret = fixture.join("late-credential");
+    let sibling = fixture.join("sibling");
+    assert!(
+        !secret.exists(),
+        "the credential is absent at session startup"
+    );
+
+    let server = ProviderServer::start([
+        stream(&[function_call(
+            "late_secret_1",
+            "shell",
+            &json!({"command": format!("sh -c 'cat {}'", secret.display())}),
+        )]),
+        stream(&[function_call(
+            "sibling_1",
+            "shell",
+            &json!({"command": format!("sh -c 'cat {}'", sibling.display())}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
+    server.hold();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "sandbox": {"enabled": true},
+            "providers": {"fake": {"credentials": {"work": {"file": secret}}}}
+        }),
+    );
+    support::write_json(
+        &setup.home().join("rules"),
+        &json!({"decision": "allow", "tool": "shell", "prefix": "sh"}),
+    );
+
+    let run = thread::scope(|scope| {
+        let fiber = scope.spawn(|| setup.fiber_run(&["ask", "read both files"]));
+        assert!(
+            server.await_requests(1, setup.deadline),
+            "the session durably starts before its first provider request"
+        );
+        fs::write(&secret, "late-secret\n").unwrap();
+        fs::write(&sibling, "ok\n").unwrap();
+        server.release();
+        fiber.join().unwrap()
+    });
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let lines: Vec<Value> = run
+        .stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let action = |command: &str| {
+        lines
+            .iter()
+            .find(|line| {
+                line["kind"] == "tool_call_requested"
+                    && line["payload"]["arguments"].to_string().contains(command)
+            })
+            .and_then(|line| line["action_id"].as_str())
+            .unwrap_or_else(|| panic!("a request for {command}"))
+            .to_owned()
+    };
+    let late_id = action(secret.to_str().unwrap());
+    let sibling_id = action(sibling.to_str().unwrap());
+    let completed = |id: &str| {
+        lines
+            .iter()
+            .find(|line| line["kind"] == "tool_call_completed" && line["action_id"] == id)
+            .expect("the call completes")
+    };
+    let late_result = completed(&late_id);
+    let late_text = late_result["payload"]["content"].to_string();
+    #[cfg(target_os = "macos")]
+    let refused = "Operation not permitted";
+    #[cfg(target_os = "linux")]
+    let refused = "Permission denied";
+    assert!(
+        late_text.contains(refused),
+        "the late credential is denied: {late_text}"
+    );
+    assert_eq!(late_result["payload"]["status"], "failed");
+    assert!(
+        !late_text.contains("late-secret"),
+        "the late credential is absent from output: {late_text}"
+    );
+    let sibling_result = completed(&sibling_id);
+    assert_eq!(sibling_result["payload"]["status"], "completed");
+    assert!(
+        sibling_result["payload"]["content"]
+            .to_string()
+            .contains("ok"),
+        "the sibling remains readable: {}",
+        sibling_result["payload"]["content"]
+    );
+}
