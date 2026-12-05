@@ -318,12 +318,13 @@ const DROPPED: u64 = u64::MAX;
 pub fn list(
     workspace: &Path,
     program: &str,
-    _bound: std::time::Duration,
-    _clock: &dyn Clock,
+    bound: std::time::Duration,
+    clock: &dyn Clock,
 ) -> Result<Vec<String>, String> {
     let mut command = git_list_command(workspace, program);
     command.process_group(0);
-    let output = support::git::output(&mut command).map_err(|error| error.to_string())?;
+    let output = support::git::output_bounded(&mut command, bound, clock)
+        .map_err(|error| error.to_string())?;
     list_from_output(output)
 }
 
