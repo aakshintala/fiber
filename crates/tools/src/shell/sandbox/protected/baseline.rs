@@ -1045,8 +1045,8 @@ mod sandbox_tests {
             "fake-git-prompt",
             &format!("printf '%s\\n' {quoted_gitdir}\n"),
         );
-        let clock = FakeClock::new();
-        let found = identity(&workspace, &path_program, BASELINE_IDENTITY_BOUND, &*clock)
+        let clock = support::clock::System;
+        let found = identity(&workspace, &path_program, BASELINE_IDENTITY_BOUND, &clock)
             .expect("a prompt git command resolves the identity");
         assert_eq!(found.path, gitdir.canonicalize().unwrap());
         assert!(found.in_repository);
@@ -1054,7 +1054,7 @@ mod sandbox_tests {
         let plain = root.path().join("plain");
         std::fs::create_dir(&plain).unwrap();
         let failed_program = fake_program(root.path(), "fake-git-fail", "exit 1\n");
-        let fallback = identity(&plain, &failed_program, BASELINE_IDENTITY_BOUND, &*clock)
+        let fallback = identity(&plain, &failed_program, BASELINE_IDENTITY_BOUND, &clock)
             .expect("a workspace without a Git marker keeps its fallback");
         assert_eq!(fallback.path, plain.canonicalize().unwrap());
         assert!(!fallback.in_repository);
