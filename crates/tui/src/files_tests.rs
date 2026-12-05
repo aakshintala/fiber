@@ -57,7 +57,14 @@ fn git(dir: &Path, args: &[&str]) {
 #[track_caller]
 fn list_within(dir: &Path) -> Result<Vec<String>, String> {
     let dir = dir.to_path_buf();
-    within("the listing", move || list(&dir))
+    within("the listing", move || {
+        list(
+            &dir,
+            "git",
+            super::FILES_LIST_BOUND,
+            &support::clock::System,
+        )
+    })
 }
 
 /// A repository with `a.txt` and `sub/b.rs` tracked and `c.txt` not.
@@ -955,4 +962,87 @@ fn dropping_the_worker_abandons_the_search_it_was_asked_for() {
         Err(mpsc::RecvTimeoutError::Timeout) => panic!("waited {DEADLINE:?} for the worker to end"),
         Ok(_) => panic!("a dropped worker posted a result"),
     }
+}
+
+const LIST_TEST_BOUND: Duration = super::FILES_LIST_BOUND;
+const LIST_TEST_DEADLINE: Duration = Duration::from_secs(25);
+
+fn fake_program(dir: &Path, name: &str, script: &str) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{script}"))
+        .unwrap_or_else(|error| panic!("write fake Git: {error}"));
+    let mut permissions = std::fs::metadata(&path)
+        .unwrap_or_else(|error| panic!("fake Git metadata: {error}"))
+        .permissions();
+    permissions.set_mode(0o700);
+    std::fs::set_permissions(&path, permissions)
+        .unwrap_or_else(|error| panic!("make fake Git executable: {error}"));
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_hung_file_listing_returns_at_its_bound_and_kills_the_group() {
+    let root = fakes::TempDir::new("tui-files-list-bound");
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let ready = fakes::children::Ready::new(root.path());
+    let program = fake_program(
+        root.path(),
+        "fake-git-hang",
+        &format!(
+            "echo $$ > {}; /bin/sleep 3600 & wait\n",
+            fakes::shell_quote(ready.path())
+        ),
+    );
+    let clock = fakes::clock::FakeClock::with_sleep(support::clock::Sleep::Waits);
+    let worker_clock = Arc::clone(&clock);
+    let worker_workspace = workspace.clone();
+    let worker_program = program.clone();
+    let (done, result) = mpsc::channel();
+    std::thread::spawn(move || {
+        let result = super::list(
+            &worker_workspace,
+            &worker_program,
+            LIST_TEST_BOUND,
+            &*worker_clock,
+        );
+        drop(done.send(result));
+    });
+
+    let pids = ready.wait(Deadline::after(LIST_TEST_DEADLINE));
+    let group = *pids.first().expect("fake git reports its process group");
+    let watchdog = fakes::Watchdog::group(group);
+    let due = clock.origin() + LIST_TEST_BOUND;
+    clock.advance_when_parked(
+        Some(due),
+        None,
+        LIST_TEST_BOUND,
+        &Deadline::after(LIST_TEST_DEADLINE),
+    );
+    let result = Deadline::after(LIST_TEST_DEADLINE)
+        .recv(&result)
+        .expect("the file listing answers after its bound");
+    assert_eq!(
+        result,
+        Err("git command did not finish before its bound".to_owned())
+    );
+    assert!(
+        fakes::group_empties(group, Deadline::after(LIST_TEST_DEADLINE)),
+        "the timeout kills the fake git process group"
+    );
+    watchdog.stand_down(Deadline::after(LIST_TEST_DEADLINE));
+}
+
+#[test]
+fn a_prompt_file_listing_keeps_the_paths_from_git() {
+    let root = fakes::TempDir::new("tui-files-list-prompt");
+    let workspace = root.path().to_path_buf();
+    let program = fake_program(root.path(), "fake-git-prompt", "printf 'a\\0b\\0'\n");
+    let clock = fakes::clock::FakeClock::new();
+    assert_eq!(
+        super::list(&workspace, &program, LIST_TEST_BOUND, &*clock),
+        Ok(owned(&["a", "b"]))
+    );
 }

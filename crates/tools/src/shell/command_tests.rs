@@ -2650,7 +2650,14 @@ fn protected_pair(
         deny_read: Vec::new(),
         fiber_home: fiber_home.clone(),
     };
-    let (handle, startup) = ProtectedPaths::open(&fiber_home, work).expect("protection opens");
+    let (handle, startup) = ProtectedPaths::open(
+        &fiber_home,
+        work,
+        "git",
+        std::time::Duration::from_secs(10),
+        &support::clock::System,
+    )
+    .expect("protection opens");
     assert!(startup.is_none(), "a fresh home recovers nothing");
     (settings, handle)
 }
@@ -2818,10 +2825,24 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
         deny_read: Vec::new(),
         fiber_home: fiber_home.clone(),
     };
-    let (handle, _) = ProtectedPaths::open(&fiber_home, &work).expect("protection opens");
+    let (handle, _) = ProtectedPaths::open(
+        &fiber_home,
+        &work,
+        "git",
+        std::time::Duration::from_secs(10),
+        &support::clock::System,
+    )
+    .expect("protection opens");
     // A baseline is taken, abandoned, then corrupted: the next confined
     // call must fail before spawn.
-    let begin = handle.begin(&work).expect("begin snapshots");
+    let begin = handle
+        .begin(
+            &work,
+            "git",
+            std::time::Duration::from_secs(10),
+            &support::clock::System,
+        )
+        .expect("begin snapshots");
     drop(begin.guard);
     std::fs::write(baseline_of(&fiber_home), b"not json").expect("baseline corrupted");
     let marker = work.join("marker");
@@ -2956,7 +2977,14 @@ fn an_adopted_call_ends_its_guard_exactly_once() {
         "the adopted end restores"
     );
     // The guard is consumed: a new call takes a fresh baseline.
-    let begin = handle.begin(&work).expect("the lock is released");
+    let begin = handle
+        .begin(
+            &work,
+            "git",
+            std::time::Duration::from_secs(10),
+            &support::clock::System,
+        )
+        .expect("the lock is released");
     assert!(begin.guard.recovered.is_empty());
     let empty = begin.guard.finish();
     assert!(empty.is_empty(), "nothing further changed");

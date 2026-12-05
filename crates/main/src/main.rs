@@ -1201,7 +1201,8 @@ fn terminal(
         Err(e) => return fail(failed(ErrorCode::IoFailed, format!("the terminal: {e}"))),
     };
     let theme = theme_setting::setting(&home, &config, &|path| std::fs::read_to_string(path));
-    let seam: Arc<dyn tui::Configure> = Arc::new(configure::Seam::new(home.clone()));
+    let seam: Arc<dyn tui::Configure> =
+        Arc::new(configure::Seam::new(home.clone(), Arc::clone(&clock)));
     let hub_clock = Arc::clone(&clock);
     // The entry point's guards before the picker reader: a refused
     // registration returns before any credential command starts, and a

@@ -8,13 +8,20 @@ use std::fs::OpenOptions;
 use std::io;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::Duration;
 
+use contract::clock::Clock;
 use serde::{Deserialize, Serialize};
 
 /// The baseline file's format version. The format is private Fiber state,
 /// never a wire format.
 const BASELINE_VERSION: u32 = 1;
+
+/// The maximum time to resolve a project's Git identity.
+pub const BASELINE_IDENTITY_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Identity {
@@ -32,16 +39,30 @@ pub(crate) struct Identity {
 /// missing or has no `HEAD`, also uses the workspace identity. A `.git`
 /// directory remains a repository marker even without `HEAD`, so other Git
 /// failures there remain errors rather than silently omitting protected paths.
-pub(crate) fn identity(workspace: &Path) -> Result<Identity, String> {
+pub(crate) fn identity(
+    workspace: &Path,
+    program: &str,
+    _bound: Duration,
+    _clock: &dyn Clock,
+) -> Result<Identity, String> {
     config::ProjectKey::new(support::project_key::project_key(workspace))
         .map_err(|source| source.to_string())?;
-    let mut command = support::git::command("git");
+    let mut command = git_identity_command(workspace, program);
+    command.process_group(0);
+    identity_from_output(workspace, support::git::output(&mut command))
+}
+
+fn git_identity_command(workspace: &Path, program: &str) -> Command {
+    let mut command = support::git::command(program);
     command.arg("-C").arg(workspace).args([
         "rev-parse",
         "--path-format=absolute",
         "--git-common-dir",
     ]);
-    let common = support::git::output(&mut command);
+    command
+}
+
+fn identity_from_output(workspace: &Path, common: io::Result<Output>) -> Result<Identity, String> {
     match common {
         Ok(out) if out.status.success() => {
             let text = String::from_utf8_lossy(&out.stdout);
@@ -171,8 +192,14 @@ pub(crate) struct StatePaths {
 /// The state files for `workspace`'s project, under the config layout's
 /// projects root (`docs/state.md`, "Projects"). The key names one file in
 /// `projects/`; anything else fails closed before spawn.
-pub(crate) fn state_paths(home: &Path, workspace: &Path) -> Result<StatePaths, String> {
-    let identity = identity(workspace)?;
+pub(crate) fn state_paths(
+    home: &Path,
+    workspace: &Path,
+    program: &str,
+    bound: Duration,
+    clock: &dyn Clock,
+) -> Result<StatePaths, String> {
+    let identity = identity(workspace, program, bound, clock)?;
     // Match `log::project_key` without adding a dependency from tools to log.
     let key = config::ProjectKey::new(support::project_key::project_key(&identity.path))
         .map_err(|source| source.to_string())?;
@@ -274,7 +301,12 @@ pub(crate) struct GitMetadataPath {
 /// worktree and only `.git/modules` is traversed to match registered links.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn registered_git_metadata(workspace: &Path) -> Result<Vec<GitMetadataPath>, String> {
-    let found = identity(workspace)?;
+    let found = identity(
+        workspace,
+        "git",
+        BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )?;
     if !found.in_repository {
         return Ok(Vec::new());
     }
@@ -593,7 +625,12 @@ pub(crate) struct Baseline {
 /// without a complete baseline.
 #[cfg(test)]
 pub(crate) fn snapshot(workspace: &Path) -> Result<Vec<Entry>, String> {
-    let found = identity(workspace)?;
+    let found = identity(
+        workspace,
+        "git",
+        BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )?;
     snapshot_with_identity(workspace, &found)
 }
 
@@ -883,4 +920,111 @@ pub(crate) fn write_baseline(path: &Path, entries: &[Entry]) -> Result<(), io::E
         return Err(source);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    use super::*;
+    use std::sync::{Arc, mpsc};
+    use std::thread;
+    use std::time::Duration;
+
+    use fakes::Deadline;
+    use fakes::clock::FakeClock;
+    use support::clock::Sleep;
+
+    const TEST_DEADLINE: Duration = Duration::from_secs(25);
+
+    fn fake_program(dir: &Path, name: &str, script: &str) -> String {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}"))
+            .unwrap_or_else(|error| panic!("write fake Git: {error}"));
+        let mut permissions = std::fs::metadata(&path)
+            .unwrap_or_else(|error| panic!("fake Git metadata: {error}"))
+            .permissions();
+        permissions.set_mode(0o700);
+        std::fs::set_permissions(&path, permissions)
+            .unwrap_or_else(|error| panic!("make fake Git executable: {error}"));
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_hung_identity_lookup_fails_within_its_bound_and_kills_the_group() {
+        let root = fakes::TempDir::new("fiber-baseline-identity-bound");
+        let workspace = root.path().join("workspace");
+        std::fs::create_dir_all(workspace.join(".git")).unwrap();
+        let ready = fakes::children::Ready::new(root.path());
+        let program = fake_program(
+            root.path(),
+            "fake-git-hang",
+            &format!(
+                "echo $$ > {}; /bin/sleep 3600 & wait\n",
+                fakes::shell_quote(ready.path())
+            ),
+        );
+        let clock = FakeClock::with_sleep(Sleep::Waits);
+        let worker_clock = Arc::clone(&clock);
+        let worker_workspace = workspace.clone();
+        let worker_program = program.clone();
+        let (done, result) = mpsc::channel();
+        thread::spawn(move || {
+            let result = identity(
+                &worker_workspace,
+                &worker_program,
+                BASELINE_IDENTITY_BOUND,
+                &*worker_clock,
+            );
+            drop(done.send(result));
+        });
+
+        let pids = ready.wait(Deadline::after(TEST_DEADLINE));
+        let group = *pids.first().expect("fake git reports its process group");
+        let watchdog = fakes::Watchdog::group(group);
+        let due = clock.origin() + BASELINE_IDENTITY_BOUND;
+        clock.advance_when_parked(
+            Some(due),
+            None,
+            BASELINE_IDENTITY_BOUND,
+            &Deadline::after(TEST_DEADLINE),
+        );
+        let error = Deadline::after(TEST_DEADLINE)
+            .recv(&result)
+            .expect("the identity lookup answers after its bound")
+            .expect_err("a timed-out repository lookup fails closed");
+        assert!(error.contains("did not finish before its bound"), "{error}");
+        assert!(
+            fakes::group_empties(group, Deadline::after(TEST_DEADLINE)),
+            "the timeout kills the fake git process group"
+        );
+        watchdog.stand_down(Deadline::after(TEST_DEADLINE));
+    }
+
+    #[test]
+    fn identity_lookup_keeps_the_git_path_and_workspace_fallback() {
+        let root = fakes::TempDir::new("fiber-baseline-identity-prompt");
+        let workspace = root.path().join("workspace");
+        std::fs::create_dir_all(workspace.join(".git")).unwrap();
+        let gitdir = workspace.join(".git");
+        let quoted_gitdir = fakes::shell_quote(&gitdir);
+        let path_program = fake_program(
+            root.path(),
+            "fake-git-prompt",
+            &format!("printf '%s\\n' {quoted_gitdir}\n"),
+        );
+        let clock = FakeClock::new();
+        let found = identity(&workspace, &path_program, BASELINE_IDENTITY_BOUND, &*clock)
+            .expect("a prompt git command resolves the identity");
+        assert_eq!(found.path, gitdir.canonicalize().unwrap());
+        assert!(found.in_repository);
+
+        let plain = root.path().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        let failed_program = fake_program(root.path(), "fake-git-fail", "exit 1\n");
+        let fallback = identity(&plain, &failed_program, BASELINE_IDENTITY_BOUND, &*clock)
+            .expect("a workspace without a Git marker keeps its fallback");
+        assert_eq!(fallback.path, plain.canonicalize().unwrap());
+        assert!(!fallback.in_repository);
+    }
 }

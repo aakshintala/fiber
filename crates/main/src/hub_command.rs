@@ -101,7 +101,10 @@ fn serve(process: &crate::startup::Process, mode: hub::Mode) -> i32 {
     let environments = hub::Environments::new(std::env::vars_os().collect(), &home);
     // One seam supplies both hub traits: the configuration reads and
     // the keeper probe over the one classifier.
-    let seam = Arc::new(crate::configure::Seam::new(home.clone()));
+    let seam = Arc::new(crate::configure::Seam::new(
+        home.clone(),
+        Arc::clone(&clock),
+    ));
     finish(hub::serve(
         &home,
         mode,
