@@ -98,3 +98,5 @@ doctor.rs::run	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/
 doctor.rs::fix_at	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/cli/src/doctor/doctor_tests.rs	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/cli/src/doctor/socket_path_tests.rs	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
+crates/extensions/src/models_dev.rs	fiber-5545	grant	2026-12-05T17:46:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
+crates/extensions/src/models_dev_tests.rs	fiber-5545	grant	2026-12-05T17:46:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
