@@ -615,6 +615,61 @@ fn accept_result_reports_a_failed_acknowledgement_write() {
     assert!(!accepted, "a closed client cannot acknowledge start");
 }
 
+/// `docs/errors.md`, "Before a session exists": the hub acknowledges
+/// `start` before forwarding the pre-session verdict. `docs/state.md`,
+/// "Diagnostic logs": the hub records the verdict's code and message.
+#[test]
+fn start_logs_a_pre_session_exit() {
+    let temp = Temp::new();
+    let message = "The startup configuration is invalid.";
+    let line = format!(
+        "{}\n",
+        serde_json::to_string(&contract::PreSessionExit::new(
+            1,
+            crate::fake::failure(ErrorCode::ConfigInvalid, message),
+        ))
+        .unwrap()
+    );
+    let expected: Value = serde_json::from_str(line.trim_end()).unwrap();
+    let failure = expected["payload"]["error"].clone();
+    let (starter, exit) = crate::fake::FakeStarter::bind_then_exit(&temp.dir, line.clone());
+    let hub = temp.hub(starter);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let bound = Deadline::after(WAIT); // The acknowledgement precedes the verdict.
+    assert!(exit.wait_bound(&bound), "the child bind is observed");
+    accepted(&client.next("the start acknowledgement"));
+    exit.release();
+    let (outcome, received) =
+        client.read_deadline_with("the pre-session verdict", Deadline::after(WAIT));
+    outcome.expect("the child verdict is terminal");
+    assert_eq!(received, line);
+
+    let path = temp.dir.join("logs/hub.log");
+    await_true("the delivered pre-session verdict diagnostic", {
+        let path = path.clone();
+        let code = failure["code"].as_str().unwrap().to_owned();
+        let message = failure["message"].as_str().unwrap().to_owned();
+        move || {
+            fs::read_to_string(&path)
+                .unwrap_or_default()
+                .lines()
+                .filter(|record| {
+                    serde_json::from_str::<Value>(record)
+                        .ok()
+                        .is_some_and(|value| value["code"] == code && value["message"] == message)
+                })
+                .count()
+                == 1
+        }
+    });
+}
+
 #[test]
 fn start_logs_a_pre_session_exit_once_when_the_client_closes() {
     let temp = Temp::new();
