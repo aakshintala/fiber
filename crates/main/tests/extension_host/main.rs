@@ -41,7 +41,7 @@ fn assert_session_order(lines: &[serde_json::Value]) {
             if let Some(start) = start {
                 assert!(
                     start < preamble_built,
-                    "`{kind}` must precede `preamble_built` (`docs/events.md`, `Preamble`)"
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, \"Preamble\")"
                 );
             }
         }

@@ -144,7 +144,7 @@ const RESENT_REFUSED_KIND_SEGMENTS: &[&[&str]] = &[
 
 const TURN_ORDER_DOC: &str = "`docs/loop.md`, \"Starting a turn\" and \"Ending a turn\"";
 const REPLY_ORDER_DOC: &str = "`docs/events.md`, \"A reply's items\"";
-const TOOL_ORDER_DOC: &str = "`docs/loop.md`, \"One step\"; `docs/events.md`, tool-call events";
+const TOOL_ORDER_DOC: &str = "`docs/loop.md`, \"One step\"; `docs/events.md`, \"Actions\"";
 const DENIED_TOOL_ORDER_DOC: &str = "`docs/permissions.md`, \"The order a call is judged in\"";
 
 #[track_caller]

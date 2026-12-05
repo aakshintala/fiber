@@ -146,7 +146,12 @@ fn assert_turn_order(lines: &[Value]) {
         kinds
             .iter()
             .position(|seen| *seen == kind)
-            .unwrap_or_else(|| panic!("missing `{kind}` ({})", "`docs/loop.md`, turn order"))
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing `{kind}` ({})",
+                    "`docs/loop.md`, \"Starting a turn\", \"One step\", \"Ending a turn\""
+                )
+            })
     };
     let opening_message = position("opening_message");
     let turn_started = position("turn_started");
