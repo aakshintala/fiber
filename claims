@@ -786,3 +786,4 @@ crates/extensions/src/models_dev_tests.rs	fiber-5552	grant	2026-12-05T07:14:37Z	
 crates/cli/src/doctor/startup.rs	fiber-5552	grant	2026-12-05T07:14:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 crates/main/src/parts.rs	fiber-5552	grant	2026-12-05T07:14:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
 docs/invocation.md	fiber-5552	grant	2026-12-05T07:14:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5552-models-dev-match-warning	
+crates/tools/src/shell/hosted.rs	fiber-5508	plan	2026-12-05T07:22:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
