@@ -98,10 +98,6 @@ pub use setup::{Completions, Hub, SetupFlags, setup};
 pub use stop::{stop_local, stop_remote};
 pub use update::{Channel, ChannelError, ReleaseBases, resolve_channel, update};
 
-/// What `fiber logout` says when it is given no provider.
-pub const LOGOUT_SHAPE: &str =
-    "`fiber logout` takes the provider to log out of. Run `fiber --help` for usage.";
-
 /// A workspace's project: its `sessions` directory and its key
 /// (`docs/state.md`, "Projects"). The key comes from `log::project_key`,
 /// the one place it is derived.
