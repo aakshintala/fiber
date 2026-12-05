@@ -758,3 +758,6 @@ crates/main/tests/support/mod.rs:3098-3098	fiber-5482	plan	2026-12-05T13:54:09Z	
 crates/main/tests/timings/hub_timing.rs:74-79	fiber-5482	plan	2026-12-05T13:54:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/timings/hub_timing.rs:81-81	fiber-5482	plan	2026-12-05T13:54:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/timings/hub_timing.rs:254-254	fiber-5482	plan	2026-12-05T13:54:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+docs/workflow.md	fiber-5594	grant	2026-12-05T13:55:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
+scripts/bug-red	fiber-5594	grant	2026-12-05T13:55:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
+scripts/test-bug-red	fiber-5594	grant	2026-12-05T13:55:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
