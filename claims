@@ -668,3 +668,4 @@ crates/tui/src/files_tests.rs:7-8	fiber-5508	plan	2026-12-05T10:31:46Z	roundhous
 crates/tui/src/files_tests.rs:60-60	fiber-5508	plan	2026-12-05T10:31:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/tui/src/files_tests.rs:958-959	fiber-5508	plan	2026-12-05T10:31:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 docs/permissions.md	fiber-5398	plan	2026-12-05T10:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/main/tests/session_turns/from_session.rs	fiber-5398	grant	2026-12-05T10:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
