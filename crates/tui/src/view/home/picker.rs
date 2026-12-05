@@ -405,12 +405,8 @@ pub(crate) fn visible_rows(app: &App, area: Rect) -> usize {
         prefer: 55,
     };
     let fixed_body = usize::from(picker.typed.is_some());
-    let place = if fixed_body == 0 {
-        untyped_place(app, area)
-    } else {
-        overlay::Place::Centre
-    };
-    overlay::body_rows_from_fixed_body(&framed, area, place, 0, fixed_body)
+    // Placement changes the slab's position, not the number of body rows.
+    overlay::body_rows_from_fixed_body(&framed, area, overlay::Place::Centre, 0, fixed_body)
         .1
         .len()
         .saturating_sub(fixed_body)
