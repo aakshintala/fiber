@@ -75,7 +75,7 @@ fn settings_reads_the_session_workspaces_project_layer() {
     assert_ne!(dirs.project_file(&one), dirs.project_file(&two));
     write(&dirs.project_file(&one), r#"{"compaction": {"tokens": 1}}"#);
     write(&dirs.project_file(&two), r#"{"compaction": {"tokens": 2}}"#);
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let first = row(&seam, &one, "compaction.tokens");
     assert_eq!(first.value, Shown::Value("1".to_owned()));
     assert_eq!(first.layer, "project");
@@ -91,7 +91,7 @@ fn settings_omit_repository_scope_when_workspace_fiber_is_home() {
     let workspace = dirs.workspace("one");
     let home = workspace.join(".fiber");
     fs::create_dir_all(&home).unwrap_or_else(|e| panic!("mkdir: {e}"));
-    let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(home);
     assert_eq!(
         row(&seam, &workspace, "compaction.tokens").scope,
         WriteScope::Any { repo: false }
@@ -111,7 +111,7 @@ fn settings_omit_repository_scope_when_workspace_fiber_is_home() {
 #[test]
 fn settings_carry_the_schemas_presentation_and_control() {
     let dirs = Dirs::new();
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let one = dirs.workspace("one");
     let thinking = row(&seam, &one, "thinking");
     assert_eq!(thinking.presentation.tab, Some(SettingsTab::Models));
@@ -145,7 +145,7 @@ fn settings_read_the_runs_overrides_in_order() {
         &dirs.home().join("config.json"),
         r#"{"thinking": "minimal"}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     // Without overrides the global file shows; with them the last wins and
     // names `-c`, which has no file.
     assert_eq!(row(&seam, &one, "thinking").layer, "global");
@@ -173,7 +173,7 @@ fn reset_removes_one_layers_override_and_reports_stale_and_absent() {
     let one = dirs.workspace("one");
     let global = dirs.home().join("config.json");
     write(&global, r#"{"thinking": "low", "model": "a/b"}"#);
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     // A changed value is stale and writes nothing.
     let stale = seam
         .reset(&one, Layer::Global, "thinking", "\"high\"")
@@ -211,7 +211,7 @@ fn reset_removes_one_layers_override_and_reports_stale_and_absent() {
 fn reset_resolves_the_project_afresh() {
     let dirs = Dirs::new();
     let one = dirs.workspace("one");
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     // Prime the cached key, then make the workspace a repository: a set
     // and a reset both use the key it has now.
     drop(row(&seam, &one, "thinking"));
@@ -227,7 +227,7 @@ fn reset_resolves_the_project_afresh() {
 #[test]
 fn a_default_row_names_no_file() {
     let dirs = Dirs::new();
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let tokens = row(&seam, &dirs.workspace("one"), "compaction.tokens");
     assert_eq!(
         (tokens.value, tokens.layer.as_str(), tokens.file),
@@ -249,7 +249,7 @@ fn skills_disabled_carries_each_layers_own_list() {
         &dirs.project_file(&one),
         r#"{"skills": {"disabled": ["b"]}}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let skills = row(&seam, &one, "skills.disabled");
     assert_eq!(skills.layer, "global + project");
     assert_eq!(
@@ -279,7 +279,7 @@ fn skills_disabled_with_the_same_name_in_two_layers_shows_both() {
         &dirs.project_file(&one),
         r#"{"skills": {"disabled": ["a"]}}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let skills = row(&seam, &one, "skills.disabled");
     // Each layer's own list decides the row's layers, not the
     // deduplicated names: both layers list `a`.
@@ -300,7 +300,7 @@ fn skills_disabled_with_the_same_name_in_two_layers_shows_both() {
 fn set_writes_the_layers_file_as_config_set_does() {
     let dirs = Dirs::new();
     let one = dirs.workspace("one");
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let saved = seam
         .set(&one, Layer::Project, "compaction.tokens", "200000")
         .unwrap_or_else(|e| panic!("set: {e}"));
@@ -328,7 +328,7 @@ fn set_writes_the_layers_file_as_config_set_does() {
 fn a_refused_write_writes_nothing_and_says_why() {
     let dirs = Dirs::new();
     let one = dirs.workspace("one");
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let error = seam
         .set(&one, Layer::Repository, "tui.hover", "false")
         .err()
@@ -348,7 +348,7 @@ fn global(home: &Path) -> serde_json::Value {
 fn drag_widths_write_the_global_file() {
     let dirs = Dirs::new();
     let one = dirs.workspace("one");
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let saved = seam
         .set(&one, Layer::Global, "tui.rail.width", "18.4")
         .unwrap_or_else(|e| panic!("set: {e}"));
@@ -374,7 +374,7 @@ fn a_width_that_cannot_write_is_an_error() {
     write(&home, "not a directory");
     let workspace = root.path().join("one");
     fs::create_dir_all(&workspace).unwrap_or_else(|e| panic!("mkdir: {e}"));
-    let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(home);
     assert!(
         seam.set(&workspace, Layer::Global, "tui.rail.width", "18.4")
             .is_err()
@@ -389,16 +389,13 @@ fn themes_lists_json_files_by_name_sorted() {
         write(&themes.join(name), "{}");
     }
     fs::create_dir_all(themes.join("dir.json")).unwrap_or_else(|e| panic!("mkdir: {e}"));
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let one = dirs.workspace("one");
     assert_eq!(seam.themes(&one), ["dusk", "solar"]);
     assert!(
-        Seam::new(
-            dirs.root.path().join("none"),
-            std::sync::Arc::new(support::clock::System)
-        )
-        .themes(&one)
-        .is_empty()
+        Seam::new(dirs.root.path().join("none"))
+            .themes(&one)
+            .is_empty()
     );
 }
 
@@ -415,7 +412,7 @@ fn themes_lists_package_themes_once() {
     write(&pkg.join("themes").join("tide.json"), "{}");
     let broken = dirs.home().join("extensions").join("broken");
     write(&broken.join("themes").join("gone.json"), "{}");
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert_eq!(seam.themes(&dirs.workspace("one")), ["solar", "tide"]);
 }
 
@@ -434,7 +431,7 @@ fn themes_and_theme_follow_each_workspaces_enabled() {
         &dirs.project_file(&one),
         r#"{"extensions": {"acme": {"enabled": false}}}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert!(seam.themes(&one).is_empty());
     assert_eq!(seam.themes(&two), ["dusk"]);
     // A `tui.theme` naming a switched-off extension's theme reads as a
@@ -463,7 +460,7 @@ fn a_workspace_whose_config_fails_to_load_reads_home_themes_only() {
     // The project file does not parse, so the workspace's configuration
     // fails to load and no extension's `enabled` is known.
     write(&dirs.project_file(&one), "not json");
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert_eq!(seam.themes(&one), ["solar"]);
     // An extension-only name reads as absent: Fiber home alone is read.
     let tui::ThemeSetting::File { text, .. } = seam.theme(&one, "dusk") else {
@@ -480,7 +477,7 @@ fn a_workspace_whose_config_fails_to_load_reads_home_themes_only() {
 fn theme_builds_the_setting_as_at_start() {
     let dirs = Dirs::new();
     write(&dirs.home().join("themes").join("solar.json"), "{\"x\": 1}");
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let one = dirs.workspace("one");
     assert!(matches!(
         seam.theme(&one, "auto"),
@@ -512,7 +509,7 @@ fn theme_builds_the_setting_as_at_start() {
 fn the_global_file_is_fiber_homes_config() {
     let dirs = Dirs::new();
     assert_eq!(
-        Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System)).global_file(),
+        Seam::new(dirs.home()).global_file(),
         dirs.home().join("config.json")
     );
 }
@@ -549,7 +546,7 @@ fn rules_reads_the_session_workspaces_project_file() {
         &rules_file(&dirs, &two),
         &format!("{}\n", allow_line("two")),
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let (global, project) = seam.rules(&one).unwrap_or_else(|e| panic!("rules: {e}"));
     assert_eq!(global.file, dirs.home().join("rules"));
     let message = global.rows.unwrap_err();
@@ -576,7 +573,7 @@ fn revoke_then_the_next_read_lacks_the_rule() {
     let one = dirs.workspace("one");
     let line = allow_line("npm test");
     write(&rules_file(&dirs, &one), &format!("{line}\n"));
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert_eq!(
         seam.revoke(&one, tui::RulesScope::Project, 1, &line)
             .unwrap_or_else(|e| panic!("revoke: {e}")),
@@ -599,7 +596,7 @@ fn a_stale_revoke_writes_nothing() {
     let file = rules_file(&dirs, &one);
     write(&file, &format!("{line}\n"));
     let before = fs::read(&file).unwrap_or_else(|e| panic!("read: {e}"));
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert_eq!(
         seam.revoke(&one, tui::RulesScope::Project, 1, &allow_line("other"))
             .unwrap_or_else(|e| panic!("revoke: {e}")),
@@ -618,7 +615,7 @@ fn revoke_maps_global_and_project_to_their_files() {
     let line = allow_line("same");
     write(&dirs.home().join("rules"), &format!("{line}\n"));
     write(&rules_file(&dirs, &one), &format!("{line}\n"));
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert_eq!(
         seam.revoke(&one, tui::RulesScope::Global, 1, &line)
             .unwrap_or_else(|e| panic!("revoke: {e}")),
@@ -650,7 +647,7 @@ fn save_keys_writes_only_the_edits_to_the_global_keys() {
     use tui::KeyEdit;
     let dirs = Dirs::new();
     write(&dirs.home().join("config.json"), r#"{"model": "acme/m1"}"#);
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     seam.save_keys(&[KeyEdit {
         id: "new_session".to_owned(),
         keys: Some(vec!["ctrl+t".to_owned()]),
@@ -679,7 +676,7 @@ fn save_keys_with_no_entry_removes_it() {
         &dirs.home().join("config.json"),
         r#"{"keys": {"new_session": ["ctrl+t"], "copy_focused": "y"}}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     seam.save_keys(&[KeyEdit {
         id: "new_session".to_owned(),
         keys: None,
@@ -697,7 +694,7 @@ fn save_keys_refuses_a_keys_that_is_no_object_leaving_the_file() {
     let dirs = Dirs::new();
     let text = r#"{"keys": "x"}"#;
     write(&dirs.home().join("config.json"), text);
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let error = match seam.save_keys(&[KeyEdit {
         id: "new_session".to_owned(),
         keys: Some(vec!["ctrl+t".to_owned()]),
@@ -720,7 +717,7 @@ fn hubs_returns_sorted_configured_names_through_the_seam() {
         &dirs.home().join("config.json"),
         r#"{"hubs":{"zeta":{"address":"ws://z"},"alpha":{"address":"ws://a"}}}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert_eq!(seam.hubs().unwrap(), ["alpha", "zeta"]);
 }
 
@@ -740,7 +737,7 @@ fn search_backends_returns_sorted_installed_names_through_the_seam() {
         r#"fiber.search_backend("zebra", { timeout = 1000, run = function() return {} end })
 fiber.search_backend("apple", { timeout = 1000, run = function() return {} end })"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     assert_eq!(
         seam.search_backends(&dirs.workspace("one")).unwrap(),
         ["apple", "zebra"]
@@ -760,7 +757,7 @@ fn reviewer_notes_reads_each_layers_own_context_with_its_version() {
         &dirs.project_file(&workspace),
         r#"{"reviewer": {"context": "Never touch infra/prod."}}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let notes = seam
         .reviewer_notes(&workspace)
         .unwrap_or_else(|e| panic!("read: {e}"));
@@ -790,7 +787,7 @@ fn save_reviewer_notes_writes_current_layers_and_refuses_stale_ones() {
                 &dirs.project_file(&workspace),
                 r#"{"reviewer": {"context": "old project"}}"#,
             );
-            let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+            let seam = Seam::new(dirs.home());
             let read = seam
                 .reviewer_notes(&workspace)
                 .unwrap_or_else(|e| panic!("read: {e}"));
@@ -858,7 +855,7 @@ fn project_key_resolves_once_per_workspace() {
         &dirs.project_file(&workspace),
         r#"{"compaction": {"tokens": 1}}"#,
     );
-    let seam = Seam::new(dirs.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(dirs.home());
     let first = seam
         .project_key(&workspace)
         .unwrap_or_else(|e| panic!("key: {}", e.message));

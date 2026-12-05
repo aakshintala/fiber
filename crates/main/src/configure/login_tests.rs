@@ -82,9 +82,7 @@ fn login_targets_marks_a_browser_login_provider_as_browser() {
     // browser, and its `Done` would never reach the host panel.
     let setup = Setup::new();
     setup.install_host("acme", true);
-    let rows = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
-        .login_targets()
-        .unwrap();
+    let rows = Seam::new(setup.home()).login_targets().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "acme");
     assert_eq!(rows[0].kind, LoginKind::Browser);
@@ -94,9 +92,7 @@ fn login_targets_marks_a_browser_login_provider_as_browser() {
 fn gaps_names_each_unset_placeholder_with_its_variable() {
     let setup = Setup::new();
     setup.install_host("acme", false);
-    let gaps = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
-        .gaps("acme")
-        .unwrap();
+    let gaps = Seam::new(setup.home()).gaps("acme").unwrap();
     assert_eq!(
         gaps,
         [
@@ -116,7 +112,7 @@ fn gaps_names_each_unset_placeholder_with_its_variable() {
 fn save_host_writes_the_global_setting_it_validates() {
     let setup = Setup::new();
     setup.install_host("acme", false);
-    let seam = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(setup.home());
     let saved = seam
         .save_host("acme", "workspace", "https://adb-1.example.test/")
         .unwrap();
@@ -131,9 +127,7 @@ fn login_targets_maps_providers_to_key_and_secrets_to_secret() {
     let setup = Setup::new();
     setup.install("acme");
     setup.declare("acme-secrets", &["acme.api_key"]);
-    let rows = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
-        .login_targets()
-        .unwrap();
+    let rows = Seam::new(setup.home()).login_targets().unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].name, "acme");
     assert_eq!(rows[0].kind, LoginKind::Key);
@@ -145,7 +139,7 @@ fn login_targets_maps_providers_to_key_and_secrets_to_secret() {
 fn store_key_lands_in_credentials_and_names_the_first_label() {
     let setup = Setup::new();
     setup.install("acme");
-    let seam = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(setup.home());
     let stored = seam
         .store_key(
             "acme",
@@ -172,7 +166,7 @@ fn store_key_lands_in_credentials_and_names_the_first_label() {
 fn store_key_refusal_is_usage_with_the_cli_message() {
     let setup = Setup::new();
     setup.install("acme");
-    let seam = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(setup.home());
     seam.store_key("acme", None, contract::Secret::new("old".to_owned()))
         .unwrap();
     let error = seam
@@ -233,7 +227,7 @@ fn reviewer_models_preselects_the_saved_global_pick() {
         r#"{"providers": {"acme": {"reviewer_model": "saved-m"}}}"#,
     )
     .unwrap();
-    let choices = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    let choices = Seam::new(setup.home())
         .reviewer_models("acme", clock())
         .unwrap();
     assert_eq!(choices.models, ["m1", "m2"]);
@@ -244,14 +238,14 @@ fn reviewer_models_preselects_the_saved_global_pick() {
 fn reviewer_models_falls_back_to_the_package_default_then_to_none() {
     let setup = Setup::new();
     install_reviewer(&setup, "acme", "pkg-m");
-    let choices = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    let choices = Seam::new(setup.home())
         .reviewer_models("acme", clock())
         .unwrap();
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("pkg-m"));
     let setup = Setup::new();
     setup.install("beta");
-    let choices = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    let choices = Seam::new(setup.home())
         .reviewer_models("beta", clock())
         .unwrap();
     assert_eq!(choices.models, ["m"]);
@@ -268,7 +262,7 @@ fn reviewer_models_ignores_the_override_and_project_layers() {
         r#"{"reviewer": {"model": "all/x"}, "providers": {"acme": {"reviewer_model": "project-m"}}}"#,
     )
     .unwrap();
-    let choices = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    let choices = Seam::new(setup.home())
         .reviewer_models("acme", clock())
         .unwrap();
     assert_eq!(choices.selected.as_deref(), Some("pkg-m"));
@@ -279,7 +273,7 @@ fn set_reviewer_saves_the_exact_local_id_per_provider() {
     let setup = Setup::new();
     install_reviewer(&setup, "acme", "pkg-m");
     setup.install("other");
-    let seam = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(setup.home());
     seam.set_reviewer("acme", "org/fast").unwrap();
     seam.set_reviewer("other", "m").unwrap();
     assert_eq!(
@@ -296,7 +290,7 @@ fn set_reviewer_saves_the_exact_local_id_per_provider() {
 fn set_reviewer_keeps_a_dotted_name_one_segment() {
     let setup = Setup::new();
     setup.install("acme");
-    Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    Seam::new(setup.home())
         .set_reviewer("acme.corp", "m")
         .unwrap();
     assert_eq!(
@@ -309,7 +303,7 @@ fn set_reviewer_keeps_a_dotted_name_one_segment() {
 fn set_reviewer_failure_names_the_key_and_keeps_the_credential() {
     let setup = Setup::new();
     setup.install("acme");
-    let seam = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(setup.home());
     seam.store_key("acme", None, contract::Secret::new("sk-a".to_owned()))
         .unwrap();
     let credential_before = fs::read(setup.home().join("credentials/acme/default")).unwrap();
@@ -336,7 +330,7 @@ fn set_reviewer_failure_names_the_key_and_keeps_the_credential() {
 fn reviewer_choices_keep_the_stored_credential() {
     let setup = Setup::new();
     install_reviewer(&setup, "acme", "pkg-m");
-    let seam = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System));
+    let seam = Seam::new(setup.home());
     seam.store_key("acme", None, contract::Secret::new("sk-a".to_owned()))
         .unwrap();
     let choices = seam.reviewer_models("acme", clock()).unwrap();
@@ -356,7 +350,7 @@ fn reviewer_choices_keep_the_stored_credential() {
 fn store_key_with_an_empty_key_stores_nothing() {
     let setup = Setup::new();
     setup.install("acme");
-    let error = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    let error = Seam::new(setup.home())
         .store_key("acme", None, contract::Secret::new(String::new()))
         .err()
         .unwrap();
@@ -376,9 +370,7 @@ fn login_targets_maps_a_browser_provider_to_browser() {
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     data["login"] = serde_json::json!("browser");
     fs::write(path, data.to_string()).unwrap();
-    let rows = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
-        .login_targets()
-        .unwrap();
+    let rows = Seam::new(setup.home()).login_targets().unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].name, "acme");
     assert_eq!(rows[0].kind, LoginKind::Key);
@@ -474,12 +466,10 @@ fn login_targets_marks_a_stored_credential_with_its_default_label() {
     // beside a signed-in provider: the label a session would use.
     let setup = Setup::new();
     setup.install("acme");
-    Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    Seam::new(setup.home())
         .store_key("acme", None, contract::Secret::new("sk-a".to_owned()))
         .unwrap();
-    let rows = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
-        .login_targets()
-        .unwrap();
+    let rows = Seam::new(setup.home()).login_targets().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "acme");
     assert_eq!(rows[0].kind, LoginKind::Key);
@@ -529,7 +519,7 @@ fn the_mark_shows_the_default_label_when_another_label_proves_the_login() {
     // the variable-name rule swaps it.
     let setup = Setup::new();
     setup.install("acme");
-    Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    Seam::new(setup.home())
         .store_key(
             "acme",
             Some("work"),
@@ -592,13 +582,11 @@ fn login_targets_leaves_unsigned_rows_unmarked() {
     let setup = Setup::new();
     setup.install("acme");
     setup.install("beta");
-    Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
+    Seam::new(setup.home())
         .store_key("beta", None, contract::Secret::new("sk-b".to_owned()))
         .unwrap();
     setup.declare("acme-secrets", &["acme.api_key"]);
-    let rows = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
-        .login_targets()
-        .unwrap();
+    let rows = Seam::new(setup.home()).login_targets().unwrap();
     assert_eq!(rows.len(), 3);
     // Secrets group last.
     assert_eq!(rows[2].name.as_str(), "acme.api_key");
@@ -628,9 +616,7 @@ fn login_targets_with_an_unreadable_config_is_an_error() {
     let setup = Setup::new();
     setup.install("acme");
     fs::write(setup.home().join("config.json"), "{not json").unwrap();
-    let error = Seam::new(setup.home(), std::sync::Arc::new(support::clock::System))
-        .login_targets()
-        .unwrap_err();
+    let error = Seam::new(setup.home()).login_targets().unwrap_err();
     assert_eq!(error.code, contract::ErrorCode::ConfigInvalid);
 }
 
@@ -1004,8 +990,7 @@ mod browser {
         let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = held.local_addr().unwrap().port();
         install_codex(&home, &server, port);
-        let seam =
-            crate::configure::Seam::new(home.clone(), std::sync::Arc::new(support::clock::System));
+        let seam = crate::configure::Seam::new(home.clone());
         let (tx, opened) = mpsc::channel();
         let login: Arc<dyn BrowserLogin> = tui::Configure::browser_login(
             &seam,

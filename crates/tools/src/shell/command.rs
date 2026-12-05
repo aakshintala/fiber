@@ -187,15 +187,15 @@ pub(super) fn acquire_protection(
     sandbox_settings: &super::sandbox::Settings,
     sandbox_workspace: &Path,
     protection: Option<&ProtectedPaths>,
-    clock: &dyn Clock,
 ) -> Result<Option<ProtectionGuard>, std::io::Error> {
+    // This bound is for a real git child, independent of the shell clock.
     match protection {
         Some(handle) if sandbox_settings.enabled => handle
             .begin(
                 sandbox_workspace,
                 "git",
                 super::sandbox::protected::baseline::BASELINE_IDENTITY_BOUND,
-                clock,
+                &support::clock::System,
             )
             .map(|begin| Some(begin.guard))
             .map_err(|error| {
@@ -215,9 +215,8 @@ pub(super) fn acquire_protection(
     sandbox_settings: &super::sandbox::Settings,
     sandbox_workspace: &Path,
     protection: Option<&ProtectedPaths>,
-    clock: &dyn Clock,
 ) -> Result<Option<ProtectionGuard>, std::io::Error> {
-    let _ = (sandbox_settings, sandbox_workspace, protection, clock);
+    let _ = (sandbox_settings, sandbox_workspace, protection);
     Ok(None)
 }
 
@@ -498,7 +497,7 @@ pub(super) fn execute_inner_with_session(
     // The protection guard is taken before the confined Linux spawn: a
     // baseline that cannot be read or recorded stops the call here, so no
     // confined command runs unprotected. Unconfined spawns take none.
-    let guard = acquire_protection(sandbox_settings, sandbox_workspace, protection, clock)?;
+    let guard = acquire_protection(sandbox_settings, sandbox_workspace, protection)?;
     let spec = contract::keeper::Spawn {
         id: String::new(),
         program: program.to_path_buf(),
