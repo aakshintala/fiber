@@ -3,6 +3,124 @@ use std::cell::Cell;
 use contract::clock::Clock;
 use serde_json::{Value, json};
 
+fn providers_with_catalog(models: Value, catalog: &[u8]) -> (fakes::TempDir, crate::Providers) {
+    use std::fs;
+
+    let home = fakes::TempDir::new("fiber-models-dev-match-count");
+    let extension = home.path().join("extensions/fake");
+    fs::create_dir_all(extension.join("providers")).unwrap();
+    fs::write(
+        extension.join("extension.json"),
+        json!({
+            "name": "fake",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": crate::API,
+            "providers": {"fake": ["https://example.test"]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fakes::write_record(&extension);
+    fs::write(
+        extension.join("providers/fake.json"),
+        json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+            "models_dev": {"source": "vendor"},
+            "models": models
+        })
+        .to_string(),
+    )
+    .unwrap();
+    config::write_models_dev(home.path(), catalog).unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("models-dev-match-count").unwrap(),
+        overrides: vec!["model_lists.models_dev=true".to_owned()],
+    })
+    .unwrap();
+    let (providers, notices) =
+        crate::Providers::load_repository(home.path(), &config, &crate::RepositorySet::default())
+            .unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    (home, providers)
+}
+
+#[test]
+fn zero_catalog_matches_report_the_provider_count_and_warning_line() {
+    let models = json!([
+        {"id":"one", "protocol":"openai-responses", "base_url":"https://example.test", "context_window":1000},
+        {"id":"two", "protocol":"openai-responses", "base_url":"https://example.test", "context_window":1000}
+    ]);
+    let (home, providers) = providers_with_catalog(
+        models,
+        br#"{"vendor":{"id":"vendor","models":{"other":{"name":"Other"}}}}"#,
+    );
+
+    let counts = super::match_counts(home.path(), &providers);
+    let [count] = counts.as_slice() else {
+        panic!("one provider match count is returned");
+    };
+    assert_eq!(count.provider, "fake");
+    assert_eq!(count.matched, 0);
+    assert_eq!(count.total, 2);
+    assert!(count.listed);
+    assert_eq!(
+        count.warning_line().as_deref(),
+        Some("models.dev: 0 of 2 fake models matched")
+    );
+}
+
+#[test]
+fn match_counts_are_empty_without_a_catalog() {
+    let home = fakes::TempDir::new("fiber-models-dev-no-match-count");
+    assert!(super::match_counts(home.path(), &crate::Providers::default()).is_empty());
+}
+
+#[test]
+fn match_warning_is_absent_for_matched_unlisted_and_empty_model_sets() {
+    let model = json!({
+        "id":"one", "protocol":"openai-responses",
+        "base_url":"https://example.test", "context_window":1000
+    });
+    for (models, catalog, matched, listed, total) in [
+        (
+            json!([model.clone()]),
+            br#"{"vendor":{"models":{"one":{"name":"One"}}}}"#.as_slice(),
+            1,
+            true,
+            1,
+        ),
+        (
+            json!([model]),
+            br#"{"other":{"models":{"one":{"name":"One"}}}}"#.as_slice(),
+            0,
+            false,
+            1,
+        ),
+        (
+            json!([]),
+            br#"{"vendor":{"models":{}}}"#.as_slice(),
+            0,
+            false,
+            0,
+        ),
+    ] {
+        let (home, providers) = providers_with_catalog(models, catalog);
+        let counts = super::match_counts(home.path(), &providers);
+        let [count] = counts.as_slice() else {
+            panic!("one catalog-backed provider count is returned: {counts:?}");
+        };
+        assert_eq!(
+            (count.matched, count.listed, count.total),
+            (matched, listed, total)
+        );
+        assert_eq!(count.warning_line(), None);
+    }
+}
+
 #[test]
 fn shared_projection_reads_catalog_once_for_multiple_requests() {
     use std::io::{Cursor, Read};
@@ -322,6 +440,7 @@ fn provider_load_and_apply_open_the_catalog_once() {
         &mut providers,
     );
     assert!(applied.notices.is_empty(), "{:?}", applied.notices);
+    assert!(super::match_counts(home.path(), &providers).is_empty());
     // `docs/testing.md`, "Work counts"
     super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
 }

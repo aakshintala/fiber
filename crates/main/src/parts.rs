@@ -559,6 +559,14 @@ fn parts_inner(
                     clock.wall(),
                     providers,
                 );
+                if config::models_dev_enabled(&config) {
+                    let matches = extensions::models_dev::match_counts(&home, providers);
+                    diag.debug_event(
+                        "models_dev_match",
+                        "The models.dev catalog match counts.",
+                        &matches,
+                    );
+                }
             },
         ),
         &extensions,
