@@ -761,3 +761,8 @@ crates/hub/src/connection_tests.rs:621-622	fiber-5544	plan	2026-12-05T05:51:24Z	
 crates/hub/src/connection_tests.rs:646-647	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
 crates/hub/src/connection_tests.rs:653-659	fiber-5544	plan	2026-12-05T05:51:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
 crates/tui/src/app.rs	fiber-5185	plan	2026-12-05T05:55:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
+crates/fakes-contract/src/event_kinds.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+crates/fakes-contract/src/event_kinds_tests.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+crates/fakes-contract/src/lib.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+crates/main/tests/support/mod.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
+crates/main/tests/loop_job_cancel.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
