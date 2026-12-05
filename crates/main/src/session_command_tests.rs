@@ -123,6 +123,25 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
 }
 
 #[test]
+fn startup_flights_clear_only_the_names_seeded_for_this_start() {
+    let flights = Arc::new(std::sync::Mutex::new(std::collections::BTreeSet::from([
+        "db".to_owned(),
+        "other".to_owned(),
+    ])));
+    let startup = super::StartupFlights::seed(
+        Arc::clone(&flights),
+        std::collections::BTreeSet::from(["db".to_owned()]),
+    );
+
+    startup.clear();
+
+    assert_eq!(
+        *flights.lock().unwrap(),
+        std::collections::BTreeSet::from(["other".to_owned()]),
+    );
+}
+
+#[test]
 fn nonzero_session_stdout_error_keeps_existing_exit_and_stderr() {
     for error in [
         std::io::Error::from(std::io::ErrorKind::BrokenPipe),
@@ -297,6 +316,48 @@ fn an_isolated_fork_adopts_before_reading_its_point() {
 
 /// The lock is free by the time the closed session reaches the Hub's
 /// `session_left` boundary, and its exited row is already visible.
+#[test]
+fn provisional_close_removes_the_log_and_writes_no_exited_row() {
+    use super::provisional_close;
+    use contract::SessionId;
+    use doors::Session;
+
+    let home = fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-provisional-close");
+    let sessions = home.path().join("projects/-p/sessions");
+    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let socket = home.path().join("run").join(&id.0);
+    assert!(
+        socket.as_os_str().as_encoded_bytes().len() <= 103,
+        "session socket path exceeds macOS's 103-byte limit: {} ({} bytes)",
+        socket.display(),
+        socket.as_os_str().as_encoded_bytes().len()
+    );
+    let log = Arc::new(log::Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap());
+    let dir = sessions.join(&id.0);
+    let session = Session::open(
+        home.path(),
+        &dir,
+        &log,
+        Arc::clone(&clock),
+        Vec::new(),
+        Box::new(std::io::sink()),
+    )
+    .unwrap();
+    let keeper = crate::keeper::Host::idle(Arc::clone(&clock));
+
+    provisional_close(session, log, &dir, &keeper);
+
+    assert!(
+        !dir.exists(),
+        "the provisional session directory is removed"
+    );
+    assert!(
+        !home.path().join("recent.jsonl").exists(),
+        "a failed pre-request session writes no exited row"
+    );
+}
+
 #[test]
 fn close_releases_the_session_lock_before_session_left() {
     use super::{close, combine_close_result, pause_after_close_arm};

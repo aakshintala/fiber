@@ -64,6 +64,23 @@ fn run_ask(setup: &Setup, prompt: &str) -> StdoutRun {
     run_fiber(setup, &["ask", prompt], "`fiber ask` to exit")
 }
 
+/// Every retained session directory in the test home. Required startup
+/// failures leave neither a provisional log nor an exited row.
+fn retained_sessions(home: &Path) -> Vec<PathBuf> {
+    let mut retained = Vec::new();
+    let Ok(projects) = std::fs::read_dir(home.join("projects")) else {
+        return retained;
+    };
+    for project in projects.flatten() {
+        let Ok(sessions) = std::fs::read_dir(project.path().join("sessions")) else {
+            continue;
+        };
+        retained.extend(sessions.flatten().map(|entry| entry.path()));
+    }
+    retained.sort();
+    retained
+}
+
 /// A server whose model makes `calls` in one step, then answers `Hello.`.
 fn calling(calls: &[Value]) -> ProviderServer {
     ProviderServer::start([stream(calls), hello()]).unwrap()
@@ -226,7 +243,7 @@ fn process_command_host_tool_runs_alone_while_idle() {
         &json!({}),
         &command_tool_plan(first.to_str().unwrap(), second.to_str().unwrap()),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -345,7 +362,7 @@ fn process_command_inner_call_waits_behind_interaction_until_step_boundary() {
         &json!({}),
         &command_tool_plan(first.to_str().unwrap(), second.to_str().unwrap()),
     );
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -1067,6 +1084,11 @@ fn required_process_miss_fails_the_session_start() {
         })
         .unwrap_or(false);
     assert!(!committed, "no session is committed");
+    assert!(
+        retained_sessions(&setup.home()).is_empty(),
+        "the required process failure leaves no provisional session"
+    );
+    assert!(server.requests().is_empty(), "no model request is sent");
 }
 
 /// Process startup and MCP startup overlap: the peer cannot ready
@@ -1129,6 +1151,11 @@ fn required_process_failure_stops_pending_mcp() {
         ),
         "all startup children are gone"
     );
+    assert!(
+        retained_sessions(&setup.home()).is_empty(),
+        "no provisional session remains"
+    );
+    assert!(provider.requests().is_empty(), "no model request is sent");
 }
 
 /// The peer plan recording every `tool_call_completed` watcher delivery:
@@ -1371,6 +1398,11 @@ fn required_process_spawn_failure_joins_then_stops_held_mcp() {
         ),
         "all startup children are gone"
     );
+    assert!(
+        retained_sessions(&setup.home()).is_empty(),
+        "no provisional session remains"
+    );
+    assert!(provider.requests().is_empty(), "no model request is sent");
 }
 
 /// A required MCP failure after process activation finishes the process
@@ -1418,4 +1450,9 @@ fn required_mcp_failure_finishes_process_owner() {
         ),
         "all startup children are gone"
     );
+    assert!(
+        retained_sessions(&setup.home()).is_empty(),
+        "no provisional session remains"
+    );
+    assert!(provider.requests().is_empty(), "no model request is sent");
 }

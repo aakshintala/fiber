@@ -1104,16 +1104,18 @@ install still running.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
-  session, `ready` for a running one, `failed` with the hub's
-  `mcp_server_failed` sentence, or `needs-login`. A failed row is in
-  `error`, a needs-login row in `attention`, a not-started row dim, a ready
-  row in the text colour. Enter on a failed server reconnects that one
-  server; Enter on one that needs a login runs the login `fiber mcp login`
-  runs (`docs/mcp.md`, "What Fiber does with MCP"): it opens the browser
-  and waits for the loopback callback, and the row shows the wait with the
-  login URL cut to fit, then success or the failure reason. Enter on a ready
-  or not-started row does nothing. A repository's server nobody approved
-  shows `not approved`, and Enter says to run `fiber approve` in the repository;
+  session, `starting` while its session-start attempt is in flight, `ready`
+  for a running one, `failed` with the hub's `mcp_server_failed` sentence,
+  or `needs-login`. A failed row is in `error`, a needs-login row in
+  `attention`, a starting or not-started row dim, a ready row in the text
+  colour. A starting row has no spinner or accent. Enter on a failed server
+  reconnects that one server; Enter on one that needs a login runs the login
+  `fiber mcp login` runs (`docs/mcp.md`, "What Fiber does with MCP"): it
+  opens the browser and waits for the loopback callback, and the row shows
+  the wait with the login URL cut to fit, then success or the failure
+  reason. Enter on a ready, starting or not-started row does nothing. A
+  repository's server nobody approved shows `not approved`, and Enter says to
+  run `fiber approve` in the repository;
   the view never approves it. Rows sort by server name. The last row is
   "Per-tool on/off switches stay in `/tools`.", dim. On a remote terminal
   the browser opens on the hub's machine, so the row's URL is the one to
@@ -2315,7 +2317,9 @@ what it started keeps running. Large images go to the terminal in chunks (Images
   filtered as the person types. Each row is a name, a one-line description, a
   skill's `argument-hint` when it has one, and a tag: command, skill,
   template, the extension's name, or the MCP server's name. Tab completes and
-  Enter runs. The panel is an overlay above the input box ("Look",
+  Enter runs. PageUp and PageDown move focus by one displayed body page, and
+  the wheel moves three displayed rows. The focused match stays in view. The
+  panel is an overlay above the input box ("Look",
   "Overlays") with no title and at most eight rows. A row is the name in
   `accent` in one column as wide as the longest name shown, the letters
   that match the query bold; the description dim, cut with … so the tag
@@ -2829,8 +2833,10 @@ Esc, the ✕ or a click outside the frame closes only the overlay.
 
 When the link cannot carry the full report, the overlay shows `The full report
 was too long for a link: attach the report file.` on its own line under the
-link. The shared frame does not scroll when content is too tall; `y` still
-copies the complete link.
+link. If the body overflows, PageUp and PageDown and the wheel scroll it while
+the title and footer stay fixed. Dim ↑ and ↓ in the trailing pad mark content
+above or below; when the body fits, the frame shows no scroll markers or
+labels. `y` still copies the complete link.
 
 A failed `/feedback` still shows its `feedback` notice and keeps the draft.
 The separate notice for a session with no diagnostic lines also stays unchanged.
@@ -3058,6 +3064,13 @@ inside its view.
   body. It breaks only at a " · ", which is dropped at the break, and fills
   each row before starting the next. An entry wider than the row gets a row
   of its own, cut to fit.
+- **Scrolling.** When the body overflows, PageUp and PageDown move one
+  displayed body page and the wheel moves three body rows. Dim ↑ and ↓ in the
+  trailing pad mark content above and below without using a body column. The
+  title and footer stay fixed. The footer names scroll keys only while the
+  body overflows; it also names Up and Down when the body has no choices. When
+  content fits, the frame shows no scroll markers or labels. Choices keep
+  their existing Up and Down behavior. **Not built yet: see #5108.**
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄

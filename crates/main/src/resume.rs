@@ -716,7 +716,7 @@ fn enter_worktree(
                     home,
                     id,
                     Arc::clone(clock),
-                    &|command| reads.command(command),
+                    &|command| reads.command(command, crate::switch::COMMAND_BOUND, &**clock),
                 ) {
                     Ok(doors::Recreated::Made(isolation)) => Ok(Held::Made(isolation)),
                     Ok(doors::Recreated::Present(shared)) => enter(path, shared, enter_present),

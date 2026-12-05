@@ -1689,7 +1689,7 @@ fn delegates_inherit_a_run_override_and_refreshed_denials() {
         "sandbox":{"enabled":false, "deny_read":[private.join(name)]}})
     };
     support::write_json(&setup.home().join("config.json"), &config("first"));
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &["-c", "sandbox.enabled=true"]);
     let client = running.connect(&setup.socket(&id));
     send(
@@ -2343,7 +2343,7 @@ fn toggle_on_confines_the_next_shell_call() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(&setup, &id, &json!({"model": "fake/m"}));
     live.toggle("sb_on", true);
     assert_eq!(
@@ -2384,7 +2384,7 @@ fn toggle_off_reviews_the_next_shell_call() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(&setup, &id, &json!({"model": "fake/m"}));
     live.toggle("sb_on", true);
     live.toggle("sb_off", false);
@@ -2433,7 +2433,7 @@ fn toggle_on_while_unavailable_reviews_and_says_so_once() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(
         &setup,
         &id,
@@ -2489,7 +2489,7 @@ fn startup_unavailable_session_then_enabled_says_so_once() {
     let deny = secret.display().to_string();
     let config = json!({"model": "fake/m", "sandbox": {"enabled": true, "deny_read": [deny]}});
     prepare(&setup, &config);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     running.wait_for("notice");
     let startup_unavailable: Vec<serde_json::Value> = running
@@ -2561,7 +2561,7 @@ fn enable_then_reload_says_the_on_line_once_and_restores_config() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(&setup, &id, &json!({"model": "fake/m"}));
     live.toggle("sb_on", true);
     send(&live.client, r#"{"id":"rl","command":"reload"}"#);
@@ -2615,8 +2615,8 @@ fn toggle_is_per_session_with_untouched_config() {
     let config = json!({"model": "fake/m"});
     prepare(&setup, &config);
     let before = fs::read(setup.home().join("config.json")).unwrap();
-    let id_a = doors::mint("s_");
-    let id_b = doors::mint("s_");
+    let id_a = ::support::mint("s_");
+    let id_b = ::support::mint("s_");
     let mut session_a = Live::start(&setup, &id_a, &config);
     let mut session_b = Live::start(&setup, &id_b, &config);
     session_a.toggle("sb_on", true);
@@ -2683,7 +2683,7 @@ fn toggle_on_detach_runs_unconfined_reviewed_without_protected_transaction() {
     ])
     .unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(
         &setup,
         &id,
@@ -2812,7 +2812,7 @@ fn delegate_started_after_toggle_inherits_on() {
     .unwrap();
     setup.provider(&parent);
     sandbox_child_provider(&setup, &child);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(
         &setup,
         &id,
@@ -2900,7 +2900,7 @@ fn running_delegate_keeps_prior() {
     child.hold();
     setup.provider(&parent);
     sandbox_child_provider(&setup, &child);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(
         &setup,
         &id,
@@ -2952,7 +2952,7 @@ fn toggle_carries_reason_sandbox_with_fresh_shell_bytes() {
     let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
     let server = fakes::ProviderServer::start([support::hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(&setup, &id, &json!({"model": "fake/m"}));
     live.toggle("sb_on", true);
     // (`docs/invocation.md`, "What each command does": the toggle reports its reply.)
@@ -3057,7 +3057,7 @@ fn reload_with_changed_sandbox_writes_flip_line_with_fresh_bytes() {
     let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
     let server = fakes::ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut live = Live::start(&setup, &id, &json!({"model": "fake/m"}));
     support::write_json(
         &setup.home().join("config.json"),

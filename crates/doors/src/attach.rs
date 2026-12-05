@@ -18,7 +18,8 @@ use contract::shapes::Failure;
 use contract::{CommandId, Envelope, ErrorCode, SCHEMA_VERSION, SessionId};
 use serde_json::{Map, Value};
 
-use crate::{SessionError, mint};
+use crate::SessionError;
+use support::mint;
 
 /// Sends `prompt` to the session `id` running under `home`, prints the
 /// lines from the `turn_started` carrying this prompt's command id through

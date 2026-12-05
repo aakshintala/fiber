@@ -7,7 +7,7 @@ use crate::app::panel::Spot;
 use crate::app::testkit::{self, SESSION, attached};
 use crate::ext::tests::{SlotRenderer, SlotScript};
 use crate::ext::{Decision, KeyOutcome, Renderer, SessionCtx};
-use crate::keys::{Button, Mouse, MouseKind};
+use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::mouse::{Pointer, Target as Hit, TargetId};
 use contract::SessionId;
 use ratatui::layout::{Position, Rect};
@@ -167,6 +167,31 @@ fn extension_layout_uses_its_conversation_rect_for_mouse_hit_testing() {
     assert!(app.over_conversation(Position::new(31, 10)));
     // Column 25 held the conversation before the layout replacement.
     assert!(!app.over_conversation(Position::new(25, 10)));
+}
+
+#[test]
+fn a_stale_completion_slab_does_not_swallow_the_wheel_after_close() {
+    let mut app = attached(80, 24);
+    assert_eq!(
+        app.on_key(Key::Char('@'), testkit::now()),
+        Effect::ListFiles
+    );
+    let generation = app.generation();
+    app.on_files(generation, Ok(vec!["alpha.rs".to_owned()]));
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    assert_eq!(app.top_surface(), crate::app::Surface::Completion);
+    let slab = app
+        .frames()
+        .slab_of(crate::app::Surface::Completion)
+        .expect("the completion slab is drawn");
+    let at = Position::new(slab.x, slab.y);
+
+    assert_eq!(app.on_key(Key::Esc, testkit::now()), Effect::None);
+    assert_ne!(app.top_surface(), crate::app::Surface::Completion);
+    assert_eq!(app.wheel_swapped(false, at), None);
 }
 
 #[test]

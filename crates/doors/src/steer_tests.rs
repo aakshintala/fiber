@@ -21,7 +21,7 @@ use contract::{SCHEMA_VERSION, SessionId};
 use fakes::Deadline;
 
 use super::{AckWait, Steered, hold_ack_read_for_test, hold_ack_wait_for_test, steer};
-use crate::mint;
+use ::support::mint;
 
 #[allow(
     clippy::duplicate_mod,

@@ -57,103 +57,254 @@ fn ask(setup: &Setup, prompt: &str, replies: Vec<Response>) -> (Vec<Value>, Prov
     (lines, server)
 }
 
-/// The event kinds of a turn whose first reply calls one reads-only tool
-/// and whose second is `Hello.`: no `permission_` line is written, as for
-/// a reads-only workspace call (`docs/permissions.md`, "Fast paths").
-fn skill_kinds() -> Vec<&'static str> {
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ];
-    kinds.extend(["assistant_message_delta"; 2]);
-    kinds.extend([
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]);
-    kinds
+const SKILL_SESSION_START: &[&str] = &["session_started", "fiber_started", "extensions_loaded"];
+const SKILL_TURN_OPENING: &[&str] = &["preamble_built", "opening_message", "turn_started"];
+const SKILL_TOOL_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const SKILL_DENIED_TOOL_STEP: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_completed",
+];
+const SKILL_TEXT_STEP_START: &[&str] = &["step_started", "assistant_message_started"];
+const SKILL_TEXT_REPLY: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const SKILL_TURN_END: &[&str] = &["turn_completed", "fiber_exited"];
+const SKILL_KIND_SEGMENTS: &[&[&str]] = &[
+    SKILL_SESSION_START,
+    SKILL_TURN_OPENING,
+    SKILL_TOOL_STEP,
+    SKILL_TEXT_STEP_START,
+    SKILL_TEXT_REPLY,
+    SKILL_TURN_END,
+];
+const DENIED_SKILL_KIND_SEGMENTS: &[&[&str]] = &[
+    SKILL_SESSION_START,
+    SKILL_TURN_OPENING,
+    SKILL_DENIED_TOOL_STEP,
+    SKILL_TEXT_STEP_START,
+    SKILL_TEXT_REPLY,
+    SKILL_TURN_END,
+];
+const RESUMED_SKILL_TOOL_STEP: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+];
+const RESUMED_SKILL_COMPACTION: &[&str] = &[
+    "tool_call_completed",
+    "step_started",
+    "compaction_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "compaction_completed",
+    "opening_message",
+    "notice",
+];
+const RESUMED_SKILL_REFUSAL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const RESENT_REFUSED_KIND_SEGMENTS: &[&[&str]] = &[
+    RESUMED_SKILL_TOOL_STEP,
+    RESUMED_SKILL_COMPACTION,
+    RESUMED_SKILL_REFUSAL_REPLY,
+];
+
+const TURN_ORDER_DOC: &str = "`docs/loop.md`, \"Starting a turn\" and \"Ending a turn\"";
+const REPLY_ORDER_DOC: &str = "`docs/events.md`, \"A reply's items\"";
+const TOOL_ORDER_DOC: &str = "`docs/loop.md`, \"One step\"; `docs/events.md`, \"Actions\"";
+const DENIED_TOOL_ORDER_DOC: &str = "`docs/permissions.md`, \"The order a call is judged in\"";
+
+#[track_caller]
+fn assert_turn_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let position = |kind: &str| {
+        kinds
+            .iter()
+            .position(|seen| *seen == kind)
+            .unwrap_or_else(|| panic!("missing `{kind}` ({TURN_ORDER_DOC})"))
+    };
+    let opening = position("opening_message");
+    let turn = position("turn_started");
+    let first_step = position("step_started");
+    let last_step = kinds
+        .iter()
+        .rposition(|seen| *seen == "step_started")
+        .expect("the turn has a step");
+    let completed = position("turn_completed");
+    assert!(
+        opening < turn,
+        "opening message precedes the turn ({TURN_ORDER_DOC})"
+    );
+    assert!(
+        turn < first_step,
+        "the turn starts before its first step ({TURN_ORDER_DOC})"
+    );
+    assert!(
+        last_step < completed,
+        "the final step precedes turn completion ({TURN_ORDER_DOC})"
+    );
 }
 
-/// The event kinds of a turn whose first reply calls one skill that the
-/// credential deny refuses and whose second is `Hello.`: the denied call
-/// never starts, and its denial is decided before completion.
-fn denied_skill_kinds() -> Vec<&'static str> {
-    vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "permission_resolved",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]
+#[track_caller]
+fn assert_reply_item_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let mut open = false;
+    let mut saw_reply = false;
+    for (at, kind) in kinds.iter().enumerate() {
+        match *kind {
+            "assistant_message_started" => {
+                open = true;
+                saw_reply = true;
+            }
+            "text_completed" | "reasoning_completed" | "tool_call_requested" => assert!(
+                open,
+                "`{kind}` at {at} precedes its reply's `assistant_message_started` ({REPLY_ORDER_DOC})"
+            ),
+            "assistant_message_completed" => {
+                assert!(
+                    open,
+                    "`assistant_message_completed` at {at} closes no open reply ({REPLY_ORDER_DOC})"
+                );
+                open = false;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_reply, "no reply in {kinds:?} ({REPLY_ORDER_DOC})");
+    assert!(
+        !open,
+        "a reply never reaches `assistant_message_completed` ({REPLY_ORDER_DOC})"
+    );
 }
 
-/// The event kinds of the resumed turn that compacts after one read call
-/// and refuses the credential-linked resend: the compaction completes, no
-/// `skills_resent` line is written, one notice names the skill, then the
-/// answer. A resume writes no `session_started`.
-fn resent_refused_kinds() -> Vec<&'static str> {
-    vec![
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "compaction_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "compaction_completed",
-        "opening_message",
-        "notice",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]
+#[track_caller]
+fn assert_executed_tool_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let position = |kind: &str| {
+        kinds
+            .iter()
+            .position(|seen| *seen == kind)
+            .unwrap_or_else(|| panic!("missing `{kind}` ({TOOL_ORDER_DOC})"))
+    };
+    let reply_completed = position("assistant_message_completed");
+    let started = position("tool_call_started");
+    let completed = position("tool_call_completed");
+    assert!(
+        reply_completed < started,
+        "the reply finishes before tool execution ({TOOL_ORDER_DOC})"
+    );
+    assert!(
+        started < completed,
+        "tool execution precedes its outcome ({TOOL_ORDER_DOC})"
+    );
+}
+
+#[track_caller]
+fn assert_denied_tool_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let position = |kind: &str| {
+        kinds
+            .iter()
+            .position(|seen| *seen == kind)
+            .unwrap_or_else(|| panic!("missing `{kind}` ({DENIED_TOOL_ORDER_DOC})"))
+    };
+    let reply_completed = position("assistant_message_completed");
+    let resolved = position("permission_resolved");
+    let completed = position("tool_call_completed");
+    assert!(
+        reply_completed < resolved && resolved < completed,
+        "the denied call resolves before completion ({DENIED_TOOL_ORDER_DOC})"
+    );
+}
+
+#[track_caller]
+fn assert_skill_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(
+        lines,
+        &SKILL_KIND_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    super::assert_session_order(lines);
+    assert_turn_order(lines);
+    assert_reply_item_order(lines);
+    assert_executed_tool_order(lines);
+}
+
+#[track_caller]
+fn assert_denied_skill_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(
+        lines,
+        &DENIED_SKILL_KIND_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    super::assert_session_order(lines);
+    assert_turn_order(lines);
+    assert_reply_item_order(lines);
+    assert_denied_tool_order(lines);
+}
+
+#[track_caller]
+fn assert_resent_refused_kinds(lines: &[Value]) {
+    support::assert_kinds_multiset(
+        lines,
+        &RESENT_REFUSED_KIND_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    super::assert_session_order(lines);
+    assert_reply_item_order(lines);
+    assert_executed_tool_order(lines);
+    let kinds = support::kinds(lines);
+    let compaction_started = kinds
+        .iter()
+        .position(|kind| *kind == "compaction_started")
+        .unwrap();
+    let compaction_completed = kinds
+        .iter()
+        .position(|kind| *kind == "compaction_completed")
+        .unwrap();
+    assert!(
+        compaction_started < compaction_completed,
+        "compaction starts before it completes (`docs/compaction.md`, \"Recording\")"
+    );
 }
 
 /// The event kinds of a run whose model loads a skill, reads its file,
@@ -229,7 +380,7 @@ fn a_listed_skill_returns_its_body_under_its_path() {
         ],
     );
 
-    assert_eq!(kinds(&lines), skill_kinds());
+    assert_skill_kinds(&lines);
     let path = listing_path(&lines, "tdd");
     let started = line(&lines, "tool_call_started");
     assert_eq!(started["payload"]["effects"], json!(["reads"]));
@@ -256,7 +407,7 @@ fn refused(setup: &Setup, name: &str) -> Value {
             hello(),
         ],
     );
-    assert_eq!(kinds(&lines), skill_kinds());
+    assert_skill_kinds(&lines);
     line(&lines, "tool_call_completed").clone()
 }
 
@@ -307,7 +458,7 @@ fn a_name_not_in_the_listing_fails_invalid_arguments() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    assert_eq!(kinds(&lines), skill_kinds());
+    assert_skill_kinds(&lines);
     let completed = line(&lines, "tool_call_completed");
     assert_eq!(completed["payload"]["status"], "failed");
     assert_eq!(completed["payload"]["error"]["code"], "invalid_arguments");
@@ -427,7 +578,7 @@ fn a_skill_linked_into_credentials_is_denied() {
             hello(),
         ],
     );
-    assert_eq!(kinds(&lines), denied_skill_kinds());
+    assert_denied_skill_kinds(&lines);
     let completed = line(&lines, "tool_call_completed");
     assert_eq!(completed["payload"]["status"], "denied");
     assert!(
@@ -490,7 +641,7 @@ fn a_skill_that_became_a_credentials_link_is_not_sent_again_at_a_compaction() {
         ],
     );
     let id = first[0]["session_id"].as_str().unwrap().to_owned();
-    assert_eq!(kinds(&first), skill_kinds());
+    assert_skill_kinds(&first);
 
     // The skill becomes a link into the credentials directory.
     let target = setup.home().join("credentials/sec");
@@ -539,7 +690,7 @@ fn a_skill_that_became_a_credentials_link_is_not_sent_again_at_a_compaction() {
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
 
-    assert_eq!(kinds(&lines), resent_refused_kinds());
+    assert_resent_refused_kinds(&lines);
     let done = line(&lines, "compaction_completed");
     assert_eq!(done["payload"]["outcome"], "completed");
     // The resend runs no tool: nothing is read, started or sent again.

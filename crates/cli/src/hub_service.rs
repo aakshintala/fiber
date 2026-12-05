@@ -31,7 +31,7 @@ const BOOTOUT_POLL: Duration = Duration::from_millis(100);
 /// How long install waits for launchd to drop a booted-out service.
 const BOOTOUT_DEADLINE: Duration = Duration::from_secs(10);
 
-/// How long a manager invocation may run before the stop path kills it:
+/// How long a manager invocation may run before its process group is killed:
 /// local `launchctl`/`systemctl` calls answer in milliseconds, so a wait
 /// past this is a hang, not work.
 pub(crate) const MANAGER_WAIT: Duration = Duration::from_secs(10);
@@ -48,31 +48,18 @@ pub(crate) struct Ran {
     pub(crate) stderr: String,
 }
 
-/// Runs the real program, with stdin and stdout closed and stderr kept.
-pub(crate) fn system_run(program: &str, args: &[String]) -> io::Result<Ran> {
-    let output = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()?;
-    Ok(Ran {
-        success: output.status.success(),
-        code: output.status.code(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
+fn manager_run(clock: &dyn Clock) -> impl Fn(&str, &[String]) -> io::Result<Ran> + '_ {
+    move |program, args| system_run_bounded(program, args, clock)
 }
 
-/// The stop path's bounded [`system_run`]: the child spawns in its
-/// own process group, and past `MANAGER_WAIT` the whole group is killed
-/// and reaped and the run fails `TimedOut`. A quiet child still answers
+/// Runs a manager command under [`MANAGER_WAIT`]: the child spawns in its
+/// own process group, and past the bound the whole group is killed and
+/// reaped and the run fails `TimedOut`. A quiet child still answers
 /// promptly: the watchdog re-checks every `WATCH_SLICE`, so a command
 /// that finishes between slices returns within one. A background
 /// descendant that outlives the direct child keeps the stderr pipe open:
 /// the drain joins under the same bound, killing what remains of the
-/// group first. Only the stop path runs through this bound; every other
-/// manager call keeps `system_run` bit-identical, and fast manager calls
-/// return the same `Ran` either way.
+/// group first.
 pub(crate) fn system_run_bounded(
     program: &str,
     args: &[String],
@@ -228,36 +215,36 @@ fn kill_group(group: u32) {
 pub fn hub_install(port: Option<u16>, clock: &dyn Clock) -> i32 {
     let ran = system_service().and_then(|(home, service)| {
         let answers = hub_answers(&home, clock, doors::hub::CONNECT_DEADLINE);
-        install(
-            &service,
-            &system_run,
-            InstallRow {
-                home: &home,
-                port,
-                clock,
-                hub_answers: answers,
-                out: &mut io::stdout(),
-                write: &write_unit,
-            },
-        )
+        let row = InstallRow {
+            home: &home,
+            port,
+            clock,
+            hub_answers: answers,
+            out: &mut io::stdout(),
+            write: &write_unit,
+        };
+        let run = manager_run(row.clock);
+        install(&service, &run, row)
     });
     finish(ran)
 }
 
 /// `fiber hub uninstall` for this Fiber home.
-pub fn hub_uninstall() -> i32 {
-    let ran = system_service()
-        .and_then(|(_, service)| uninstall(&service, &system_run, &mut io::stdout()));
+pub fn hub_uninstall(clock: &dyn Clock) -> i32 {
+    let run = manager_run(clock);
+    let ran =
+        system_service().and_then(|(_, service)| uninstall(&service, &run, &mut io::stdout()));
     finish(ran)
 }
 
 /// Restarts `home`'s installed hub through its service manager: `Ok(true)`
 /// once the manager restarted it, `Ok(false)` with nothing run when no
 /// service is installed, so the caller signals the hub instead.
-pub fn hub_restart(home: &Path) -> Result<bool, CliError> {
+pub fn hub_restart(home: &Path, clock: &dyn Clock) -> Result<bool, CliError> {
     let exe = current_exe()?;
     let service = Service::locate(manager(), home, &exe, &|key| std::env::var_os(key))?;
-    restart(&service, &system_run)
+    let run = manager_run(clock);
+    restart(&service, &run)
 }
 
 /// Fiber home and its service, from this process's environment.

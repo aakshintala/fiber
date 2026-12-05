@@ -705,6 +705,26 @@ fn paging_moves_a_page_and_holds_at_the_edges() {
 }
 
 #[test]
+fn a_wrapped_footer_does_not_strand_the_last_report_row() {
+    let mut app = home_app();
+    app.set_size(45, 14);
+    open_direct(&mut app, Some("codex"));
+    let footer = super::footer();
+    assert!(overlay::footer::height(&footer, 45) > 1);
+
+    for _ in 0..30 {
+        assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
+    }
+    let shown = painted(&mut app, 45, 14).0;
+    assert!(
+        shown.contains("third.json: unknown"),
+        "the final report row stays reachable:\n{shown}"
+    );
+    assert!(shown.contains("Imported items apply"), "{shown}");
+    assert!(shown.contains("Esc closes"), "{shown}");
+}
+
+#[test]
 fn a_wrapped_footer_keeps_its_body_capacity_for_page_scroll() {
     let mut app = home_app();
     app.set_size(45, 14);

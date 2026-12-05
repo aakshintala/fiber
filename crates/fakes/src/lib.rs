@@ -71,7 +71,7 @@ pub use temp_dir::TempDir;
 pub use wait_output::wait_output;
 pub use wait_until::wait_until;
 pub use watchdog::Watchdog;
-pub use within::{MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, within};
+pub use within::{MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, within, within_with_diagnostics};
 
 /// Single-quotes a path for use in a shell command.
 pub fn shell_quote(path: &Path) -> String {

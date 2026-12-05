@@ -40,7 +40,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn open_log() -> (fakes::TempDir, Arc<Log>, SessionId, Arc<FakeClock>) {
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = SessionId(crate::mint("s_"));
+    let id = SessionId(::support::mint("s_"));
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;

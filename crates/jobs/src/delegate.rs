@@ -54,6 +54,18 @@ fn process_identity_cleanup(child: &mut Child, source: std::io::Error) -> std::i
     }
 }
 
+/// Removes a worktree created for a start the registry refused, then
+/// releases the shared hold on its path.
+fn discard_refused_worktree(
+    finish: &FinishWorktree,
+    created: Option<(EndWorktree, WorktreeGuard)>,
+) {
+    if let Some((end, guard)) = created {
+        guard.release();
+        let _finished = finish(end);
+    }
+}
+
 /// Starts a Fiber delegate: a child `fiber session` that runs the prompt
 /// as a job and exits when its run ends (`docs/delegates.md`, "The
 /// tools"). The call returns as soon as the child has spawned and the job
@@ -531,6 +543,31 @@ impl DelegateWiring {
                 )
             }
         };
+        if extension.is_some() && !self.registry.has_inbox() {
+            return Err(JobsError::NoInbox);
+        }
+        // Capture before creating a worktree: an unrepresentable sandbox
+        // setting must leave no branch or worktree behind.
+        let sandbox = (self.sandbox)().map_err(|key| JobsError::SpawnFailed {
+            source: std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("cannot inherit {key}: path is not UTF-8"),
+            ),
+        })?;
+        let job_id = mint_job_id();
+        if let Some((_, bind)) = extension.as_mut() {
+            bind(&job_id);
+        }
+        let session_id = run::mint_session_id();
+        let output_path = (self.events_for)(&workspace, &session_id)
+            .to_string_lossy()
+            .into_owned();
+        let added = (self.inherited)();
+        let mut created = if isolated {
+            Some((self.create)(&workspace, &session_id)?)
+        } else {
+            None
+        };
         let admitted = self.registry.admit(
             extension.is_some(),
             #[allow(
@@ -538,39 +575,14 @@ impl DelegateWiring {
                 reason = "every jobs boundary returns the crate's error enum by value"
             )]
             || {
-                if extension.is_some() && !self.registry.has_inbox() {
-                    return Err(JobsError::NoInbox);
-                }
-                let job_id = mint_job_id();
-                if let Some((_, bind)) = extension.as_mut() {
-                    bind(&job_id);
-                }
-                let session_id = run::mint_session_id();
-                let output_path = (self.events_for)(&workspace, &session_id)
-                    .to_string_lossy()
-                    .into_owned();
-                // Capture before creating a worktree: an unrepresentable
-                // sandbox setting must leave no branch or worktree behind.
-                let sandbox = (self.sandbox)().map_err(|key| JobsError::SpawnFailed {
-                    source: std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("cannot inherit {key}: path is not UTF-8"),
-                    ),
-                })?;
-                let added = (self.inherited)();
-                let created = if isolated {
-                    Some((self.create)(&workspace, &session_id)?)
-                } else {
-                    None
-                };
                 let worktree = created.as_ref().map(|(end, _)| contract::shapes::Worktree {
                     path: end.path.to_string_lossy().into_owned(),
                     branch: end.branch.clone(),
                     repository: None,
                 });
-                let worktree_run = created.map(|(end, guard)| run::WorktreeRun {
-                    end,
-                    guard: Some(guard),
+                let worktree_run = created.as_ref().map(|(end, guard)| run::WorktreeRun {
+                    end: end.clone(),
+                    guard: Some(guard.clone()),
                     finish: Arc::clone(&self.finish),
                 });
                 // The added folders read at launch, not at wiring: the
@@ -756,8 +768,14 @@ impl DelegateWiring {
                 }
                 Ok(output)
             }
-            Err(crate::registry::runs::Admit::Closed) => Err(JobsError::ExtensionStartsClosed),
-            Err(crate::registry::runs::Admit::Full) => Err(JobsError::DelegatesFull),
+            Err(crate::registry::runs::Admit::Closed) => {
+                discard_refused_worktree(&self.finish, created.take());
+                Err(JobsError::ExtensionStartsClosed)
+            }
+            Err(crate::registry::runs::Admit::Full) => {
+                discard_refused_worktree(&self.finish, created.take());
+                Err(JobsError::DelegatesFull)
+            }
             Err(crate::registry::runs::Admit::Start(error)) => Err(error),
         }
     }

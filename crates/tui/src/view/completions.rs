@@ -325,7 +325,7 @@ pub(super) fn draw(
         footer: None,
         prefer: PREFER,
     };
-    overlay::draw(buf, area, &framed, Place::Across { bottom }, targets)
+    overlay::draw_from(buf, area, &framed, Place::Across { bottom }, 0, targets)
 }
 
 #[cfg(test)]

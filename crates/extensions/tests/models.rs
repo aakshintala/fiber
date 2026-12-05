@@ -124,7 +124,7 @@ fn admission_clears_the_new_marker_for_generated_and_fetched_models() {
     );
     config::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"catalog-known":{"limit":{"context":8192,"output":256},"modalities":{"input":["text"]}}}}"#,
+        br#"{"fake":{"models":{"catalog-known":{"limit":{"context":8192,"output":256},"modalities":{"input":["text"]}}}}}"#,
     )
     .unwrap();
     let models: Vec<ModelData> = ["table-known", "catalog-known"]
@@ -197,7 +197,7 @@ fn a_later_catalog_replaces_stale_cautious_values() {
 
     config::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"vendor-only":{"limit":{"context":4096},"modalities":{"input":["text","image"]}}}}"#,
+        br#"{"fake":{"models":{"vendor-only":{"limit":{"context":4096},"modalities":{"input":["text","image"]}}}}}"#,
     )
     .unwrap();
     let known = extensions::models_dev::merge_admission(
@@ -232,7 +232,7 @@ fn admission_capability_filter_drops_catalog_non_text_models() {
     );
     config::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"modalities":{"output":["image"]},"tool_call":true},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"fake":{"models":{"m":{"modalities":{"output":["image"]},"tool_call":true},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let models = ["m", "kept"].map(|id| {
@@ -270,7 +270,7 @@ fn admission_capability_filter_drops_catalog_tool_call_false_models() {
     );
     config::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"fake":{"models":{"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let models = ["m", "kept"].map(|id| {
@@ -306,7 +306,7 @@ fn admission_capability_filter_keeps_unknown_models_new() {
             "models": []
         })],
     );
-    config::write_models_dev(&setup.home(), br#"{"fake":{}}"#).unwrap();
+    config::write_models_dev(&setup.home(), br#"{"fake":{"models":{}}}"#).unwrap();
     let model = serde_json::from_value(json!({
         "id": "unknown", "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1"
     }))
@@ -413,7 +413,7 @@ fn admission_muse_rows_follow_catalog_capabilities() {
         .unwrap()
     });
     let catalog = json!({
-        "meta": {
+        "meta": {"models": {
             "muse-ember-1.0": {"limit":{"context":1048576,"output":524288},"modalities":{"output":["text"]},"tool_call":true},
             "muse-wonder-1.0": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
             "muse-spark-1.1": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
@@ -422,7 +422,7 @@ fn admission_muse_rows_follow_catalog_capabilities() {
             "muse-spark-1.3": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
             "muse-spark-1.3-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
             "sam-3.1": {"modalities":{"output":["text"]},"tool_call":false}
-        }
+        }}
     });
     config::write_models_dev(&setup.home(), &serde_json::to_vec(&catalog).unwrap()).unwrap();
 
@@ -473,7 +473,7 @@ fn admission_capability_filter_keeps_models_with_text_and_tool_call() {
     );
     config::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"fake":{"models":{"m":{"modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let model = serde_json::from_value(json!({
@@ -504,7 +504,7 @@ fn admission_capability_filter_drops_openai_audio_and_image_models() {
     );
     config::write_models_dev(
         &setup.home(),
-        br#"{"openai":{"audio":{"modalities":{"output":["audio"]},"tool_call":false},"image":{"modalities":{"output":["image"]},"tool_call":false},"chat":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"openai":{"models":{"audio":{"modalities":{"output":["audio"]},"tool_call":false},"image":{"modalities":{"output":["image"]},"tool_call":false},"chat":{"modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let models = ["audio", "image", "chat"].map(|id| {
@@ -543,7 +543,7 @@ fn admission_capability_filter_drops_anthropic_non_tool_rows() {
     );
     config::write_models_dev(
         &setup.home(),
-        br#"{"anthropic":{"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"anthropic":{"models":{"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let models = ["m", "kept"].map(|id| {
@@ -585,7 +585,7 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
     install(&setup.home(), &package, "0.1.0").unwrap();
     config::write_models_dev(
         &setup.home(),
-        br#"{"fake":{"m":{"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"fake":{"models":{"m":{"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let (mut providers, _) = Providers::load_enabled(&setup.home(), &config(&setup, &[])).unwrap();
@@ -748,11 +748,8 @@ fn models_dev_provider_metadata_blocks_match_the_committed_provider_files() {
     assert!(openrouter.pins.is_empty());
 
     let databricks = extensions::models_dev::meta_of(&databricks).unwrap();
-    assert_eq!(databricks.strip_prefix.as_deref(), Some("databricks-"));
-    assert_eq!(
-        databricks.sources,
-        ["anthropic", "google", "google-vertex", "meta", "openai"]
-    );
+    assert_eq!(databricks.source.as_deref(), Some("databricks"));
+    assert!(databricks.strip_prefix.is_none());
     assert!(databricks.source_aliases.is_empty());
     assert!(databricks.pins.is_empty());
 }
@@ -768,7 +765,7 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     let now = fakes::clock::FakeClock::new().wall();
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}"#,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}}"#,
     )
     .unwrap();
     let mut providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
@@ -838,7 +835,7 @@ fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application
     let enabled = config(&setup, &["model_lists.models_dev=true"]);
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"m":{"name":"Initial catalog","limit":{"context":8192},"modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"acme":{"models":{"m":{"name":"Initial catalog","limit":{"context":8192},"modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let (mut providers, notices) = Providers::load_repository(
@@ -855,7 +852,7 @@ fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application
 
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"m":{"name":"Latest catalog","limit":{"context":16384},"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}"#,
+        br#"{"acme":{"models":{"m":{"name":"Latest catalog","limit":{"context":16384},"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
     let applied = extensions::models_dev::apply(
@@ -885,7 +882,7 @@ fn provider_set_changes_invalidate_the_prepared_models_dev_projection() {
     install(&setup.home(), &source, "0.1.0").unwrap();
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"initial":{"name":"Initial catalog","limit":{"context":8192}},"replacement":{"name":"Replacement catalog","limit":{"context":16384}}}}"#,
+        br#"{"acme":{"models":{"initial":{"name":"Initial catalog","limit":{"context":8192}},"replacement":{"name":"Replacement catalog","limit":{"context":16384}}}}}"#,
     )
     .unwrap();
     let enabled = config(&setup, &["model_lists.models_dev=true"]);
@@ -986,7 +983,7 @@ fn models_dev_fills_vendor_context_before_load_admission() {
     install(&setup.home(), &source, "0.1.0").unwrap();
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"m":{"limit":{"context":200}}}}"#,
+        br#"{"acme":{"models":{"m":{"limit":{"context":200}}}}}"#,
     )
     .unwrap();
     let configuration = config(&setup, &[]);
@@ -5006,7 +5003,7 @@ fn shared_projection_preserves_admission_and_application() {
     .unwrap();
     config::write_models_dev(
         &setup.home(),
-        br#"{"alpha-catalog":{"generated":{"name":"Fetched generated","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"status":"active"},"catalog":{"name":"Catalog from first pass","limit":{"context":16384,"output":128},"modalities":{"input":["text"],"output":["text"]},"status":"active","tool_call":true},"blocked":{"modalities":{"output":["image"]},"tool_call":true}},"beta-catalog":{"beta-static":{"modalities":{"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Beta from first pass","limit":{"context":8192,"output":512},"modalities":{"input":["text"],"output":["text"]},"tool_call":true}}}"#,
+        br#"{"alpha-catalog":{"models":{"generated":{"name":"Fetched generated","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"status":"active"},"catalog":{"name":"Catalog from first pass","limit":{"context":16384,"output":128},"modalities":{"input":["text"],"output":["text"]},"status":"active","tool_call":true},"blocked":{"modalities":{"output":["image"]},"tool_call":true}}},"beta-catalog":{"models":{"beta-static":{"modalities":{"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Beta from first pass","limit":{"context":8192,"output":512},"modalities":{"input":["text"],"output":["text"]},"tool_call":true}}}}"#,
     )
     .unwrap();
 
@@ -5121,7 +5118,7 @@ fn shared_projection_preserves_admission_and_application() {
 
     config::write_models_dev(
         &setup.home(),
-        br#"{"alpha-catalog":{"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}},"beta-catalog":{"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true}}}"#,
+        br#"{"alpha-catalog":{"models":{"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}}},"beta-catalog":{"models":{"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true}}}}"#,
     )
     .unwrap();
     providers.set_models_with_catalog(
@@ -5286,7 +5283,7 @@ fn models_dev_catalog_created_after_provider_load_is_projected_for_application()
     providers.set_models("acme", models);
     config::write_models_dev(
         &setup.home(),
-        br#"{"acme":{"m":{"name":"Latest catalog","limit":{"context":8192}}}}"#,
+        br#"{"acme":{"models":{"m":{"name":"Latest catalog","limit":{"context":8192}}}}}"#,
     )
     .unwrap();
     let applied = extensions::models_dev::apply(

@@ -41,6 +41,7 @@ pub use start::{
     DEFAULT_CALL_TIMEOUT, DEFAULT_STARTUP_TIMEOUT, Program, Restarted, SecretError, SecretReader,
     ServerSpec, Servers, Started, StdioSpec, Transport, restart, start, start_observed,
 };
+pub use start::{StartProgress, StartState, start_observed_tracked};
 pub use sync::{
     Disposition, StagedSync, SyncInputs, SyncRow, Synced, apply_sync, classify_sync, plan_sync,
     stage_sync,

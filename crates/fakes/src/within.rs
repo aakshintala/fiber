@@ -20,12 +20,36 @@ pub const WHOLE_SUBSYSTEM_WITHIN: Duration = Duration::from_secs(2 * MUST_SUCCEE
 /// Runs `work` on its own thread and returns its value. Fails the test
 /// naming `what` when `work` panics, and when it has not returned within
 /// `deadline`. Never joins the thread.
-#[allow(clippy::panic, reason = "a test helper; a failure is the test's")]
 #[track_caller]
 pub fn within<T: Send + 'static>(
     what: &str,
     deadline: Deadline,
     work: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    within_inner(what, deadline, work, None)
+}
+
+/// As [`within`], adding `diagnostics` to the failure message when `work`
+/// has not returned within `deadline`. The snapshot runs on the waiting
+/// thread, only after the deadline expires, and a panic in it cannot hide the
+/// original timeout.
+#[track_caller]
+pub fn within_with_diagnostics<T: Send + 'static>(
+    what: &str,
+    deadline: Deadline,
+    work: impl FnOnce() -> T + Send + 'static,
+    diagnostics: impl FnOnce() -> String,
+) -> T {
+    within_inner(what, deadline, work, Some(Box::new(diagnostics)))
+}
+
+#[allow(clippy::panic, reason = "a test helper; a failure is the test's")]
+#[track_caller]
+fn within_inner<T: Send + 'static>(
+    what: &str,
+    deadline: Deadline,
+    work: impl FnOnce() -> T + Send + 'static,
+    diagnostics: Option<Box<dyn FnOnce() -> String + '_>>,
 ) -> T {
     let (done, finished) = std::sync::mpsc::channel();
     match std::thread::Builder::new()
@@ -41,7 +65,22 @@ pub fn within<T: Send + 'static>(
     match deadline.recv(&finished) {
         Ok(Ok(value)) => value,
         Ok(Err(payload)) => panic!("the wait for {what} panicked: {}", describe(&payload)),
-        Err(_) => panic!("waited {within:?} for {what}"),
+        Err(_) => {
+            let message = match diagnostics {
+                Some(diagnostics) => {
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(diagnostics)) {
+                        Ok(details) => {
+                            format!("waited {within:?} for {what}; diagnostics: {details}")
+                        }
+                        Err(_) => format!(
+                            "waited {within:?} for {what}; timeout diagnostics unavailable (snapshot panicked)"
+                        ),
+                    }
+                }
+                None => format!("waited {within:?} for {what}"),
+            };
+            panic!("{message}");
+        }
     }
 }
 

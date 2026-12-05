@@ -20,7 +20,7 @@ use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
 };
 use crate::home::{Launch, Spot};
-use crate::keys::{Edit, Key};
+use crate::keys::{Edit, Key, Mouse, MouseKind};
 use crate::keyset::Context;
 use crate::link::Line;
 use crate::stroke::{Code, Mods, Stroke};
@@ -2052,4 +2052,60 @@ fn kitty_dispatch_reaches_both_the_kitty_and_fallback_bindings() {
             ("enter".to_owned(), false)
         ]
     );
+}
+
+#[test]
+fn workspace_picker_pages_dynamic_recents_and_keeps_the_focused_row_visible() {
+    fn recent(index: usize, workspace: &str) -> Line {
+        let mut envelope = crate::app::testkit::envelope("", "", json!({}));
+        envelope.kind = EventKind::SessionStatus;
+        envelope.session_id = contract::SessionId(format!("s_{index:016x}"));
+        envelope.payload = json!({
+            "name": format!("session-{index}"),
+            "workspace": workspace,
+            "project": "project",
+            "started": 0,
+            "calls": 0,
+            "since": 0,
+            "state": "idle",
+            "spend": {"tokens": {"input": 1, "cache_read": 0,
+                "cache_write": {}, "output": 2}, "cost": 0.0,
+                "subscription_cost": 0.0},
+            "model": "test/model",
+            "delegates": 0,
+            "jobs": 0,
+            "clients": 0,
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+        Line::Session(envelope)
+    }
+
+    let mut app = home_with(80, 16, launch());
+    for index in 0..9 {
+        let _ = app.on_line(recent(index, &format!("/workspace-{index:02}")));
+    }
+    assert_eq!(app.home_click(Spot::Workspace), Effect::None);
+
+    let top = screen(&app);
+    assert!(top.contains("Workspaces"), "{top}");
+    assert!(!top.contains("/workspace-08"), "{top}");
+    let slab = app.frames().slab_of(Surface::WorkspacePicker).unwrap();
+    app.on_wheel(&Mouse {
+        kind: MouseKind::WheelDown,
+        col: slab.x.saturating_add(slab.width / 2),
+        row: slab.y.saturating_add(slab.height / 2),
+    });
+    let wheeled = screen(&app);
+    assert!(wheeled.contains("/workspace-03"), "{wheeled}");
+
+    for _ in 0..10 {
+        assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
+    }
+    let bottom = screen(&app);
+    assert!(bottom.contains("/workspace-08"), "{bottom}");
+    assert!(bottom.contains("Workspaces"), "{bottom}");
+    assert!(bottom.contains("PgUp/PgDn page"), "{bottom}");
+    assert!(bottom.contains("› "), "{bottom}");
 }

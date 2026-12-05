@@ -914,6 +914,141 @@ fn run_to_end_on_thread(
     (spawned_rx, done_rx, worker)
 }
 
+fn advance_polls_or_result<T>(clock: &Manual, done: &mpsc::Receiver<T>, count: u32) -> Option<T> {
+    let deadline = Deadline::after(WAIT);
+    for _ in 0..count {
+        let expected = clock.now() + POLL;
+        loop {
+            let pause = POLL.min(deadline.left());
+            assert!(
+                !pause.is_zero(),
+                "the child reaches its result or next clock park"
+            );
+            match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
+                Ok(_) => break,
+                Err(Miss::NoPark) => match done.try_recv() {
+                    Ok(value) => return Some(value),
+                    Err(mpsc::TryRecvError::Empty) => {}
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        panic!("the child worker reports its result")
+                    }
+                },
+                Err(miss) => panic!("unexpected fake-clock park: {miss}"),
+            }
+        }
+    }
+    None
+}
+
+fn release_slow_child(gate: &mut std::fs::File) {
+    use std::io::Write as _;
+    gate.write_all(b"continue\n").unwrap();
+}
+
+fn advance_until_result<T>(clock: &Manual, done: &mpsc::Receiver<T>) -> T {
+    let deadline = Deadline::after(WAIT);
+    loop {
+        if let Some(result) = advance_polls_or_result(clock, done, 1) {
+            return result;
+        }
+        assert!(!deadline.left().is_zero(), "the released child returns");
+    }
+}
+
+fn slow_process_past_two_seconds(dir: &TempDir) -> ProcessResult {
+    let ready = fakes::children::Ready::new(dir.path());
+    let gate_path = dir.path().join("process-gate");
+    fakes::fifo(&gate_path);
+    let mut gate = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate_path)
+        .unwrap();
+    let fiber = stub(
+        dir.path(),
+        &format!(
+            "cat >/dev/null\necho $$ > {}\nread -r _ < {}\necho $$ >> {}\nprintf '{{\"file\":\"%s.png\",\"mime_type\":\"image/png\",\"width\":1,\"height\":1}}\\n' \"$4\"",
+            fakes::shell_quote(ready.path()),
+            fakes::shell_quote(&gate_path),
+            fakes::shell_quote(ready.path()),
+        ),
+    );
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock: Arc<dyn Clock> = clock.clone();
+    let child = ImageChild::new(fiber, dir.path().join("artifacts")).with_clock(worker_clock);
+    let (spawned, done, worker) = process_on_thread(child, b"small".to_vec(), CancelToken::new());
+    let group = Deadline::after(WAIT)
+        .recv(&spawned)
+        .expect("the image child spawn is reported");
+    let watchdog = Watchdog::group(group);
+    assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
+    let result = advance_polls_or_result(&clock, &done, 41);
+    if result.is_none() {
+        release_slow_child(&mut gate);
+        assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
+    }
+    let result = result.unwrap_or_else(|| advance_until_result(&clock, &done));
+    assert!(
+        group_empties(group, Deadline::after(WAIT)),
+        "the slow image child exits"
+    );
+    watchdog.stand_down(Deadline::after(WAIT));
+    worker.join().unwrap();
+    result
+}
+
+fn slow_run_to_end_past_two_seconds(dir: &TempDir) -> RunResult {
+    let ready = fakes::children::Ready::new(dir.path());
+    let gate_path = dir.path().join("run-to-end-gate");
+    fakes::fifo(&gate_path);
+    let mut gate = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate_path)
+        .unwrap();
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(format!(
+        "echo $$ > {}; read -r _ < {}; echo $$ >> {}; printf '{{\"file\":\"slow.png\",\"mime_type\":\"image/png\",\"width\":1,\"height\":1}}\\n'",
+        fakes::shell_quote(ready.path()),
+        fakes::shell_quote(&gate_path),
+        fakes::shell_quote(ready.path()),
+    ));
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let (spawned, done, worker) = run_to_end_on_thread(command, CancelToken::new(), clock.clone());
+    let group = Deadline::after(WAIT)
+        .recv(&spawned)
+        .expect("the child spawn is reported");
+    let watchdog = Watchdog::group(group);
+    assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
+    let result = advance_polls_or_result(&clock, &done, 41);
+    if result.is_none() {
+        release_slow_child(&mut gate);
+        assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
+    }
+    let result = result.unwrap_or_else(|| advance_until_result(&clock, &done));
+    assert!(
+        group_empties(group, Deadline::after(WAIT)),
+        "the slow child exits"
+    );
+    watchdog.stand_down(Deadline::after(WAIT));
+    worker.join().unwrap();
+    result
+}
+
+#[test]
+fn slow_child_past_two_seconds_succeeds() {
+    let process = slow_process_past_two_seconds(&workspace());
+    let run_to_end = slow_run_to_end_past_two_seconds(&workspace());
+    let succeeded = process.is_ok();
+    let run_to_end_succeeded =
+        matches!(run_to_end, Some(Ok(ref output)) if output.status.success());
+    assert_eq!(
+        (succeeded, run_to_end_succeeded),
+        (true, true),
+        "process: {process:?}; run_to_end: {run_to_end:?}"
+    );
+}
+
 fn completed_drain(bytes: &[u8]) -> super::Drain {
     let (reader, mut writer) = std::io::pipe().unwrap();
     std::io::Write::write_all(&mut writer, bytes).unwrap();
@@ -953,50 +1088,67 @@ fn pipe_reader_retries_transient_errors_and_returns_on_other_errors() {
     assert!(read_pipe_after(&[std::io::ErrorKind::Other]).is_empty());
 }
 
-fn escaping_holder(dir: &Path, ready: &Path) -> PathBuf {
+fn escaping_holder(dir: &Path, ready: &Path, gate: &Path) -> PathBuf {
     let ready = fakes::shell_quote(ready);
+    let gate = fakes::shell_quote(gate);
     let body = format!(
         r#"echo $$ > {ready}
+read -r _ < {gate}
 perl -MPOSIX -e 'POSIX::setsid(); $SIG{{HUP}} = "IGNORE"; $SIG{{TERM}} = "IGNORE"; open my $file, ">>", $ARGV[0] or die $!; print $file "$$\n"; close $file; sleep 600 while 1' {ready} 2>/dev/null &
 printf '{{"file":"%s.png","mime_type":"image/png","width":1,"height":1}}\n' "$4""#
     );
     stub(dir, &body)
 }
 
-fn advance_polls(clock: &Manual, count: u32) {
+fn begin_post_exit_drain<T>(
+    clock: &Manual,
+    ready: &fakes::children::Ready,
+    gate: &mut std::fs::File,
+    group: u32,
+    done: &mpsc::Receiver<T>,
+) -> (u32, Watchdog) {
+    let child_wait = clock.now() + POLL;
+    assert!(
+        clock.await_parked(child_wait, Deadline::after(WAIT)),
+        "the running child is waiting on the fake clock"
+    );
+    release_slow_child(gate);
+    let escaped = ready.wait(Deadline::after(WAIT)).first().copied().unwrap();
+    let watchdog = Watchdog::group(escaped);
     let deadline = Deadline::after(WAIT);
-    let mut advanced = 0;
-    while advanced < count {
-        let pause = POLL.min(deadline.left());
+    loop {
+        let early = advance_polls_or_result(clock, done, 1);
+        assert!(early.is_none(), "the child reaches its post-exit drain");
         assert!(
-            !pause.is_zero(),
-            "the worker did not reach the fake-clock park"
+            clock.await_parked(clock.now() + POLL, Deadline::after(WAIT)),
+            "the child wait or output drain reaches its next fake-clock park"
         );
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
-            Ok(_) => advanced += 1,
-            Err(Miss::NoPark) => {}
-            Err(miss) => panic!("unexpected fake-clock park: {miss}"),
+        if !fakes::group_alive(group) {
+            break;
         }
-    }
-}
-
-fn finish_after_group_kill(clock: &Manual, group: u32) {
-    let _sent = kill_group(group, "KILL").unwrap();
-    let deadline = Deadline::after(WAIT);
-    while fakes::group_alive(group) {
-        let pause = POLL.min(deadline.left());
-        assert!(!pause.is_zero(), "the killed child group empties");
-        let expected = clock.now() + POLL;
-        match clock.try_advance_when_parked(Some(expected), None, POLL, pause) {
-            Ok(_) | Err(Miss::NoPark) => {}
-            Err(miss) => panic!("unexpected fake-clock park after killing the child: {miss}"),
-        }
+        assert!(
+            !deadline.left().is_zero(),
+            "the child exits into its output drain"
+        );
     }
     assert!(
         group_empties(group, Deadline::after(WAIT)),
-        "the timed-out child group empties"
+        "the image child exits"
     );
+    assert!(
+        matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the call is still draining the escaped child's output"
+    );
+    (escaped, watchdog)
+}
+
+fn kill_escaped(escaped: u32, watchdog: Watchdog) {
+    drop(kill_group(escaped, "KILL"));
+    assert!(
+        group_empties(escaped, Deadline::after(WAIT)),
+        "the escaped holder is killed"
+    );
+    watchdog.stand_down(Deadline::after(WAIT));
 }
 
 fn hung_command(ready: &Path) -> Command {
@@ -1008,92 +1160,215 @@ fn hung_command(ready: &Path) -> Command {
     command
 }
 
+fn run_to_end_command(fiber: &Path, dir: &Path) -> Command {
+    let mut command = Command::new(fiber);
+    command
+        .args(["image", "/dev/stdin"])
+        .arg(dir.join("artifacts"))
+        .arg("p_drain");
+    command
+}
+
+fn drain_bound_polls() -> u32 {
+    u32::try_from(std::time::Duration::from_secs(10).as_millis() / POLL.as_millis()).unwrap()
+}
+
+fn assert_drain_bound() {
+    assert_eq!(
+        DRAIN_BOUND,
+        std::time::Duration::from_secs(10),
+        "the post-exit drain bound is 10 seconds"
+    );
+}
+
 #[test]
-fn escaping_grandchild_releases_the_read() {
+fn escaping_grandchild_times_out_at_the_post_exit_drain_bound() {
     let dir = workspace();
     let ready = fakes::children::Ready::new(dir.path());
-    let fiber = escaping_holder(dir.path(), ready.path());
-    let child = ImageChild::new(fiber, dir.path().join("artifacts"));
+    let gate_path = dir.path().join("escape-gate");
+    fakes::fifo(&gate_path);
+    let mut gate = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate_path)
+        .unwrap();
+    let fiber = escaping_holder(dir.path(), ready.path(), &gate_path);
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock: Arc<dyn Clock> = clock.clone();
+    let child = ImageChild::new(fiber, dir.path().join("artifacts")).with_clock(worker_clock);
     let (spawned, done, worker) = process_on_thread(child, b"small".to_vec(), CancelToken::new());
     let group = Deadline::after(WAIT)
         .recv(&spawned)
         .expect("the image child spawn is reported");
     let group_watchdog = Watchdog::group(group);
     assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    let escaped = ready.wait(Deadline::after(WAIT)).first().copied().unwrap();
-    let escaped_watchdog = Watchdog::group(escaped);
+    let (escaped, escaped_watchdog) =
+        begin_post_exit_drain(&clock, &ready, &mut gate, group, &done);
+
+    let before = drain_bound_polls().saturating_sub(1);
+    let early = advance_polls_or_result(&clock, &done, before);
+    let early = match early {
+        Some(result) => Some(result),
+        None => match done.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("the image read returns a result"),
+        },
+    };
+    let waited_short_of_bound = early.is_none();
+    let result = match early {
+        Some(result) => result,
+        None => advance_polls_or_result(&clock, &done, 1).unwrap_or_else(|| {
+            Deadline::after(WAIT)
+                .recv(&done)
+                .expect("the image read returns at the drain bound")
+        }),
+    };
+
+    kill_escaped(escaped, escaped_watchdog);
     assert!(
         group_empties(group, Deadline::after(WAIT)),
-        "the image child exits"
+        "the child group is empty"
     );
-
-    let result = Deadline::after(WAIT).recv(&done);
-    drop(kill_group(escaped, "KILL"));
-    assert!(
-        group_empties(escaped, Deadline::after(WAIT)),
-        "the escaped holder is killed"
-    );
-    escaped_watchdog.stand_down(Deadline::after(WAIT));
     group_watchdog.stand_down(Deadline::after(WAIT));
-    if result.is_err() {
-        let _late = Deadline::after(WAIT)
-            .recv(&done)
-            .expect("the read ends after the escaped holder is killed");
-    }
     worker.join().unwrap();
-    let result = result.expect("the image read returns while the escaped holder keeps stdout open");
+    assert!(
+        waited_short_of_bound,
+        "the read waits until its post-exit drain bound"
+    );
     assert_eq!(
         result,
         Err(ImageError::Failed(DRAIN_TIMEOUT_MESSAGE.to_owned()))
     );
+    assert_drain_bound();
+}
+
+#[test]
+fn run_to_end_uses_the_post_exit_drain_bound() {
+    let dir = workspace();
+    let ready = fakes::children::Ready::new(dir.path());
+    let gate_path = dir.path().join("run-to-end-escape-gate");
+    fakes::fifo(&gate_path);
+    let mut gate = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate_path)
+        .unwrap();
+    let fiber = escaping_holder(dir.path(), ready.path(), &gate_path);
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let command = run_to_end_command(&fiber, dir.path());
+    let (spawned, done, worker) = run_to_end_on_thread(command, CancelToken::new(), clock.clone());
+    let group = Deadline::after(WAIT)
+        .recv(&spawned)
+        .expect("the child spawn is reported");
+    let group_watchdog = Watchdog::group(group);
+    assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
+    let (escaped, escaped_watchdog) =
+        begin_post_exit_drain(&clock, &ready, &mut gate, group, &done);
+
+    let before = drain_bound_polls().saturating_sub(1);
+    let early = advance_polls_or_result(&clock, &done, before);
+    let early = match early {
+        Some(result) => Some(result),
+        None => match done.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("the child run returns a result"),
+        },
+    };
+    let waited_short_of_bound = early.is_none();
+    let result = match early {
+        Some(result) => result,
+        None => advance_polls_or_result(&clock, &done, 1).unwrap_or_else(|| {
+            Deadline::after(WAIT)
+                .recv(&done)
+                .expect("the child run returns at the drain bound")
+        }),
+    };
+
+    kill_escaped(escaped, escaped_watchdog);
+    assert!(
+        group_empties(group, Deadline::after(WAIT)),
+        "the child group is empty"
+    );
+    group_watchdog.stand_down(Deadline::after(WAIT));
+    worker.join().unwrap();
+    assert!(
+        waited_short_of_bound,
+        "the child run waits until its post-exit drain bound"
+    );
+    let error = match result {
+        Some(Err(error)) => error,
+        other => panic!("a timed-out child run: {other:?}"),
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(error.to_string(), DRAIN_TIMEOUT_MESSAGE);
+    assert_drain_bound();
 }
 
 #[test]
 fn cancel_during_the_drain_is_cancelled() {
     let dir = workspace();
     let ready = fakes::children::Ready::new(dir.path());
-    let fiber = escaping_holder(dir.path(), ready.path());
+    let gate_path = dir.path().join("cancel-escape-gate");
+    fakes::fifo(&gate_path);
+    let mut gate = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&gate_path)
+        .unwrap();
+    let fiber = escaping_holder(dir.path(), ready.path(), &gate_path);
     let cancel = CancelToken::new();
-    let child = ImageChild::new(fiber, dir.path().join("artifacts"));
+    let clock = Manual::with_sleep(Sleep::Waits);
+    let worker_clock: Arc<dyn Clock> = clock.clone();
+    let child = ImageChild::new(fiber, dir.path().join("artifacts")).with_clock(worker_clock);
     let (spawned, done, worker) = process_on_thread(child, b"small".to_vec(), cancel.clone());
     let group = Deadline::after(WAIT)
         .recv(&spawned)
         .expect("the image child spawn is reported");
     let group_watchdog = Watchdog::group(group);
     assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    let escaped = ready.wait(Deadline::after(WAIT)).first().copied().unwrap();
-    let escaped_watchdog = Watchdog::group(escaped);
+    let (escaped, escaped_watchdog) =
+        begin_post_exit_drain(&clock, &ready, &mut gate, group, &done);
+    let before = drain_bound_polls().saturating_sub(1);
+    let early = advance_polls_or_result(&clock, &done, before);
+    let early = match early {
+        Some(result) => Some(result),
+        None => match done.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => panic!("the image read returns a result"),
+        },
+    };
+    let waited_short_of_bound = early.is_none();
+    let result = match early {
+        Some(result) => result,
+        None => {
+            cancel.cancel();
+            advance_polls_or_result(&clock, &done, 1).unwrap_or_else(|| {
+                Deadline::after(WAIT)
+                    .recv(&done)
+                    .expect("the cancelled image read returns")
+            })
+        }
+    };
+
+    kill_escaped(escaped, escaped_watchdog);
     assert!(
         group_empties(group, Deadline::after(WAIT)),
-        "the image child exits"
+        "the child group is empty"
     );
-    assert!(
-        matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)),
-        "the call is waiting for the pipe drain"
-    );
-
-    cancel.cancel();
-    let result = Deadline::after(WAIT).recv(&done);
-    drop(kill_group(escaped, "KILL"));
-    assert!(
-        group_empties(escaped, Deadline::after(WAIT)),
-        "the escaped holder is killed"
-    );
-    escaped_watchdog.stand_down(Deadline::after(WAIT));
     group_watchdog.stand_down(Deadline::after(WAIT));
-    if result.is_err() {
-        let _late = Deadline::after(WAIT)
-            .recv(&done)
-            .expect("the read ends after the escaped holder is killed");
-    }
     worker.join().unwrap();
-    assert_eq!(
-        result.expect("cancel during the pipe drain returns"),
-        Err(ImageError::Cancelled)
+    assert!(
+        waited_short_of_bound,
+        "the read waits for cancel before the drain bound"
     );
+    assert_eq!(result, Err(ImageError::Cancelled));
+    assert_drain_bound();
 }
 
-fn assert_hung_process_is_bounded() {
+fn assert_hung_process_waits_for_cancel() {
     let dir = workspace();
     let ready = fakes::children::Ready::new(dir.path());
     let fiber = stub(
@@ -1106,75 +1381,81 @@ fn assert_hung_process_is_bounded() {
     let clock = Manual::with_sleep(Sleep::Waits);
     let worker_clock: Arc<dyn Clock> = clock.clone();
     let child = ImageChild::new(fiber, dir.path().join("artifacts")).with_clock(worker_clock);
-    let (spawned, done, worker) = process_on_thread(child, b"small".to_vec(), CancelToken::new());
+    let cancel = CancelToken::new();
+    let (spawned, done, worker) = process_on_thread(child, b"small".to_vec(), cancel.clone());
     let group = Deadline::after(WAIT)
         .recv(&spawned)
         .expect("the image child spawn is reported");
     let watchdog = Watchdog::group(group);
     assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    let polls = u32::try_from(DRAIN_BOUND.as_millis() / POLL.as_millis()).unwrap();
-    advance_polls(&clock, polls.saturating_sub(1));
-    assert!(
-        matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)),
-        "the child has not reached its drain bound"
-    );
-    advance_polls(&clock, 1);
-    let result = Deadline::after(WAIT).recv(&done);
-    if result.is_err() {
-        finish_after_group_kill(&clock, group);
-    }
+    let polls = drain_bound_polls().saturating_add(1);
+    let result = advance_polls_or_result(&clock, &done, polls);
+    let waited_past_bound = result.is_none();
+    let result = if waited_past_bound {
+        cancel.cancel();
+        advance_polls_or_result(&clock, &done, 1).unwrap_or_else(|| {
+            Deadline::after(WAIT)
+                .recv(&done)
+                .expect("the cancelled image child returns")
+        })
+    } else {
+        result.unwrap()
+    };
     assert!(
         group_empties(group, Deadline::after(WAIT)),
-        "the timed-out child exits"
+        "the child group empties"
     );
     watchdog.stand_down(Deadline::after(WAIT));
     worker.join().unwrap();
-    let message = match result.expect("the hung image child is bounded") {
-        Err(ImageError::Failed(message)) => message,
-        other => panic!("a bounded image child failure: {other:?}"),
-    };
-    assert_eq!(message, DRAIN_TIMEOUT_MESSAGE);
+    assert!(
+        waited_past_bound,
+        "the running child waits past the drain bound"
+    );
+    assert_eq!(result, Err(ImageError::Cancelled));
+    assert_drain_bound();
 }
 
-fn assert_hung_run_to_end_is_bounded() {
+fn assert_hung_run_to_end_waits_for_cancel() {
     let dir = workspace();
     let ready = fakes::children::Ready::new(dir.path());
     let clock = Manual::with_sleep(Sleep::Waits);
     let command = hung_command(ready.path());
-    let (spawned, done, worker) =
-        run_to_end_on_thread(command, CancelToken::new(), Arc::clone(&clock));
+    let cancel = CancelToken::new();
+    let (spawned, done, worker) = run_to_end_on_thread(command, cancel.clone(), Arc::clone(&clock));
     let group = Deadline::after(WAIT)
         .recv(&spawned)
         .expect("the child spawn is reported");
     let watchdog = Watchdog::group(group);
     assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    let polls = u32::try_from(DRAIN_BOUND.as_millis() / POLL.as_millis()).unwrap();
-    advance_polls(&clock, polls.saturating_sub(1));
-    assert!(
-        matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)),
-        "the child has not reached its drain bound"
-    );
-    advance_polls(&clock, 1);
-    let result = Deadline::after(WAIT).recv(&done);
-    if result.is_err() {
-        finish_after_group_kill(&clock, group);
-    }
+    let polls = drain_bound_polls().saturating_add(1);
+    let result = advance_polls_or_result(&clock, &done, polls);
+    let waited_past_bound = result.is_none();
+    let result = if waited_past_bound {
+        cancel.cancel();
+        advance_polls_or_result(&clock, &done, 1).unwrap_or_else(|| {
+            Deadline::after(WAIT)
+                .recv(&done)
+                .expect("the cancelled child run returns")
+        })
+    } else {
+        result.unwrap()
+    };
     assert!(
         group_empties(group, Deadline::after(WAIT)),
-        "the timed-out child exits"
+        "the child group empties"
     );
     watchdog.stand_down(Deadline::after(WAIT));
     worker.join().unwrap();
-    let error = match result.expect("the hung child is bounded") {
-        Some(Err(error)) => error,
-        other => panic!("a timed-out child result: {other:?}"),
-    };
-    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    assert_eq!(error.to_string(), DRAIN_TIMEOUT_MESSAGE);
+    assert!(
+        waited_past_bound,
+        "the running child waits past the drain bound"
+    );
+    assert!(result.is_none(), "cancellation is not a timeout");
+    assert_drain_bound();
 }
 
 #[test]
-fn a_hung_child_is_bounded_without_cancel() {
-    assert_hung_process_is_bounded();
-    assert_hung_run_to_end_is_bounded();
+fn a_hung_child_waits_for_cancel() {
+    assert_hung_process_waits_for_cancel();
+    assert_hung_run_to_end_waits_for_cancel();
 }

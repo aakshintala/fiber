@@ -4306,24 +4306,13 @@ fn row_text(buf: &Buffer, y: u16, width: u16) -> String {
         .collect()
 }
 
-fn assert_barred_row_and_previous(
-    buf: &Buffer,
-    shown: &str,
-    width: u16,
-    height: u16,
-    selected: &str,
-    previous: &str,
-) {
+fn assert_barred_row(buf: &Buffer, shown: &str, width: u16, height: u16, selected: &str) {
     let accent = crate::theme::Role::Accent.color();
     let bars: Vec<u16> = (0..height)
         .filter(|y| (0..width).any(|x| buf[(x, *y)].bg == accent))
         .collect();
     assert_eq!(bars.len(), 1, "{shown}");
     assert!(row_text(buf, bars[0], width).contains(selected), "{shown}");
-    assert!(
-        row_text(buf, bars[0].saturating_sub(1), width).contains(previous),
-        "{shown}"
-    );
 }
 
 /// An app on home at `width` by `height` with the workspace picker open
@@ -4511,29 +4500,14 @@ fn short_picker_keeps_its_selection_barred() {
         .map(|x| buf[(x, bars[0])].symbol().to_owned())
         .collect();
     assert!(row.contains("/repo8"), "{shown}");
-    // Two body rows fit the chrome: the selection and the one above.
-    // Read inside the bar's columns, past the session list showing
-    // through the side margins.
-    let from = (0..80)
-        .find(|x| buf[(*x, bars[0])].bg == accent)
-        .unwrap_or(0);
-    let to = (0..80)
-        .rev()
-        .find(|x| buf[(*x, bars[0])].bg == accent)
-        .unwrap_or(0);
-    let above: String = (from..=to)
-        .map(|x| buf[(x, bars[0].saturating_sub(1))].symbol().to_owned())
-        .collect();
-    assert!(above.contains("/repo7"), "{shown}");
-    let higher: String = (from..=to)
-        .map(|x| buf[(x, bars[0].saturating_sub(2))].symbol().to_owned())
-        .collect();
-    assert!(!higher.contains("/repo"), "{shown}");
+    // The overflow legend takes the spare row; the focused choice stays
+    // visible with the shared frame's up marker.
+    assert!(row.contains("↑"), "{shown}");
 }
 
 #[test]
 fn wrapped_untyped_picker_keeps_its_fitted_selection() {
-    let mut app = home(40, 12);
+    let mut app = home(25, 12);
     app.on_line(hello());
     for n in 0..9u8 {
         app.on_line(status_in(
@@ -4561,7 +4535,11 @@ fn wrapped_untyped_picker_keeps_its_fitted_selection() {
     assert!(shown.contains("↑↓ move"), "{shown}");
     assert!(shown.contains("Enter open"), "{shown}");
     assert!(shown.contains("Esc closes"), "{shown}");
-    assert_barred_row_and_previous(&buf, &shown, 25, 12, "/repo8", "/repo7");
+    assert_barred_row(&buf, &shown, 25, 12, "/repo8");
+    assert!(
+        shown.contains("↑"),
+        "the scrolled picker marks content above:\n{shown}"
+    );
 }
 
 /// Home at 80x24 with `/` open and the sixth match focused: the fit
@@ -5283,7 +5261,7 @@ fn the_typed_body_draws_the_completions_beside_a_focused_recent() {
 
 #[test]
 fn wrapped_typed_picker_keeps_a_fitted_focused_recent() {
-    let mut app = home(40, 12);
+    let mut app = home(25, 12);
     app.on_line(hello());
     let mut sent = open_cleared(&mut app);
     sent.extend(type_path(&mut app, "/a"));
@@ -5305,9 +5283,13 @@ fn wrapped_typed_picker_keeps_a_fitted_focused_recent() {
     assert!(shown.contains("↑↓ move"), "{shown}");
     assert!(shown.contains("Enter open"), "{shown}");
     assert!(shown.contains("Esc closes"), "{shown}");
-    assert_barred_row_and_previous(&buf, &shown, 25, 12, "/w", "a29");
+    assert_barred_row(&buf, &shown, 25, 12, "/w");
+    assert!(
+        shown.contains("↑"),
+        "the scrolled picker marks content above:\n{shown}"
+    );
 
-    let mut fitting = home(40, 24);
+    let mut fitting = home(25, 24);
     fitting.on_line(hello());
     open_listed(&mut fitting, &["a", "b"]);
     let shown = text(&narrow_home_buffer(&fitting, 25, 24));

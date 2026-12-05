@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 #[cfg(test)]
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 /// A lock that outlives a panicked holder: the state is plain data, and a
 /// test thread that panicked has already failed its test.
 use support::lock;
@@ -180,6 +180,10 @@ struct State {
     /// The next responder turn, assigned with request recording.
     next_responder_turn: u64,
     requests: Vec<Request>,
+    /// The request-recording time relative to `started_at`, in request order.
+    request_times: Vec<Duration>,
+    /// The provider server's start on its injected clock.
+    started_at: Instant,
     /// When set, a recorded request keeps its headers and `body_len` but
     /// its body is emptied before it is stored.
     drop_bodies: bool,
@@ -204,12 +208,16 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let started_at = clock.now();
         Self {
             script: VecDeque::new(),
             routes: Vec::new(),
             responder: None,
             fallback: None,
             requests: Vec::new(),
+            request_times: Vec::new(),
+            started_at,
             next_responder_turn: 0,
             drop_bodies: false,
             hold: false,
@@ -218,7 +226,7 @@ impl Default for State {
             permits: 0,
             partial: 0,
             closed: 0,
-            clock: Arc::new(SystemClock),
+            clock,
             #[cfg(test)]
             acks: None,
         }
@@ -411,6 +419,7 @@ impl ProviderServer {
     fn serve_on(state: State, clock: Arc<dyn Clock>, core: HttpServer) -> Self {
         let addr = core.addr();
         let mut state = state;
+        state.started_at = clock.now();
         state.clock = Arc::clone(&clock);
         let server = Self {
             addr,
@@ -468,6 +477,22 @@ impl ProviderServer {
     /// response the request is here.
     pub fn requests(&self) -> Vec<Request> {
         lock(&self.state).requests.clone()
+    }
+
+    /// The request paths with their elapsed recording times, in arrival
+    /// order. Returns `None` when the state lock is busy, so timeout
+    /// diagnostics never wait behind the server they are inspecting.
+    #[doc(hidden)]
+    pub fn request_timeline(&self) -> Option<Vec<(Duration, String)>> {
+        let state = self.state.try_lock().ok()?;
+        Some(
+            state
+                .request_times
+                .iter()
+                .zip(&state.requests)
+                .map(|(elapsed, request)| (*elapsed, request.path.clone()))
+                .collect(),
+        )
     }
 
     /// Empties each request's body as it is recorded: the record keeps
@@ -704,7 +729,12 @@ fn serve(
             record.body = Vec::new();
         }
         let request_path = record.path.clone();
+        let received = state
+            .clock
+            .now()
+            .saturating_duration_since(state.started_at);
         state.requests.push(record);
+        state.request_times.push(received);
         arrived.notify_all();
         match malformed {
             Some(why) => Answer::Response(Response::status(

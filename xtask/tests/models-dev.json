@@ -13391,6 +13391,33 @@
         "status": "deprecated",
         "tool_call": true
       },
+      "subq-savant-1.4-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 4194304,
+          "output": 4194304
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "SubQ Savant 1.4 Free",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "status": "beta",
+        "tool_call": true
+      },
       "tidepool-alpha-free": {
         "cost": {
           "cache_read": 0,
@@ -13411,6 +13438,34 @@
         },
         "name": "Tidepool Alpha Free",
         "provider": {},
+        "tool_call": true
+      },
+      "tinsel-alpha-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 524288
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Tinsel Alpha Free",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
         "tool_call": true
       },
       "trinity-large-preview-free": {

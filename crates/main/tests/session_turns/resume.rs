@@ -2202,7 +2202,7 @@ fn a_live_resume_with_a_new_label_switches_before_the_prompt() {
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
     labels(&setup, "work", &["work", "home"]);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let workspace = setup.workspace();
     let running = start(
         &setup,
@@ -2273,7 +2273,7 @@ fn a_live_resume_with_an_absent_label_is_rejected() {
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     labels(&setup, "work", &["work", "home"]);
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let workspace = setup.workspace();
     let running = start(
         &setup,

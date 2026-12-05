@@ -139,7 +139,7 @@ fn a_fiber_ask_session_messages_a_hub_started_session_and_a_fiber_ask_target_is_
     let s_prompt = "send four session messages to the other sessions";
     let b_cell = Arc::new(Mutex::new(None::<String>));
     let e_id = Arc::new(Mutex::new(None::<String>));
-    let random_id = doors::mint("s_");
+    let random_id = ::support::mint("s_");
     let responder_b_id = Arc::clone(&b_cell);
     let responder_e_id = Arc::clone(&e_id);
     let responder_random_id = random_id.clone();
@@ -538,7 +538,7 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     let setup = Setup::new();
     let deadline = setup.deadline;
     let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
-    let t_id = doors::mint("s_");
+    let t_id = ::support::mint("s_");
     let t_prompt = "sit idle and wait for a gated message";
     let s_prompt = "send one session message to the gated target";
     let c_prompt = "send one session message to the parent target";
@@ -607,8 +607,8 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     // sender is answered delivered, and the target logs the framed
     // rewrite with changed_by. Only `fiber session` takes a parent, so
     // the child is a parented fresh session under the target.
-    let c_id = doors::mint("s_");
-    let job = doors::mint("j_");
+    let c_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
     let (mut child, _lifeline) = setup.start_session_stdin(
         &c_id,
         &[
@@ -711,7 +711,7 @@ fn delivered_is_answered_only_after_the_hook_returns() {
     let setup = Setup::new();
     let deadline = setup.deadline;
     let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
-    let t_id = doors::mint("s_");
+    let t_id = ::support::mint("s_");
     let t_prompt = "sit idle and wait for a held message";
     let s_prompt = "send one session message to the held target";
     // The hole: the hook's HTTP parks here, recorded before it is

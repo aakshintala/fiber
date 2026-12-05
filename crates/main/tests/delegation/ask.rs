@@ -2410,10 +2410,10 @@ fn an_openrouter_stream_closed_early_records_its_generation_at_once() {
     // `[DONE]`. The retry completes with the vendor's own figure.
     support::write_json(
         &setup.home().join("cache/models.dev/api.json"),
-        &json!({"z-ai": {"glm-5.3-flash": {
+        &json!({"z-ai": {"models": {"glm-5.3-flash": {
             "cost": {"input": 0.000001, "output": 0.000002},
             "limit": {"context": 128000}
-        }}}),
+        }}}}),
     );
     let early = json!({"id": "gen-early", "object": "chat.completion.chunk", "choices": [
         {"index": 0, "delta": {"role": "assistant", "content": "Hel"}}]});

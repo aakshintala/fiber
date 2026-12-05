@@ -11,6 +11,69 @@ use contract::ErrorCode;
 use contract::commands::ModelArgs;
 
 #[test]
+fn a_failed_model_selection_includes_manifest_notices() {
+    let temp = fakes::TempDir::new("fiber-session-failed-model-notice");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let model = json!({
+        "name": "acme",
+        "models": [{
+            "id": "m",
+            "protocol": "openai-responses",
+            "base_url": "https://model.example/v1",
+            "context_window": 1000
+        }]
+    });
+    install_extension(
+        &home,
+        "extensions/acme-ext",
+        json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": extensions::API,
+            "providers": {"acme": ["https://manifest.example/v1"]}
+        }),
+        &[("acme", model)],
+    );
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"acme/m"}).to_string(),
+    )
+    .unwrap();
+
+    let failure = match parts_in(
+        home,
+        workspace,
+        Vec::new(),
+        None,
+        Labels::default(),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    ) {
+        Ok(_) => panic!("the unlisted model must fail session startup"),
+        Err(failure) => failure,
+    };
+
+    assert_eq!(failure.code, ErrorCode::NoModel);
+    assert!(
+        failure
+            .message
+            .contains("manifest does not list for `acme`"),
+        "failure omitted the manifest notice: {}",
+        failure.message
+    );
+}
+
+#[test]
 fn protected_path_notice_distinguishes_empty_and_restored_reports() {
     let empty = contract::shapes::ProtectedPaths {
         restored: Vec::new(),
@@ -112,7 +175,11 @@ fn a_session_can_start_by_deprecated_id_and_gets_one_named_notice() {
         json!({"model":"acme/retired"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(&home, br#"{"acme":{"retired":{"status":"deprecated"}}}"#).unwrap();
+    config::write_models_dev(
+        &home,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+    )
+    .unwrap();
 
     let parts = parts_in(
         home,
@@ -168,7 +235,11 @@ fn the_picker_catalogue_omits_deprecated_models() {
         &config::Secret::new("test".into()),
     )
     .unwrap();
-    config::write_models_dev(&home, br#"{"acme":{"retired":{"status":"deprecated"}}}"#).unwrap();
+    config::write_models_dev(
+        &home,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+    )
+    .unwrap();
     let clock = fakes::clock::FakeClock::new();
 
     let catalogue = crate::model_list::read(
@@ -232,7 +303,7 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}}"#,
+        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}}}"#,
     )
     .unwrap();
 
@@ -338,4 +409,67 @@ fn session_start_spawns_a_due_catalog_fetch() {
         config::read_models_dev(&home).unwrap(),
         Some(serde_json::to_vec(&json!({"acme": {"m": {"name": "live"}}})).unwrap())
     );
+}
+
+/// A provider whose base URLs carry a per-account placeholder still
+/// starts a session once a models.dev catalog is cached: the catalog
+/// merge re-admits each model against the manifest's templated URLs, so
+/// it runs before the placeholders fill.
+#[test]
+fn a_placeholder_provider_starts_with_a_cached_catalog() {
+    let temp = fakes::TempDir::new("fiber-session-placeholder-catalog");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let models = json!([
+        {"id":"m", "protocol":"openai-responses", "base_url":"https://{workspace}/v1", "context_window":1000}
+    ]);
+    let mut data = json!({"name":"acme", "models":models});
+    data["placeholders"] = json!({"workspace": {}});
+    data["models_dev"] = json!({"source":"acme"});
+    install_extension(
+        &home,
+        "extensions/acme-ext",
+        json!({"name":"acme-ext", "version":"v1.0.0", "fiber":"0.1.0", "api":extensions::API}),
+        &[("acme", data)],
+    );
+    std::fs::create_dir_all(home.join("config")).unwrap();
+    std::fs::write(
+        home.join("config/acme-ext.json"),
+        json!({"workspace":"acme.example.com"}).to_string(),
+    )
+    .unwrap();
+    config::store_credential(
+        &home,
+        "acme",
+        "default",
+        &config::Secret::new("test".into()),
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"acme/m"}).to_string(),
+    )
+    .unwrap();
+    config::write_models_dev(&home, br#"{"acme":{"models":{"m":{"name":"Acme M"}}}}"#).unwrap();
+
+    let parts = parts_in(
+        home,
+        workspace,
+        Vec::new(),
+        None,
+        Labels::default(),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    )
+    .unwrap_or_else(|failure| panic!("the session starts: {}", failure.message));
+
+    assert_eq!(parts.model.reference, "acme/m");
 }

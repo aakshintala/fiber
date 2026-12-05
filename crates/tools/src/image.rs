@@ -43,7 +43,7 @@ pub struct ImageChild {
     /// [`ImageChild::with_timing`]. Each invocation starts its own scope;
     /// nothing is kept on the driver.
     timing: Option<Timing>,
-    /// Times bounded waits while the child runs.
+    /// Drives child polling and bounded output-drain waits.
     clock: Arc<dyn Clock>,
 }
 
@@ -60,7 +60,7 @@ impl ImageChild {
         }
     }
 
-    /// Uses `clock` for bounded child waits in tests.
+    /// Uses `clock` for child polling and bounded output-drain waits in tests.
     #[cfg(test)]
     pub(crate) fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
@@ -182,7 +182,6 @@ impl Images for ImageChild {
                 )));
             }
         };
-        let started = self.clock.now();
         let (out, err) = match drains(process.stdout.take(), process.stderr.take()) {
             Ok(drains) => drains,
             Err(error) => {
@@ -194,8 +193,8 @@ impl Images for ImageChild {
         };
         let stdin = process.stdin.take();
         // The writer runs on a scoped thread borrowing `bytes`, so no copy.
-        // Its readers drain both pipes as the child writes. Every child wait
-        // and pipe drain shares the same bound and cancellation check.
+        // Its readers drain both pipes as the child writes. Cancellation
+        // stops the child while it runs; only the post-exit pipe drain is bounded.
         let (wait, write) = thread::scope(|scope| {
             let writer = scope.spawn(move || {
                 let Some(mut stdin) = stdin else {
@@ -203,7 +202,7 @@ impl Images for ImageChild {
                 };
                 stdin.write_all(bytes)
             });
-            let wait = wait_for_child(&mut process, cancel, self.clock.as_ref(), started);
+            let wait = wait_for_child(&mut process, cancel, self.clock.as_ref());
             let write = match writer.join() {
                 Ok(result) => result,
                 Err(_) => Err(io::Error::other("the image writer panicked")),
@@ -216,10 +215,6 @@ impl Images for ImageChild {
                 let _discarded = stop_drains(out, err);
                 return Err(ImageError::Cancelled);
             }
-            ChildWait::TimedOut => {
-                let _discarded = stop_drains(out, err);
-                return Err(ImageError::Failed(DRAIN_TIMEOUT_MESSAGE.to_owned()));
-            }
             ChildWait::Failed(error) => {
                 let _discarded = stop_drains(out, err);
                 return Err(ImageError::Failed(format!(
@@ -227,13 +222,14 @@ impl Images for ImageChild {
                 )));
             }
         };
+        let drain_started = self.clock.now();
         match wait_for_drains(
             &mut process,
             out.as_ref(),
             err.as_ref(),
             cancel,
             self.clock.as_ref(),
-            started,
+            drain_started,
         ) {
             DrainsWait::Complete => {}
             DrainsWait::Cancelled => {
@@ -339,8 +335,8 @@ fn valid_file(stem: &str, file: &str) -> bool {
 /// not measured: a cancel stops the child within one interval.
 const POLL: Duration = Duration::from_millis(50);
 
-/// The child and its pipe drains must finish within this clock bound.
-const DRAIN_BOUND: Duration = Duration::from_secs(2);
+/// Output pipes must drain within this bound after the child exits.
+const DRAIN_BOUND: Duration = Duration::from_secs(10);
 
 const DRAIN_TIMEOUT_MESSAGE: &str = "the image child did not finish before its drain bound.";
 
@@ -466,7 +462,6 @@ fn join_drains(stdout: Option<Drain>, stderr: Option<Drain>) -> (Vec<u8>, Vec<u8
 enum ChildWait {
     Exited(ExitStatus),
     Cancelled,
-    TimedOut,
     Failed(io::Error),
 }
 
@@ -476,25 +471,15 @@ enum DrainsWait {
     TimedOut,
 }
 
-fn wait_for_child(
-    child: &mut Child,
-    cancel: &dyn Cancel,
-    clock: &dyn Clock,
-    started: std::time::Instant,
-) -> ChildWait {
+fn wait_for_child(child: &mut Child, cancel: &dyn Cancel, clock: &dyn Clock) -> ChildWait {
     loop {
         if cancel.is_cancelled() {
             stop_process_group(child);
             return ChildWait::Cancelled;
         }
-        let elapsed = clock.now().saturating_duration_since(started);
-        if elapsed >= DRAIN_BOUND {
-            stop_process_group(child);
-            return ChildWait::TimedOut;
-        }
         match child.try_wait() {
             Ok(Some(status)) => return ChildWait::Exited(status),
-            Ok(None) => clock.sleep(POLL.min(DRAIN_BOUND.saturating_sub(elapsed))),
+            Ok(None) => clock.sleep(POLL),
             Err(error) => {
                 stop_process_group(child);
                 return ChildWait::Failed(error);
@@ -509,14 +494,14 @@ fn wait_for_drains(
     stderr: Option<&Drain>,
     cancel: &dyn Cancel,
     clock: &dyn Clock,
-    started: std::time::Instant,
+    drain_started: std::time::Instant,
 ) -> DrainsWait {
     loop {
         if cancel.is_cancelled() {
             stop_process_group(child);
             return DrainsWait::Cancelled;
         }
-        let elapsed = clock.now().saturating_duration_since(started);
+        let elapsed = clock.now().saturating_duration_since(drain_started);
         if elapsed >= DRAIN_BOUND {
             stop_process_group(child);
             return DrainsWait::TimedOut;
@@ -582,7 +567,6 @@ fn run_to_end_clock(
     };
     #[cfg(test)]
     test_spawn::after_spawn(process.id());
-    let started = clock.now();
     let (out, err) = match drains(process.stdout.take(), process.stderr.take()) {
         Ok(drains) => drains,
         Err(error) => {
@@ -590,28 +574,25 @@ fn run_to_end_clock(
             return Some(Err(error));
         }
     };
-    let status = match wait_for_child(&mut process, cancel, clock, started) {
+    let status = match wait_for_child(&mut process, cancel, clock) {
         ChildWait::Exited(status) => status,
         ChildWait::Cancelled => {
             let _discarded = stop_drains(out, err);
             return None;
-        }
-        ChildWait::TimedOut => {
-            let _discarded = stop_drains(out, err);
-            return Some(Err(drain_timeout()));
         }
         ChildWait::Failed(error) => {
             let _discarded = stop_drains(out, err);
             return Some(Err(error));
         }
     };
+    let drain_started = clock.now();
     match wait_for_drains(
         &mut process,
         out.as_ref(),
         err.as_ref(),
         cancel,
         clock,
-        started,
+        drain_started,
     ) {
         DrainsWait::Complete => {}
         DrainsWait::Cancelled => {

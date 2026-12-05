@@ -116,15 +116,62 @@ fn of<'a>(lines: &'a [Value], kind: &str) -> Vec<&'a Value> {
     lines.iter().filter(|line| line["kind"] == kind).collect()
 }
 
-/// The kinds of `fiber ask`'s stdout `lines`, in order, without
-/// `session_status`: an observer thread writes it, so where it falls among
-/// the loop's own lines is not what these tests pin.
-fn stdout_kinds(lines: &[Value]) -> Vec<&str> {
-    lines
-        .iter()
-        .filter(|line| line["kind"] != "session_status")
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect()
+const ASK_SESSION_START: &[&str] = &["session_started", "fiber_started", "extensions_loaded"];
+const ASK_TEXT_TURN_START: &[&str] = &[
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const ASK_TEXT_TURN_END: &[&str] = &[
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const ASK_SHADOW_NOTICE: &[&str] = &["notice"];
+const APPROVED_PACKAGE_KIND_SEGMENTS: &[&[&str]] =
+    &[ASK_SESSION_START, ASK_TEXT_TURN_START, ASK_TEXT_TURN_END];
+const SHADOWED_PACKAGE_KIND_SEGMENTS: &[&[&str]] = &[
+    ASK_SESSION_START,
+    ASK_SHADOW_NOTICE,
+    ASK_TEXT_TURN_START,
+    ASK_TEXT_TURN_END,
+];
+
+/// Keeps the event order promised for a one-step text reply.
+#[track_caller]
+fn assert_text_turn_order(lines: &[Value]) {
+    let kinds = support::kinds(lines);
+    let position = |kind: &str| {
+        kinds
+            .iter()
+            .position(|seen| *seen == kind)
+            .unwrap_or_else(|| panic!("missing `{kind}` in {kinds:?}"))
+    };
+    let opening = position("opening_message");
+    let turn = position("turn_started");
+    let step = position("step_started");
+    let message = position("assistant_message_started");
+    let text = position("text_completed");
+    let completed = position("assistant_message_completed");
+    let turn_completed = position("turn_completed");
+    assert!(
+        opening < turn,
+        "the opening message precedes the turn (`docs/loop.md`, \"Starting a turn\")"
+    );
+    assert!(
+        turn < step && step < turn_completed,
+        "the turn starts before its step and completes after it (`docs/loop.md`, \"Starting a turn\", \"One step\", \"Ending a turn\")"
+    );
+    assert!(
+        message < text && text < completed,
+        "reply items follow the model's order (`docs/events.md`, \"`text_completed`\")"
+    );
 }
 
 /// The kinds of every durable line in the session `id`'s log, in order.
@@ -205,26 +252,15 @@ fn approved_package_loads_from_its_copy_with_its_prompt_text() {
         bodies(&server)[0].contains("PROMPTMARKER-seven"),
         "the request carries the package's prompt text"
     );
-    assert_eq!(
-        stdout_kinds(&run.lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &APPROVED_PACKAGE_KIND_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
+    assert_text_turn_order(&run.lines);
     // The load reads the pinned copy, not the repository: editing the
     // copy's prompt file changes the next run's request, while the
     // repository's file is left alone.
@@ -370,27 +406,15 @@ fn the_workspace_load_shadows_the_personal_install() {
     let message = notices[0]["payload"]["message"].as_str().unwrap();
     assert!(message.contains("v1.0.0"), "{message}");
     assert!(message.contains("v0.9.0"), "{message}");
-    assert_eq!(
-        stdout_kinds(&run.lines),
-        [
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "notice",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "fiber_exited",
-        ]
+    support::assert_kinds_multiset(
+        &run.lines,
+        &SHADOWED_PACKAGE_KIND_SEGMENTS.concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
     );
+    super::assert_session_order(&run.lines);
+    assert_text_turn_order(&run.lines);
     // The `enabled` gate is personal: disabling the name leaves the
     // repository copy loading, with the same notice.
     write_global(
@@ -697,7 +721,7 @@ struct Session {
 
 impl Session {
     fn start(setup: Setup) -> Self {
-        let id = doors::mint("s_");
+        let id = ::support::mint("s_");
         let workspace = setup.workspace();
         let (mut child, watchdog) = spawn_watched(&mut setup.fiber(&[
             "session",

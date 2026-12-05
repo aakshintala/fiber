@@ -88,6 +88,11 @@ fn a_dropped_connection_records_the_request_and_answers_nothing() {
     );
     assert!(body.is_empty(), "no response follows the request");
     assert_eq!(server.requests().len(), 1);
+    let timeline = server.request_timeline().expect("the server state is idle");
+    assert_eq!(timeline.len(), 1);
+    let (elapsed, path) = timeline.first().expect("the request is recorded");
+    assert_eq!(path, "/v1");
+    assert!(*elapsed <= READ_WITHIN, "request recorded at {elapsed:?}");
 }
 
 #[test]

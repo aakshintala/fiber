@@ -20,6 +20,7 @@ use crate::support;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::mpsc;
@@ -212,6 +213,121 @@ impl Driver {
         self.watchdog
             .stand_down(self.setup.deadline.cleanup_phase());
         stderr
+    }
+}
+
+/// Connects while the listener comes up, keeping the successful stream
+/// instead of treating the socket path's existence as readiness.
+fn connect_when_listening(
+    deadline: support::Deadline,
+    path: &Path,
+    on_refused: impl Fn() + Send + 'static,
+) -> Socket {
+    let target = path.to_owned();
+    let (connected, stream) = mpsc::channel();
+    fakes::wait_until(
+        "the session socket to accept a connection",
+        deadline,
+        move || match UnixStream::connect(&target) {
+            Ok(stream) => connected.send(stream).is_ok(),
+            Err(_) => {
+                on_refused();
+                false
+            }
+        },
+    );
+    let stream = deadline.recv_or_fail(&stream, "the session socket connection");
+    Socket::from(deadline, stream)
+}
+
+#[test]
+fn socket_path_existing_before_listener_retries_connect() {
+    let root = fakes::TempDir::new("mcp-view-socket-retry");
+    let path = root.path().join("session");
+    fs::write(&path, b"bound").unwrap();
+    let deadline = support::Deadline::start();
+    let (refused, refusals) = mpsc::channel();
+    let (connected, stream) = mpsc::channel();
+    let target = path.clone();
+    let worker = thread::spawn(move || {
+        let client = connect_when_listening(deadline, &target, move || {
+            refused
+                .send(())
+                .expect("the test waits for a refused connection");
+        });
+        connected
+            .send(client)
+            .expect("the test waits for a successful connection");
+    });
+
+    deadline.recv_or_fail(&refusals, "the first refused socket connection");
+    fs::remove_file(&path).unwrap();
+    let _listener = UnixListener::bind(&path).unwrap();
+    let _client = deadline.recv_or_fail(&stream, "the listener to accept a connection");
+    worker.join().unwrap();
+}
+
+/// A session socket bound while its session-start MCP owner is still
+/// joining. Unlike [`Driver::start`], construction does not wait for
+/// `fiber_started`, so the test can query the early readers.
+struct PendingSession {
+    child: Child,
+    guard: KillGroup,
+    watchdog: Watchdog,
+    client: Socket,
+    setup: support::Setup,
+}
+
+impl PendingSession {
+    fn start(setup: support::Setup, id: &str) -> Self {
+        let workspace = setup.workspace();
+        let mut command = setup.fiber(&[
+            "session",
+            "--id",
+            id,
+            "--workspace",
+            workspace.to_str().unwrap(),
+        ]);
+        let (child, watchdog) = spawn_watched(&mut command);
+        let guard = KillGroup(child.id());
+        let socket_path = setup.session_socket(id);
+        let client = connect_when_listening(setup.deadline, &socket_path, || {});
+        Self {
+            child,
+            guard,
+            watchdog,
+            client,
+            setup,
+        }
+    }
+
+    fn command(&self, id: &str, command: &str, args: Value) -> Value {
+        self.client
+            .send(&json!({"id": id, "command": command, "args": args}).to_string());
+        support::recv_answer(&self.client, id, &format!("the {command} acknowledgement"))
+    }
+
+    fn finish(self) {
+        self.client.send(r#"{"id":"close","command":"close"}"#);
+        let group = self.child.id();
+        let child = self.child;
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+        let output = self
+            .setup
+            .deadline
+            .recv(&finished)
+            .unwrap_or_else(|_| panic!("the pending session did not close"))
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!fakes::group_alive(group));
+        std::mem::forget(self.guard);
+        self.watchdog
+            .stand_down(self.setup.deadline.cleanup_phase());
     }
 }
 
@@ -429,7 +545,7 @@ fn list_shows_a_ready_a_failed_and_a_needs_login_server() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -497,6 +613,114 @@ fn list_shows_a_ready_a_failed_and_a_needs_login_server() {
 }
 
 #[test]
+fn startup_queries_see_declared_tools_and_reconnect_joins_the_first_start() {
+    let setup = support::Setup::new_with_mcp_fixture();
+    let dir = fixture_dir(&setup, "fx");
+    let release = dir.join("release");
+    fakes::fifo(&release);
+    let spawns = dir.join("spawns");
+    let launchers = setup.root.path().join("launchers");
+    fs::create_dir_all(&launchers).unwrap();
+    let wrapper = fakes::script(
+        &launchers,
+        "held-fx",
+        "dir=\"$1\"\nprintf 'spawn\\n' >> \"$dir/spawns\"\nprintf 'held\\n' > \"$dir/held\"\nread -r _ < \"$dir/release\"\nexec \"$2\" \"$dir\"\n",
+    );
+    let mut hold = fakes::Hold::on(&release, &dir.display().to_string());
+    let model = ProviderServer::start_with_fallback([], support::hello()).unwrap();
+    setup.provider(&model);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "mcp": {"servers": {"fx": {
+                "command": wrapper.display().to_string(),
+                "args": [dir.display().to_string(), fakes::mcp_fixture().display().to_string()],
+                "startup_timeout_ms": 600000,
+            }}}
+        }),
+    );
+
+    let id = ::support::mint("s_");
+    let pending = PendingSession::start(setup, &id);
+    pending
+        .client
+        .send(r#"{"id":"sub","command":"subscribe","args":{"level":"full"}}"#);
+    let subscribed = support::recv_answer(&pending.client, "sub", "the full subscription");
+    assert_eq!(subscribed["kind"], "command_accepted", "{subscribed:?}");
+
+    let servers = pending.command("c_servers", "mcp_servers", json!({}));
+    assert_eq!(servers["kind"], "command_accepted", "{servers:?}");
+    let rows = servers["payload"]["result"]["servers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no rows in {servers:?}"));
+    assert_eq!(Driver::row(rows, "fx")["state"], "starting", "{rows:?}");
+
+    let early = pending.command("c_tools_early", "tools", json!({}));
+    assert_eq!(early["kind"], "command_accepted", "{early:?}");
+    let early_tools = early["payload"]["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no early tools in {early:?}"));
+    assert!(
+        early_tools.iter().any(|tool| tool["name"] == "shell"),
+        "{early_tools:?}"
+    );
+    assert!(
+        early_tools
+            .iter()
+            .all(|tool| tool["name"] != "mcp__fx__echo"),
+        "an MCP tool is not declared before the server lists it: {early_tools:?}"
+    );
+
+    let reconnect = pending.command(
+        "c_reconnect_starting",
+        "mcp_reconnect",
+        json!({"server": "fx"}),
+    );
+    assert_eq!(reconnect["kind"], "command_accepted", "{reconnect:?}");
+    assert_eq!(fs::read_to_string(&spawns).unwrap().lines().count(), 1);
+
+    pending.client.send(
+        r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"use the MCP tool"}]}}"#,
+    );
+
+    let pid = dir.join("pid.txt");
+    hold.release().write_all(b"go\n").unwrap();
+    fakes::wait_until(
+        "the held MCP server to start",
+        pending.setup.deadline,
+        move || pid.is_file(),
+    );
+    hold.stand_down(pending.setup.deadline.cleanup_phase());
+    assert!(
+        model.await_requests(1, pending.setup.deadline),
+        "the prompt queued during startup reaches the provider with the joined tool set"
+    );
+    let prompt = support::recv_answer(&pending.client, "c_prompt", "the queued prompt");
+    assert_eq!(prompt["kind"], "command_accepted", "{prompt:?}");
+    let request: Value = serde_json::from_slice(&model.requests()[0].body).unwrap();
+    assert!(
+        request["input"].to_string().contains("use the MCP tool"),
+        "the prompt queued during startup reaches the first model request: {request}"
+    );
+    assert!(
+        request["tools"].as_array().is_some_and(|tools| tools
+            .iter()
+            .any(|tool| tool.to_string().contains("mcp__fx__echo"))),
+        "the first model request has the joined MCP tool: {request}"
+    );
+    let settled = pending.command("c_tools_settled", "tools", json!({}));
+    assert!(
+        settled["payload"]["result"]["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "mcp__fx__echo")),
+        "the settled tools answer has the MCP declaration: {settled:?}"
+    );
+    assert_eq!(fs::read_to_string(&spawns).unwrap().lines().count(), 1);
+    pending.finish();
+}
+
+#[test]
 fn reconnect_restarts_the_failed_server() {
     let setup = support::Setup::new_with_mcp_fixture();
     let dir = fixture_dir(&setup, "fx");
@@ -518,7 +742,7 @@ fn reconnect_restarts_the_failed_server() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -547,7 +771,7 @@ fn login_against_a_fake_authorization_server_makes_the_server_ready() {
         &setup,
         &json!({"remote": {"url": format!("{}/mcp", remote.url())}}),
     );
-    let mut driver = Driver::start(setup, &doors::mint("s_"), empty.as_os_str());
+    let mut driver = Driver::start(setup, &::support::mint("s_"), empty.as_os_str());
 
     // The session starts its servers before the test's `full` subscribe
     // replays the log, so the failure may already sit in the startup
@@ -638,7 +862,7 @@ fn a_login_during_a_permission_hold_is_accepted_despite_the_busy_reconnect() {
         ),
     )
     .unwrap();
-    let mut driver = Driver::start(setup, &doors::mint("s_"), empty.as_os_str());
+    let mut driver = Driver::start(setup, &::support::mint("s_"), empty.as_os_str());
     driver.client.send(
         &json!({"id": "c_prompt", "command": "prompt", "args": {"content": [{"type": "text", "text": "hi"}]}}).to_string(),
     );
@@ -689,7 +913,7 @@ fn a_login_whose_server_is_removed_before_its_callback_is_rejected() {
         &setup,
         &json!({"remote": {"url": format!("{}/mcp", remote.url())}}),
     );
-    let mut driver = Driver::start(setup, &doors::mint("s_"), empty.as_os_str());
+    let mut driver = Driver::start(setup, &::support::mint("s_"), empty.as_os_str());
     driver.client.send(
         &json!({"id": "c_login", "command": "mcp_login", "args": {"server": "remote"}}).to_string(),
     );
@@ -718,7 +942,7 @@ fn reconnect_of_an_unknown_server_is_invalid_arguments() {
     let _model = configure(&setup, &json!({}));
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -761,7 +985,7 @@ fn reconnect_of_an_unapproved_repository_server_gives_the_approve_advice() {
     .unwrap();
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -823,7 +1047,7 @@ fn two_quick_reconnects_spawn_the_server_once() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
 
@@ -887,7 +1111,7 @@ fn two_quick_reconnects_join_a_start_that_fails() {
     );
     let driver = Driver::start(
         setup,
-        &doors::mint("s_"),
+        &::support::mint("s_"),
         &std::env::var_os("PATH").unwrap(),
     );
     let rows = driver.servers("c_before");

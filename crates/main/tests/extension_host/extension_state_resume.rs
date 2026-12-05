@@ -206,7 +206,7 @@ fn a_compaction_keeps_the_live_state_for_its_session_start() {
     .unwrap();
     setup.provider(&server);
     setup.lua("goal","state.set('goal',7);fiber.hook('before_compaction',{timeout=5000,on_failure='blocking',run=function()state.set('goal',9);return {note='keep working'} end});fiber.hook('session_start',{timeout=5000,on_failure='blocking',run=function(arg) if arg.reason=='compaction' then state.set('seen',state.get('goal')) end end})");
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let mut running = setup.start_session(&id, &[]);
     let client = running.connect(&setup.socket(&id));
     running.wait_for("extensions_loaded");
@@ -374,8 +374,8 @@ fn fork_latest_reads_the_parent_value_at_its_point() {
     drop(parent_log);
     // The fresh fork's first run sees the value as of the point: the
     // write exactly at the point counts, the later one does not.
-    let child = doors::mint("s_");
-    let job = doors::mint("j_");
+    let child = ::support::mint("s_");
+    let job = ::support::mint("j_");
     fork_first_run(&setup, &child, PARENT, point.0, PARENT, &job);
     assert_eq!(seen(&setup, &child), json!("at point"));
     // So does its resume: the first run and every resume agree.
@@ -383,7 +383,7 @@ fn fork_latest_reads_the_parent_value_at_its_point() {
     assert_eq!(seen(&setup, &child), json!("at point"));
     // As does a delegate fork continued inline: the resume path classifies
     // the boundary by the following child's header either way.
-    let inline = doors::mint("s_");
+    let inline = ::support::mint("s_");
     drop(initial(
         &setup,
         &inline,
@@ -422,7 +422,7 @@ fn rewind_latest_reads_the_parent_value_at_the_end() {
     set(&parent_log, "goal", json!("later"), OnFork::Latest);
     // Name the rewound session in the old log's last line, as a rewind
     // does, then start it: the real first-run rewind path.
-    let child = doors::mint("s_");
+    let child = ::support::mint("s_");
     parent_log
         .append(
             &Event::Rewound(Rewound {

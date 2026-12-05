@@ -40,7 +40,14 @@ pub(crate) fn run(json: bool, process: &Process) -> i32 {
     let dir = log::session_dir(&home, key.as_str(), &SessionId("cli".to_owned()));
     let mut pairs = Vec::with_capacity(Topic::ALL.len());
     for topic in Topic::ALL {
-        let items = doors::gather(&home, &dir, &workspace, topic, Some(&shell));
+        let items = doors::gather(
+            &home,
+            &dir,
+            &workspace,
+            topic,
+            Some(&shell),
+            process.clock.as_ref(),
+        );
         pairs.push((
             topic_key(topic),
             Value::Array(items.iter().map(sanitized).collect()),

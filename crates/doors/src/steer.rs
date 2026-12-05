@@ -10,7 +10,7 @@ use contract::shapes::Failure;
 use contract::{CommandId, SessionId};
 
 use crate::attach::{Unsubscribed, is_answer, next_line, open, rejected, send, subscribed};
-use crate::mint;
+use support::mint;
 
 /// A test-only pause point at the acknowledgement wait: armed by the
 /// commit-order test, which holds the acknowledgement until this fires.

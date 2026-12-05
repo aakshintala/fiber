@@ -8,8 +8,9 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use contract::clock::{Clock, utc_time};
 use contract::events::{EventKind, VariablesSource};
@@ -58,6 +59,9 @@ pub(crate) fn depth() -> u32 {
 /// it as `failed` `output_cap`: the 5 GB every job's output file gets
 /// (`docs/tools.md`, "Background jobs").
 pub(crate) const OUTPUT_CAP: u64 = 5_000_000_000;
+
+// debt: same value as the shared worktree git bound #5506 adds to crates/worktree/src/lib.rs; switch to it once that merges
+const DELEGATE_WORKTREE_BOUND: Duration = Duration::from_secs(120);
 
 /// Everything one session needs to offer `delegate_spawn` and
 /// `delegate_message`: who the child belongs to and where it logs, and the
@@ -233,7 +237,7 @@ impl Delegates {
         let home = self.home.clone();
         jobs::DelegateWiring {
             host: Arc::clone(&self.command_host),
-            create: worktree_creator(&self.home),
+            create: worktree_creator(&self.home, &self.clock),
             finish: worktree_finisher(&self.home, &self.clock),
             depth: self.depth,
             registry: Arc::clone(&self.jobs),
@@ -861,32 +865,51 @@ pub(crate) fn launcher(fiber: &Path) -> jobs::Launch {
     Arc::new(move |launched: &jobs::Launched| command(&fiber, launched))
 }
 
-fn worktree_creator(home: &Path) -> jobs::CreateWorktree {
+fn worktree_creator(home: &Path, clock: &Arc<dyn Clock>) -> jobs::CreateWorktree {
     let home = home.to_owned();
+    let clock = Arc::clone(clock);
     Arc::new(
         #[allow(
             clippy::result_large_err,
             reason = "the jobs boundary returns its typed error by value"
         )]
         move |workspace, session| {
-            let (created, shared) =
-                doors::create_delegate_worktree(workspace, &home, session, &Command::output)
-                    .map_err(|error| {
-                        let code = match &error {
-                            doors::DelegateCreateError::NotARepository { .. } => {
-                                ErrorCode::InvalidArguments
-                            }
-                            doors::DelegateCreateError::Failed { .. } => ErrorCode::IoFailed,
-                        };
-                        jobs::JobsError::DelegateWorktree {
-                            failure: Failure {
-                                code,
-                                message: error.to_string(),
-                                retry_after_ms: None,
-                                provider: None,
-                            },
-                        }
-                    })?;
+            let timed_out = AtomicBool::new(false);
+            let add = |command: &mut Command| {
+                let result =
+                    support::git::output_bounded(command, DELEGATE_WORKTREE_BOUND, clock.as_ref());
+                if matches!(&result, Err(error) if error.kind() == std::io::ErrorKind::TimedOut) {
+                    timed_out.store(true, Ordering::Relaxed);
+                }
+                result
+            };
+            let (created, shared) = doors::create_delegate_worktree(
+                workspace, &home, session, &add,
+            )
+            .map_err(|error| {
+                let code = match &error {
+                    doors::DelegateCreateError::NotARepository { .. } => {
+                        ErrorCode::InvalidArguments
+                    }
+                    doors::DelegateCreateError::Failed { .. } => ErrorCode::IoFailed,
+                };
+                let message = if timed_out.load(Ordering::Relaxed) {
+                    format!(
+                        "{error} git worktree add exceeded its {}-second bound.",
+                        DELEGATE_WORKTREE_BOUND.as_secs()
+                    )
+                } else {
+                    error.to_string()
+                };
+                jobs::JobsError::DelegateWorktree {
+                    failure: Failure {
+                        code,
+                        message,
+                        retry_after_ms: None,
+                        provider: None,
+                    },
+                }
+            })?;
             Ok((
                 jobs::EndWorktree {
                     path: created.path,

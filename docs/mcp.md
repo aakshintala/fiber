@@ -312,6 +312,7 @@ approved. The state is one of:
 - `not-started`: declared but not started this session, and no failure
   recorded. Servers start on first use ("Starting servers"), so a server
   nothing has called yet is `not-started`, cached tool list or not.
+- `starting`: this session's start attempt is in flight.
 - `ready`: running, with its tools declared.
 - `failed`: the last start failed, and the row carries the
   `mcp_server_failed` `error.message` sentence ("Starting servers").

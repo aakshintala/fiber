@@ -173,7 +173,6 @@ impl Frames {
 
     /// Notes `surface`'s slab, replacing its earlier note; an empty slab
     /// notes nothing, so a frame squeezed to nothing takes the old path.
-    // debt: replace branch stays as double-note insurance; drop it only if notes become provably once-per-frame by construction.
     pub(crate) fn note(&self, surface: Surface, slab: Rect) {
         if slab.is_empty() {
             return;
@@ -366,7 +365,7 @@ impl App {
             Surface::Focus => self.focus_key(key),
             Surface::Job => self.item_job_key(key),
             Surface::Feedback => self.feedback_overlay_key(key),
-            Surface::Notice => (*key == Key::Esc && self.notices.close()).then_some(Effect::None),
+            Surface::Notice => self.notice_overlay_key(key),
             Surface::Draft => Some(self.input_key(key)),
         }
     }
