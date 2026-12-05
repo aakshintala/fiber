@@ -74,6 +74,18 @@ fn zero_catalog_matches_report_the_provider_count_and_warning_line() {
 }
 
 #[test]
+fn listed_zero_total_match_count_has_no_warning_line() {
+    let count = super::MatchCount {
+        provider: "fake".to_owned(),
+        matched: 0,
+        total: 0,
+        listed: true,
+    };
+
+    assert_eq!(count.warning_line(), None);
+}
+
+#[test]
 fn match_counts_are_empty_without_a_catalog() {
     let home = fakes::TempDir::new("fiber-models-dev-no-match-count");
     assert!(super::match_counts(home.path(), &crate::Providers::default()).is_empty());
