@@ -418,6 +418,13 @@ fn a_start_is_accepted_while_mcp_setup_is_stuck_and_guard_kills_the_session() {
     guard.stand_down_watchdog();
     drop(guard);
     fakes::try_matching_exits(&workspace, setup.deadline).unwrap_or_else(|err| panic!("waited until the deadline for the stuck session and its server to die after the guard dropped: {err}"));
+    let dir =
+        log::sessions_dir(&setup.home(), &fs::canonicalize(&workspace).unwrap()).join(session_id);
+    wait_for_lock_released(
+        setup.deadline,
+        &dir,
+        "the guard-killed session to release its lock",
+    );
     drop(client);
     let hub = hub.lock().unwrap().take().expect("the starter ran");
     hub.kill_and_wait();
