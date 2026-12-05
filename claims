@@ -658,3 +658,6 @@ docs/releasing.md	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/s
 scripts/release-size	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 scripts/release-pack	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
 xtask/tests/release_size.rs	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
+crates/loop/prompt/reviewer.md	fiber-5350	grant	2026-12-05T11:10:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
+crates/loop/src/prompt_tests.rs	fiber-5350	grant	2026-12-05T11:10:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
+crates/loop/tests/fixtures/reviewer_consent/issue-5350-*	fiber-5350	grant	2026-12-05T11:10:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5350-reviewer-honours-brief-steps	
