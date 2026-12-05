@@ -405,6 +405,7 @@ pub(super) fn render(
         below.extend(detail(cursor.point(), fold, jobs));
     }
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Rewind".to_owned(),
         command: "/rewind".to_owned(),

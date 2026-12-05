@@ -494,6 +494,7 @@ pub(crate) fn frame(
         )));
     }
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         chrome: None,
         title: "Context".to_owned(),

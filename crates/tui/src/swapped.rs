@@ -487,10 +487,28 @@ pub(crate) struct Frame {
     pub(crate) field: Option<(String, usize)>,
     /// The view's keys.
     pub(crate) footer: String,
+    /// Esc closes or backs through the footer rather than the legacy title row.
+    pub(crate) footer_action: bool,
     /// Fixed rows above the scrolling body, a field drawn in a row, and a
     /// footer with styled keys. `None` for every view that has none of
     /// them, which then draws exactly as it did before.
     pub(crate) chrome: Option<Chrome>,
+}
+
+/// A footer string as bold key labels and muted descriptions.
+fn footer_parts(text: &str) -> Vec<(String, Style)> {
+    let mut parts = Vec::new();
+    for (at, segment) in text.split(" · ").enumerate() {
+        if at > 0 {
+            parts.push((" · ".to_owned(), Ink::Muted.style()));
+        }
+        let (key, description) = segment.split_once(' ').unwrap_or((segment, ""));
+        parts.push((key.to_owned(), Style::new().add_modifier(Modifier::BOLD)));
+        if !description.is_empty() {
+            parts.push((format!(" {description}"), Ink::Muted.style()));
+        }
+    }
+    parts
 }
 
 /// A styled run of text.
@@ -898,14 +916,18 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
     let body_x = area.x.saturating_add(body_inset).min(area.right());
     let body_right = area.right().saturating_sub(body_inset).max(body_x);
     let body_width = body_right.saturating_sub(body_x);
-    draw_top_row(
-        buf,
-        area,
-        &frame.title,
-        &frame.command,
-        TargetId::View(Spot::Close),
-        targets,
-    );
+    if frame.footer_action {
+        draw_top_row_title_only(buf, area, &frame.title, &frame.command);
+    } else {
+        draw_top_row(
+            buf,
+            area,
+            &frame.title,
+            &frame.command,
+            TargetId::View(Spot::Close),
+            targets,
+        );
+    }
     let shown = rows_height(frame, usize::from(area.height));
     let footer = area.bottom().saturating_sub(1);
     let mut y = area.y.saturating_add(1);
@@ -1043,7 +1065,16 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
             .as_ref()
             .map(|chrome| chrome.footer.as_slice())
             .filter(|spans| !spans.is_empty());
-        if let Some(spans) = styled {
+        if frame.footer_action {
+            let parts = footer_parts(&frame.footer);
+            draw_footer(
+                buf,
+                area,
+                parts.iter().map(|(text, style)| (text.as_str(), *style)),
+                TargetId::View(Spot::Close),
+                targets,
+            );
+        } else if let Some(spans) = styled {
             let mut x = area.x;
             for (text, style) in spans {
                 (x, _) = buf.set_stringn(
