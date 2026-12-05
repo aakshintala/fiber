@@ -488,12 +488,6 @@ crates/main/tests/support/mod.rs:3098-3098	fiber-5482	plan	2026-12-05T13:54:09Z	
 crates/main/tests/timings/hub_timing.rs:74-79	fiber-5482	plan	2026-12-05T13:54:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/timings/hub_timing.rs:81-81	fiber-5482	plan	2026-12-05T13:54:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/timings/hub_timing.rs:254-254	fiber-5482	plan	2026-12-05T13:54:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
-docs/workflow.md:238-238	fiber-5594	plan	2026-12-05T14:13:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
-scripts/bug-red:34-35	fiber-5594	plan	2026-12-05T14:13:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
-scripts/bug-red:78-79	fiber-5594	plan	2026-12-05T14:13:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
-scripts/bug-red:172-173	fiber-5594	plan	2026-12-05T14:13:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
-scripts/bug-red:237-237	fiber-5594	plan	2026-12-05T14:13:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
-scripts/test-bug-red:157-158	fiber-5594	plan	2026-12-05T14:13:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5594-bug-red-live-sweep	
 crates/main/tests/delegation/supervised.rs	fiber-4913	grant	2026-12-05T14:39:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
 crates/main/tests/support/mod.rs	fiber-4913	grant	2026-12-05T14:39:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4913-supervised-flake	
 crates/main/tests/screen_looks/item_views_look.rs:63-64	fiber-5185	plan	2026-12-05T14:41:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p1-shared-footer	
