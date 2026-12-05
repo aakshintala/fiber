@@ -242,6 +242,17 @@ fn startup_mcp_progress_shows_the_line_before_the_turn_is_busy() {
         Some("a_1"),
     ));
 
+    assert!(matches!(
+        &app.phase,
+        super::super::Phase::Attached {
+            session,
+            busy: false
+        } if session == &contract::SessionId(SESSION.to_owned())
+    ));
+    assert!(app.outbox.startup_mcp.as_ref().is_some_and(|progress| {
+        progress.session == contract::SessionId(SESSION.to_owned()) && progress.starting == Some(1)
+    }));
+
     let line = app
         .working_line()
         .expect("startup MCP progress shows the working line before a turn starts");
