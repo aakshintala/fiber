@@ -538,3 +538,10 @@ xtask/src/stale_wait_ratchet_tests.rs:372-373	fiber-5575	plan	2026-12-05T09:52:1
 xtask/src/stale_wait_ratchet_tests.rs:1136-1137	fiber-5575	plan	2026-12-05T09:52:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5575-stale-wait-subscribe-shape	
 scripts/test-check-rules-by-path:38-58	fiber-5576	plan	2026-12-05T09:55:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 scripts/test-check-rules-by-path:262-263	fiber-5576	plan	2026-12-05T09:55:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
+crates/fakes-contract/src/models_dev_catalog.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
+crates/fakes-contract/src/lib.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
+crates/extensions/tests/models.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
+crates/cli/src/models_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
+crates/main/src/parts_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
+crates/main/src/reload_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
+crates/main/src/model_list_tests.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
