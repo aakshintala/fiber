@@ -218,10 +218,7 @@ fn result(seam: &Seam, operation: &str, args: Value) -> Value {
 fn hub_models_carries_installable_from_its_home() {
     let hub = Rig::new("fiber-hub-models-installable");
     install_data(&hub.home, "custom", "openai", &["m"], &json!({}));
-    let seam = Seam::new(
-        hub.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(hub.home.clone());
     let catalogue = result(&seam, "models", json!({"workspace": hub.workspace}));
     assert_eq!(
         catalogue["installable"],
@@ -258,10 +255,7 @@ fn hub_models_encodes_logged_out_provider_rows() {
         }),
         &[("acme", json!({"name": "acme", "models": []}))],
     );
-    let seam = Seam::new(
-        hub.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(hub.home.clone());
     let catalogue = result(&seam, "models", json!({"workspace": hub.workspace}));
     assert_eq!(
         catalogue["logged_out"],
@@ -289,10 +283,7 @@ fn hub_models_lists_the_hub_catalogue_and_none_of_the_clients() {
         }),
         &[],
     );
-    let seam = Seam::new(
-        hub.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(hub.home.clone());
     let catalogue = result(&seam, "models", json!({"workspace": hub.workspace}));
     assert_eq!(references(&catalogue), ["acme/m1", "acme/m2"]);
     assert_eq!(
@@ -354,10 +345,7 @@ fn hub_models_encodes_price_name_and_absent_fields() {
         &config::Secret::new("test".into()),
     )
     .unwrap();
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let catalogue = result(&seam, "models", json!({"workspace": rig.workspace}));
     let models = catalogue["models"].as_array().unwrap();
     assert_eq!(models.len(), 2);
@@ -409,10 +397,7 @@ fn hub_models_defaults_to_the_cached_list() {
     // check against the real clock would read it stale and refresh.
     let wall = fakes::clock::FakeClock::new().wall();
     date_cache(&rig.home, "acme", Duration::from_secs(90), wall);
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let catalogue = result(&seam, "models", json!({"workspace": rig.workspace}));
     assert_eq!(references(&catalogue), ["acme/cached"]);
     assert!(
@@ -437,10 +422,7 @@ fn hub_models_explicit_cached_serves_the_cached_list() {
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
     let wall = fakes::clock::FakeClock::new().wall();
     date_cache(&rig.home, "acme", Duration::from_secs(90), wall);
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let catalogue = result(
         &seam,
         "models",
@@ -478,7 +460,7 @@ fn hub_models_refresh_every_runs_the_refresh() {
         "the every refresh",
         Deadline::after(DEADLINE),
         move || {
-            let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
+            let seam = Seam::new(home);
             seam.configure(
                 "models",
                 json!({"workspace": workspace, "refresh": "every"})
@@ -528,7 +510,7 @@ fn hub_models_refresh_stale_checks_the_age() {
         "the fresh stale refresh",
         Deadline::after(DEADLINE),
         move || {
-            let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
+            let seam = Seam::new(home);
             seam.configure(
                 "models",
                 json!({"workspace": workspace, "refresh": "stale"})
@@ -556,7 +538,7 @@ fn hub_models_refresh_stale_checks_the_age() {
         "the stale refresh",
         Deadline::after(DEADLINE),
         move || {
-            let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
+            let seam = Seam::new(home);
             seam.configure(
                 "models",
                 json!({"workspace": workspace, "refresh": "stale"})
@@ -580,10 +562,7 @@ fn hub_models_refresh_stale_checks_the_age() {
 fn hub_models_rejects_a_bad_shape() {
     let rig = Rig::new("fiber-hub-models-shape-reject");
     install_data(&rig.home, "acme-ext", "acme", &["m1"], &json!({}));
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let workspace = json!(rig.workspace);
     for args in [
         json!({"workspace": "relative"}),
@@ -608,10 +587,7 @@ fn hub_models_reports_invalid_configuration() {
     let rig = Rig::new("fiber-hub-models-invalid");
     install_data(&rig.home, "acme-ext", "acme", &["m1"], &json!({}));
     std::fs::write(rig.home.join("config.json"), "{invalid").unwrap();
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let error = call(&seam, "models", json!({"workspace": rig.workspace})).unwrap_err();
     assert_eq!(error.code, ErrorCode::ConfigInvalid);
     assert!(
@@ -628,10 +604,7 @@ fn hub_models_keeps_an_io_failure_code() {
     let rig = Rig::new("fiber-hub-models-io");
     install_data(&rig.home, "acme-ext", "acme", &["m1"], &json!({}));
     std::fs::create_dir(rig.home.join("config.json")).unwrap();
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let error = call(&seam, "models", json!({"workspace": rig.workspace})).unwrap_err();
     assert_eq!(error.code, ErrorCode::IoFailed);
     assert_ne!(error.code, ErrorCode::ConfigInvalid);
@@ -663,10 +636,7 @@ fn hub_models_encodes_a_group_with_no_value() {
         ]),
         &credential,
     );
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let catalogue = result(&seam, "models", json!({"workspace": rig.workspace}));
     assert!(references(&catalogue).is_empty(), "{catalogue:?}");
     assert_eq!(
@@ -703,10 +673,7 @@ fn hub_models_encodes_a_first_party_group() {
         ]),
         &json!({}),
     );
-    let seam = Seam::new(
-        rig.home.clone(),
-        std::sync::Arc::new(support::clock::System),
-    );
+    let seam = Seam::new(rig.home.clone());
     let catalogue = result(&seam, "models", json!({"workspace": rig.workspace}));
     assert!(references(&catalogue).is_empty(), "{catalogue:?}");
     assert_eq!(
@@ -902,7 +869,7 @@ fn hub_models_debug_refresh_logs_the_fetch_lines() {
         "the debug refresh",
         Deadline::after(Duration::from_secs(20)),
         move || {
-            let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
+            let seam = Seam::new(home);
             seam.configure(
                 "models",
                 json!({"workspace": workspace, "refresh": "every"})
@@ -961,7 +928,7 @@ fn hub_models_info_refresh_writes_no_request_lines() {
         "the info refresh",
         Deadline::after(Duration::from_secs(20)),
         move || {
-            let seam = Seam::new(home, std::sync::Arc::new(support::clock::System));
+            let seam = Seam::new(home);
             seam.configure(
                 "models",
                 json!({"workspace": workspace, "refresh": "every"})

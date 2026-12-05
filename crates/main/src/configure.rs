@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use config::{Config, SettingValue, Source, Sources};
-use contract::clock::Clock;
 use contract::shapes::Failure;
 use tui::{
     ConfigureError, HostGap, HostSaved, KeyEdit, Layer, LoginTarget, Revoked, RuleRow, RulesScope,
@@ -33,7 +32,6 @@ use crate::switch::Reads;
 /// The seam over Fiber home.
 pub(crate) struct Seam {
     home: PathBuf,
-    clock: Arc<dyn Clock>,
     origin: Arc<extensions::Origin>,
     /// The process's shared credential reads: a `models` refresh runs
     /// its credential commands through these, so one cancel reaches
@@ -49,10 +47,9 @@ pub(crate) struct Seam {
 
 impl Seam {
     /// The seam over Fiber home `home`.
-    pub(crate) fn new(home: PathBuf, clock: Arc<dyn Clock>) -> Self {
+    pub(crate) fn new(home: PathBuf) -> Self {
         Self {
             home,
-            clock,
             origin: Arc::new(extensions::Origin::github()),
             reads: Arc::new(Reads::default()),
             locks: Arc::new(::tools::PathLocks::new()),
@@ -64,7 +61,7 @@ impl Seam {
     fn with_origin(home: PathBuf, origin: Arc<extensions::Origin>) -> Self {
         Self {
             origin,
-            ..Self::new(home, Arc::new(support::clock::System))
+            ..Self::new(home)
         }
     }
 
