@@ -55,9 +55,6 @@ crates/tui/src/swapped_tests.rs	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-
 crates/tui/src/snapshots/tui__skills_view__tests__skills_80x24.snap	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
 crates/tui/src/snapshots/tui__skills_view__tests__skills_text_80x24.snap	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
 docs/tui.md	fiber-5185	plan	2026-12-05T17:06:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
-crates/support/src/deadline.rs	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
-crates/support/src/deadline_tests.rs	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
-docs/testing/running.md	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
 scripts/check-docs	fiber-4983	grant	2026-12-05T17:31:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
 crates/routing/src/lua_providers.rs	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/routing/src/lua_providers_tests.rs	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
@@ -106,3 +103,13 @@ crates/tui/src/event_loop_loop_tests.rs	fiber-3711	grant	2026-12-05T20:02:08Z	ro
 crates/tui/src/event_loop/kitty_writer_tests.rs	fiber-3711	grant	2026-12-05T20:02:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
 crates/tui/src/paste_image_tests.rs	fiber-3711	grant	2026-12-05T20:02:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3711-event-loop-image-flake	
 crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5185	grant	2026-12-05T20:09:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
+crates/support/src/deadline.rs:6-6	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline.rs:7-8	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline.rs:27-28	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline.rs:174-175	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline.rs:177-179	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline_tests.rs:7-8	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline_tests.rs:16-16	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline_tests.rs:27-28	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+crates/support/src/deadline_tests.rs:226-227	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
+docs/testing/running.md:116-117	fiber-4983	plan	2026-12-05T20:13:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4983-deadline-backtrace	
