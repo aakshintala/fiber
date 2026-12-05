@@ -39,7 +39,7 @@ fn recorded(
 }
 
 fn lines(fold: &UsageFold, budget: Option<f64>) -> Vec<String> {
-    frame(fold, budget, List::default())
+    frame(fold, budget, List::default(), u16::MAX)
         .rows
         .iter()
         .map(|row| {
@@ -97,7 +97,7 @@ fn an_entry_is_one_row_with_compact_counts() {
             warming: None,
         },
     );
-    let frame = frame(&fold, None, List::default());
+    let frame = frame(&fold, None, List::default(), u16::MAX);
     let headings: Vec<&str> = frame
         .rows
         .iter()
@@ -134,7 +134,7 @@ fn the_budget_row_is_last_dim_and_single_spaced() {
     let mut fold = UsageFold::default();
     fold.turn_started(turn("t1"));
     fold.recorded(Some(turn("t1")), recorded("g1", "m", 1, Some(0.1), None));
-    let frame = frame(&fold, Some(5.0), List::default());
+    let frame = frame(&fold, Some(5.0), List::default(), u16::MAX);
     let last = frame.rows.last().expect("a last row");
     assert_eq!(last[0].0, "budget left $4.90 of $5.00");
     assert_eq!(last[0].2, crate::swapped::Ink::Muted);
@@ -363,7 +363,7 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
         Some(turn("t1")),
         recorded("g1", "anthropic/claude-x", 1_234, Some(0.12), None),
     );
-    let frame = frame(&fold, Some(5.0), List::default());
+    let frame = frame(&fold, Some(5.0), List::default(), 80);
     let area = Rect::new(0, 0, 80, 24);
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();

@@ -254,7 +254,7 @@ fn a_shrunk_list_clamps_on_select() {
     list.select(9, 10, 3);
     list.select(list.selected(), 4, 3);
     assert_eq!(list.selected(), 3);
-    assert!(list.top() <= 3);
+    assert_eq!(list.top(), 1, "the resized list keeps a full window");
 }
 
 #[test]

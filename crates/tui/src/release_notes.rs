@@ -42,9 +42,10 @@ pub(crate) fn section<'a>(changelog: &'a str, version: &str) -> Option<&'a str> 
 
 /// The notes frame at `width` by `height`: the section's rows, or the
 /// no-notes message with the releases page when the version has no
-/// section. Long lines wrap at the width instead of clipping: the
-/// shared renderer cuts each physical row, so a long logical line
-/// passed through would lose its tail. The copied list is clamped to
+/// section. Long lines wrap within the body width after the two-column
+/// focus gutter instead of clipping: the shared renderer cuts each
+/// physical row, so a long logical line passed through would lose its
+/// tail. The copied list is clamped to
 /// the wrapped rows, so a widened redraw cannot strand it past its
 /// last row.
 pub(crate) fn frame(
@@ -54,7 +55,8 @@ pub(crate) fn frame(
     width: u16,
     height: usize,
 ) -> Frame {
-    let width = usize::from(width).max(1);
+    let width =
+        usize::from(width.saturating_sub(crate::text::to_u16(crate::swapped::GUTTER))).max(1);
     let mut rows = Vec::new();
     match section(changelog, version) {
         Some(body) => {

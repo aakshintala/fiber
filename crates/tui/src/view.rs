@@ -227,16 +227,19 @@ fn placement_from_split(
 }
 
 /// Paints the hover tint under `hover`'s target, then the focus style on
-/// the focused target, so focus wins the cells they share. A focused link
-/// keeps the `surface_raised` look the marks pass paints, with its hint
-/// under it, so the generic focus style skips links
+/// the focused target, so focus wins the cells they share. Swapped frame
+/// rows keep their own focus treatment; a focused link keeps the
+/// `surface_raised` look the marks pass paints, with its hint under it
 /// (`docs/tui.md`, "Links").
 fn paint_tints(
     buf: &mut Buffer,
     targets: &[Target],
     hover: Option<TargetId>,
     focused: Option<TargetId>,
+    swapped_frame: bool,
 ) {
+    let focused_swapped_row =
+        swapped_frame && matches!(focused, Some(TargetId::View(crate::swapped::Spot::Row(_))));
     if let Some(id) = hover {
         for target in targets.iter().filter(|target| target.id == id) {
             lift_hover(buf, target.rect);
@@ -250,7 +253,7 @@ fn paint_tints(
         for target in targets.iter().filter(|target| target.id == id) {
             if matches!(id, TargetId::Link { .. }) {
                 restore_focused_link(buf, target.rect);
-            } else {
+            } else if !focused_swapped_row {
                 focus_style(buf, target.rect);
             }
         }
@@ -502,7 +505,7 @@ fn render_frame(
     // "Notices").
     if app.swapped_view_open() && app.on_home() {
         let mut targets = Vec::new();
-        let slab = crate::swapped::draw(app, area, buf, &mut targets);
+        let (slab, swapped_frame) = crate::swapped::draw(app, area, buf, &mut targets);
         note_swapped(app, slab);
         let slab =
             notice_rows::overlay(app, area, buf, &mut targets, &notice_rows::frame_bound(app));
@@ -528,6 +531,7 @@ fn render_frame(
             &targets,
             pointer.and_then(|(col, row)| mouse::hit(&targets, col, row)),
             app.focused(),
+            swapped_frame,
         );
         return (targets, painted);
     }
@@ -614,6 +618,7 @@ fn render_frame(
         conversation_region.width,
         bottom.saturating_sub(conversation_region.y),
     );
+    let mut swapped_frame = false;
     match app.keymap_top() {
         Some(_) => {
             let slab = key_map::draw(app, conversation, buf, &mut targets);
@@ -629,7 +634,9 @@ fn render_frame(
         // The notice rows sit below it in the reserved rows, and the
         // overlay draws over it (`docs/tui.md`, "Notices").
         None if app.swapped_view_open() => {
-            let slab = crate::swapped::draw(app, conversation, buf, &mut targets);
+            let (slab, draws_swapped_frame) =
+                crate::swapped::draw(app, conversation, buf, &mut targets);
+            swapped_frame = draws_swapped_frame;
             note_swapped(app, slab);
             // The call's view keeps the find bar over its rows: the
             // bar's state opens through Ctrl+F while the view is open
@@ -788,6 +795,7 @@ fn render_frame(
         &targets,
         pointer.and_then(|(col, row)| mouse::hit(&targets, col, row)),
         app.focused(),
+        swapped_frame,
     );
     (targets, painted)
 }

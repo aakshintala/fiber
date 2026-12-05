@@ -129,7 +129,7 @@ struct Text {
     /// Its `SKILL.md`.
     path: PathBuf,
     /// The shadow block, a blank line, and the skill's text, unwrapped.
-    /// The frame wraps it at the width it draws at on each redraw.
+    /// The frame wraps it at the content width after the focus gutter.
     raw: String,
     /// The scrolled line.
     list: List,
@@ -188,7 +188,7 @@ impl Skills {
     /// row, so the count is the skills'.
     fn rows_len(&self, width: usize) -> usize {
         match &self.text {
-            Some(text) => wrap(&text.raw, width).len(),
+            Some(text) => wrap(&text.raw, content_width(width)).len(),
             None => self.infos.len(),
         }
     }
@@ -241,11 +241,12 @@ impl Skills {
         if *key == Key::CtrlG {
             return self.open_file();
         }
-        // The frame wraps at the width it draws at on each redraw, so
-        // scrolling counts the lines at this key's width.
+        // The frame wraps after the focus gutter on each redraw, so
+        // scrolling counts the content lines at this key's width.
         let shown = self.shown(ctx);
         if let Some(text) = &mut self.text {
-            text.list.key(key, wrap(&text.raw, ctx.width).len(), shown);
+            text.list
+                .key(key, wrap(&text.raw, content_width(ctx.width)).len(), shown);
         }
         Act::Stay
     }
@@ -315,7 +316,7 @@ impl Skills {
                 let shown = self.shown(ctx);
                 if let Some(text) = &mut self.text {
                     text.list
-                        .select(at, wrap(&text.raw, ctx.width).len(), shown);
+                        .select(at, wrap(&text.raw, content_width(ctx.width)).len(), shown);
                 } else {
                     self.list.select(at, self.rows_len(ctx.width), shown);
                     self.focus = SkillsFocus::Row;
@@ -347,7 +348,7 @@ impl Skills {
         };
         match ctx.seam.skill_text(Path::new(&info.path)) {
             Ok(raw) => {
-                // The frame wraps the text at the width it draws at, so
+                // The frame wraps the text after its focus gutter, so
                 // the pane needs only the unwrapped body here.
                 self.text = Some(Text {
                     name: info.name.clone(),
@@ -441,8 +442,11 @@ impl Skills {
         let shown = rows_height(&self.frame(ctx.width, ctx.height), ctx.height);
         if let Some(text) = &mut self.text {
             let selected = text.list.selected();
-            text.list
-                .select(selected, wrap(&text.raw, ctx.width).len(), shown);
+            text.list.select(
+                selected,
+                wrap(&text.raw, content_width(ctx.width)).len(),
+                shown,
+            );
         } else {
             let selected = self.list.selected();
             self.list.select(selected, self.rows_len(ctx.width), shown);
@@ -472,9 +476,9 @@ impl Skills {
     /// The frame to draw at `width` columns and `height` rows: the text
     /// pane while open, else the rows, then at most two details lines
     /// for the selected skill and the last action's line, budgeted so
-    /// one row always stays. Rows, details and pane lines all render at
-    /// the passed width on each redraw, including a resize with no
-    /// intervening key.
+    /// one row always stays. Each uses the content width after its focus
+    /// gutter on every redraw, including a resize with no intervening
+    /// key.
     pub(crate) fn frame(&self, width: usize, height: usize) -> Frame {
         if let Some(text) = &self.text {
             return Frame {
@@ -482,7 +486,7 @@ impl Skills {
                 chrome: None,
                 title: format!("Skill {}", text.name),
                 command: "/skills".to_owned(),
-                rows: wrap(&text.raw, width)
+                rows: wrap(&text.raw, content_width(width))
                     .iter()
                     .map(|line| vec![(line.clone(), None, Ink::Plain)])
                     .collect(),
@@ -535,7 +539,7 @@ impl Skills {
         };
         // The description is cut to the width the view draws at; the
         // pane's lines wrap instead, staying readable at 80 columns.
-        let mut details = vec![cut(&info.description, width)];
+        let mut details = vec![cut(&info.description, content_width(width))];
         match info.shadows.as_slice() {
             [path] => details.push(format!("shadows {path}")),
             [] => {
@@ -625,6 +629,12 @@ impl Skills {
             (shadows, None, Ink::Plain),
         ]
     }
+}
+
+/// The pane's content width after the focus gutter, with one column left
+/// when the view is narrower than the gutter.
+fn content_width(width: usize) -> usize {
+    width.saturating_sub(GUTTER).max(1)
 }
 
 /// The skill's text with its shadow block first: one `shadows <source> ·

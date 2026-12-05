@@ -81,12 +81,24 @@ impl Ink {
 }
 
 /// A list's selection and the first row shown.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct List {
     selected: usize,
     top: usize,
+    gutter: bool,
     /// Whether the focused row's name also draws in the accent role.
     accent: bool,
+}
+
+impl Default for List {
+    fn default() -> Self {
+        Self {
+            selected: 0,
+            top: 0,
+            gutter: true,
+            accent: false,
+        }
+    }
 }
 
 /// Advances a cursor through `rows`, wrapping at either end.
@@ -154,15 +166,20 @@ impl List {
         }
     }
 
-    /// Kept for callers that explicitly requested surface selection; all
-    /// lists now use the same focus treatment.
+    /// Kept for callers that explicitly request the shared surface tint.
     pub(crate) fn gutter_surface(self) -> Self {
         self
     }
 
-    /// Every list uses a surface tint on its focused row.
+    /// An unmarked report viewport whose rows must match its plain output.
+    pub(crate) fn unmarked(mut self) -> Self {
+        self.gutter = false;
+        self
+    }
+
+    /// A list with a gutter uses a surface tint on its focused row.
     pub(crate) fn has_surface_selection(&self) -> bool {
-        true
+        self.gutter
     }
 
     /// Whether the list marks its selection with an accent gutter.
@@ -179,9 +196,9 @@ impl List {
         self.top = self.top.min(last);
     }
 
-    /// Every swapped list reserves the two-column focus gutter.
+    /// Whether this list reserves the two-column focus gutter.
     pub(crate) fn is_gutter(&self) -> bool {
-        true
+        self.gutter
     }
 
     /// The list as a frame draws it with no row focused: no row is
@@ -298,13 +315,18 @@ impl List {
     }
 
     /// Selects row `at`, clamped to the last of `rows`, and scrolls so it
-    /// shows in `height` rows. An empty list or area selects nothing.
+    /// shows in `height` rows. `usize::MAX` means the height is unknown,
+    /// preserving a useful scrolled top. An empty list or area selects
+    /// nothing.
     pub(crate) fn select(&mut self, at: usize, rows: usize, height: usize) {
         if rows == 0 || height == 0 {
             return;
         }
         self.selected = at.min(rows - 1);
         self.top = self.top.min(self.selected);
+        if height != usize::MAX {
+            self.top = self.top.min(rows.saturating_sub(height));
+        }
         // The distance form never overflows: the clamp above keeps
         // `top <= selected`, so it agrees with the sum form exactly.
         if self.selected - self.top >= height {
@@ -579,15 +601,16 @@ pub(crate) fn draw_top_row(
 /// The picker keeps the view's top row with its title and command, and
 /// draws in the overlay frame under it. Returns the framed slab for the
 /// model picker and the `/login` and `/logout` views, `None` for every
-/// other view, which draws full-area with no frame of its own.
+/// other view, which draws full-area with no frame of its own. The second
+/// result is whether the active surface draws a swapped frame's row targets.
 pub(crate) fn draw(
     app: &App,
     area: Rect,
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
-) -> Option<Rect> {
+) -> (Option<Rect>, bool) {
     if area.is_empty() {
-        return None;
+        return (None, false);
     }
     if let Some(view) = app.model_picker_view() {
         draw_top_row(
@@ -616,29 +639,29 @@ pub(crate) fn draw(
             });
             crate::view::marks::paint_selection(app, buf, crate::app::SurfaceId::Swapped, slab);
         }
-        return Some(slab);
+        return (Some(slab), false);
     }
     let height = usize::from(area.height);
     if let Some(frame) = app.keys_frame(height) {
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
-        None
+        (None, true)
     } else if let Some(login) = app.login_view() {
         // The login overlay reads as its own surface over the
         // conversation's rows (`docs/tui.md`, "Selection and copy").
-        Some(login.draw_noted(app, area, buf, targets))
+        (Some(login.draw_noted(app, area, buf, targets)), false)
     } else if let Some(logout) = app.logout_view() {
-        Some(logout.draw(area, buf, targets))
+        (Some(logout.draw(area, buf, targets)), false)
     } else if let Some(frame) = app.config_view_screen() {
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
-        None
+        (None, true)
     } else if let Some(frame) = app.session_view_screen(area.width) {
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
-        None
+        (None, true)
     } else {
-        None
+        (None, false)
     }
 }
 

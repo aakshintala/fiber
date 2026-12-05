@@ -8256,16 +8256,21 @@ fn col_at(grid: &Grid, y: u16, needle: &str) -> u16 {
     panic!("{needle:?} on row {y}")
 }
 
-/// The rows holding a reversed cell: navigate mode's focus signature.
+/// Rows holding the swapped-list marker or an ordinary reversed target.
 fn focused_rows(grid: &Grid) -> Vec<u16> {
     let (cols, rows) = grid.size();
     (0..rows)
-        .filter(|&y| (0..cols).any(|x| grid.cell(x, y).inverse))
+        .filter(|&y| {
+            (0..cols).any(|x| {
+                let cell = grid.cell(x, y);
+                cell.symbol == "›" || cell.inverse
+            })
+        })
         .collect()
 }
 
-/// Whether `needle`'s row draws focused (reversed): the keyboard twin of
-/// clicking the row.
+/// Whether `needle`'s row carries the swapped marker or ordinary focus
+/// reversal: the keyboard twin of clicking the row.
 fn row_focused(grid: &Grid, needle: &str) -> bool {
     let Some(y) = grid
         .rows
@@ -8276,12 +8281,15 @@ fn row_focused(grid: &Grid, needle: &str) -> bool {
         return false;
     };
     let x = col_at(grid, y, needle);
-    let len = u16::try_from(needle.chars().count()).unwrap_or(u16::MAX);
-    (0..len).all(|dx| grid.cell(x + dx, y).inverse)
+    if (0..x).any(|at| grid.cell(at, y).symbol == "›") {
+        return true;
+    }
+    let width = u16::try_from(needle.chars().count()).unwrap_or(u16::MAX);
+    (0..width).all(|offset| grid.cell(x.saturating_add(offset), y).inverse)
 }
 
-/// Tabs through navigate mode until `needle`'s row draws focused
-/// (reversed), so Enter opens it: the keyboard twin of clicking the row.
+/// Tabs through navigate mode until `needle`'s row draws the focus marker,
+/// so Enter opens it: the keyboard twin of clicking the row.
 /// Shift+Tab focuses the newest conversation item, Tab steps into the
 /// panel's first stop, and Down walks the panel's stops top to bottom.
 fn focus_row(run: &mut Run, needle: &str) {

@@ -36,6 +36,13 @@ use contract::events::{CommandAccepted, CommandRejected, CommandResult, ToolCall
 #[derive(Debug)]
 struct CopyReq;
 
+/// The call text's width after reserving the shared focus gutter.
+fn content_width(width: u16) -> u16 {
+    width
+        .saturating_sub(crate::text::to_u16(crate::swapped::GUTTER))
+        .max(1)
+}
+
 /// A call's swapped view: the call's identity and snapshot, its held
 /// pages, and its scroll, copy and search state.
 #[derive(Debug)]
@@ -51,7 +58,8 @@ pub(crate) struct CallView {
     /// The call the rows come from, to lay them out again when the
     /// width changes.
     source: opened::Call,
-    /// The width `prefix`, `plain` and `closing` were laid out at.
+    /// The outer width used to lay out `prefix` and `plain` after the
+    /// focus gutter.
     width: u16,
     /// The headline and shell command rows, drawn before the output.
     prefix: Vec<opened::Body>,
@@ -97,6 +105,9 @@ impl CallView {
     /// result. A call with no result yet shows its empty rows.
     fn open(call: CallSnapshot, session: SessionId, width: u16) -> Self {
         let pager = Pager::new(call.artifact.is_some());
+        let content_width = content_width(width);
+        let prefix = opened::prefix(&call.source, content_width);
+        let plain = opened::uncapped(&call.source, content_width);
         Self {
             call: call.id,
             action: call.source.action.clone(),
@@ -104,10 +115,10 @@ impl CallView {
             command: call.command,
             source: call.source,
             width,
-            prefix: call.prefix,
+            prefix,
             closing: call.closing,
             numbering: call.numbering,
-            plain: call.plain,
+            plain,
             copy_text: call.copy,
             artifact: call.artifact,
             kept: call.kept,
@@ -134,7 +145,7 @@ impl CallView {
             &self.source.arguments,
             &self.action,
             done,
-            width,
+            content_width(width),
         );
         let was_paged = self.paged();
         self.source = fresh.source;
@@ -157,14 +168,15 @@ impl CallView {
     }
 
     /// Lays the call's width-dependent rows (`prefix` and `plain`) out
-    /// again at `width` from the call it keeps, so a message wraps where
-    /// the view is drawn now; `closing` takes no width. Paging,
+    /// again at the width left after the focus gutter, so a message wraps
+    /// where the view is drawn now; `closing` takes no width. Paging,
     /// follow, search and the notice stay; the selection and the first
     /// row shown move only when the new row count leaves them past the
     /// last row.
     fn rebuild(&mut self, width: u16) {
-        self.plain = opened::uncapped(&self.source, width);
-        self.prefix = opened::prefix(&self.source, width);
+        let content_width = content_width(width);
+        self.plain = opened::uncapped(&self.source, content_width);
+        self.prefix = opened::prefix(&self.source, content_width);
         self.width = width;
         let rows = self.rows().len();
         self.list.clamp(rows);

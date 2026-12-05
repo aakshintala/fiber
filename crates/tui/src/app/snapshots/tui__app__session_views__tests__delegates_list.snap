@@ -3,13 +3,13 @@ source: crates/tui/src/app/session_views_tests.rs
 expression: shown
 ---
   Running delegates  delegates · jobs                                Esc returns
- Delegates · 2 running
- ◆ task j_1 · 0s
-   test/model · s_dddddddddddddddd
- ◆ task j_2 · 0s
-   test/model · s_eeeeeeeeeeeeeeee
+ › Delegates · 2 running
+   ◆ task j_1 · 0s
+     test/model · s_dddddddddddddddd
+   ◆ task j_2 · 0s
+     test/model · s_eeeeeeeeeeeeeeee
 
- a row opens that item's view
+   a row opens that item's view
 
 
 

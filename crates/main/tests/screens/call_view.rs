@@ -94,7 +94,14 @@ fn find_row(rows: &[String], needle: &str) -> Option<u16> {
 fn first_output_number(grid: &Grid) -> Option<u16> {
     grid.rows
         .iter()
-        .filter_map(|row| row.trim_start().get(..3)?.parse().ok())
+        .filter_map(|row| {
+            row.trim_start()
+                .strip_prefix("› ")
+                .unwrap_or_else(|| row.trim_start())
+                .get(..3)?
+                .parse()
+                .ok()
+        })
         .min()
 }
 
@@ -451,9 +458,9 @@ fn assert_view_chrome(grid: &Grid, kind: &str, target: &str, resume: bool) {
 /// Types into the view's find bar and asserts the scoped count: the
 /// tail hit counts once, while the ledger's thought behind the view
 /// counts never.
-/// Whether the cell draws a scoped match mark: the match roles draw
-/// reverse video in the dark theme's match colours, while the selected
-/// row draws reverse video in the default colour (`Theme::DARK`).
+/// Whether the cell draws a scoped match mark: match roles draw reverse
+/// video in the dark theme's match colours, distinct from the list's
+/// marker and surface tint.
 fn marked(cell: &Cell) -> bool {
     cell.inverse
         && matches!(
@@ -467,7 +474,9 @@ fn marked(cell: &Cell) -> bool {
 fn tail_row_marked(grid: &Grid) -> bool {
     (0..48).any(|y| {
         let row: String = (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect();
-        row.trim() == "TAIL" && (0..160).any(|x| marked(&grid.cell(x, y)))
+        let row = row.trim();
+        row.strip_prefix("› ").unwrap_or(row) == "TAIL"
+            && (0..160).any(|x| marked(&grid.cell(x, y)))
     })
 }
 

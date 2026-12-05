@@ -24,7 +24,7 @@ impl Doctor {
     /// verbatim.
     pub(crate) fn open(report: &str) -> Self {
         Self {
-            list: List::default(),
+            list: List::default().unmarked(),
             lines: report.lines().map(str::to_owned).collect(),
         }
     }

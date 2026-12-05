@@ -1106,7 +1106,7 @@ fn a_bare_url_in_a_prompt_bubble_is_on_its_drawn_cells() {
 #[test]
 fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
     use crate::swapped::Spot;
-    use crate::theme::hover_bg;
+    use crate::theme::{Role, hover_bg};
     use ratatui::style::Modifier;
     // The `/keys` screen on home draws through the swapped-view early
     // return, with one target per display line and every action wrapped
@@ -1164,17 +1164,18 @@ fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
     let mut buf = Buffer::empty(area);
     let targets = crate::view::render(&app, area, &mut buf, Some(pointer));
     assert_eq!(hit(&targets, pointer.0, pointer.1), Some(hover_id));
-    // The focused action keeps the focus style on every display line,
-    // with the gutter mark on the first only and no hover lift: the
-    // pointer sits elsewhere.
+    // The focused action keeps the surface tint on every display line,
+    // with the marker on the first only and no hover lift: the pointer
+    // sits elsewhere.
     for rect in [focus_rect, cont_rect] {
         for dx in 0..rect.width {
             let at = (rect.x.saturating_add(dx), rect.y);
             let cell = &buf[at];
             assert!(
-                cell.modifier.contains(Modifier::REVERSED),
+                !cell.modifier.contains(Modifier::REVERSED),
                 "focused cell {dx}"
             );
+            assert_eq!(cell.bg, Role::Surface.color(), "focused cell {dx}");
             assert_eq!(cell.bg, base[at].bg, "focused cell {dx} unlifted");
         }
     }
@@ -1184,6 +1185,15 @@ fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
     assert!(
         first.starts_with("› "),
         "gutter mark on the focused first line: {first:?}"
+    );
+    assert_eq!(
+        buf[(focus_rect.x, focus_rect.y)].fg,
+        crate::theme::Role::Accent.color()
+    );
+    assert!(
+        buf[(focus_rect.x, focus_rect.y)]
+            .modifier
+            .contains(Modifier::BOLD)
     );
     let second: String = (0..area.width)
         .map(|x| buf[(x, cont_rect.y)].symbol().to_owned())

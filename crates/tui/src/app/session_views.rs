@@ -608,16 +608,22 @@ impl App {
         }
     }
 
-    /// The open session view's frame. Every view's row count except the
-    /// release notes' is independent of `width`, which lets key handling
-    /// count rows at width zero; the notes wrap at the width, so width
-    /// zero resolves to the width the draw uses.
+    /// The open session view's frame. Usage and release notes reflow to
+    /// the view width; a zero-width metrics request resolves it to the
+    /// width the draw uses.
     pub(crate) fn session_view_screen(&self, width: u16) -> Option<Frame> {
-        match self.session_views.open.as_ref()? {
+        let open = self.session_views.open.as_ref()?;
+        let width = if width == 0 && matches!(open, Open::Usage(_) | Open::ReleaseNotes(_)) {
+            self.notes_width()
+        } else {
+            width
+        };
+        match open {
             Open::Usage(list) => Some(crate::usage_view::frame(
                 &self.session_views.usage,
                 self.panel_state.budget(),
                 *list,
+                width,
             )),
             Open::Quota(list) => Some(crate::quota_view::frame(
                 &self.panel_state.quota.rows,
@@ -690,13 +696,6 @@ impl App {
             }
             Open::ReleaseNotes(list) => {
                 let home = &self.home;
-                // Width zero means a metrics call, not a draw: wrap at
-                // the width the draw uses.
-                let width = if width == 0 {
-                    self.notes_width()
-                } else {
-                    width
-                };
                 Some(crate::release_notes::frame(
                     home.launch.release_notes,
                     home.launch.version.as_str(),
@@ -735,8 +734,8 @@ impl App {
         ))
     }
 
-    /// The width the release-notes frame wraps at when no draw width is
-    /// given: the conversation column attached, the whole screen on
+    /// The frame width used by usage and release notes when no draw width
+    /// is given: the conversation column attached, the whole screen on
     /// home, matching the draw.
     fn notes_width(&self) -> u16 {
         if self.session().is_some() {

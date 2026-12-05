@@ -206,22 +206,23 @@ fn long_bullet_has_the_accent_prefix_and_hanging_continuations() {
 
 #[test]
 fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
-    // The body fits exactly in 48 - 2: one row, then the blank line.
-    let line = format!("- {}", "b".repeat(46));
+    // The view leaves 46 columns after its gutter, and the bullet takes
+    // two: 44 body cells fit on one row.
+    let line = format!("- {}", "b".repeat(44));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&one),
-        vec![format!("• {}", "b".repeat(46)), String::new()]
+        vec![format!("• {}", "b".repeat(44)), String::new()]
     );
     // One cell more wraps: the two-column prefix is counted.
-    let line = format!("- {}", "b".repeat(47));
+    let line = format!("- {}", "b".repeat(45));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
         vec![
-            format!("• {}", "b".repeat(46)),
+            format!("• {}", "b".repeat(44)),
             format!("  {}", "b"),
             String::new()
         ]
@@ -229,17 +230,17 @@ fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
 }
 
 #[test]
-fn ordinary_line_wraps_at_the_full_width() {
-    let line = "c".repeat(48);
+fn ordinary_line_wraps_at_the_content_width_after_the_gutter() {
+    let line = "c".repeat(46);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(text_rows(&one), vec![line, String::new()]);
-    let line = "d".repeat(49);
+    let line = "d".repeat(47);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
-        vec!["d".repeat(48), "d".to_owned(), String::new()]
+        vec!["d".repeat(46), "d".to_owned(), String::new()]
     );
 }
 

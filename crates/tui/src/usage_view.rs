@@ -59,9 +59,10 @@ impl UsageFold {
 }
 
 /// The usage rows and footer for the swapped view: one bold heading
-/// per group, one row per entry, the budget dim and last
-/// (`docs/tui.md`, "Swapped views").
-pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame {
+/// per group, one logical row per entry, the budget dim and last
+/// (`docs/tui.md`, "Swapped views"). Long rows wrap within the view's
+/// width, after the focus gutter.
+pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List, width: u16) -> Frame {
     let mut rows = Vec::new();
     let calls: Vec<&UsageRecorded> = fold.spend.iter().map(|(_, line)| line).collect();
     if calls.is_empty() {
@@ -128,12 +129,33 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         }
         budget_row(&mut rows, budget, session.cost.unwrap_or(0.0));
     }
+    let content_width = usize::from(width)
+        .saturating_sub(if list.is_gutter() {
+            crate::swapped::GUTTER
+        } else {
+            0
+        })
+        .max(1);
+    let mut display_rows = Vec::new();
+    let mut joins = Vec::new();
+    for row in rows {
+        let mut text = String::new();
+        let mut ink = Ink::Plain;
+        for (cell, _, cell_ink) in row {
+            text.push_str(&cell);
+            ink = cell_ink;
+        }
+        for (line, join) in crate::format::wrap_joined(&text, content_width) {
+            display_rows.push(vec![(line, None, ink)]);
+            joins.push(join);
+        }
+    }
     Frame {
-        joins: Vec::new(),
+        joins,
         chrome: None,
         title: "Usage".to_owned(),
         command: "/usage".to_owned(),
-        rows,
+        rows: display_rows,
         list,
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
