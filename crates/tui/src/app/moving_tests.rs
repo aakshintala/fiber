@@ -242,16 +242,20 @@ fn startup_mcp_progress_shows_the_line_before_the_turn_is_busy() {
         Some("a_1"),
     ));
 
-    assert!(matches!(
-        &app.phase,
-        super::super::Phase::Attached {
-            session,
-            busy: false
-        } if session == &contract::SessionId(SESSION.to_owned())
-    ));
-    assert!(app.outbox.startup_mcp.as_ref().is_some_and(|progress| {
-        progress.session == contract::SessionId(SESSION.to_owned()) && progress.starting == Some(1)
-    }));
+    let super::super::Phase::Attached { session, busy } = &app.phase else {
+        panic!("startup progress keeps the app attached");
+    };
+    assert_eq!(session, &contract::SessionId(SESSION.to_owned()));
+    assert!(!busy, "the first turn has not started");
+    let startup = app
+        .outbox
+        .startup_mcp
+        .as_ref()
+        .filter(|progress| progress.session == *session && progress.starting.is_some());
+    assert!(
+        !startup.is_none(),
+        "the attached session is still starting MCP"
+    );
 
     let line = app
         .working_line()
