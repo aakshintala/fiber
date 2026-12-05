@@ -966,7 +966,6 @@ fn dropping_the_worker_abandons_the_search_it_was_asked_for() {
 }
 
 const LIST_TEST_BOUND: Duration = super::FILES_LIST_BOUND;
-const LIST_TEST_DEADLINE: Duration = Duration::from_secs(25);
 
 fn bounded_list_result(
     clock: &fakes::clock::FakeClock,
@@ -975,7 +974,7 @@ fn bounded_list_result(
     const FIRST_POLL: Duration = Duration::from_millis(1);
     const LATER_POLL: Duration = Duration::from_millis(10);
 
-    let deadline = Deadline::after(LIST_TEST_DEADLINE);
+    let deadline = Deadline::after(Duration::from_secs(25));
     let mut first_poll = true;
     loop {
         match result.try_recv() {
@@ -1048,7 +1047,7 @@ fn a_hung_file_listing_returns_at_its_bound_and_kills_the_group() {
         drop(done.send(result));
     });
 
-    let pids = ready.wait(Deadline::after(LIST_TEST_DEADLINE));
+    let pids = ready.wait(Deadline::after(Duration::from_secs(25)));
     let group = *pids.first().expect("fake git reports its process group");
     let watchdog = fakes::Watchdog::group(group);
     let result = bounded_list_result(&clock, &result);
@@ -1057,10 +1056,10 @@ fn a_hung_file_listing_returns_at_its_bound_and_kills_the_group() {
         Err("git command did not finish before its bound".to_owned())
     );
     assert!(
-        fakes::group_empties(group, Deadline::after(LIST_TEST_DEADLINE)),
+        fakes::group_empties(group, Deadline::after(Duration::from_secs(25))),
         "the timeout kills the fake git process group"
     );
-    watchdog.stand_down(Deadline::after(LIST_TEST_DEADLINE));
+    watchdog.stand_down(Deadline::after(Duration::from_secs(25)));
 }
 
 #[test]
