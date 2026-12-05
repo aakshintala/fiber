@@ -1362,32 +1362,51 @@ fn old_keeper_hub_reply_helper() {
         serde_json::from_str::<Value>(&line).unwrap()["kind"],
         "hub_hello"
     );
-    let command = json!({
+    let subscribe = json!({
+        "id": "c_old_keeper_subscribe",
+        "session_id": session,
+        "command": "subscribe",
+        "args": {"level": "full"}
+    });
+    let reply = json!({
         "id": "c_old_keeper_reply",
         "session_id": session,
         "command": "reply",
         "args": {"request_id": request_id, "decision": "allow"}
     });
     let mut writer = stream;
-    writeln!(writer, "{command}").expect("the helper writes its hub reply");
-    loop {
-        line.clear();
-        let left = deadline.left();
-        assert!(
-            !left.is_zero(),
-            "the old keeper helper receives the hub answer"
-        );
-        reader
-            .get_ref()
-            .set_read_timeout(Some(left))
-            .expect("the hub socket keeps its bounded read");
-        assert!(reader.read_line(&mut line).expect("the hub answer reads") > 0);
-        let answer: Value = serde_json::from_str(&line).expect("the hub answer is JSON");
-        if answer["payload"]["command_id"] == "c_old_keeper_reply" {
-            fs::write(result_path, answer.to_string()).expect("the helper saves the hub answer");
-            break;
+    let mut read_answer = |command_id: &str| {
+        loop {
+            line.clear();
+            let left = deadline.left();
+            assert!(
+                !left.is_zero(),
+                "the old keeper helper receives {command_id}"
+            );
+            reader
+                .get_ref()
+                .set_read_timeout(Some(left))
+                .expect("the hub socket keeps its bounded read");
+            assert!(reader.read_line(&mut line).expect("the hub answer reads") > 0);
+            let answer: Value = serde_json::from_str(&line).expect("the hub answer is JSON");
+            if answer["payload"]["command_id"] == command_id {
+                return answer;
+            }
         }
-    }
+    };
+    let subscribe_answer = if request["include_subscribe"] == true {
+        writeln!(writer, "{subscribe}").expect("the helper subscribes to its hub session");
+        Some(read_answer("c_old_keeper_subscribe"))
+    } else {
+        None
+    };
+    writeln!(writer, "{reply}").expect("the helper writes its hub reply");
+    let reply_answer = read_answer("c_old_keeper_reply");
+    let answers = match subscribe_answer {
+        Some(subscribe_answer) => json!({"subscribe": subscribe_answer, "reply": reply_answer}),
+        None => reply_answer,
+    };
+    fs::write(result_path, answers.to_string()).expect("the helper saves the hub answer");
 }
 
 /// Crashes the fixture's session, resumes it, and prompts the model to start
@@ -1607,6 +1626,150 @@ fn an_old_keeper_job_reply_after_handover_is_refused_from_session() {
         answer["payload"]["command_id"], "c_old_keeper_reply",
         "{answer}"
     );
+
+    two.serving.send(
+        &json!({
+            "id": "c_ac3_resolve",
+            "command": "reply",
+            "args": {"request_id": request_id, "decision": "deny"}
+        })
+        .to_string(),
+    );
+    let decided = two.serving.until("the approval turn to finish", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(
+        decided.iter().any(|line| {
+            line["kind"] == "command_accepted" && line["payload"]["command_id"] == "c_ac3_resolve"
+        }),
+        "the outside client resolves the pending approval: {decided:?}"
+    );
+    two.serving.send(&stop_line(&two.second));
+    two.serving.until("the second job to stop", |line| {
+        line["kind"] == "job_completed" && line["payload"]["job_id"] == two.second.as_str()
+    });
+    assert!(fakes::group_empties(
+        two.second_group,
+        setup.deadline.start_wait()
+    ));
+    drop(hub_client);
+    two.reap_after(|| {
+        let hub_status = hub_slot.lock().unwrap().take().unwrap().kill_and_wait();
+        assert!(!hub_status.success(), "the killed hub exits unsuccessfully");
+    });
+}
+
+#[test]
+fn a_reparented_old_keeper_reply_is_refused_from_session() {
+    let helper = std::env::current_exe().expect("the binary test knows its executable");
+    let two = two_keepers_with(
+        |marker, ready, _gate| {
+            let fifo = ready.path().parent().unwrap().join("old-keeper-reply.fifo");
+            fakes::fifo(&fifo);
+            format!(
+                "sh -c 'echo $$ > {}; FIBER_4042_OLD_REPLY_FIFO={} {} --exact keeper::old_keeper_hub_reply_helper --ignored --nocapture --test-threads=1' {marker}",
+                fakes::shell_quote(ready.path()),
+                fakes::shell_quote(&fifo),
+                fakes::shell_quote(&helper)
+            )
+        },
+        |second_marker, ready, second_gate| {
+            let second_command = format!(
+                "sh -c 'echo $$ > {}; cat {}; echo done-{second_marker}' {second_marker}",
+                ready.path().display(),
+                second_gate.display()
+            );
+            json!([
+                {"tool_calls":[{"name":"shell","arguments":{"command":second_command,"run_in_background":true}}]},
+                {"text":"Started."},
+                {"tool_calls":[{"name":"shell","arguments":{"command":AC3_APPROVAL_COMMAND}}]},
+                {"text":"Finished."}
+            ])
+        },
+    );
+    let setup = &two.fixture.setup;
+    let hub_slot = Arc::new(Mutex::new(None));
+    let (hub_client, hello) = support::connect_hub(setup, &hub_slot);
+    assert_eq!(hello["kind"], "hub_hello");
+
+    let mut rules = fs::read_to_string(setup.home().join("rules")).unwrap();
+    rules.push_str(&format!(
+        "{}\n",
+        json!({"decision":"ask","tool":"shell","prefix":AC3_APPROVAL_COMMAND})
+    ));
+    fs::write(setup.home().join("rules"), rules).unwrap();
+    two.serving
+        .until("the initial two-keeper turn to finish", |line| {
+            line["kind"] == "turn_completed"
+        });
+    two.serving.send(
+        &json!({
+            "id": "c_ac3_prompt",
+            "command": "prompt",
+            "args": {"content": [{"type": "text", "text": "start the approval"}]}
+        })
+        .to_string(),
+    );
+    let requested = two.serving.until("the shell approval", |line| {
+        line["kind"] == "permission_requested"
+    });
+    let request_id = requested
+        .iter()
+        .find(|line| line["kind"] == "permission_requested")
+        .expect("the approval was raised")["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let fifo = setup.workspace().join("old-keeper-reply.fifo");
+    let result_path = setup.workspace().join("old-keeper-reply.json");
+    let payload = json!({
+        "session_id": two.fixture.id,
+        "request_id": request_id,
+        "result_path": result_path.to_string_lossy(),
+        "include_subscribe": true
+    });
+    support::bounded(
+        setup.deadline.start_wait(),
+        "triggering the FIFO-waiting old keeper job",
+        move || fs::write(fifo, format!("{payload}\n")),
+    )
+    .expect("the old keeper helper receives its reply request");
+    let saved_answers = result_path.clone();
+    fakes::wait_until(
+        "the old keeper helper to save its hub answers",
+        setup.deadline.start_wait(),
+        move || {
+            fs::read_to_string(&saved_answers)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .is_some_and(|answers| {
+                    answers["reply"]["payload"]["command_id"] == "c_old_keeper_reply"
+                })
+        },
+    );
+    let answers: Value = serde_json::from_str(&fs::read_to_string(result_path).unwrap()).unwrap();
+    let subscribe_answer = &answers["subscribe"];
+    let reply_answer = &answers["reply"];
+    assert_eq!(
+        subscribe_answer["payload"]["command_id"], "c_old_keeper_subscribe",
+        "{subscribe_answer}"
+    );
+    assert_eq!(
+        reply_answer["payload"]["command_id"], "c_old_keeper_reply",
+        "{reply_answer}"
+    );
+    let first_refusal = if subscribe_answer["kind"] == "command_rejected" {
+        subscribe_answer
+    } else {
+        reply_answer
+    };
+    assert_eq!(first_refusal["kind"], "command_rejected", "{first_refusal}");
+    assert_eq!(
+        first_refusal["payload"]["code"], "from_session",
+        "{first_refusal}"
+    );
+    assert_ne!(reply_answer["kind"], "command_accepted", "{reply_answer}");
 
     two.serving.send(
         &json!({
