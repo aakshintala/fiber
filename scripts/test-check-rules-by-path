@@ -260,4 +260,62 @@ done
 [ "$(grep -Fc "$(printf 'CALL\txtask\tcheck-docs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run check-docs" # `docs/workflow.md`, "Rules by path"
 [ "$(grep -Fc "$(printf 'CALL\txtask\tci-needs\t')" "$CARGO_TRACE")" -eq 1 ] || fail "docs-only selection did not run the documented docs check" # `docs/workflow.md`, "Rules by path"
 
+if [[ "${RULES_BY_PATH_SELFTEST_PROBE-}" != 1 ]]; then
+# Check the self-test against an unrelated census update outside the branch it covers.
+# Such an update must not make the rules-by-path self-test depend on origin/main.
+init_selftest_repo() {
+  local repo=$1
+  mkdir -p "$repo/scripts"
+  cp "$top/scripts/check" "$repo/scripts/check"
+  cp "$top/scripts/check-docs" "$repo/scripts/check-docs"
+  cp "$top/scripts/test-check-rules-by-path" "$repo/scripts/test-check-rules-by-path"
+  git -C "$repo" init -q -b main
+  git -C "$repo" -c user.email=test@example.invalid -c user.name=test add scripts
+  git -C "$repo" -c user.email=test@example.invalid -c user.name=test commit -qm fixture
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD
+}
+
+mkdir -p "$work/census-change"
+init_selftest_repo "$work/census-change"
+python3 - "$work/census-change/scripts/check" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = "crates/bench/examples/bench/attach.rs 3\n"
+if text.count(old) != 1:
+    raise SystemExit("expected one census entry to update")
+path.write_text(text.replace(old, "crates/bench/examples/bench/attach.rs 4\n", 1))
+PY
+if (cd "$work/census-change" && RULES_BY_PATH_SELFTEST_PROBE=1 bash scripts/test-check-rules-by-path) >"$work/census-change.out" 2>&1; then
+  :
+else
+  cat "$work/census-change.out" >&2
+  fail "self-test rejected a census change outside the rules-by-path markers"
+fi
+
+# Prove the assertions still catch a broken rules-by-path selection path.
+mkdir -p "$work/broken-selection"
+init_selftest_repo "$work/broken-selection"
+python3 - "$work/broken-selection/scripts/check" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = '      cargo fmt --check -p "$crate"\n'
+if text.count(old) != 1:
+    raise SystemExit("expected one rules-by-path crate formatter call")
+path.write_text(text.replace(old, "      : # broken selection skips the crate formatter\n", 1))
+PY
+if (cd "$work/broken-selection" && RULES_BY_PATH_SELFTEST_PROBE=1 bash scripts/test-check-rules-by-path) >"$work/broken-selection.out" 2>&1; then
+  fail "self-test accepted a broken rules-by-path selection"
+fi
+grep -Fq 'missing cargo call: fmt --check -p log' "$work/broken-selection.out" || {
+  cat "$work/broken-selection.out" >&2
+  fail "broken selection failed for an unexpected reason"
+}
+fi
+
 echo "test-check-rules-by-path: ok"
