@@ -26,7 +26,6 @@ use contract::hook::StateLine;
 use contract::tool::{Cancel, InnerCalls};
 
 use crate::Error;
-use crate::runtime::FunctionRef;
 use serde_json::Value;
 
 use super::{Shared, envelope_line, hang_guard, lifecycle, line::ProcessLineKind, transport};
@@ -877,52 +876,6 @@ pub(crate) struct Dispatch {
     pub credential: Option<crate::lua::CredentialFor>,
     /// The outer tool callback's per-call inner runner.
     pub inner_calls: Option<Arc<dyn InnerCalls>>,
-}
-
-impl Dispatch {
-    /// One ordered stream item: a hook, a watcher delivery or a command.
-    #[allow(
-        dead_code,
-        reason = "process tests construct stream dispatches through the admission seam"
-    )]
-    pub(crate) fn stream(
-        func: &FunctionRef,
-        ran_by: String,
-        args: Value,
-        timeout: Duration,
-        state_call: Option<u64>,
-    ) -> Self {
-        Self {
-            kind: RequestKind::Stream,
-            registration: func.command.clone(),
-            key: func.key.clone(),
-            ran_by,
-            args: wire_args(args),
-            timeout,
-            state_call,
-            credential: None,
-            inner_calls: None,
-        }
-    }
-
-    /// One tool call: concurrent with everything.
-    #[allow(
-        dead_code,
-        reason = "process tests construct tool dispatches through the admission seam"
-    )]
-    pub(crate) fn tool(func: &FunctionRef, ran_by: String, args: Value, timeout: Duration) -> Self {
-        Self {
-            kind: RequestKind::Tool,
-            registration: func.command.clone(),
-            key: func.key.clone(),
-            ran_by,
-            args: wire_args(args),
-            timeout,
-            state_call: None,
-            credential: None,
-            inner_calls: None,
-        }
-    }
 }
 
 /// The arguments the Lua function receives, as a JSON array: a function
