@@ -224,3 +224,4 @@ crates/extensions/src/runtime_tests.rs:868-868	fiber-4971	plan	2026-12-05T18:22:
 crates/extensions/src/runtime_tests.rs:870-870	fiber-4971	plan	2026-12-05T18:22:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
 crates/extensions/src/search_tests.rs:274-274	fiber-4971	plan	2026-12-05T18:22:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
 crates/extensions/src/search_tests.rs:276-278	fiber-4971	plan	2026-12-05T18:22:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4971-process-hook-state-txn	
+crates/tui/src/app/search_look.rs	fiber-5185	grant	2026-12-05T18:56:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p2-skills-footer	
