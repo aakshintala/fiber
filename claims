@@ -630,3 +630,16 @@ docs/invocation.md	fiber-5552	grant	2026-12-05T07:14:37Z	roundhouse-7010-plus-1:
 crates/tools/src/shell/hosted.rs	fiber-5508	plan	2026-12-05T07:22:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
 crates/main/src/parts.rs:607-607	fiber-5543	plan	2026-12-05T08:01:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
 crates/main/src/parts_tests.rs:12-13	fiber-5543	plan	2026-12-05T08:01:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5543-startup-notices	
+crates/hub/src/connection.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/hub/src/relay.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/hub/src/connection_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/hub/src/relay_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/hub/src/relay/relays.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/doors/src/client.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/doors/src/client_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/doors/src/session.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/doors/src/session_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/support/src/peer.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/support/src/peer_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/main/tests/session_turns/from_session.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/main/tests/hub_daemon/keeper.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
