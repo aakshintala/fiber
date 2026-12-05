@@ -809,7 +809,7 @@ mod deferred_tests {
             &home,
             &workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("existing project state opens");

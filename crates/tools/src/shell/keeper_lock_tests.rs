@@ -217,7 +217,7 @@ impl KeeperDeath {
             &state_home,
             work.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("open recovers");
@@ -230,7 +230,7 @@ impl KeeperDeath {
                 .begin(
                     work.path(),
                     "git",
-                    std::time::Duration::from_secs(10),
+                    crate::BASELINE_IDENTITY_BOUND,
                     &support::clock::System,
                 )
                 .expect("begin snapshots"),
@@ -241,7 +241,7 @@ impl KeeperDeath {
             &state_home,
             work.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("state paths");
@@ -405,7 +405,7 @@ fn startup_recovery_waits_for_the_live_writer() {
         &death.state_home,
         death.work.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open probes recovery");
@@ -428,7 +428,7 @@ fn startup_recovery_waits_for_the_live_writer() {
         .begin(
             death.work.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin probes");
@@ -453,7 +453,7 @@ fn startup_recovery_waits_for_the_live_writer() {
         &death.state_home,
         death.work.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -476,7 +476,7 @@ fn startup_recovery_waits_for_the_live_writer() {
         &death.state_home,
         death.work.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -503,7 +503,7 @@ fn begin_recovery_waits_for_the_live_writer() {
         .begin(
             death.work.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin probes");
@@ -527,7 +527,7 @@ fn begin_recovery_waits_for_the_live_writer() {
         &death.state_home,
         death.work.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open probes recovery");
@@ -541,7 +541,7 @@ fn begin_recovery_waits_for_the_live_writer() {
         .begin(
             death.work.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin recovers");
@@ -607,7 +607,7 @@ fn a_live_grandchild_holds_recovery_off_after_the_leader_exits() {
         &death.state_home,
         death.work.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open probes recovery");
@@ -630,7 +630,7 @@ fn a_live_grandchild_holds_recovery_off_after_the_leader_exits() {
         .begin(
             death.work.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin probes");
@@ -645,7 +645,7 @@ fn a_live_grandchild_holds_recovery_off_after_the_leader_exits() {
         &death.state_home,
         death.work.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -922,7 +922,7 @@ fn failed_install_releases_the_inherited_hold() {
         &state_home,
         work.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -931,7 +931,7 @@ fn failed_install_releases_the_inherited_hold() {
         .begin(
             work.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");

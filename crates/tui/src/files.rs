@@ -4,7 +4,6 @@
 //! "Keys" › "Rules").
 
 use std::ffi::OsString;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
@@ -322,7 +321,6 @@ pub fn list(
     clock: &dyn Clock,
 ) -> Result<Vec<String>, String> {
     let mut command = git_list_command(workspace, program);
-    command.process_group(0);
     let output = support::git::output_bounded(&mut command, bound, clock)
         .map_err(|error| error.to_string())?;
     list_from_output(output)

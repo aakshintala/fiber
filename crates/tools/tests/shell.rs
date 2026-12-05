@@ -3844,7 +3844,7 @@ fn a_confined_shell_restores_protected_checkout_paths_and_reports_them() {
         &fiber_home,
         &workspace,
         "git",
-        std::time::Duration::from_secs(10),
+        tools::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("the project baseline opens");

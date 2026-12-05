@@ -1964,7 +1964,7 @@ fn recorded_git_grants_survive_a_live_commondir_retarget_and_restore_it() {
         .begin(
             &workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin records the assigned repository");
@@ -2043,7 +2043,7 @@ fn retarget_after_open_refuses_begin_and_foreign_workspace_refuses_approved_writ
         .begin(
             &workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect_err("a live retarget cannot select another baseline");
@@ -2070,7 +2070,7 @@ fn retarget_after_open_refuses_begin_and_foreign_workspace_refuses_approved_writ
             .begin(
                 &workspace,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .expect("the original identity still works")
@@ -2146,7 +2146,7 @@ fn open_handle(
         home,
         workspace,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -2254,7 +2254,7 @@ fn baseline_covers_shared_state_once_and_each_worktree_pointer_and_fiber() {
         .begin(
             repo.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2589,7 +2589,7 @@ fn a_call_from_another_worktree_reuses_the_same_baseline() {
         .begin(
             repo.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("first call snapshots");
@@ -2598,7 +2598,7 @@ fn a_call_from_another_worktree_reuses_the_same_baseline() {
         .begin(
             &other,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("second call reuses");
@@ -2630,7 +2630,7 @@ fn changed_bytes_new_entries_deletions_and_modes_are_restored() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2699,7 +2699,7 @@ fn created_paths_for_missing_entries_are_removed() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2721,7 +2721,7 @@ fn an_untouched_call_reports_nothing() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2755,7 +2755,7 @@ fn recovery_restores_and_drops_a_stale_baseline() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2767,7 +2767,7 @@ fn recovery_restores_and_drops_a_stale_baseline() {
         &home,
         workspace.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -2783,7 +2783,7 @@ fn recovery_restores_and_drops_a_stale_baseline() {
         &home,
         workspace.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -2802,7 +2802,7 @@ fn recovery_leaves_a_live_baseline_untouched() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2811,7 +2811,7 @@ fn recovery_leaves_a_live_baseline_untouched() {
         &home,
         workspace.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("open recovers");
@@ -2842,7 +2842,7 @@ fn a_stale_baseline_is_recovered_before_a_new_snapshot() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2852,7 +2852,7 @@ fn a_stale_baseline_is_recovered_before_a_new_snapshot() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin recovers");
@@ -2894,7 +2894,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
     let first_identity = baseline::identity(
         &hyphenated,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("first identity")
@@ -2902,7 +2902,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
     let second_identity = baseline::identity(
         &nested,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("second identity")
@@ -2917,7 +2917,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         &home,
         &hyphenated,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("first state paths");
@@ -2925,7 +2925,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         &home,
         &nested,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("second state paths");
@@ -2951,7 +2951,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         .begin(
             &hyphenated,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("first call begins");
@@ -2959,7 +2959,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         .begin(
             &nested,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("the distinct identity owns an independent baseline");
@@ -2968,7 +2968,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
             &home,
             &nested,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System
         )
         .is_ok(),
@@ -2986,7 +2986,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         &home,
         &nested,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("the other identity has its own state");
@@ -2998,7 +2998,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         &home,
         &hyphenated,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("the baseline's identity can recover it");
@@ -3018,7 +3018,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         &home,
         &nested,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("second project opens");
@@ -3035,7 +3035,7 @@ fn colliding_project_slugs_do_not_share_protected_baselines() {
         .begin(
             &nested,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("second call snapshots its own project");
@@ -3066,7 +3066,7 @@ fn a_baseline_identity_is_recognized_through_a_workspace_symlink() {
         .begin(
             &project,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("call begins");
@@ -3077,7 +3077,7 @@ fn a_baseline_identity_is_recognized_through_a_workspace_symlink() {
         &home,
         &alias,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("alias opens");
@@ -3101,7 +3101,7 @@ fn a_workspace_no_project_key_can_name_fails_before_spawn() {
         .begin(
             &bad,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect_err("no key names the workspace");
@@ -3150,7 +3150,7 @@ fn an_approved_write_advances_the_baseline() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3187,7 +3187,7 @@ fn a_shell_side_change_after_an_approved_write_still_restores() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3229,7 +3229,7 @@ fn a_symlink_to_a_matching_file_is_restored_as_a_file() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3280,7 +3280,7 @@ fn a_baseline_read_failure_at_finish_is_reported_not_empty() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3334,7 +3334,7 @@ fn a_failed_baseline_update_reaches_the_caller_and_keeps_the_approved_write() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3353,7 +3353,7 @@ fn a_failed_baseline_update_reaches_the_caller_and_keeps_the_approved_write() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect_err("another session fails closed on the invalid baseline");
@@ -3387,7 +3387,7 @@ fn a_failed_baseline_update_reaches_the_caller_and_keeps_the_approved_write() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("the pending entry is persisted before the next call");
@@ -3425,7 +3425,7 @@ fn an_unreadable_protected_file_fails_begin_before_spawn() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect_err("an unrecordable baseline stops the call");
@@ -3448,7 +3448,7 @@ fn an_unreadable_protected_file_fails_the_end_compare() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3493,7 +3493,7 @@ fn setup_fails_closed_when_the_state_cannot_be_recorded() {
         &file,
         workspace.path(),
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect_err("no state is recorded");
@@ -3513,7 +3513,7 @@ fn a_corrupt_baseline_fails_the_call_closed() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3524,7 +3524,7 @@ fn a_corrupt_baseline_fails_the_call_closed() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect_err("a corrupt baseline stops the call");
@@ -3550,7 +3550,7 @@ fn broken_git_discovery_fails_begin_before_spawn() {
         .begin(
             repo.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect_err("broken discovery stops the call");
@@ -3595,7 +3595,7 @@ fn symlinks_renames_and_type_swaps_are_restored() {
         .begin(
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -3661,7 +3661,7 @@ fn overlapping_calls_share_one_baseline_and_restore_once() {
                 .begin(
                     &other,
                     "git",
-                    std::time::Duration::from_secs(10),
+                    crate::BASELINE_IDENTITY_BOUND,
                     &support::clock::System,
                 )
                 .expect("B reuses the live baseline");
@@ -3685,7 +3685,7 @@ fn overlapping_calls_share_one_baseline_and_restore_once() {
             .begin(
                 repo.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("A takes the baseline");
@@ -3870,7 +3870,7 @@ mod linux_signal {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("begin snapshots");
@@ -3941,7 +3941,7 @@ mod linux_signal {
             &home,
             workspace.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("open recovers");
@@ -4047,7 +4047,7 @@ mod protected_mutant_regressions {
             home,
             workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("open protected paths")
@@ -4078,7 +4078,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("first call begins");
@@ -4088,7 +4088,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect_err("a missing active baseline fails closed");
@@ -4104,7 +4104,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect_err("corrupt active baseline fails closed");
@@ -4128,7 +4128,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("call begins");
@@ -4167,7 +4167,7 @@ mod protected_mutant_regressions {
             .begin(
                 &alias,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("call begins through alias");
@@ -4198,7 +4198,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("call begins");
@@ -4227,7 +4227,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("call begins");
@@ -4253,7 +4253,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("first call begins");
@@ -4277,7 +4277,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("stale recovery fails, then fresh snapshot succeeds");
@@ -4309,7 +4309,7 @@ mod protected_mutant_regressions {
             .begin(
                 repo.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("first call begins");
@@ -4348,7 +4348,7 @@ mod protected_mutant_regressions {
             .begin(
                 repo.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("new call snapshots new worktree");
@@ -4422,7 +4422,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("call begins");
@@ -4450,7 +4450,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("call begins");
@@ -4488,7 +4488,7 @@ mod protected_mutant_regressions {
             .begin(
                 workspace.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .expect("call begins");
@@ -4555,7 +4555,7 @@ mod protected_mutant_regressions {
             baseline::identity(
                 &workspace,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .is_err(),
@@ -4587,7 +4587,7 @@ mod protected_mutant_regressions {
             baseline::identity(
                 &workspace,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .is_err(),
@@ -4618,7 +4618,7 @@ mod protected_mutant_regressions {
             baseline::identity(
                 &workspace,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .is_err(),
@@ -4645,7 +4645,7 @@ mod protected_mutant_regressions {
             baseline::identity(
                 &workspace,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .is_err(),
@@ -4678,7 +4678,7 @@ mod protected_mutant_regressions {
             baseline::identity(
                 &workspace,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .is_err(),
@@ -4718,7 +4718,7 @@ mod protected_mutant_regressions {
         let identity = baseline::identity(
             workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         );
         std::fs::set_permissions(&gitdir, std::fs::Permissions::from_mode(original_mode))
@@ -4743,7 +4743,7 @@ mod protected_mutant_regressions {
             let identity = baseline::identity(
                 workspace,
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System,
             )
             .unwrap_or_else(|error| panic!("{label}: identity lookup failed: {error}"));
@@ -4845,7 +4845,7 @@ mod protected_mutant_regressions {
         let identity = baseline::identity(
             &unreadable_workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         );
         std::fs::set_permissions(&unreadable_gitdir, std::fs::Permissions::from_mode(0o700))
@@ -4865,7 +4865,7 @@ mod protected_mutant_regressions {
         let identity = baseline::identity(
             &unreadable_pointer_workspace,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         );
         std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o600))
@@ -4885,7 +4885,7 @@ mod protected_mutant_regressions {
             baseline::identity(
                 repo.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .is_err(),
@@ -4906,7 +4906,7 @@ mod protected_mutant_regressions {
             baseline::identity(
                 repo.path(),
                 "git",
-                std::time::Duration::from_secs(10),
+                crate::BASELINE_IDENTITY_BOUND,
                 &support::clock::System
             )
             .is_err(),
@@ -4937,7 +4937,7 @@ mod protected_mutant_regressions {
         let error = match baseline::identity(
             repo.path(),
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         ) {
             Err(error) => error,

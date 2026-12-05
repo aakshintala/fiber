@@ -2654,7 +2654,7 @@ fn protected_pair(
         &fiber_home,
         work,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("protection opens");
@@ -2829,7 +2829,7 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
         &fiber_home,
         &work,
         "git",
-        std::time::Duration::from_secs(10),
+        crate::BASELINE_IDENTITY_BOUND,
         &support::clock::System,
     )
     .expect("protection opens");
@@ -2839,7 +2839,7 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
         .begin(
             &work,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("begin snapshots");
@@ -2981,7 +2981,7 @@ fn an_adopted_call_ends_its_guard_exactly_once() {
         .begin(
             &work,
             "git",
-            std::time::Duration::from_secs(10),
+            crate::BASELINE_IDENTITY_BOUND,
             &support::clock::System,
         )
         .expect("the lock is released");
