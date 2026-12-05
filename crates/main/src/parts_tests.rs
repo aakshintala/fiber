@@ -177,7 +177,7 @@ fn a_session_can_start_by_deprecated_id_and_gets_one_named_notice() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+        &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
     .unwrap();
 
@@ -237,7 +237,7 @@ fn the_picker_catalogue_omits_deprecated_models() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"}}}}"#,
+        &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
     .unwrap();
     let clock = fakes::clock::FakeClock::new();
@@ -303,7 +303,10 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
     .unwrap();
     config::write_models_dev(
         &home,
-        br#"{"acme":{"models":{"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}}}"#,
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"retired":{"status":"deprecated"},"later":{"status":"deprecated"}}),
+        ),
     )
     .unwrap();
 
@@ -385,7 +388,8 @@ fn session_start_spawns_a_due_catalog_fetch() {
     .unwrap();
     let calls = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&calls);
-    let bytes = serde_json::to_vec(&json!({"acme": {"m": {"name": "live"}}})).unwrap();
+    let bytes = fakes::models_dev_catalog::nested("acme", json!({"m": {"name": "live"}}));
+    let expected = bytes.clone();
     let fetch: extensions::models_dev::Fetch = Arc::new(move |url, writer| {
         recorded.lock().unwrap().push(url.to_owned());
         std::io::Write::write_all(writer, &bytes).map_err(|error| error.to_string())
@@ -405,10 +409,7 @@ fn session_start_spawns_a_due_catalog_fetch() {
     );
 
     assert_eq!(*calls.lock().unwrap(), [extensions::models_dev::URL]);
-    assert_eq!(
-        config::read_models_dev(&home).unwrap(),
-        Some(serde_json::to_vec(&json!({"acme": {"m": {"name": "live"}}})).unwrap())
-    );
+    assert_eq!(config::read_models_dev(&home).unwrap(), Some(expected));
 }
 
 /// A provider whose base URLs carry a per-account placeholder still
@@ -452,7 +453,11 @@ fn a_placeholder_provider_starts_with_a_cached_catalog() {
         json!({"model":"acme/m"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(&home, br#"{"acme":{"models":{"m":{"name":"Acme M"}}}}"#).unwrap();
+    config::write_models_dev(
+        &home,
+        &fakes::models_dev_catalog::nested("acme", json!({"m":{"name":"Acme M"}})),
+    )
+    .unwrap();
 
     let parts = parts_in(
         home,

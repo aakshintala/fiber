@@ -1054,7 +1054,10 @@ fn provider_reload_uses_catalog_metadata_for_a_newly_listed_model() {
     std::fs::write(fixture.fake_data(), data.to_string()).unwrap();
     config::write_models_dev(
         &fixture.rig.home,
-        br#"{"fake":{"models":{"vendor-only":{"limit":{"context":2000,"output":300},"modalities":{"input":["text","image"]}}}}}"#,
+        &fakes::models_dev_catalog::nested(
+            "fake",
+            json!({"vendor-only":{"limit":{"context":2000,"output":300},"modalities":{"input":["text","image"]}}}),
+        ),
     )
     .unwrap();
     std::fs::write(
