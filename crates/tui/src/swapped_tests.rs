@@ -1543,3 +1543,35 @@ fn a_drag_copies_the_inline_field_as_drawn_scrolled_to_its_caret() {
     assert!(!copied.contains("qrst"), "{copied:?}");
     assert!(!copied.contains("abc"), "{copied:?}");
 }
+
+#[test]
+fn swapped_page_uncovered_cells_use_background() {
+    use crate::look::{Look, ThemeSetting};
+    use ratatui::backend::TestBackend;
+
+    for setting in [ThemeSetting::Dark, ThemeSetting::Light] {
+        let mut app = crate::app::testkit::attached(80, 24);
+        assert_eq!(
+            app.open_session_view(crate::app::SessionView::Jobs),
+            crate::app::Effect::None
+        );
+        let mut screen = crate::screen::Screen::new(TestBackend::new(80, 24), 80, 24)
+            .unwrap_or_else(|err| panic!("screen: {err}"));
+        let (look, notice) = Look::new(setting.clone(), &|name| {
+            (name == "COLORTERM").then(|| "truecolor".to_owned())
+        });
+        assert_eq!(notice, None);
+        screen.set_look(look);
+        screen
+            .draw_with(&mut app, None, crate::view::render)
+            .unwrap_or_else(|err| panic!("draw: {err}"));
+
+        let frame = &screen.last().expect("a drawn frame").0;
+        assert_eq!(
+            frame[(79, 23)].bg,
+            Role::Background.color(),
+            "uncovered bottom-right cell in {setting:?}; bottom row: {:?}",
+            text(frame, 23)
+        );
+    }
+}
