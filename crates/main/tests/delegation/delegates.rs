@@ -374,7 +374,7 @@ fn cancellation_kinds<'a>(lines: &'a [Value], lo: usize, hi: usize, expected: &[
     let mut outer: Vec<Value> = lines[..=lo].to_vec();
     outer.extend(lines[hi..].to_vec());
     outer.push(finish.clone());
-    support::assert_kinds_multiset(&outer, expected, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(&outer), expected, &[], None, COUNT_DOC);
     job
 }
 
@@ -2838,7 +2838,7 @@ fn assert_crash_ordered(lines: &[Value]) {
     // The unpromised prefix, pair and remainder hold exactly these kinds
     // as a set: a duplicated, missing or extra kind fails here, while any
     // unpromised order passes.
-    support::assert_kinds_multiset(lines, &expected, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(lines), &expected, &[], None, COUNT_DOC);
     // The stream logs one session: its first line opens the session, each
     // process run closes, and its last line exits it
     // (`docs/events.md`, "Process boundary").
@@ -3450,7 +3450,7 @@ fn assert_escalation_stream(lines: &[Value], expected: &[&str]) {
         .copied()
         .filter(|kind| *kind != "usage_recorded")
         .collect();
-    support::assert_kinds_multiset(&ours, &theirs, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(&owned_kinds(&ours), &theirs, &[], None, COUNT_DOC);
     let job = lines
         .iter()
         .find(|line| line["kind"] == "delegate_started")
@@ -10344,7 +10344,7 @@ fn assert_command_startup(lines: &[Value], lo: usize, hi: usize) {
         .cloned()
         .collect();
     support::assert_kinds_multiset(
-        &startup,
+        &owned_kinds(&startup),
         &[
             "session_started",
             "fiber_started",
