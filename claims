@@ -683,3 +683,4 @@ crates/main/src/settings.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-701
 crates/main/src/sandbox_tests.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
 crates/main/tests/tool_calls/sandbox.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
 crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-5385	grant	2026-12-05T13:42:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5385-sandbox-late-credential-deny	
+crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-05T13:45:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake-2	
