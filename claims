@@ -12,9 +12,6 @@ crates/tui/src/app/hooks_view_tests.rs	fiber-5197	grant	2026-12-04T20:06:13Z	rou
 crates/tui/src/app/doctor_view_tests.rs	fiber-5197	grant	2026-12-04T20:06:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/mcp_view.rs	fiber-5197	grant	2026-12-04T20:06:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/mcp_view_tests.rs	fiber-5197	grant	2026-12-04T20:06:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
-crates/main/tests/screen_looks/rail_look.rs	fiber-4929	grant	2026-12-04T20:19:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/main/tests/support/mod.rs	fiber-4929	grant	2026-12-04T20:19:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/main/tests/support/pty.rs	fiber-4929	grant	2026-12-04T20:19:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 crates/main/tests/delegation/delegates.rs:8259-8259	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/main/tests/delegation/delegates.rs:8263-8263	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/main/tests/delegation/delegates.rs:8267-8268	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
@@ -213,14 +210,6 @@ crates/doors/src/session_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhous
 crates/support/src/peer.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/support/src/peer_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/main/tests/hub_daemon/keeper.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
-rail_look.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/main/tests/screen_looks/item_views_look.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/tui/src/app/attention.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-crates/extensions/src/providers/scripted.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-docs/workflow.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-docs/tui.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-docs/testing.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
-docs/testing/running.md	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 docs/permissions.md	fiber-5398	plan	2026-12-05T10:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/main/tests/session_turns/from_session.rs	fiber-5398	grant	2026-12-05T10:44:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 .github/workflows/release.yml	fiber-5383	plan	2026-12-05T11:09:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5383-release-workflow-matches-docs	
