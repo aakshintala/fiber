@@ -15,6 +15,8 @@ pub(crate) struct Working {
     pub(crate) started_ms: Option<u64>,
     /// The open turn's wait to retry, while one pends.
     pub(crate) retry: Option<PendingRetry>,
+    /// The number of session-start MCP servers still connecting.
+    pub(crate) connecting: Option<usize>,
 }
 
 /// The line laid out for its column.
@@ -61,13 +63,19 @@ pub(crate) fn lay_with_hint(
     if let Some(retry) = &working.retry {
         return retry_laid(retry, now_ms, width);
     }
+    let connecting = working.connecting.filter(|count| *count > 0);
+    let label = match connecting {
+        Some(1) => "Connecting 1 MCP server…".to_owned(),
+        Some(count) => format!("Connecting {count} MCP servers…"),
+        None => WORD.to_owned(),
+    };
     let time = match (now_ms, working.started_ms) {
         (Some(now), Some(started)) => Some(format::duration(now.saturating_sub(started))),
         _ => None,
     };
     let head = match &time {
-        Some(time) => format!("{INDENT}{spinner} {WORD} {time}"),
-        None => format!("{INDENT}{spinner} {WORD}"),
+        Some(time) => format!("{INDENT}{spinner} {label} {time}"),
+        None => format!("{INDENT}{spinner} {label}"),
     };
     let tail = format!(" · {hint}");
     let tail = tail.as_str();
@@ -79,7 +87,7 @@ pub(crate) fn lay_with_hint(
     } else if format::width(&head) <= room {
         (head, None)
     } else {
-        let bare = format!("{INDENT}{spinner} {WORD}");
+        let bare = format!("{INDENT}{spinner} {label}");
         (format::cut(&bare, room), None)
     };
     // The word's cells start past the indent, the spinner and one space.
@@ -87,7 +95,7 @@ pub(crate) fn lay_with_hint(
         .saturating_add(format::width(spinner))
         .saturating_add(1);
     let word =
-        at..at.saturating_add(format::width(WORD).min(format::width(&text).saturating_sub(at)));
+        at..at.saturating_add(format::width(&label).min(format::width(&text).saturating_sub(at)));
     // The spinner drew whole while the text reaches past its cell.
     let spinner = (format::width(&text) >= SPINNER_AT.saturating_add(format::width(spinner)))
         .then_some(SPINNER_AT);

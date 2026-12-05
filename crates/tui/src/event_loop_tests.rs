@@ -422,15 +422,54 @@ pub(super) fn command(
     (reader, value)
 }
 
-/// [`command`], past the startup reads (`feed`, `recent`, `directories`)
-/// that home sends on `hub_hello`, ahead of whatever the test sent.
+/// Answers startup `mcp_servers` progress queries with an empty snapshot,
+/// then reads the next command. The fixtures have no configured servers.
+#[track_caller]
+pub(super) fn command_past_mcp_progress(
+    mut reader: BufReader<UnixStream>,
+    what: &str,
+) -> (BufReader<UnixStream>, serde_json::Value) {
+    loop {
+        let (mut back, value) = command(reader, what);
+        if value["command"] == "mcp_servers" {
+            assert!(value["session_id"].is_string());
+            let accepted = crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::CommandAccepted,
+                contract::SessionId(value["session_id"].as_str().unwrap().to_owned()),
+                0,
+                None,
+                None,
+                None,
+                serde_json::json!({
+                    "command_id": value["id"],
+                    "result": {"servers": []},
+                })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            );
+            let mut line = serde_json::to_vec(&accepted)
+                .unwrap_or_else(|err| panic!("serialize MCP progress answer: {err}"));
+            line.push(b'\n');
+            back.get_mut()
+                .write_all(&line)
+                .unwrap_or_else(|err| panic!("write MCP progress answer: {err}"));
+            reader = back;
+            continue;
+        }
+        return (back, value);
+    }
+}
+
+/// [`command`], past startup reads (`feed`, `recent`, `directories`) that
+/// home sends on `hub_hello` and any acknowledged MCP progress queries.
 #[track_caller]
 pub(super) fn command_past_reads(
     mut reader: BufReader<UnixStream>,
     what: &str,
 ) -> (BufReader<UnixStream>, serde_json::Value) {
     loop {
-        let (back, value) = command(reader, what);
+        let (back, value) = command_past_mcp_progress(reader, what);
         if !matches!(
             value["command"].as_str(),
             Some("feed" | "recent" | "directories")
