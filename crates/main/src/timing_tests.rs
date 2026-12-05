@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use contract::clock::Clock;
 use fakes::Deadline;
+use serde_json::json;
 
 const ONE_STEP: &str = r#"{"steps": [{"text": "Hi."}]}"#;
 
@@ -79,6 +80,19 @@ fn parts(
     Arc<ScriptedClock>,
     Result<crate::Parts, contract::shapes::Failure>,
 ) {
+    parts_with_setup(level, model, reads, |_| {})
+}
+
+fn parts_with_setup(
+    level: &str,
+    model: &str,
+    reads: Arc<crate::switch::Reads>,
+    setup: impl FnOnce(&Path),
+) -> (
+    fakes::TempDir,
+    Arc<ScriptedClock>,
+    Result<crate::Parts, contract::shapes::Failure>,
+) {
     let root = fakes::TempDir::new("fiber-timing-parts");
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
@@ -90,6 +104,7 @@ fn parts(
     )
     .unwrap();
     std::fs::write(workspace.join("s.json"), ONE_STEP).unwrap();
+    setup(&home);
     let clock = Arc::new(ScriptedClock::new());
     let started = {
         let (home, workspace) = (home.clone(), workspace.clone());
@@ -119,6 +134,52 @@ fn parts(
     (root, clock, started)
 }
 
+fn install_stage_provider(home: &Path) {
+    let data = json!({
+        "name": "acme",
+        "placeholders": {"workspace": {}},
+        "models": [
+            {"id": "fixed", "protocol": "openai-responses", "base_url": "https://fixed.example/v1", "context_window": 1000},
+            {"id": "missing", "protocol": "openai-responses", "base_url": "https://{workspace}/v1", "context_window": 1000},
+            {"id": "invalid", "protocol": "openai-responses", "base_url": "https://fixed.example/v1"}
+        ]
+    });
+    crate::test_support::install_extension(
+        home,
+        "extensions/acme-ext",
+        json!({"name": "acme-ext", "version": "v1.0.0", "fiber": "0.1.0", "api": extensions::API}),
+        &[("acme", data)],
+    );
+}
+
+/// Startup model-stage lines under the home's `logs/`, in file order.
+fn model_stage_lines(home: &Path) -> Vec<serde_json::Value> {
+    let logs = home.join("logs");
+    let mut files: Vec<_> = std::fs::read_dir(&logs)
+        .map(|entries| {
+            entries
+                .map(|entry| entry.unwrap().path())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
+        .into_iter()
+        .flat_map(|file| {
+            std::fs::read_to_string(file)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|value| {
+                    value["code"]
+                        .as_str()
+                        .is_some_and(|code| code.starts_with("startup.models_"))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Every `op_timing` line under the home's `logs/`, in file order.
 fn op_lines(home: &Path) -> Vec<serde_json::Value> {
     let logs = home.join("logs");
@@ -141,6 +202,78 @@ fn op_lines(home: &Path) -> Vec<serde_json::Value> {
         }
     }
     lines
+}
+
+#[test]
+fn debug_start_records_model_composition_stages_and_left_out_reasons() {
+    let reads = Arc::new(crate::switch::Reads::default());
+    let (root, _, started) =
+        parts_with_setup("debug", "scripted/s.json", reads, install_stage_provider);
+    started.unwrap();
+
+    let lines = model_stage_lines(&root.path().join("home"));
+    let codes: Vec<&str> = lines
+        .iter()
+        .map(|line| line["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "startup.models_loaded",
+            "startup.models_lua_added",
+            "startup.models_catalog_applied",
+            "startup.models_placeholders_filled",
+        ]
+    );
+    let stages = ["load", "lua_add", "catalog_apply", "placeholder_fill"];
+    for (line, stage) in lines.iter().zip(stages) {
+        assert_eq!(line["level"], "debug");
+        assert_eq!(line["process"], "session");
+        assert!(line.get("session_id").is_none(), "{line}");
+        assert_eq!(
+            line["message"],
+            "A provider model composition stage completed."
+        );
+        assert_eq!(line["data"]["stage"], stage);
+    }
+
+    let loaded = &lines[0]["data"]["providers"]["acme"];
+    assert_eq!(loaded["count"], 2);
+    let invalid = loaded["left_out"].as_array().unwrap();
+    assert_eq!(invalid.len(), 1);
+    assert_eq!(invalid[0]["id"], "invalid");
+    assert!(
+        invalid[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("acme/invalid")
+    );
+
+    let lua_added = &lines[1]["data"]["providers"]["acme"];
+    assert_eq!(lua_added["count"], loaded["count"]);
+    assert_eq!(lua_added["left_out"], json!([]));
+
+    let catalog_applied = &lines[2]["data"]["providers"]["acme"];
+    assert_eq!(catalog_applied["count"], lua_added["count"]);
+    assert_eq!(catalog_applied["left_out"], json!([]));
+
+    let filled = &lines[3]["data"]["providers"]["acme"];
+    assert_eq!(filled["count"], 1);
+    let left_out = filled["left_out"].as_array().unwrap();
+    assert_eq!(left_out.len(), 1);
+    assert_eq!(left_out[0]["id"], "missing");
+    let reason = left_out[0]["reason"].as_str().unwrap();
+    assert!(reason.contains("acme/missing"));
+    assert!(reason.contains("workspace"));
+}
+
+#[test]
+fn info_start_writes_no_model_composition_stage_lines() {
+    let reads = Arc::new(crate::switch::Reads::default());
+    let (root, _, started) =
+        parts_with_setup("info", "scripted/s.json", reads, install_stage_provider);
+    started.unwrap();
+    assert!(model_stage_lines(&root.path().join("home")).is_empty());
 }
 
 #[test]
