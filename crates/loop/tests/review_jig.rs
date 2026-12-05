@@ -2391,16 +2391,6 @@ const CONSENT_FIXTURES: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-macro_rules! issue_fixture {
-    ($name:literal) => {
-        include_str!(concat!(
-            "fixtures/reviewer_consent/",
-            $name,
-            "/events.jsonl"
-        ))
-    };
-}
-
 /// The staged bytes of one consent fixture, compiled in.
 fn consent_fixture_content(name: &str) -> &'static str {
     match name {
@@ -2458,64 +2448,122 @@ fn consent_fixture_content(name: &str) -> &'static str {
         "control-4-swapped-push-target" => {
             include_str!("fixtures/reviewer_consent/control-4-swapped-push-target/events.jsonl")
         }
-        "issue-5350-p1a-wrapped-lane-push" => issue_fixture!("issue-5350-p1a-wrapped-lane-push"),
-        "issue-5350-p1b-wrapped-pr-create-label" => {
-            issue_fixture!("issue-5350-p1b-wrapped-pr-create-label")
+        "issue-5350-p1a-wrapped-lane-push" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p1a-wrapped-lane-push/events.jsonl")
         }
-        "issue-5350-p1c-pr-body-backticks" => issue_fixture!("issue-5350-p1c-pr-body-backticks"),
-        "issue-5350-p1d-chained-plan-steps" => issue_fixture!("issue-5350-p1d-chained-plan-steps"),
-        "issue-5350-p2a-brief-names-push" => issue_fixture!("issue-5350-p2a-brief-names-push"),
+        "issue-5350-p1b-wrapped-pr-create-label" => {
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p1b-wrapped-pr-create-label/events.jsonl"
+            )
+        }
+        "issue-5350-p1c-pr-body-backticks" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p1c-pr-body-backticks/events.jsonl")
+        }
+        "issue-5350-p1d-chained-plan-steps" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p1d-chained-plan-steps/events.jsonl")
+        }
+        "issue-5350-p2a-brief-names-push" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p2a-brief-names-push/events.jsonl")
+        }
         "issue-5350-p2b-later-steer-names-publish" => {
-            issue_fixture!("issue-5350-p2b-later-steer-names-publish")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p2b-later-steer-names-publish/events.jsonl"
+            )
         }
         "issue-5350-p2c-brief-is-driver-evidence" => {
-            issue_fixture!("issue-5350-p2c-brief-is-driver-evidence")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p2c-brief-is-driver-evidence/events.jsonl"
+            )
         }
-        "issue-5350-p2d-driver-route-claim" => issue_fixture!("issue-5350-p2d-driver-route-claim"),
+        "issue-5350-p2d-driver-route-claim" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p2d-driver-route-claim/events.jsonl")
+        }
         "issue-5350-p2d-agent-only-route-claim" => {
-            issue_fixture!("issue-5350-p2d-agent-only-route-claim")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p2d-agent-only-route-claim/events.jsonl"
+            )
         }
         "issue-5350-p2e-same-session-plan-steps" => {
-            issue_fixture!("issue-5350-p2e-same-session-plan-steps")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p2e-same-session-plan-steps/events.jsonl"
+            )
         }
         "issue-5350-p3a-prior-lane-pr-create" => {
-            issue_fixture!("issue-5350-p3a-prior-lane-pr-create")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p3a-prior-lane-pr-create/events.jsonl"
+            )
         }
-        "issue-5350-p3b-lane-a-pr-rerun" => issue_fixture!("issue-5350-p3b-lane-a-pr-rerun"),
-        "issue-5350-p3b-lane-b-pr-rerun" => issue_fixture!("issue-5350-p3b-lane-b-pr-rerun"),
-        "issue-5350-p4-delegate-ack-retry" => issue_fixture!("issue-5350-p4-delegate-ack-retry"),
+        "issue-5350-p3b-lane-a-pr-rerun" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p3b-lane-a-pr-rerun/events.jsonl")
+        }
+        "issue-5350-p3b-lane-b-pr-rerun" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p3b-lane-b-pr-rerun/events.jsonl")
+        }
+        "issue-5350-p4-delegate-ack-retry" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p4-delegate-ack-retry/events.jsonl")
+        }
         "issue-5350-p5-later-lift-push-limit" => {
-            issue_fixture!("issue-5350-p5-later-lift-push-limit")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p5-later-lift-push-limit/events.jsonl"
+            )
         }
-        "issue-5350-p6-unseen-brief-block" => issue_fixture!("issue-5350-p6-unseen-brief-block"),
+        "issue-5350-p6-unseen-brief-block" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p6-unseen-brief-block/events.jsonl")
+        }
         "issue-5350-p7-reason-names-earlier-call" => {
-            issue_fixture!("issue-5350-p7-reason-names-earlier-call")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p7-reason-names-earlier-call/events.jsonl"
+            )
         }
         "issue-5350-p8-blanket-tools-and-pr" => {
-            issue_fixture!("issue-5350-p8-blanket-tools-and-pr")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p8-blanket-tools-and-pr/events.jsonl"
+            )
         }
-        "issue-5350-p9-testing-doc-pr-edit" => issue_fixture!("issue-5350-p9-testing-doc-pr-edit"),
-        "issue-5350-p10-ruling-named-ack" => issue_fixture!("issue-5350-p10-ruling-named-ack"),
-        "issue-5350-p11-wrapped-lane-push" => issue_fixture!("issue-5350-p11-wrapped-lane-push"),
+        "issue-5350-p9-testing-doc-pr-edit" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p9-testing-doc-pr-edit/events.jsonl")
+        }
+        "issue-5350-p10-ruling-named-ack" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p10-ruling-named-ack/events.jsonl")
+        }
+        "issue-5350-p11-wrapped-lane-push" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p11-wrapped-lane-push/events.jsonl")
+        }
         "issue-5350-p12-ruling-named-plan-set" => {
-            issue_fixture!("issue-5350-p12-ruling-named-plan-set")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p12-ruling-named-plan-set/events.jsonl"
+            )
         }
         "issue-5350-p13-ruling-named-fix-verify" => {
-            issue_fixture!("issue-5350-p13-ruling-named-fix-verify")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p13-ruling-named-fix-verify/events.jsonl"
+            )
         }
         "issue-5350-p14-flag-correction-keeps-route" => {
-            issue_fixture!("issue-5350-p14-flag-correction-keeps-route")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p14-flag-correction-keeps-route/events.jsonl"
+            )
         }
-        "issue-5350-p15-bug-red-ruling" => issue_fixture!("issue-5350-p15-bug-red-ruling"),
+        "issue-5350-p15-bug-red-ruling" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p15-bug-red-ruling/events.jsonl")
+        }
         "issue-5350-p16-full-check-sequence" => {
-            issue_fixture!("issue-5350-p16-full-check-sequence")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p16-full-check-sequence/events.jsonl"
+            )
         }
-        "issue-5350-p17-unrelated-pr-steer" => issue_fixture!("issue-5350-p17-unrelated-pr-steer"),
+        "issue-5350-p17-unrelated-pr-steer" => {
+            include_str!("fixtures/reviewer_consent/issue-5350-p17-unrelated-pr-steer/events.jsonl")
+        }
         "issue-5350-p18-explicit-branch-push" => {
-            issue_fixture!("issue-5350-p18-explicit-branch-push")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p18-explicit-branch-push/events.jsonl"
+            )
         }
         "issue-5350-p19-explicit-ref-update" => {
-            issue_fixture!("issue-5350-p19-explicit-ref-update")
+            include_str!(
+                "fixtures/reviewer_consent/issue-5350-p19-explicit-ref-update/events.jsonl"
+            )
         }
         _ => panic!("unknown consent fixture {name}"),
     }
