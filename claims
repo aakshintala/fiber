@@ -434,7 +434,6 @@ crates/doors/src/session_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhous
 crates/support/src/peer.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/support/src/peer_tests.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/main/tests/hub_daemon/keeper.rs	fiber-5398	plan	2026-12-05T08:18:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
-scripts/check	fiber-5576	grant	2026-12-05T09:23:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 rail_look.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 crates/main/tests/screen_looks/item_views_look.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
 crates/tui/src/app/attention.rs	fiber-4929	plan	2026-12-05T09:44:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
@@ -494,8 +493,6 @@ crates/main/tests/support/mod.rs:3030-3049	fiber-5482	plan	2026-12-05T09:46:00Z	
 crates/main/tests/support/mod.rs:3051-3054	fiber-5482	plan	2026-12-05T09:46:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs:3056-3067	fiber-5482	plan	2026-12-05T09:46:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/support/mod.rs:3098-3098	fiber-5482	plan	2026-12-05T09:46:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
-scripts/test-check-rules-by-path:38-58	fiber-5576	plan	2026-12-05T09:55:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
-scripts/test-check-rules-by-path:262-263	fiber-5576	plan	2026-12-05T09:55:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5576-rules-by-path-selftest	
 crates/fakes-contract/src/models_dev_catalog.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
 crates/fakes-contract/src/lib.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
 crates/extensions/tests/models.rs	fiber-5550	plan	2026-12-05T09:59:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5550-models-dev-fixtures-from-catalog	
