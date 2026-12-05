@@ -120,7 +120,7 @@ const INVOKE_TURN_END: &[&str] = &[
     "fiber_exited",
 ];
 
-/// Keeps only the session orders promised by `docs/events.md`.
+/// Checks only documented session-order positions.
 #[track_caller]
 fn assert_session_order(kinds: &[&str]) {
     let position = |kind: &str| kinds.iter().position(|actual| *actual == kind);
@@ -128,7 +128,7 @@ fn assert_session_order(kinds: &[&str]) {
     if let Some(session_started) = session_started {
         assert_eq!(
             session_started, 0,
-            "`session_started` must be first (`docs/events.md` lines 298-299 and 352)"
+            "`session_started` must be first (`docs/events.md`, \"`session_started`\")"
         );
     }
     if let Some(fiber_exited) = position("fiber_exited") {
@@ -146,7 +146,7 @@ fn assert_session_order(kinds: &[&str]) {
             if let Some(start) = start {
                 assert!(
                     start < preamble_built,
-                    "`{kind}` must precede `preamble_built` (`docs/events.md` lines 1063-1064)"
+                    "`{kind}` must precede `preamble_built` (`docs/events.md`, \"`preamble_built`\")"
                 );
             }
         }
