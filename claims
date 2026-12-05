@@ -893,3 +893,5 @@ crates/tui/src/view.rs:616-617	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7
 crates/tui/src/view.rs:632-632	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 crates/tui/src/view.rs:790-791	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
 docs/tui.md:657-658	fiber-5197	plan	2026-12-05T04:08:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5197-focus-marker	
+crates/hub/src/connection.rs	fiber-5544	grant	2026-12-05T05:05:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
+crates/hub/src/connection_tests.rs	fiber-5544	grant	2026-12-05T05:05:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5544-hub-session-stderr	
