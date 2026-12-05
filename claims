@@ -283,3 +283,7 @@ crates/loop/tests/quota_notice.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhous
 crates/loop/tests/session_start.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/notes.rs	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 docs/events.md	fiber-5482	plan	2026-12-05T16:11:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
+crates/main/tests/screen_looks/rail_look.rs:237-238	fiber-4929	plan	2026-12-05T16:17:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
+crates/main/tests/screen_looks/rail_look.rs:279-279	fiber-4929	plan	2026-12-05T16:17:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
+crates/main/tests/screen_looks/rail_look.rs:281-293	fiber-4929	plan	2026-12-05T16:17:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
+crates/main/tests/screen_looks/rail_look.rs:294-295	fiber-4929	plan	2026-12-05T16:17:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4929-rail-look-flake-2	
