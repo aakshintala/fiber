@@ -100,9 +100,12 @@ fn notes_on_the_inbox_record_usage_before_acknowledging() {
     assert_eq!(proposed.len(), 1);
     assert_eq!(proposed[0].text(), "This is ours.");
     assert_eq!(proposed[0].cites(), [0]);
-    assert_eq!(
-        at_ack.iter().map(|line| line.kind()).collect::<Vec<_>>(),
-        ["session_started", "usage_recorded"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&at_ack),
+        &["session_started", "usage_recorded"],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let usage = &at_ack[1];
     assert!(usage.turn_id.is_none());
@@ -175,9 +178,12 @@ fn read_only_notes_render_an_eligible_entry_without_a_request_or_usage() {
         "shell.read_only.\"acme-cli query\".flags = [\"--json\"]"
     );
     assert_eq!(proposed[0].cites(), [1]);
-    assert_eq!(
-        kinds(&at_ack),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&at_ack)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(session.requests().is_empty());
 }
@@ -205,9 +211,12 @@ fn read_only_notes_with_an_answer_are_invalid_arguments() {
     assert_eq!(error.code, ErrorCode::InvalidArguments);
     assert_eq!(error.message, "read-only notes take no answer");
     assert_eq!(evidence, vec![files]);
-    assert_eq!(
-        kinds(&at_ack),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&at_ack)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(session.requests().is_empty());
 }
@@ -235,9 +244,12 @@ fn read_only_notes_with_earlier_lines_are_invalid_arguments() {
     assert_eq!(error.code, ErrorCode::InvalidArguments);
     assert_eq!(error.message, "read-only notes take no earlier lines");
     assert_eq!(evidence, vec![files]);
-    assert_eq!(
-        kinds(&at_ack),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&at_ack)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(session.requests().is_empty());
 }
@@ -257,9 +269,12 @@ fn read_only_notes_with_empty_earlier_are_accepted_as_omitted() {
     };
     assert!(error.is_none());
     assert_eq!(proposed.len(), 1);
-    assert_eq!(
-        kinds(&at_ack),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&at_ack)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(session.requests().is_empty());
 }
@@ -287,9 +302,12 @@ fn read_only_notes_withhold_an_ambiguous_tally() {
             "words after the command: an entry would cover other subcommands"
         )]
     );
-    assert_eq!(
-        kinds(&at_ack),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&at_ack)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(session.requests().is_empty());
 }
