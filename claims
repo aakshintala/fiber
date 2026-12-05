@@ -641,3 +641,5 @@ docs/invocation.md:501-501	fiber-5415	plan	2026-12-05T08:19:24Z	roundhouse-7010-
 docs/invocation.md:503-503	fiber-5415	plan	2026-12-05T08:19:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/mcp.md:314-315	fiber-5415	plan	2026-12-05T08:19:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
 docs/tui.md:1107-1116	fiber-5415	plan	2026-12-05T08:19:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5415-mcp-connecting-line	
+crates/tui/src/files_tests.rs	fiber-5508	plan	2026-12-05T08:24:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/tools/src/lib.rs	fiber-5508	plan	2026-12-05T08:24:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
