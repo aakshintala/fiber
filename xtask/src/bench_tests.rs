@@ -7477,6 +7477,72 @@ fn release_lower_reduces_only_ceilings_strictly_over_twice_the_measurement() {
     );
 }
 
+#[test]
+fn release_lower_uses_fixture_medians_and_converts_seconds_back_to_seconds() {
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&head()));
+    let pass = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Terminal attaching, to the end of the opening pass"))
+        .unwrap();
+    assert!(
+        pass.contains("| 82 ms (1 MiB); 196.4 ms (10 MiB) |"),
+        "{pass}"
+    );
+
+    let session_list = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| `session_list`, waiting for every running session"))
+        .unwrap();
+    assert!(
+        session_list.contains("| 0.002 s for the whole call, up to 1,000 running sessions |"),
+        "{session_list}"
+    );
+}
+
+#[test]
+fn release_lower_rejects_a_numeric_ceiling_that_overflows() {
+    let overflowing = format!("{} KiB peak RSS", "9".repeat(400));
+    let document = doc_with("12 MiB peak RSS", &overflowing);
+    let report = with_cpu(head(), FAST_MODEL).to_string();
+    let error = super::release_lower("release-sha", &document, Some("release-sha"), Some(&report))
+        .unwrap_err();
+    assert!(error.contains("cannot parse a numeric ceiling"), "{error}");
+}
+
+#[test]
+fn release_lower_only_replaces_budget_rows_inside_the_budgets_section() {
+    let row = DOC
+        .lines()
+        .find(|line| line.starts_with("| Session, idle, headless |"))
+        .unwrap();
+    let outside_rows = format!("{row}\n Budgets\n{row}\n");
+    let document = format!("{DOC}{outside_rows}");
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    let lowered = lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+    assert!(lowered.0.ends_with(&outside_rows), "{}", lowered.0);
+}
+
+#[test]
+fn release_lower_preserves_multi_space_padding_around_a_changed_cell() {
+    let original_row = DOC
+        .lines()
+        .find(|line| line.starts_with("| Session, idle, headless |"))
+        .unwrap();
+    let padded_row = original_row.replace("| 12 MiB peak RSS |", "|   12 MiB peak RSS   |");
+    let document = DOC.replacen(original_row, &padded_row, 1);
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    let lowered = lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+    let expected_row =
+        padded_row.replace("|   12 MiB peak RSS   |", "|   9.765625 MiB peak RSS   |");
+    assert!(lowered.0.contains(&expected_row), "{}", lowered.0);
+}
+
 // `docs/performance.md`, "When a budget is exceeded": a release measurement
 // lowers the recorded ceiling for the runner class that produced it.
 #[test]

@@ -221,7 +221,7 @@ fn lower_cell(
             updated.push((*part).to_owned());
             continue;
         }
-        let replacement = replacement_value(quantity.unit, twice_measured)?;
+        let replacement = replacement_value(quantity.unit, twice_measured);
         let mut next = String::with_capacity(part.len() + 8);
         next.push_str(&part[..quantity.number_start]);
         next.push_str(&replacement);
@@ -359,17 +359,13 @@ fn normalized_value(unit: Unit, value: f64) -> f64 {
     }
 }
 
-fn replacement_value(unit: Unit, normalized: f64) -> Result<String, String> {
+fn replacement_value(unit: Unit, normalized: f64) -> String {
     let value = match unit {
         Unit::Kib | Unit::Ms => normalized,
         Unit::Mib => normalized / 1024.0,
         Unit::Seconds => normalized / 1000.0,
     };
-    if value.is_finite() && value >= 0.0 {
-        Ok(format_number(value))
-    } else {
-        Err("lowered ceiling is not finite and non-negative".to_owned())
-    }
+    format_number(value)
 }
 
 fn format_number(value: f64) -> String {
@@ -403,7 +399,7 @@ fn quantity_cell(cell: &str) -> Option<QuantityCell> {
             continue;
         };
         let parsed = number.replace(',', "").parse::<f64>().ok()?;
-        if !parsed.is_finite() || parsed < 0.0 {
+        if !parsed.is_finite() {
             return None;
         }
         let unit = match *unit {
