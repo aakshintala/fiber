@@ -1092,8 +1092,8 @@ fn logo_iterm_rewrites_after_touch() {
     assert_logo_iterm_file(&lp, &second, "touched home frame");
 }
 
-/// A 4096-byte tty pipe cannot hold the logo's Sixel frame; the step must
-/// finish within the floor deadline.
+/// A 4096-byte tty pipe cannot hold the 320-by-80 Sixel frame; the step
+/// must finish within the floor deadline.
 #[cfg(target_os = "linux")]
 #[test]
 fn tty_pipe_step_drains_while_it_writes() {
@@ -1105,9 +1105,10 @@ fn tty_pipe_step_drains_while_it_writes() {
             .unwrap_or_else(|err| panic!("shrink tty pipe: {err}")),
         4096
     );
-    lp.app.set_measured_cell(Some((64, 128)));
+    lp.app.set_measured_cell(Some((10, 20)));
     lp.app.set_sixel();
 
+    let drained = spawn_read(tty, SIXEL_TAIL.to_vec());
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
         .name("loop-sixel-step".to_owned())
@@ -1116,10 +1117,24 @@ fn tty_pipe_step_drains_while_it_writes() {
                 .unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
-    match Deadline::after(MUST_SUCCEED_WITHIN).recv(&finished) {
+    let within = Deadline::after(MUST_SUCCEED_WITHIN);
+    match within.recv(&finished) {
         Ok(result) => assert_eq!(result.expect("event loop result succeeds"), None),
         Err(err) => panic!("waited {MUST_SUCCEED_WITHIN:?} for the Sixel emission: {err}"),
     }
+    let (sent, _tty) = match within.recv(&drained) {
+        Ok(done) => done,
+        Err(err) => panic!("waited {MUST_SUCCEED_WITHIN:?} for the Sixel bytes: {err}"),
+    };
+    assert!(
+        String::from_utf8_lossy(&sent).contains("\"1;1;320;80"),
+        "the 320-by-80 Sixel frame was emitted"
+    );
+    assert!(
+        sent.len() > 4096,
+        "the 320-by-80 Sixel frame exceeds the 4096-byte pipe: {} bytes",
+        sent.len()
+    );
 }
 
 /// Sixel scales to the measured cell: 10 by 20 pixels draws a 320 by
@@ -1133,17 +1148,15 @@ fn logo_sixel_scales_to_the_measured_cell() {
 }
 
 fn logo_sixel_scales_to_the_measured_cell_body() {
-    let (mut lp, mut tty, rx) = logo_loop();
+    let (mut lp, tty, rx) = logo_loop();
     lp.app.set_measured_cell(Some((10, 20)));
-    assert_eq!(
-        (lp.step(Input::Bytes(b"\x1b[?62;4c".to_vec()), &rx)).expect("event loop result succeeds"),
-        None
-    );
-    assert_eq!(
-        (lp.step(Input::Bytes(Vec::new()), &rx)).expect("event loop result succeeds"),
-        None
-    );
-    let sent = drain_tty(&mut tty);
+    let drained = spawn_read(tty, SIXEL_TAIL.to_vec());
+    let (lp, rx) = stepped(lp, rx, Input::Bytes(b"\x1b[?62;4c".to_vec()));
+    let (_lp, _) = stepped(lp, rx, Input::Bytes(Vec::new()));
+    let (sent, _tty) = match Deadline::after(MUST_SUCCEED_WITHIN).recv(&drained) {
+        Ok(done) => done,
+        Err(err) => panic!("waited {MUST_SUCCEED_WITHIN:?} for the Sixel bytes: {err}"),
+    };
     let sent = String::from_utf8_lossy(&sent);
     assert!(sent.contains("\"1;1;320;80"), "320 by 80: {sent:?}");
     assert!(sent.contains('P'), "the Sixel data writes");
