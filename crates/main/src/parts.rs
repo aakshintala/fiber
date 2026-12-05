@@ -394,23 +394,28 @@ fn parts_inner(
         process,
     )?;
     // The protected-path module owns the home-state check and startup recovery.
-    let (protection, recovered_protection) =
-        tools::ProtectedPaths::open_or_defer(&home, &workspace).map_err(|error| match error {
-            tools::ProtectedPathsOpenError::Project(message) => {
-                failed(ErrorCode::IoFailed, message)
-            }
-            tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
-                ErrorCode::IoFailed,
-                format!(
-                    "{} is not a directory, so protected-path state cannot be recorded",
-                    path.display()
-                ),
+    // Use wall time for Git's real child; scripted session clocks may be parked.
+    let (protection, recovered_protection) = tools::ProtectedPaths::open_or_defer(
+        &home,
+        &workspace,
+        "git",
+        tools::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .map_err(|error| match error {
+        tools::ProtectedPathsOpenError::Project(message) => failed(ErrorCode::IoFailed, message),
+        tools::ProtectedPathsOpenError::HomeNotDirectory { path } => failed(
+            ErrorCode::IoFailed,
+            format!(
+                "{} is not a directory, so protected-path state cannot be recorded",
+                path.display()
             ),
-            tools::ProtectedPathsOpenError::Recovery(source) => failed(
-                ErrorCode::IoFailed,
-                format!("protected-path recovery failed: {source}"),
-            ),
-        })?;
+        ),
+        tools::ProtectedPathsOpenError::Recovery(source) => failed(
+            ErrorCode::IoFailed,
+            format!("protected-path recovery failed: {source}"),
+        ),
+    })?;
     if let Some(notice) = protected_paths_notice(recovered_protection) {
         startup_notices.push(notice);
     }

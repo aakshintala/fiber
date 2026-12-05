@@ -1664,9 +1664,15 @@ fn builtin_tools_carry_the_protection_handle_to_files_and_shell() {
     );
     let home_dir = fakes::TempDir::under(&home_base, "fiber-builtin-protected");
     let fiber_home = home_dir.path().to_path_buf();
-    let handle = tools::ProtectedPaths::open(&fiber_home, root.path())
-        .expect("protection opens")
-        .0;
+    let handle = tools::ProtectedPaths::open(
+        &fiber_home,
+        root.path(),
+        "git",
+        tools::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("protection opens")
+    .0;
     let artifacts = root.path().join("artifacts");
     let images = super::session_images(root.path().join("fiber-stub"), &artifacts, None);
     let (tools, _infos, _driver, _forget, _images) = super::builtin_timed(
