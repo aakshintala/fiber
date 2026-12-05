@@ -641,7 +641,7 @@ fn startup_queries_see_declared_tools_and_reconnect_joins_the_first_start() {
         }),
     );
 
-    let id = doors::mint("s_");
+    let id = ::support::mint("s_");
     let pending = PendingSession::start(setup, &id);
     pending
         .client
