@@ -744,3 +744,14 @@ crates/fakes-contract/src/lib.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhous
 crates/main/tests/support/mod.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 crates/main/tests/loop_job_cancel.rs	fiber-5482	grant	2026-12-05T06:02:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-loop-kind-sets	
 xtask/tests/models_dev.rs	fiber-5560	grant	2026-12-05T06:03:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5560-catalog-thinking-row	
+crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/tools/src/shell/sandbox/protected.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/tui/src/files.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/tui/src/event_loop.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/tools/src/shell/command.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/main/src/parts.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/main/src/configure/remote.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/main/src/configure.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/main/src/hub_command.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/main/src/main.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
+crates/main/src/configure/logout.rs	fiber-5508	plan	2026-12-05T06:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5508-helper-bounds-2	
