@@ -3,7 +3,10 @@
 //! fresh bound made when it starts, so one slow step does not use up a
 //! later step's time.
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::ffi::OsStr;
+use std::io;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::clock::Clock;
@@ -24,6 +27,64 @@ pub const WAITS: Duration = Duration::from_secs(90); // ruling: #3662
 pub const CLEANUP: Duration = Duration::from_secs(100); // ruling: #3662
 
 static PROCESS_CLOCK: System = System;
+
+fn timeout_note(setting: Option<&OsStr>, sampler: impl FnOnce() -> String) -> Option<String> {
+    if setting == Some(OsStr::new("1")) {
+        Some(sampler())
+    } else {
+        None
+    }
+}
+
+fn bounded_sampler(
+    deadline: Deadline,
+    start: impl FnOnce(SyncSender<Result<String, String>>) -> io::Result<JoinHandle<()>>,
+    stop: impl FnOnce() -> Result<(), String>,
+) -> String {
+    let (tx, rx) = sync_channel(1);
+    let worker = match start(tx) {
+        Ok(worker) => worker,
+        Err(error) => {
+            return format!("thread backtrace unavailable (sampler thread spawn failed: {error})");
+        }
+    };
+    match deadline.recv(&rx) {
+        Ok(result) => match worker.join() {
+            Ok(()) => match result {
+                Ok(output) => output,
+                Err(error) => error,
+            },
+            Err(_) => "thread backtrace unavailable (sampler thread failed after reporting)".into(),
+        },
+        Err(RecvTimeoutError::Timeout) => {
+            let cleanup = stop();
+            let joined = worker.join();
+            match (cleanup, joined) {
+                (Ok(()), Ok(())) => {
+                    "thread backtrace unavailable (sampler timed out)".into()
+                }
+                (Err(error), Ok(())) => format!(
+                    "thread backtrace unavailable (sampler timed out; process-group cleanup failed: {error})"
+                ),
+                (Ok(()), Err(_)) => {
+                    "thread backtrace unavailable (sampler timed out; sampler thread failed to stop)"
+                        .into()
+                }
+                (Err(error), Err(_)) => format!(
+                    "thread backtrace unavailable (sampler timed out; process-group cleanup failed: {error}; sampler thread failed to stop)"
+                ),
+            }
+        }
+        Err(RecvTimeoutError::Disconnected) => match worker.join() {
+            Ok(()) => {
+                "thread backtrace unavailable (sampler thread exited without a result)".into()
+            }
+            Err(_) => {
+                "thread backtrace unavailable (sampler thread panicked without a result)".into()
+            }
+        },
+    }
+}
 
 /// A test's hang guard, started at its first operation, and the per-wait
 /// bounds it mints. The root's [`left`](Deadline::left) is a fresh
@@ -172,11 +233,23 @@ impl Deadline {
     #[track_caller]
     #[allow(clippy::panic, reason = "a test helper; a failure is the test's")]
     pub fn recv_or_fail<T>(&self, rx: &Receiver<T>, what: &str) -> T {
+        self.recv_or_fail_with(rx, what, || None)
+    }
+
+    #[track_caller]
+    #[allow(clippy::panic, reason = "a test helper; a failure is the test's")]
+    fn recv_or_fail_with<T>(
+        &self,
+        rx: &Receiver<T>,
+        what: &str,
+        timeout_note: impl FnOnce() -> Option<String>,
+    ) -> T {
         match self.recv(rx) {
             Ok(value) => value,
-            Err(RecvTimeoutError::Timeout) => {
-                panic!("waited until the deadline for {what}")
-            }
+            Err(RecvTimeoutError::Timeout) => match timeout_note() {
+                Some(note) => panic!("waited until the deadline for {what}\n{note}"),
+                None => panic!("waited until the deadline for {what}"),
+            },
             Err(RecvTimeoutError::Disconnected) => {
                 panic!("the sender for {what} hung up before sending")
             }

@@ -5,6 +5,8 @@
 //! the wall clock with at most [`WAIT`](super::WAIT), and only at a zero or
 //! short bound, so no test can hang on them.
 
+use std::ffi::OsStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,7 +15,7 @@ use crate::test_support::MUST_SUCCEED_WITHIN;
 
 use crate::clock::{Clock, Manual as FakeClock};
 
-use super::{BUDGET, CLEANUP, Deadline, WAIT, WAITS};
+use super::{BUDGET, CLEANUP, Deadline, WAIT, WAITS, bounded_sampler, timeout_note};
 
 /// The span `after_ten_seconds_left_stays_within_its_span` asserts on: the
 /// must-succeed floor, with the base's one-second slack kept below.
@@ -23,6 +25,18 @@ const SPAN: Duration = Duration::from_secs(10);
 /// clock must.
 fn fake_clock() -> &'static Arc<FakeClock> {
     Box::leak(Box::new(FakeClock::new()))
+}
+
+fn zero_deadline() -> Deadline {
+    Deadline::on(&**fake_clock()).within(Duration::ZERO)
+}
+
+fn panic_text(result: Result<(), Box<dyn std::any::Any + Send>>) -> String {
+    result
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default()
 }
 
 #[test]
@@ -221,6 +235,134 @@ fn recv_or_fail_names_the_wait_at_the_callers_line() {
     assert!(
         message.contains("waited until the deadline for"),
         "{message}"
+    );
+}
+
+#[test]
+fn recv_or_fail_timeout_keeps_the_original_text_without_a_diagnostic() {
+    let (_tx, rx) = mpsc::channel::<()>();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        zero_deadline().recv_or_fail_with(&rx, "a late reply", || None)
+    }));
+    assert_eq!(
+        panic_text(failed),
+        "waited until the deadline for a late reply"
+    );
+}
+
+#[test]
+fn recv_or_fail_timeout_appends_the_captured_diagnostic() {
+    let (_tx, rx) = mpsc::channel::<()>();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        zero_deadline().recv_or_fail_with(&rx, "a late reply", || {
+            timeout_note(Some(OsStr::new("1")), || "captured stack".to_owned())
+        })
+    }));
+    assert_eq!(
+        panic_text(failed),
+        "waited until the deadline for a late reply\ncaptured stack"
+    );
+}
+
+#[test]
+fn recv_or_fail_timeout_appends_an_explicit_unavailable_note() {
+    let (_tx, rx) = mpsc::channel::<()>();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        zero_deadline().recv_or_fail_with(&rx, "a late reply", || {
+            timeout_note(Some(OsStr::new("1")), || {
+                "thread backtrace unavailable (gdb not found)".to_owned()
+            })
+        })
+    }));
+    assert_eq!(
+        panic_text(failed),
+        "waited until the deadline for a late reply\nthread backtrace unavailable (gdb not found)"
+    );
+}
+
+#[test]
+fn recv_or_fail_backtrace_switch_requires_the_exact_value_one() {
+    let sampled = AtomicBool::new(false);
+    assert_eq!(
+        timeout_note(None, || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        None
+    );
+    assert_eq!(
+        timeout_note(Some(OsStr::new("0")), || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        None
+    );
+    assert!(!sampled.load(Ordering::SeqCst));
+    assert_eq!(
+        timeout_note(Some(OsStr::new("1")), || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        Some("captured stack".to_owned())
+    );
+    assert!(sampled.load(Ordering::SeqCst));
+    sampled.store(false, Ordering::SeqCst);
+    assert_eq!(
+        timeout_note(Some(OsStr::new("2")), || {
+            sampled.store(true, Ordering::SeqCst);
+            "captured stack".to_owned()
+        }),
+        None
+    );
+    assert!(!sampled.load(Ordering::SeqCst));
+}
+
+#[test]
+fn recv_or_fail_sampler_timeout_cleans_up_and_joins_its_worker() {
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let cleaned_up = Arc::new(AtomicBool::new(false));
+    let cleanup_observed = Arc::clone(&cleaned_up);
+    let timeout_note = bounded_sampler(
+        zero_deadline(),
+        move |result_tx| {
+            let worker = thread::Builder::new().spawn(move || {
+                ready_tx.send(()).unwrap();
+                let released = Deadline::after(MUST_SUCCEED_WITHIN).recv(&release_rx);
+                if released.is_ok() {
+                    result_tx
+                        .send(Ok("late sampler result".to_owned()))
+                        .unwrap();
+                }
+            })?;
+            Deadline::after(MUST_SUCCEED_WITHIN)
+                .recv(&ready_rx)
+                .expect("sampler worker announced readiness");
+            Ok(worker)
+        },
+        move || {
+            cleanup_observed.store(true, Ordering::SeqCst);
+            release_tx.send(()).map_err(|error| error.to_string())
+        },
+    );
+    assert!(cleaned_up.load(Ordering::SeqCst));
+    assert!(timeout_note.contains("sampler timed out"), "{timeout_note}");
+}
+
+#[test]
+fn recv_or_fail_sampler_thread_spawn_error_is_reported() {
+    let timeout_note = bounded_sampler(
+        zero_deadline(),
+        |_result_tx| Err(std::io::Error::other("injected thread spawn failure")),
+        || Ok(()),
+    );
+    assert!(
+        timeout_note.contains("injected thread spawn failure"),
+        "{timeout_note}"
+    );
+    assert!(
+        !timeout_note.contains("sampler timed out"),
+        "{timeout_note}"
     );
 }
 
