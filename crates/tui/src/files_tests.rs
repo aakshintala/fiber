@@ -1068,9 +1068,9 @@ fn a_prompt_file_listing_keeps_the_paths_from_git() {
     let root = fakes::TempDir::new("tui-files-list-prompt");
     let workspace = root.path().to_path_buf();
     let program = fake_program(root.path(), "fake-git-prompt", "printf 'a\\0b\\0'\n");
-    let clock = fakes::clock::FakeClock::new();
+    let clock = support::clock::System;
     assert_eq!(
-        super::list(&workspace, &program, LIST_TEST_BOUND, &*clock),
+        super::list(&workspace, &program, LIST_TEST_BOUND, &clock),
         Ok(owned(&["a", "b"]))
     );
 }
