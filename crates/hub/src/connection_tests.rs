@@ -560,7 +560,7 @@ fn start_forwards_buffered_pre_session_exit_instead_of_first_prompt_rejection() 
     assert_eq!(next["payload"]["command_id"], "c_after");
 }
 
-/// `docs/state.md`, "Diagnostic logs": one diagnostic line carries the verdict.
+/// `docs/state.md`, "What each part holds": one diagnostic line carries the verdict.
 #[test]
 fn start_logs_a_pre_session_exit_once_when_pending_is_cancelled() {
     let temp = Temp::new();
@@ -616,7 +616,7 @@ fn accept_result_reports_a_failed_acknowledgement_write() {
 
 /// `docs/errors.md`, "Before a session exists": the hub acknowledges
 /// `start` before forwarding the pre-session verdict. `docs/state.md`,
-/// "Diagnostic logs": the hub records the verdict's code and message.
+/// "What each part holds": the hub records the verdict's code and message.
 #[test]
 fn start_logs_a_pre_session_exit() {
     let temp = Temp::new();
@@ -669,7 +669,7 @@ fn start_logs_a_pre_session_exit() {
     });
 }
 
-/// `docs/state.md`, "Diagnostic logs": one line records the pre-session failure.
+/// `docs/state.md`, "What each part holds": one line records the pre-session failure.
 #[test]
 fn start_logs_a_pre_session_exit_once_when_the_client_closes() {
     let temp = Temp::new();
