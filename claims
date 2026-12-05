@@ -878,3 +878,4 @@ crates/main/tests/extension_host/repository_offer.rs	fiber-5157	plan	2026-12-05T
 crates/main/tests/extension_host/repository_servers.rs	fiber-5157	plan	2026-12-05T00:33:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-extension-host-kinds	
 crates/main/tests/extension_host/skill.rs	fiber-5157	plan	2026-12-05T00:33:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-extension-host-kinds	
 crates/main/tests/extension_host/main.rs	fiber-5157	grant	2026-12-05T01:18:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-extension-host-kinds	
+crates/main/tests/screens/inline_images.rs	fiber-3504	grant	2026-12-05T01:34:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/3504-session-change-wait	
