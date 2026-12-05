@@ -71,14 +71,15 @@ const FIRST_TURN_KINDS: [&str; 14] = [
     "turn_completed",
 ];
 
-/// The replayed prefix the resumed stream opens with, asserted as a set:
-/// the exited process's `fiber_exited`, already forwarded before the exit
-/// the test closed on, then the resumed process's start through the
-/// replayed run-1 `turn_completed`. Deltas are live-only lines, so the
-/// replay carries none: the hub replays what the log holds.
-const SECOND_TURN_KINDS: [&str; 14] = [
+/// The replayed session-event prefix the resumed stream opens with,
+/// asserted as a set: the exited process's `fiber_exited`, already
+/// forwarded before the exit the test closed on, then the resumed
+/// process's start through the replayed run-1 `turn_completed`. The hub's
+/// `stream_reopened` line is checked separately as a `HubLine`. Deltas are
+/// live-only lines, so the replay carries none: the hub replays what the log
+/// holds.
+const SECOND_TURN_KINDS: [&str; 13] = [
     "fiber_exited",
-    "stream_reopened",
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -251,7 +252,30 @@ fn debug_times_hub_start_resume_listing_replay_and_socket() {
         .position(|line| line["kind"] == "turn_completed")
         .expect("the resumed stream replays the first turn's completion");
     let (replayed, live) = second.split_at(replayed_end + 1);
-    support::assert_kinds_multiset(replayed, &SECOND_TURN_KINDS, &[], None, COUNT_DOC);
+    let hub_lines: Vec<contract::HubLine> = replayed
+        .iter()
+        .filter(|line| line.get("session_id").is_none())
+        .map(|line| {
+            serde_json::from_value((*line).clone())
+                .expect("a line without session_id is a hub line")
+        })
+        .collect();
+    assert_eq!(
+        hub_lines.len(),
+        1,
+        "the reopening is the hub line: {hub_lines:?}"
+    );
+    assert_eq!(
+        hub_lines[0].kind(),
+        contract::HubEventKind::StreamReopened,
+        "the hub opens the replayed stream"
+    );
+    let replayed_events: Vec<Value> = replayed
+        .iter()
+        .filter(|line| line.get("session_id").is_some())
+        .cloned()
+        .collect();
+    support::assert_kinds_multiset(&replayed_events, &SECOND_TURN_KINDS, &[], None, COUNT_DOC);
     // The reopening precedes its fold (REPLAY_ORDER_DOC): the resumed
     // stream carries the reopening first, then the replayed lines.
     let reopened_at = replayed

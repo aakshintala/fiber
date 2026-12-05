@@ -654,8 +654,10 @@ error just as it does after a local edit. The Ctrl+G sentences of `/rules`,
 `/settings` and `/skills` in the list below describe the local editor; this
 paragraph replaces them on a remote terminal.
 
-A view whose rows take Enter or a switch marks the focused row with "› " in a
-two-column gutter, as overlay choices do, without the bar.
+Only rows with an action—Enter or a switch—take focus. Rows without an action
+are not focused, and a view with no row actions has no focused row. The focused
+row is marked with a bold "›" in `accent` on the `surface` tint, in a
+two-column gutter; it never uses an inverted selection bar.
 
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
@@ -941,28 +943,44 @@ install still running.
   answer, which also updates the panel card.
 - **The status view,** `/status`: what the terminal already holds about the
   session on screen, asking nothing. The top row reads "Status" bold, "  /status"
-  dim and "Esc returns" dim, right-aligned. Each row is a name dim, padded to
-  one column, then the value:
-  - "session": the session's id, then " · " and its name;
-  - "workspace": its workspace, then " · branch " and the branch in a git
-    repository, or " · detached" when HEAD is detached;
-  - "model": the model, then " · thinking " and the level when it has one;
-  - "credential": the label the session's requests use, or "none" when its
-    provider takes no credential;
-  - "permissions": "auto", the one mode (`docs/permissions.md`, "One mode");
-  - "hub": "this machine", or the listed hub's name on a remote terminal;
-  - "version": Fiber's version;
-  - "context": the context's size and the model's window, "268k of 1M
-    tokens";
-  - "spend": "$1.35 billed · $0.00 subscription", delegates included;
-  - "turns": "3 turns · 12 calls", or the calls alone when the session
-    reports no turn count;
-  - "clients": the `full` connections attached.
+  dim and "Esc returns" dim, right-aligned. Its body has three groups,
+  "Session", "Model" and "Fiber", with headings bold in `accent` and one
+  blank row between groups. Within each group, labels are `muted` and padded
+  so their values align; values are `text` unless a row below says otherwise:
 
-  The session's rows come from its latest `session_status`, and "credential"
-  from its latest `preamble_built` or `model_changed` (`docs/events.md`); a
-  value not received yet reads "not known yet", dim. The view redraws as
-  they change.
+  ```text
+  Session
+    id          s_bd5d2a11f2af8161                    (info)
+    name        <session name, cut with …>
+    workspace   ~/work/fiber · main                   (path info, branch secondary)
+    activity    8 turns · 6 calls
+
+  Model
+    model       codex/gpt-6-luna · thinking medium
+    credential  <label>
+    context     <bar>  10k of 272k tokens · 4%
+    spend       <$0.01 on subscription · nothing billed
+
+  Fiber
+    permissions auto
+    hub         this machine · 1 terminal attached
+    version     0.0.1-nightly.20261130
+  ```
+
+  The session id and workspace path are `info`. The branch is `secondary`,
+  or "detached" when HEAD is detached. Long names are cut with "…". Activity
+  shows turns and calls, or calls alone when no turn count is known. The model
+  is followed by its thinking level when it has one. The credential is the
+  request label, or "none" when its provider takes no credential. The context
+  row shows an `accent` bar on a `rule` track, then the context size, model
+  window and share. The spend row uses the `/usage` wording and includes
+  delegates. Permissions shows the session's mode. The hub is "this machine"
+  locally or its listed name remotely, followed by the number of attached
+  `full` connections. The thinking level, terminal count and other secondary
+  parts after " · " are `muted`. The session's rows come from its latest
+  `session_status`, and "credential" from its latest `preamble_built` or
+  `model_changed` (`docs/events.md`). A value not received yet reads "not
+  known yet", dim. The view redraws as they change.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
   opens and shown one plain row per line, from the same code that prints
