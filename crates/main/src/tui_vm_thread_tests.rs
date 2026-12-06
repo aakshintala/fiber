@@ -32,3 +32,31 @@ fn a_queued_result_at_the_deadline_wins() {
 
     assert!(matches!(vm.deadline_missed(&replies), Ok(Output::Unit)));
 }
+
+#[test]
+fn abandoning_vm_thread_disconnects_requests() {
+    let (requests, receiver) = mpsc::channel();
+    let mut vm = VmThread {
+        requests: Some(requests),
+        worker: None,
+        clock: Arc::new(support::clock::System),
+    };
+
+    vm.abandon();
+
+    assert!(matches!(
+        receiver.try_recv(),
+        Err(TryRecvError::Disconnected)
+    ));
+}
+
+#[test]
+fn vm_thread_debug_names_the_handle() {
+    let vm = VmThread {
+        requests: None,
+        worker: None,
+        clock: Arc::new(support::clock::System),
+    };
+
+    assert_eq!(format!("{vm:?}"), "VmThread");
+}

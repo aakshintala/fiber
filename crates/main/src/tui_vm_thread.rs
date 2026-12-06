@@ -478,12 +478,6 @@ impl VmThread {
     }
 }
 
-impl Drop for VmThread {
-    fn drop(&mut self) {
-        self.detach();
-    }
-}
-
 fn drop_builtin(_request: BuiltinRequest) {}
 
 fn unexpected_reply() -> CallError {
