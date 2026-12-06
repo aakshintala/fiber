@@ -1,6 +1,5 @@
 //! Quota query state for one terminal attachment (`docs/tui.md`, "The panel").
 
-use contract::events::EventKind;
 use std::time::{Duration, Instant};
 
 use contract::{CommandId, Envelope};
@@ -77,106 +76,47 @@ impl App {
     }
 
     pub(super) fn panel_quota(&mut self, envelope: &Envelope, ended: bool) -> Option<String> {
-        match envelope.kind() {
-            EventKind::CommandAccepted => {
-                if let Some(accepted) = super::super::read!(envelope, CommandAccepted) {
-                    // Every quota answer folds into the card, whatever
-                    // asked for it: the view's fetch redraws the panel
-                    // card too. Only the panel's own flight is cleared by
-                    // its id.
-                    if let Some(CommandResult::Quota { quota, notice_at }) = accepted.result {
-                        self.panel_state.quota.rows = quota;
-                        self.panel_state.quota.notice_at = notice_at;
+        match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::SessionAndTurn(_) => {}
+            contract::events::Section::Actions(_) => {}
+            contract::events::Section::Approval(_) => {}
+            contract::events::Section::Interactions(_) => {}
+            contract::events::Section::RepositoryCode(_) => {}
+            contract::events::Section::UsageAndNotices(_) => {}
+            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::OpeningMessage(_) => {}
+            contract::events::Section::Compaction(_) => {}
+            contract::events::Section::McpServers(_) => {}
+            contract::events::Section::Extensions(_) => {}
+            contract::events::Section::Jobs(_) => {}
+            contract::events::Section::CommandAcknowledgements(kind) => match kind {
+                contract::events::CommandAcknowledgement::CommandAccepted => {
+                    if let Some(accepted) = super::super::read!(envelope, CommandAccepted) {
+                        // Every quota answer folds into the card, whatever
+                        // asked for it: the view's fetch redraws the panel
+                        // card too. Only the panel's own flight is cleared by
+                        // its id.
+                        if let Some(CommandResult::Quota { quota, notice_at }) = accepted.result {
+                            self.panel_state.quota.rows = quota;
+                            self.panel_state.quota.notice_at = notice_at;
+                        }
+                        if matches!(&self.panel_state.quota.ask, Ask::Asked(id) | Ask::Fetching(id) if *id == accepted.command_id)
+                        {
+                            self.panel_state.quota.ask = Ask::Idle;
+                            self.panel_state.quota.answered = self.motion().now_instant();
+                        }
                     }
-                    if matches!(&self.panel_state.quota.ask, Ask::Asked(id) | Ask::Fetching(id) if *id == accepted.command_id)
+                }
+                contract::events::CommandAcknowledgement::CommandRejected => {
+                    if let Some(rejected) = super::super::read!(envelope, CommandRejected)
+                        && let Some(id) = rejected.command_id
                     {
-                        self.panel_state.quota.ask = Ask::Idle;
-                        self.panel_state.quota.answered = self.motion().now_instant();
+                        self.panel_state.quota.refuse(&id.0);
                     }
                 }
-            }
-            EventKind::CommandRejected => {
-                if let Some(rejected) = super::super::read!(envelope, CommandRejected)
-                    && let Some(id) = rejected.command_id
-                {
-                    self.panel_state.quota.refuse(&id.0);
-                }
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::Unknown(_) => {}
+            },
+            contract::events::Section::Unknown => {}
         }
         if matches!(self.panel_state.quota.ask, Ask::Due) || ended {
             self.quota_query()

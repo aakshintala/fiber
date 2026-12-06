@@ -6,7 +6,6 @@
 
 mod credential;
 
-use contract::events::EventKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -1355,137 +1354,86 @@ impl App {
         };
         let ctx = self.config_ctx(seam.as_ref(), &workspace);
         let mut send = credential_send;
-        match envelope.kind() {
-            EventKind::CommandAccepted => {
-                if let Some(accepted) = super::read!(envelope, CommandAccepted) {
-                    match &mut self.config_views.open {
-                        Some(Open::Tools(tools)) => {
-                            if let Some(CommandResult::Tools { tools: answered }) = accepted.result
-                            {
-                                tools.answered(&accepted.command_id.0, &answered, &ctx);
-                            }
-                        }
-                        Some(Open::Skills(skills)) => {
-                            if let Some(CommandResult::Skills { skills: answered }) =
-                                accepted.result
-                            {
-                                skills.answered(&accepted.command_id.0, &answered, &ctx);
-                            }
-                        }
-                        Some(Open::Mcp(mcp)) => match accepted.result {
-                            Some(CommandResult::McpServers { servers }) => {
-                                mcp.answered(&accepted.command_id.0, &servers, &ctx);
-                            }
-                            // A follow-up driver answer carries no
-                            // result: its id clears the wait, and the
-                            // rows query again.
-                            _ => {
-                                if mcp.followup(&accepted.command_id.0) {
-                                    send.extend(self.remcp_query());
-                                }
-                            }
-                        },
-                        // `/logout` and `/doctor` wait on no command: no
-                        // line folds into them.
-                        Some(Open::Logout(_) | Open::Doctor(..)) => {}
-                        Some(
-                            Open::Credential(_)
-                            | Open::Settings(_)
-                            | Open::Rules(_)
-                            | Open::Login(_),
-                        )
-                        | None => {}
+        match envelope.kind().section() {
+            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::SessionAndTurn(_) => {}
+            contract::events::Section::Actions(_) => {}
+            contract::events::Section::Approval(_) => {}
+            contract::events::Section::Interactions(_) => {}
+            contract::events::Section::RepositoryCode(_) => {}
+            contract::events::Section::UsageAndNotices(_) => {}
+            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::OpeningMessage(_) => {}
+            contract::events::Section::Compaction(_) => {}
+            contract::events::Section::McpServers(kind) => match kind {
+                // A server's state changed, or its set did: the open view
+                // queries again, unless its last answer is still in flight.
+                contract::events::McpServerKind::McpServerFailed
+                | contract::events::McpServerKind::McpServerReady
+                | contract::events::McpServerKind::Reloaded => {
+                    let live =
+                        matches!(&self.config_views.open, Some(Open::Mcp(mcp)) if mcp.live());
+                    if live {
+                        send.extend(self.remcp_query());
                     }
                 }
-            }
-            EventKind::CommandRejected => {
-                if let Some(rejected) = super::read!(envelope, CommandRejected)
-                    && let Some(id) = rejected.command_id
-                    && let Some(open) = &mut self.config_views.open
-                {
-                    open.rejected(&id.0, &rejected.message);
+            },
+            contract::events::Section::Extensions(_) => {}
+            contract::events::Section::Jobs(_) => {}
+            contract::events::Section::CommandAcknowledgements(kind) => match kind {
+                contract::events::CommandAcknowledgement::CommandAccepted => {
+                    if let Some(accepted) = super::read!(envelope, CommandAccepted) {
+                        match &mut self.config_views.open {
+                            Some(Open::Tools(tools)) => {
+                                if let Some(CommandResult::Tools { tools: answered }) =
+                                    accepted.result
+                                {
+                                    tools.answered(&accepted.command_id.0, &answered, &ctx);
+                                }
+                            }
+                            Some(Open::Skills(skills)) => {
+                                if let Some(CommandResult::Skills { skills: answered }) =
+                                    accepted.result
+                                {
+                                    skills.answered(&accepted.command_id.0, &answered, &ctx);
+                                }
+                            }
+                            Some(Open::Mcp(mcp)) => match accepted.result {
+                                Some(CommandResult::McpServers { servers }) => {
+                                    mcp.answered(&accepted.command_id.0, &servers, &ctx);
+                                }
+                                // A follow-up driver answer carries no
+                                // result: its id clears the wait, and the
+                                // rows query again.
+                                _ => {
+                                    if mcp.followup(&accepted.command_id.0) {
+                                        send.extend(self.remcp_query());
+                                    }
+                                }
+                            },
+                            // `/logout` and `/doctor` wait on no command: no
+                            // line folds into them.
+                            Some(Open::Logout(_) | Open::Doctor(..)) => {}
+                            Some(
+                                Open::Credential(_)
+                                | Open::Settings(_)
+                                | Open::Rules(_)
+                                | Open::Login(_),
+                            )
+                            | None => {}
+                        }
+                    }
                 }
-            }
-            // A server's state changed, or its set did: the open view
-            // queries again, unless its last answer is still in flight.
-            EventKind::McpServerFailed | EventKind::McpServerReady | EventKind::Reloaded => {
-                let live = matches!(&self.config_views.open, Some(Open::Mcp(mcp)) if mcp.live());
-                if live {
-                    send.extend(self.remcp_query());
+                contract::events::CommandAcknowledgement::CommandRejected => {
+                    if let Some(rejected) = super::read!(envelope, CommandRejected)
+                        && let Some(id) = rejected.command_id
+                        && let Some(open) = &mut self.config_views.open
+                    {
+                        open.rejected(&id.0, &rejected.message);
+                    }
                 }
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::Unknown(_) => {}
+            },
+            contract::events::Section::Unknown => {}
         }
         send
     }
