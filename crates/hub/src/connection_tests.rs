@@ -6049,6 +6049,50 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn incomplete_caller_walk_writes_one_diagnostic_line() {
+        let temp = Temp::new();
+        let hub = temp.hub(FakeStarter::hang(&temp.dir));
+        let peer = support::peer::Pid(std::process::id());
+        let unreadable = support::peer::Pid(900);
+        let read = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (peer, unreadable),
+                (unreadable, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            unreadable_euid: [unreadable].into_iter().collect(),
+            ..Default::default()
+        };
+        *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(read),
+        ));
+        let mut client = super::Client::connect(&hub);
+        client.hello();
+
+        let log = std::fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
+        let diagnostics: Vec<Value> = log
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|line: &Value| line["code"] == "caller_walk_incomplete")
+            .collect();
+        assert_eq!(diagnostics.len(), 1, "{log}");
+        let message = diagnostics[0]["message"].as_str().unwrap();
+        for field in [
+            format!("pid={unreadable}"),
+            "what=euid".to_owned(),
+            "error_kind=Other".to_owned(),
+            "raw_os_error=None".to_owned(),
+            "depth=1".to_owned(),
+            format!("child={peer}"),
+        ] {
+            assert!(message.contains(&field), "missing {field}: {message}");
+        }
+    }
+
+    #[test]
     fn incomplete_connection_refusal_names_its_command() {
         let attribution = Attribution::Incomplete {
             peer_pid: None,

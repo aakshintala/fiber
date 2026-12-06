@@ -1129,6 +1129,90 @@ fn walk_names_an_unreadable_owner_or_parent() {
     );
 }
 
+fn assert_incomplete_walk_debug(
+    incomplete: IncompleteWalk,
+    pid: Pid,
+    what: &str,
+    error_kind: &str,
+    raw_os_error: Option<i32>,
+    depth: usize,
+    child: Pid,
+) {
+    let debug = format!("{incomplete:?}");
+    assert!(debug.contains(&format!("pid: {pid:?}")), "{debug}");
+    assert!(
+        debug.contains(&format!("what: {what:?}")),
+        "missing failed read {what}: {debug}"
+    );
+    assert!(
+        debug.contains(&format!("error_kind: {error_kind}")),
+        "missing OS error kind {error_kind}: {debug}"
+    );
+    assert!(
+        debug.contains(&format!("raw_os_error: {raw_os_error:?}")),
+        "missing raw OS error {raw_os_error:?}: {debug}"
+    );
+    assert!(debug.contains(&format!("depth: {depth}")), "{debug}");
+    assert!(debug.contains(&format!("child: {child:?}")), "{debug}");
+}
+
+fn diagnostic_walk(unreadable: &str, pid: Pid) -> Script {
+    let mut read = Script {
+        parents: [(Pid(100), Pid(50)), (Pid(50), Pid(1)), (Pid(1), Pid(0))]
+            .into_iter()
+            .collect(),
+        euids: [(Pid(50), EffectiveUid(1000)), (Pid(1), EffectiveUid(0))]
+            .into_iter()
+            .collect(),
+        argvs: [
+            (Pid(50), vec![b"/bin/sh".to_vec()]),
+            (Pid(1), vec![b"/sbin/init".to_vec()]),
+        ]
+        .into_iter()
+        .collect(),
+        ..Script::default()
+    };
+    match unreadable {
+        "parent" => read.unreadable_parent.push(pid),
+        "euid" => read.unreadable_euid.push(pid),
+        "argv" => read.unreadable_argv.push(pid),
+        _ => unreachable!(),
+    }
+    read
+}
+
+#[test]
+fn incomplete_walk_records_parent_error_and_position() {
+    let error = super::ancestors(Pid(100), &diagnostic_walk("parent", Pid(50))).unwrap_err();
+    assert_incomplete_walk_debug(error, Pid(50), "parent", "NotFound", Some(3), 1, Pid(100));
+}
+
+#[test]
+fn incomplete_walk_records_effective_uid_error_and_position() {
+    let error = super::ancestors(Pid(100), &diagnostic_walk("euid", Pid(50))).unwrap_err();
+    assert_incomplete_walk_debug(
+        error,
+        Pid(50),
+        "euid",
+        "PermissionDenied",
+        Some(13),
+        1,
+        Pid(100),
+    );
+}
+
+#[test]
+fn incomplete_walk_records_argv_error_and_position() {
+    let error = super::walk_ancestors(
+        Pid(100),
+        &diagnostic_walk("argv", Pid(50)),
+        |_| false,
+        |_| false,
+    )
+    .unwrap_err();
+    assert_incomplete_walk_debug(error, Pid(50), "argv", "NotFound", Some(2), 1, Pid(100));
+}
+
 #[test]
 fn walk_names_the_peer_when_the_caller_owner_is_unreadable() {
     let read = Script {
