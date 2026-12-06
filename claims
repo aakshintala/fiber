@@ -189,3 +189,9 @@ crates/main/tests/extension_host/review_sweep.rs:1386-1386	fiber-5606	plan	2026-
 crates/main/tests/support/review_sweep.rs:477-478	fiber-5606	plan	2026-12-06T18:29:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 crates/main/tests/support/review_sweep.rs:483-483	fiber-5606	plan	2026-12-06T18:29:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 docs/workflow.md:245-247	fiber-5606	plan	2026-12-06T18:29:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/support/src/peer.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/support/src/peer_tests.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/hub/src/connection.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/doors/src/client.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/hub/src/connection_tests.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/doors/src/client_tests.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
