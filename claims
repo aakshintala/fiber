@@ -20,7 +20,6 @@ doctor.rs::fix_at	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/s
 crates/cli/src/doctor/doctor_tests.rs	fiber-5545	plan	2026-12-05T17:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/loop/prompt/reviewer.md	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 crates/loop/src/reviewer_tests.rs	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
-research/poll-predicate-drops-error.md	fiber-4306	grant	2026-12-06T01:03:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
 crates/main/tests/timings/hub_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/timings/loop_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/timings/picture_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
@@ -211,3 +210,4 @@ crates/routing/src/lua_providers_tests.rs:137-138	fiber-5545	plan	2026-12-06T02:
 crates/routing/src/lua_providers_tests.rs:171-174	fiber-5545	plan	2026-12-06T02:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/routing/src/lua_providers_tests.rs:179-179	fiber-5545	plan	2026-12-06T02:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/routing/src/lua_providers_tests.rs:181-189	fiber-5545	plan	2026-12-06T02:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
+research/poll-predicate-drops-error.md	fiber-4306	plan	2026-12-06T02:30:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
