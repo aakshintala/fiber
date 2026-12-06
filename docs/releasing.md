@@ -58,11 +58,13 @@ No step creates a tag before every earlier step has passed, so a failed
 release leaves no tag behind. A failed run is re-run from the Actions tab on
 the same commit. Nobody creates a version tag by hand.
 
-After a stable release, the release workflow writes a patch that lowers every
-ceiling in `docs/performance.md` that the release measured at less than half
-its value, to the measured value times two, and lists the changes in its job
-summary. A pull request applies that patch. If the report is missing, it logs
-the absence and leaves every ceiling unchanged.
+After a stable release, the release workflow reads the Linux x86_64
+benchmark report from its own run and writes a patch that lowers every
+ceiling in `docs/performance.md` that the report measured at less than half
+its value, to the measured value times two. It uploads the patch as an
+artifact and lists the changes in its job summary; a person opens the pull
+request that applies it. If the report is missing, it logs the absence and
+leaves every ceiling unchanged.
 
 ### Nightly pre-releases
 
