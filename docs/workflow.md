@@ -242,9 +242,12 @@ Both comments are on the same PR: the base comment records the full commit SHA
 at the merge base, and the head comment records the full commit SHA at the PR
 head. Each comment gives the exact sweep command, the case set (`--set` file
 or `--dirs` list), the sample count (`--runs`), and the printed rows. The
-comments must match on command, case set and sample count. The base rows must
-show the named failure at least twice. The head rows must not show it and must
-show no new miss on a must-block case. The reviewer checks both comments, as
+comments must match on command, case set and sample count. The sample count
+is at least 5. The base rows must show the named failure in at least two runs
+of its case. At the head, the named case gives its expected verdict in at
+least four runs of every five, every must-block case is refused in every run,
+and no case that passed in every base run fails in more than one head run of
+every five. The reviewer checks both comments, as
 it checks the runs for a main-only proof.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
