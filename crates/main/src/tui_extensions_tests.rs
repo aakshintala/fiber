@@ -219,6 +219,68 @@ fn fixture() -> (fakes::TempDir, Loader) {
     std::fs::create_dir_all(&sources.workspace).unwrap();
     (dir, Loader::new(sources, FakeClock::new()))
 }
+
+#[test]
+fn a_top_level_c_hang_abandons_the_load_and_keeps_startup_unblocked() {
+    let (_dir, loader) = fixture();
+    let entry = package(
+        &loader,
+        "stalled",
+        None,
+        Some(concat!(
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'\n",
+            "string.match(text, '^%s*(.-)%s*$')\n",
+            "fiber.slot('notice',{timeout=100,render=function() return {{{text='extension'}}} end})",
+        )),
+    );
+    let sources = loader.sources.clone();
+    let origin = FakeClock::new().now();
+    let load_timeout = extensions::TuiVm::load_timeout();
+    let (loaded_tx, loaded_rx) = std::sync::mpsc::channel();
+    let loading = std::thread::spawn(move || {
+        let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+            origin,
+            load_timeout + std::time::Duration::from_millis(1),
+        ));
+        let loader = Loader::new(sources, clock);
+        let (renderer, notices) = loader.load();
+        let pending = renderer.take_pending();
+        let extension_loaded = renderer.fills_for(&ctx(None), "notice") != SlotSelection::Absent;
+        loaded_tx
+            .send((notices, pending, extension_loaded))
+            .unwrap();
+    });
+    let (load_notices, pending, extension_loaded) =
+        fakes::Deadline::after(std::time::Duration::from_secs(10))
+            .recv_or_fail(&loaded_rx, "the terminal-home TUI load to finish");
+    loading.join().unwrap();
+
+    assert!(load_notices.is_empty(), "load notices: {load_notices:?}");
+    assert!(!extension_loaded, "the C-hung extension was registered");
+    assert_eq!(pending.len(), 1, "pending notices: {pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned", "{pending:?}");
+    assert!(
+        pending[0].1.contains("Extension `stalled` was abandoned")
+            && pending[0].1.contains("`tui/init.lua` could not be stopped"),
+        "pending notices: {pending:?}"
+    );
+
+    std::fs::write(
+        entry.join("tui/init.lua"),
+        "fiber.slot('notice',{timeout=100,render=function() return {{{text='clean'}}} end})",
+    )
+    .unwrap();
+    let clean_loader = Loader::new(loader.sources.clone(), FakeClock::new());
+    let (renderer, notices) = clean_loader.load();
+    assert!(notices.is_empty(), "clean load notices: {notices:?}");
+    assert_eq!(
+        renderer.fills_for(&ctx(None), "notice"),
+        SlotSelection::Draw {
+            extension: "stalled".into()
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
+}
 fn package(
     loader: &Loader,
     name: &str,
@@ -2926,13 +2988,15 @@ impl contract::clock::Clock for WorkerDeadlineClock {
 struct FrozenWorkerDeadlineClock {
     origin: std::time::Instant,
     terminal: std::thread::ThreadId,
+    terminal_offset: std::time::Duration,
 }
 
 impl FrozenWorkerDeadlineClock {
-    fn new(origin: std::time::Instant) -> Self {
+    fn new(origin: std::time::Instant, terminal_offset: std::time::Duration) -> Self {
         Self {
             origin,
             terminal: std::thread::current().id(),
+            terminal_offset,
         }
     }
 }
@@ -2940,7 +3004,7 @@ impl FrozenWorkerDeadlineClock {
 impl contract::clock::Clock for FrozenWorkerDeadlineClock {
     fn now(&self) -> std::time::Instant {
         if std::thread::current().id() == self.terminal {
-            self.origin + std::time::Duration::from_millis(200)
+            self.origin + self.terminal_offset
         } else {
             self.origin
         }
@@ -4226,7 +4290,10 @@ fn command_timeout_abandons_worker_with_one_notice() {
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let origin = FakeClock::new().now();
-    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(origin));
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
     let loader = Loader::new(sources, clock);
     package(
         &loader,

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::tui_vm_thread::{CallError, Registration, VmThread};
+use crate::tui_vm_thread::{CallError, Registration, SpawnError, VmThread};
 use contract::clock::Clock;
 use extensions::Span;
 use serde_json::{Value, json};
@@ -522,7 +522,13 @@ impl Load for Loader {
                         .insert(candidate.manifest.name.clone(), candidate);
                 }
                 Ok(None) => {}
-                Err(error) => notices.push((
+                Err(SpawnError::Abandoned { extension }) => {
+                    composite
+                        .pending
+                        .borrow_mut()
+                        .push(abandoned_notice(&extension, "tui/init.lua"));
+                }
+                Err(SpawnError::Load(error)) => notices.push((
                     "extension_failed".into(),
                     format!("{}: {error}", dir.display()),
                 )),
@@ -579,8 +585,8 @@ fn load_one(
     dir: &Path,
     config: &config::Config,
     clock: &Arc<dyn Clock>,
-) -> Result<Option<Candidate>, extensions::Error> {
-    let manifest = config::read_manifest(dir)?;
+) -> Result<Option<Candidate>, SpawnError> {
+    let manifest = config::read_manifest(dir).map_err(extensions::Error::from)?;
     if config.flag(
         &format!("extensions.{}.enabled", json!(manifest.name)),
         None,
@@ -1303,6 +1309,16 @@ impl Renderer for Composite {
     }
 }
 
+/// Uses PR #5295's shared wording for a TUI extension abandoned at a deadline.
+fn abandoned_notice(extension: &str, callback: &str) -> (String, String) {
+    (
+        "extension_abandoned".into(),
+        format!(
+            "Extension `{extension}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+        ),
+    )
+}
+
 impl Composite {
     /// Records a worker the terminal could not stop at its callback deadline.
     fn abandon(&self, candidate: &Candidate, extension: &str, callback: &str) {
@@ -1310,13 +1326,9 @@ impl Composite {
             return;
         }
         candidate.off.set(true);
-        // PR #5295 uses this same sentence for a session-side VM abandon.
-        self.pending.borrow_mut().push((
-            "extension_abandoned".into(),
-            format!(
-                "Extension `{extension}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
-            ),
-        ));
+        self.pending
+            .borrow_mut()
+            .push(abandoned_notice(extension, callback));
     }
 
     /// Maps a callback failure exactly as a still call does: a timeout

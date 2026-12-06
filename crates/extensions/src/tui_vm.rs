@@ -529,6 +529,11 @@ impl std::fmt::Debug for TuiVm {
 }
 
 impl TuiVm {
+    /// The bound applied while reading and initializing a TUI entry script.
+    pub fn load_timeout() -> Duration {
+        LOAD_TIMEOUT
+    }
+
     /// Runs `source`, the extension `name`'s entry script, and returns the VM
     /// holding the slots it registered. `fiber.slot` works only while the
     /// script runs.
@@ -1365,9 +1370,9 @@ impl TuiVm {
 /// Runs `thread` once and returns its first value. Past `deadline` the result
 /// is a timeout, whatever came back, a finish after it included.
 // debt: a C call Lua cannot interrupt (a `__gc` finalizer, a backtracking
-// `string.find`) freezes the terminal, since no second thread can abandon
-// the VM; revisit when Part 3 measures a freeze, or when a TUI extension
-// may run untrusted Lua.
+// `string.find`) still runs to its end on the worker. The terminal abandons
+// a call at its callback deadline and a load at `load_timeout()`; revisit
+// when Part 3 measures a freeze, or when a TUI extension may run untrusted Lua.
 fn resume(
     deadline: &Deadline,
     thread: &Thread,

@@ -82,6 +82,12 @@ pub(crate) enum CallError {
     Abandoned,
 }
 
+#[derive(Debug)]
+pub(crate) enum SpawnError {
+    Load(extensions::Error),
+    Abandoned { extension: String },
+}
+
 struct Request {
     call: Call,
     timeout: Duration,
@@ -133,6 +139,11 @@ enum Message {
     Done(Result<Output, extensions::Error>),
 }
 
+enum LoadMessage {
+    Started(Option<Instant>),
+    Finished(Box<Result<Registration, extensions::Error>>),
+}
+
 enum BuiltinRequest {
     Lines {
         input: Value,
@@ -156,6 +167,12 @@ enum Output {
 
 type LayoutBuiltin<'a> = dyn Fn(&Value, u16) -> Vec<(String, LayoutRect)> + 'a;
 
+impl From<extensions::Error> for SpawnError {
+    fn from(error: extensions::Error) -> Self {
+        Self::Load(error)
+    }
+}
+
 impl VmThread {
     /// Starts the worker, loads its VM there, and returns only copied
     /// registration data to the calling thread.
@@ -163,24 +180,25 @@ impl VmThread {
         name: &str,
         read_source: impl FnOnce() -> Result<String, extensions::Error> + Send + 'static,
         clock: Arc<dyn Clock>,
-    ) -> Result<(Self, Registration), extensions::Error> {
+    ) -> Result<(Self, Registration), SpawnError> {
+        let timeout = TuiVm::load_timeout();
+        let deadline = clock.now().checked_add(timeout);
         let (requests_tx, requests_rx) = mpsc::channel();
         let (loaded_tx, loaded_rx) = mpsc::sync_channel(1);
         let worker_clock = Arc::clone(&clock);
-        let name = name.to_owned();
-        let thread_name = format!("fiber-tui-vm-{name}");
+        let extension = name.to_owned();
+        let thread_name = format!("fiber-tui-vm-{extension}");
         let worker = thread::Builder::new()
             .name(thread_name)
-            .spawn(move || run_vm(name, read_source, worker_clock, requests_rx, loaded_tx))
-            .map_err(extensions::Error::CaseDriver)?;
-        let registration = match loaded_rx.recv() {
-            Ok(Ok(registration)) => registration,
-            Ok(Err(error)) => return Err(error),
-            Err(_) => {
+            .spawn(move || run_vm(extension, read_source, worker_clock, requests_rx, loaded_tx))
+            .map_err(|error| SpawnError::Load(extensions::Error::CaseDriver(error)))?;
+        let registration = match wait_for_load(&loaded_rx, clock.as_ref(), timeout, deadline, name)
+        {
+            Ok(registration) => registration,
+            Err(error) => {
+                drop(requests_tx);
                 drop(worker);
-                return Err(extensions::Error::TuiRegistration(
-                    "the TUI VM thread exited during load".to_owned(),
-                ));
+                return Err(error);
             }
         };
         Ok((
@@ -544,22 +562,118 @@ fn unexpected_reply() -> CallError {
     ))
 }
 
+fn wait_for_load(
+    loaded: &Receiver<LoadMessage>,
+    clock: &dyn Clock,
+    timeout: Duration,
+    mut deadline: Option<Instant>,
+    extension: &str,
+) -> Result<Registration, SpawnError> {
+    loop {
+        match loaded.try_recv() {
+            Ok(message) => {
+                if let Some(result) = apply_load_message(message, &mut deadline) {
+                    return result;
+                }
+                continue;
+            }
+            Err(TryRecvError::Disconnected) => {
+                return Err(SpawnError::Load(extensions::Error::TuiRegistration(
+                    "the TUI VM thread exited during load".to_owned(),
+                )));
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+
+        let remaining = deadline
+            .map(|at| at.saturating_duration_since(clock.now()))
+            .unwrap_or(timeout);
+        if remaining.is_zero() {
+            return Err(SpawnError::Abandoned {
+                extension: extension.to_owned(),
+            });
+        }
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the terminal bounds its synchronous TUI VM load wait by the injected loading deadline"
+        )]
+        let received = loaded.recv_timeout(remaining);
+        match received {
+            Ok(message) => {
+                if let Some(result) = apply_load_message(message, &mut deadline) {
+                    return result;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => match loaded.try_recv() {
+                Ok(message) => {
+                    if let Some(result) = apply_load_message(message, &mut deadline) {
+                        return result;
+                    }
+                }
+                Err(TryRecvError::Disconnected) => {
+                    return Err(SpawnError::Load(extensions::Error::TuiRegistration(
+                        "the TUI VM thread exited during load".to_owned(),
+                    )));
+                }
+                Err(TryRecvError::Empty) => {
+                    return Err(SpawnError::Abandoned {
+                        extension: extension.to_owned(),
+                    });
+                }
+            },
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(SpawnError::Load(extensions::Error::TuiRegistration(
+                    "the TUI VM thread exited during load".to_owned(),
+                )));
+            }
+        }
+    }
+}
+
+fn apply_load_message(
+    message: LoadMessage,
+    deadline: &mut Option<Instant>,
+) -> Option<Result<Registration, SpawnError>> {
+    match message {
+        LoadMessage::Started(worker_deadline) => {
+            *deadline = match (*deadline, worker_deadline) {
+                (Some(caller), Some(worker)) => Some(caller.min(worker)),
+                (Some(caller), None) => Some(caller),
+                (None, Some(worker)) => Some(worker),
+                (None, None) => None,
+            };
+            None
+        }
+        LoadMessage::Finished(result) => match *result {
+            Ok(registration) => Some(Ok(registration)),
+            Err(error) => Some(Err(SpawnError::Load(error))),
+        },
+    }
+}
+
 fn run_vm(
     name: String,
     read_source: impl FnOnce() -> Result<String, extensions::Error>,
     clock: Arc<dyn Clock>,
     requests: Receiver<Request>,
-    loaded: mpsc::SyncSender<Result<Registration, extensions::Error>>,
+    loaded: mpsc::SyncSender<LoadMessage>,
 ) {
+    let load_deadline = clock.now().checked_add(TuiVm::load_timeout());
+    if loaded.send(LoadMessage::Started(load_deadline)).is_err() {
+        return;
+    }
     let mut vm = match TuiVm::load_with_source(&name, read_source, Arc::clone(&clock)) {
         Ok(vm) => vm,
         Err(error) => {
-            drop(loaded.send(Err(error)));
+            drop(loaded.send(LoadMessage::Finished(Box::new(Err(error)))));
             return;
         }
     };
     let registration = Registration::read(&vm);
-    if loaded.send(Ok(registration)).is_err() {
+    if loaded
+        .send(LoadMessage::Finished(Box::new(Ok(registration))))
+        .is_err()
+    {
         return;
     }
     while let Ok(request) = requests.recv() {
