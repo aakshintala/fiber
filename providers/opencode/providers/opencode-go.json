@@ -686,7 +686,7 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 524288,
+      "max_output_tokens": 512000,
       "name": "MiniMax M3.1 Flash",
       "protocol": "openai-completions",
       "subscription": true,
