@@ -797,3 +797,4 @@ crates/loop/tests/turn.rs:1345-1346	fiber-5482	plan	2026-12-06T01:05:18Z	roundho
 crates/loop/tests/turn.rs:1352-1352	fiber-5482	plan	2026-12-06T01:05:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/turn.rs:1384-1385	fiber-5482	plan	2026-12-06T01:05:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/turn.rs:1391-1391	fiber-5482	plan	2026-12-06T01:05:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
+crates/main/tests/hub_daemon/hub_start_overrides.rs	fiber-5612	grant	2026-12-06T01:14:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
