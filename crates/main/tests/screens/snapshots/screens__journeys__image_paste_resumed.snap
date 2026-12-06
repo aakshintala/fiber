@@ -1,6 +1,7 @@
 ---
 source: crates/main/tests/screens/journeys.rs
-expression: "grid_text(&resumed.rows, resumed.cursor, resumed.hide_cursor, &ids)"
+assertion_line: 1012
+expression: "fold_fixture_tmp(&grid_text(&resumed.rows, resumed.cursor,\nresumed.hide_cursor, &ids))"
 ---
 
 
@@ -32,6 +33,6 @@ expression: "grid_text(&resumed.rows, resumed.cursor, resumed.hide_cursor, &ids)
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
    ›
   ───────────────────────────────────────────────────────────────────────────────────────
-  auto                                                                 ctx ▆▆▆▆▆▆▆▆ — · —
+  [workspace]/w │ auto fake/m  │  ctx ▆▆▆▆▆▆▆▆ 13 · 0%
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 cursor=(28,5)
