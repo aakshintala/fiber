@@ -577,7 +577,7 @@ fn the_countdown_row_counts_the_rows_before_its_card() {
         }),
     ));
     let mut countdown = None;
-    let (built, _) = super::collect_rows(&app, 80, &mut countdown);
+    let (built, _, _) = super::collect_rows_with_clicks(&app, 80, &mut countdown);
     let texts: Vec<String> = built.iter().map(|row| row.line.to_string()).collect();
     // The rows before the Session card: the changed-files card, the
     // blank separator and the Session card's own top edge.
@@ -3259,6 +3259,7 @@ fn card_slot_jobs_uses_replacement_lines() {
             .iter()
             .any(|row| row.line.to_string().starts_with("Jobs"))
     );
+    // `docs/tui.md`, "How a TUI extension runs": one call per cache miss.
     assert_eq!(fake.calls.borrow().len(), 1);
     assert_eq!(fake.calls.borrow()[0].1, "card:jobs");
 }
@@ -3285,6 +3286,7 @@ fn card_slot_builtin_rows_reach_a_decorator() {
     let text: Vec<String> = drawn.iter().map(|row| row.line.to_string()).collect();
     assert!(text.iter().any(|row| row.starts_with("Jobs")), "{text:?}");
     assert!(text.iter().any(|row| row.contains("build")), "{text:?}");
+    // `docs/tui.md`, "What a renderer returns": `builtin(input, width)` supplies the built-in spans.
     assert_eq!(fake.builtins.borrow().len(), 1);
 }
 
@@ -3328,7 +3330,9 @@ fn card_slot_each_panel_card_uses_its_slot() {
             "card:e/widget".to_owned(),
         ])
     );
+    // `docs/tui.md`, "The slots": each named card draws through its `card:<name>` slot.
     assert_eq!(calls.len(), 5);
+    // `docs/tui.md`, "The slots": each named card draws through its `card:<name>` slot.
     assert_eq!(
         drawn
             .iter()
@@ -3370,6 +3374,7 @@ fn card_slot_quota_stays_builtin() {
             .iter()
             .any(|row| row.line.to_string().contains("codex"))
     );
+    // `docs/tui.md`, "The slots": `card:quota` is not a slot.
     assert!(fake.calls.borrow().is_empty());
 }
 
@@ -3471,6 +3476,7 @@ fn card_slot_scroll_reuses_cached_lines() {
     let _ = screen(&app, 160, 40);
     assert!(app.panel_state().scroll() > 0);
     assert_eq!(crate::work::take().renderer_calls, 0);
+    // `docs/tui.md`, "How a TUI extension runs": one call per cache miss.
     assert_eq!(fake.calls.borrow().len(), 1);
 }
 
@@ -3485,7 +3491,9 @@ fn card_slot_empty_card_skips_renderer() {
     ));
     app.install_renderer(fake.clone());
 
+    // `docs/tui.md`, "The panel": a card with no content rows draws nothing.
     assert!(rows(&app, 40).is_empty());
+    // `docs/tui.md`, "The panel": a card with no content rows draws nothing.
     assert!(fake.calls.borrow().is_empty());
 }
 
@@ -3512,12 +3520,15 @@ fn card_slot_fails_to_builtin_once() {
             .any(|row| row.line.to_string().starts_with("Jobs"))
     );
     let bound = super::super::notice_rows::frame_bound(&app);
+    // `docs/tui.md`, "When an extension fails": one notice per extension and slot until `/reload`.
     assert_eq!(bound.cache.take_failures().len(), 1);
     assert!(
         rows(&app, 40)
             .iter()
             .any(|row| row.line.to_string().starts_with("Jobs"))
     );
+    // `docs/tui.md`, "When an extension fails": the cached failure prevents another renderer call.
     assert_eq!(fake.calls.borrow().len(), 1);
+    // `docs/tui.md`, "When an extension fails": the failure is cached until its input changes.
     assert!(bound.cache.take_failures().is_empty());
 }

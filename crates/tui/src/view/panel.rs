@@ -179,17 +179,7 @@ pub(crate) fn rows(app: &App, width: u16) -> Vec<Row> {
 
 /// [`rows`], with the Delegates card's row indices when it draws.
 pub(crate) fn rows_and_delegates(app: &App, width: u16) -> (Vec<Row>, Option<Range<usize>>) {
-    collect_rows(app, width, &mut None)
-}
-
-/// Builds rows and records the countdown's row and first text column,
-/// without requesting a wake until the draw knows which cells survive.
-fn collect_rows(
-    app: &App,
-    width: u16,
-    countdown: &mut Option<(usize, usize)>,
-) -> (Vec<Row>, Option<Range<usize>>) {
-    let (rows, span, _) = collect_rows_with_clicks(app, width, countdown);
+    let (rows, span, _) = collect_rows_with_clicks(app, width, &mut None);
     (rows, span)
 }
 
