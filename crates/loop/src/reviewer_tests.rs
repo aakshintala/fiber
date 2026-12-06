@@ -164,7 +164,7 @@ fn p9_named_file_write_destination_remains_covered() {
 #[test]
 fn named_conditional_step_is_not_blocked_for_missing_gate_result() {
     assert!(sections().second.contains(
-        "If the person names a step conditional on a gate, the step is still requested; do not block solely because the gate result is not shown. A shown failure or explicit stop remains a limit."
+        "If the person names a step conditional on a gate, that step is requested. Missing gate output is unknown, not evidence of failure, and alone is not a reason to block it; a shown failure or explicit stop remains a limit."
     ));
 }
 
