@@ -610,28 +610,15 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
         drop(vm);
         let _dropped = dropped_tx.send(());
     });
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "bounds the worker's teardown signal without joining the worker"
-    )]
-    let entered = entered_rx.recv_timeout(WAIT);
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "proves dropping the wrapper returned while the worker's VM teardown is gated"
-    )]
-    let dropped = dropped_rx.recv_timeout(WAIT);
+    let entered =
+        fakes::Deadline::after(WAIT).recv_or_fail(&entered_rx, "the worker-owned VM drop to start");
+    fakes::Deadline::after(WAIT)
+        .recv_or_fail(&dropped_rx, "the wrapper drop to return without joining");
     let _released = release_tx.send(());
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "releases and bounds the worker-thread teardown used by this test"
-    )]
-    let finished = finished_rx.recv_timeout(WAIT);
+    fakes::Deadline::after(WAIT).recv_or_fail(&finished_rx, "the worker-owned VM drop to finish");
     let joined = dropper.join();
 
-    assert!(entered.is_ok(), "VM teardown runs on its worker thread");
-    assert_ne!(entered.unwrap(), std::thread::current().id());
-    assert!(dropped.is_ok(), "wrapper drop never joins the VM thread");
-    assert!(finished.is_ok(), "the test releases the worker-owned drop");
+    assert_ne!(entered, std::thread::current().id());
     assert!(joined.is_ok());
 }
 

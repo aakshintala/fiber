@@ -13,6 +13,11 @@ use extensions::{
 };
 use serde_json::Value;
 
+mod protocol;
+mod runner;
+
+use protocol::*;
+
 /// Registration data copied from a VM before its worker starts taking calls.
 #[derive(Debug, Clone)]
 pub(crate) struct Registration {
@@ -30,7 +35,7 @@ pub(crate) struct Registration {
 }
 
 impl Registration {
-    fn read(vm: &TuiVm) -> Self {
+    pub(super) fn read(vm: &TuiVm) -> Self {
         let slots = vm.slots();
         let animate = slots
             .keys()
@@ -88,83 +93,6 @@ pub(crate) enum SpawnError {
     Abandoned { extension: String },
 }
 
-struct Request {
-    call: Call,
-    timeout: Duration,
-    reply: Sender<Message>,
-}
-
-enum Call {
-    Render {
-        slot: String,
-        session_id: Option<String>,
-        input: Value,
-        width: u16,
-    },
-    Layout {
-        session_id: Option<String>,
-        input: Value,
-        width: u16,
-    },
-    Animated {
-        slot: String,
-        session_id: Option<String>,
-        input: Value,
-        width: u16,
-        frame: u64,
-        now: u64,
-    },
-    Key {
-        raw: String,
-        session_id: String,
-    },
-    Click {
-        slot: String,
-        id: String,
-        session_id: Option<String>,
-    },
-    Focus {
-        session_id: Option<String>,
-    },
-    Command {
-        name: String,
-        session_id: Option<String>,
-        args: String,
-    },
-}
-
-enum Message {
-    Started(Option<Instant>),
-    NeedBuiltin(BuiltinRequest),
-    Done(Result<Output, extensions::Error>),
-}
-
-enum LoadMessage {
-    Started(Option<Instant>),
-    Finished(Box<Result<Registration, extensions::Error>>),
-}
-
-enum BuiltinRequest {
-    Lines {
-        input: Value,
-        width: u16,
-        reply: Sender<Vec<Vec<Span>>>,
-    },
-    Layout {
-        input: Value,
-        width: u16,
-        reply: Sender<Vec<(String, LayoutRect)>>,
-    },
-}
-
-enum Output {
-    Lines(Vec<Vec<Span>>),
-    Layout(Vec<(String, LayoutRect)>),
-    Animated(RenderOut),
-    Boolean(bool),
-    Unit,
-}
-
 type LayoutBuiltin<'a> = dyn Fn(&Value, u16) -> Vec<(String, LayoutRect)> + 'a;
 
 impl From<extensions::Error> for SpawnError {
@@ -190,7 +118,9 @@ impl VmThread {
         let thread_name = format!("fiber-tui-vm-{extension}");
         let worker = thread::Builder::new()
             .name(thread_name)
-            .spawn(move || run_vm(extension, read_source, worker_clock, requests_rx, loaded_tx))
+            .spawn(move || {
+                runner::run_vm(extension, read_source, worker_clock, requests_rx, loaded_tx)
+            })
             .map_err(|error| SpawnError::Load(extensions::Error::CaseDriver(error)))?;
         let registration = match wait_for_load(&loaded_rx, clock.as_ref(), timeout, deadline, name)
         {
@@ -651,169 +581,6 @@ fn apply_load_message(
     }
 }
 
-fn run_vm(
-    name: String,
-    read_source: impl FnOnce() -> Result<String, extensions::Error>,
-    clock: Arc<dyn Clock>,
-    requests: Receiver<Request>,
-    loaded: mpsc::SyncSender<LoadMessage>,
-) {
-    let load_deadline = clock.now().checked_add(TuiVm::load_timeout());
-    if loaded.send(LoadMessage::Started(load_deadline)).is_err() {
-        return;
-    }
-    let mut vm = match TuiVm::load_with_source(&name, read_source, Arc::clone(&clock)) {
-        Ok(vm) => vm,
-        Err(error) => {
-            drop(loaded.send(LoadMessage::Finished(Box::new(Err(error)))));
-            return;
-        }
-    };
-    let registration = Registration::read(&vm);
-    if loaded
-        .send(LoadMessage::Finished(Box::new(Ok(registration))))
-        .is_err()
-    {
-        return;
-    }
-    while let Ok(request) = requests.recv() {
-        let deadline = clock.now().checked_add(request.timeout);
-        if request.reply.send(Message::Started(deadline)).is_err() {
-            continue;
-        }
-        let result = run_call(&mut vm, request.call, &request.reply);
-        drop(request.reply.send(Message::Done(result)));
-    }
-    // `vm` drops here, on the thread that created it. The handle is always
-    // detached; reload, exit and abandon never wait for this drop.
-}
-
-fn run_call(
-    vm: &mut TuiVm,
-    call: Call,
-    reply: &Sender<Message>,
-) -> Result<Output, extensions::Error> {
-    match call {
-        Call::Render {
-            slot,
-            session_id,
-            input,
-            width,
-        } => vm
-            .call(
-                &slot,
-                session_id.as_deref(),
-                &input,
-                width,
-                &|input, width| request_lines(reply, input, width),
-            )
-            .map(Output::Lines),
-        Call::Layout {
-            session_id,
-            input,
-            width,
-        } => vm
-            .call_layout(session_id.as_deref(), &input, width, &|input, width| {
-                request_layout(reply, input, width)
-            })
-            .map(Output::Layout),
-        Call::Animated {
-            slot,
-            session_id,
-            input,
-            width,
-            frame,
-            now,
-        } => vm
-            .call_animated(
-                &slot,
-                session_id.as_deref(),
-                &input,
-                width,
-                frame,
-                now,
-                &|input, width| request_lines(reply, input, width),
-            )
-            .map(Output::Animated),
-        Call::Key { raw, session_id } => vm.run_key(&raw, &session_id).map(Output::Boolean),
-        Call::Click {
-            slot,
-            id,
-            session_id,
-        } => vm
-            .run_click(&slot, &id, session_id.as_deref())
-            .map(Output::Boolean),
-        Call::Focus { session_id } => vm.run_focus(session_id.as_deref()).map(|()| Output::Unit),
-        Call::Command {
-            name,
-            session_id,
-            args,
-        } => vm
-            .run_command(&name, session_id.as_deref(), &args)
-            .map(|()| Output::Unit),
-    }
-}
-
-fn request_lines(reply: &Sender<Message>, input: &Value, width: u16) -> Vec<Vec<Span>> {
-    let (builtin_tx, builtin_rx) = mpsc::channel();
-    let request = BuiltinRequest::Lines {
-        input: input.clone(),
-        width,
-        reply: builtin_tx,
-    };
-    if reply.send(Message::NeedBuiltin(request)).is_err() {
-        return Vec::new();
-    }
-    builtin_rx.recv().unwrap_or_default()
-}
-
-fn request_layout(reply: &Sender<Message>, input: &Value, width: u16) -> Vec<(String, LayoutRect)> {
-    let (builtin_tx, builtin_rx) = mpsc::channel();
-    let request = BuiltinRequest::Layout {
-        input: input.clone(),
-        width,
-        reply: builtin_tx,
-    };
-    if reply.send(Message::NeedBuiltin(request)).is_err() {
-        return Vec::new();
-    }
-    builtin_rx.recv().unwrap_or_default()
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_answered_vm_timeout_at_the_deadline_remains_typed() {
-        let (reply, replies) = mpsc::channel();
-        assert!(
-            reply
-                .send(Message::Done(Err(extensions::Error::TuiTimeout)))
-                .is_ok()
-        );
-        let mut vm = VmThread {
-            requests: None,
-            worker: None,
-            clock: Arc::new(support::clock::System),
-        };
-
-        assert!(matches!(
-            vm.deadline_missed(&replies),
-            Err(CallError::Vm(extensions::Error::TuiTimeout))
-        ));
-    }
-
-    #[test]
-    fn a_queued_result_at_the_deadline_wins() {
-        let (reply, replies) = mpsc::channel();
-        assert!(reply.send(Message::Done(Ok(Output::Unit))).is_ok());
-        let mut vm = VmThread {
-            requests: None,
-            worker: None,
-            clock: Arc::new(support::clock::System),
-        };
-
-        assert!(matches!(vm.deadline_missed(&replies), Ok(Output::Unit)));
-    }
-}
+#[path = "tui_vm_thread_tests.rs"]
+mod tests;
