@@ -117,17 +117,6 @@ crates/loop/src/before_tool_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundh
 crates/loop/src/reviewer_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/tool_timing_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/jobs_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
-crates/tui/src/ext.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/tui/src/app/commands.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/tui/src/event_loop.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/tui/src/app_focus_tests.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-docs/tui.md	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/tui/src/event_loop_focus_tests.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/tui/src/ext_tests.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/main/src/tui_extensions.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/main/src/tui_extensions_tests.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/extensions/src/tui_vm.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/extensions/src/tui_vm_tests.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/tui/src/app.rs:2539-2543	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app.rs:2545-2573	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app.rs:2575-2580	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
