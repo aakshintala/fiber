@@ -362,7 +362,7 @@ fn a_compaction_in_the_same_step_applies_before_the_questions_end_the_turn() {
         &kinds(&lines),
         ("compaction_completed", "turn_completed"),
         fakes::event_kinds::Relation::After,
-        r#"`docs/events.md`, "turn_completed": `turn_completed` means settled. Retries and compactions happen inside the turn and appear as actions, so there is never a second "really finished" event."#,
+        r#"`docs/events.md`, "`turn_completed`": `turn_completed` means settled. Retries and compactions happen inside the turn and appear as actions, so there is never a second "really finished" event."#,
     );
     assert_eq!(turn_completed(&lines)["questions"], asked(&["Which?"]));
     assert_eq!(session.requests().len(), 1);
