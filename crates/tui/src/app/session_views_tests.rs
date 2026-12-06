@@ -1572,6 +1572,122 @@ fn selected(app: &App) -> usize {
         .unwrap_or_else(|| panic!("a list frame"))
 }
 
+/// Rows whose cells can open a running item.
+fn taking_rows(app: &App) -> Vec<usize> {
+    app.session_view_screen(0)
+        .map(|frame| {
+            frame
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(at, row)| {
+                    row.iter()
+                        .any(|(_, spot, _)| matches!(spot, Some(ViewSpot::Item(_))))
+                        .then_some(at)
+                })
+                .collect()
+        })
+        .unwrap_or_else(|| panic!("a list frame"))
+}
+
+#[test]
+fn running_lists_focus_only_action_rows_through_navigation_wheel_and_clicks() {
+    for view in [
+        SessionView::Jobs,
+        SessionView::Delegates,
+        SessionView::AllDelegates,
+    ] {
+        let mut app = attached(80, 24);
+        if view == SessionView::Jobs {
+            for at in 0..30 {
+                start_job(&mut app, &format!("j_{at:02}"));
+            }
+        } else {
+            for at in 0..12 {
+                start_delegate(&mut app, &format!("j_{at:02}"), &format!("s_{at:016x}"));
+            }
+        }
+        match view {
+            SessionView::Jobs => open_jobs(&mut app),
+            SessionView::Delegates => open_delegates(&mut app),
+            SessionView::AllDelegates => open_all_delegates(&mut app),
+            _ => unreachable!(),
+        }
+
+        let takes = taking_rows(&app);
+        assert!(!takes.is_empty(), "{view:?}");
+        assert_eq!(selected(&app), takes[0], "{view:?}: first item gets focus");
+        app.on_key(Key::Up, now());
+        assert_eq!(
+            selected(&app),
+            takes[0],
+            "{view:?}: Up stays at the first item"
+        );
+
+        app.on_key(Key::PageDown, now());
+        assert!(
+            takes.contains(&selected(&app)),
+            "{view:?}: PgDn selects an item"
+        );
+        app.on_key(Key::PageUp, now());
+        assert_eq!(
+            selected(&app),
+            takes[0],
+            "{view:?}: PgUp settles on an item"
+        );
+        app.on_wheel(&wheel(10, 5, true));
+        assert!(
+            takes.contains(&selected(&app)),
+            "{view:?}: wheel down selects an item"
+        );
+        app.on_wheel(&wheel(10, 5, false));
+        assert!(
+            takes.contains(&selected(&app)),
+            "{view:?}: wheel up selects an item"
+        );
+
+        for _ in 1..takes.len() {
+            app.on_key(Key::Down, now());
+        }
+        let last = *takes.last().expect("a taking row");
+        assert_eq!(selected(&app), last, "{view:?}: Down reaches the last item");
+        app.on_key(Key::Down, now());
+        assert_eq!(
+            selected(&app),
+            last,
+            "{view:?}: Down stays at the last item"
+        );
+
+        let frame = app.session_view_screen(80).expect("the view is open");
+        let non_items: Vec<_> = frame
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(at, row)| {
+                (!row
+                    .iter()
+                    .any(|(_, spot, _)| matches!(spot, Some(ViewSpot::Item(_)))))
+                .then_some(at)
+            })
+            .collect();
+        assert!(
+            !non_items.is_empty(),
+            "{view:?}: heading/blank/hint rows exist"
+        );
+        for at in non_items {
+            assert_eq!(
+                app.on_click(TargetId::View(ViewSpot::Row(at))),
+                Effect::None
+            );
+            assert!(
+                takes.contains(&selected(&app)),
+                "{view:?}: clicking non-item row {at} must settle on an item"
+            );
+        }
+        assert!(!app.item_open(), "{view:?}: row clicks only move focus");
+    }
+}
+
 #[test]
 fn delegates_list_draws_two_rows_per_delegate() {
     let mut app = attached(80, 24);
@@ -1591,10 +1707,11 @@ fn down_then_enter_opens_the_second_item_and_closes_the_list() {
     start_delegate(&mut app, "j_1", "s_dddddddddddddddd");
     start_delegate(&mut app, "j_2", "s_eeeeeeeeeeeeeeee");
     open_delegates(&mut app);
+    assert_eq!(selected(&app), 1, "focus starts on the first item row");
     assert_eq!(app.on_key(Key::Down, now()), Effect::None);
     assert_eq!(app.on_key(Key::Down, now()), Effect::None);
     assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     // The link is down, so opening sends nothing; the view still swaps
     // in and the list closes.
     assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
@@ -1633,13 +1750,16 @@ fn space_opens_the_selected_delegate_and_all_delegates_row() {
     open_all_delegates(&mut app);
     app.on_key(Key::Down, now());
     app.on_key(Key::Down, now());
-    assert_eq!(selected(&app), 2, "the blank tail follows delegate rows");
+    assert_eq!(selected(&app), 1, "down stays on the last item row");
     let (before, _) = screen(&app, 80, 24);
     assert!(before.contains("a row opens that item's view"), "{before}");
     assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
-    assert!(!app.item_open());
-    assert!(app.session_view_open());
-    assert_eq!(selected(&app), 2);
+    assert!(app.item_open());
+    assert!(!app.session_view_open());
+    assert_eq!(
+        app.item_view().map(|view| view.description),
+        Some("task j_1".to_owned())
+    );
 }
 
 #[test]
@@ -1667,10 +1787,14 @@ fn clicking_a_row_tail_only_selects_the_row() {
     start_delegate(&mut app, "j_1", "s_dddddddddddddddd");
     start_delegate(&mut app, "j_2", "s_eeeeeeeeeeeeeeee");
     open_delegates(&mut app);
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(4))), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(5))), Effect::None);
     assert!(!app.item_open());
     assert!(app.session_view_open());
-    assert_eq!(selected(&app), 4);
+    assert_eq!(
+        selected(&app),
+        4,
+        "a click on the blank tail settles on an item row"
+    );
 }
 
 #[test]
@@ -1714,11 +1838,26 @@ fn esc_and_the_cross_close_the_lists() {
     for view in [SessionView::Delegates, SessionView::Jobs] {
         let mut app = attached(80, 24);
         start_job(&mut app, "j_1");
+        if view == SessionView::Delegates {
+            start_delegate(&mut app, "j_2", "s_dddddddddddddddd");
+        }
         assert_eq!(app.open_session_view(view), Effect::None);
         assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
         assert!(!app.session_view_open());
         assert_eq!(app.open_session_view(view), Effect::None);
-        assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+        let (shown, targets) = screen(&app, 80, 24);
+        let close = targets
+            .iter()
+            .find(|target| target.id == TargetId::View(ViewSpot::Close))
+            .expect("footer Close target");
+        assert_eq!(close.rect.y, 23, "the close target is on the footer row");
+        assert!(
+            shown
+                .lines()
+                .nth(23)
+                .is_some_and(|line| line.contains("Esc close"))
+        );
+        assert_eq!(app.on_click(close.id), Effect::None);
         assert!(!app.session_view_open());
     }
 }
@@ -1735,7 +1874,7 @@ fn an_empty_list_says_nothing_running_and_enter_does_nothing() {
 }
 
 #[test]
-fn space_opens_the_selected_job_and_blank_tail_is_inert() {
+fn space_opens_the_selected_job_and_down_stays_at_the_blank_tail() {
     let mut app = attached(80, 24);
     start_job(&mut app, "j_1");
     open_jobs(&mut app);
@@ -1755,13 +1894,20 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
     open_jobs(&mut app);
     app.on_key(Key::Down, now());
     app.on_key(Key::Down, now());
-    assert_eq!(selected(&app), 2, "the blank tail follows the job row");
+    assert_eq!(
+        selected(&app),
+        1,
+        "Down stays on the last item before the blank tail"
+    );
     let (before, _) = screen(&app, 80, 24);
     assert!(before.contains("a row opens that item's view"), "{before}");
     assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
-    assert!(!app.item_open());
-    assert!(app.session_view_open());
-    assert_eq!(selected(&app), 2);
+    assert!(app.item_open());
+    assert!(!app.session_view_open());
+    assert_eq!(
+        app.item_view().map(|view| view.description),
+        Some("task j_1".to_owned())
+    );
 }
 
 #[test]
