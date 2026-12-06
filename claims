@@ -302,3 +302,7 @@ crates/main/tests/extension_host/review_sweep.rs	fiber-5606	plan	2026-12-06T09:4
 docs/workflow.md	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 crates/loop/src/prompt_tests.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 crates/main/examples/review_sweep.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/fakes/src/lib.rs	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
+crates/fakes/src/models_dev.rs	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
+cache/models.dev/	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
+api.json	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
