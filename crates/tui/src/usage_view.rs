@@ -56,6 +56,48 @@ impl UsageFold {
     pub(crate) fn recorded(&mut self, turn: Option<TurnId>, line: UsageRecorded) {
         self.spend.record(turn, line);
     }
+
+    /// The source fields the swapped-view slot reads, without formatted
+    /// spend strings or terminal list state.
+    #[allow(
+        clippy::expect_used,
+        reason = "usage records come from validated JSON events, which cannot carry non-finite numbers"
+    )]
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        let spend = self
+            .spend
+            .iter()
+            .map(|(turn, line)| {
+                let mut line = serde_json::to_value(line).expect("usage record is JSON-safe");
+                if let Some(fields) = line.as_object_mut()
+                    && fields.get("cost").is_some_and(serde_json::Value::is_null)
+                {
+                    fields.remove("cost");
+                }
+                let mut row = serde_json::json!({"line": line});
+                if let (Some(turn), Some(fields)) = (turn, row.as_object_mut()) {
+                    fields.insert("turn".to_owned(), serde_json::json!(turn));
+                }
+                row
+            })
+            .collect::<Vec<_>>();
+        let delegates = self
+            .delegates
+            .iter()
+            .map(|(session, label)| serde_json::json!({"session": session, "label": label}))
+            .collect::<Vec<_>>();
+        let jobs = self
+            .jobs
+            .iter()
+            .map(|(id, description)| serde_json::json!({"id": id, "description": description}))
+            .collect::<Vec<_>>();
+        serde_json::json!({
+            "spend": spend,
+            "turns": self.turns,
+            "delegates": delegates,
+            "jobs": jobs,
+        })
+    }
 }
 
 /// The usage rows and footer for the swapped view: one bold heading

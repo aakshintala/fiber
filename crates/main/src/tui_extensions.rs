@@ -1415,7 +1415,7 @@ fn input_value(input: &Input<'_>) -> Value {
             "regions": layout.regions.iter().map(|region| region.name()).collect::<Vec<_>>(),
             "flat": layout.flat,
         }),
-        Input::Home(home) => home.value.clone(),
+        Input::Home(home) | Input::View(home) => home.value.clone(),
         Input::WorkingLine(line) => working_line_value(line),
         Input::SteeringQueue(queue) => steering_queue_value(queue),
         Input::StatusRows(rows) => status_rows_value(rows),

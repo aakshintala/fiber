@@ -131,6 +131,16 @@ fn assert_tokens(lines: Vec<Envelope>, expected: Vec<Option<u64>>) {
 }
 
 #[test]
+fn source_values_keep_the_numerator_and_denominator() {
+    let rate = Rate {
+        input_tokens: Some(17),
+        input_bytes: 103,
+    };
+    assert_eq!(rate.source_values(), (Some(17), 103));
+    assert_eq!(Rate::default().source_values(), (None, 0));
+}
+
+#[test]
 fn tokens_estimates_bytes_from_the_first_requests_input() {
     let cases = [
         (
