@@ -62,13 +62,62 @@ pub struct ProcessInfo {
     pub euid: EffectiveUid,
 }
 
-/// A walk that could not be completed: an effective uid or a parent pid
-/// that could not be read. Names the pid whose data was unreadable, so the
-/// caller names it in the `from_session` rejection.
+/// A walk that could not be completed. Names the pid whose data was
+/// unreadable, the read that failed and its position in the walk, so the hub
+/// can record a faithful diagnostic and the caller can name the pid in its
+/// `from_session` rejection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncompleteWalk {
-    /// The pid whose effective uid or parent pid could not be read.
+    /// The pid whose process data could not be read.
     pub pid: Pid,
+    /// Which read failed, such as `status`, `stat`, `cmdline`, `euid`,
+    /// `parent` or `argv`.
+    pub what: &'static str,
+    /// The operating-system error kind returned by the failed read.
+    pub error_kind: std::io::ErrorKind,
+    /// The raw operating-system error code, when one was reported.
+    pub raw_os_error: Option<i32>,
+    /// The failing pid's depth from the socket peer, with its parent at 1.
+    pub depth: usize,
+    /// The child whose parent read led the walk to the failing pid.
+    pub child: Pid,
+}
+
+impl IncompleteWalk {
+    fn from_read_error(error: ReadError, depth: usize, child: Pid) -> Self {
+        match error {
+            ReadError::Unreadable {
+                pid,
+                what,
+                error_kind,
+                raw_os_error,
+            } => Self {
+                pid,
+                what,
+                error_kind,
+                raw_os_error,
+                depth,
+                child,
+            },
+        }
+    }
+
+    fn from_read_error_at(error: ReadError, pid: Pid, depth: usize, child: Pid) -> Self {
+        let mut incomplete = Self::from_read_error(error, depth, child);
+        incomplete.pid = pid;
+        incomplete
+    }
+
+    fn invalid(pid: Pid, what: &'static str, depth: usize, child: Pid) -> Self {
+        Self {
+            pid,
+            what,
+            error_kind: std::io::ErrorKind::InvalidData,
+            raw_os_error: None,
+            depth,
+            child,
+        }
+    }
 }
 
 /// What a process-data read can refuse with. Every variant names the pid,
@@ -82,7 +131,31 @@ pub enum ReadError {
         pid: Pid,
         /// Which read failed, such as `status`, `stat` or `cmdline`.
         what: &'static str,
+        /// The operating-system error kind, or the parser's invalid-data kind.
+        error_kind: std::io::ErrorKind,
+        /// The raw operating-system error code, when one was reported.
+        raw_os_error: Option<i32>,
     },
+}
+
+impl ReadError {
+    fn invalid(pid: Pid, what: &'static str, error_kind: std::io::ErrorKind) -> Self {
+        Self::Unreadable {
+            pid,
+            what,
+            error_kind,
+            raw_os_error: None,
+        }
+    }
+
+    fn from_io(pid: Pid, what: &'static str, error: std::io::Error) -> Self {
+        Self::Unreadable {
+            pid,
+            what,
+            error_kind: error.kind(),
+            raw_os_error: error.raw_os_error(),
+        }
+    }
 }
 
 /// Independent kernel reads of one process's identity: the caller's own
@@ -169,36 +242,43 @@ fn ancestors_until(
         return Ok((Vec::new(), true));
     }
     let mut ancestors = Vec::new();
+    // The child at each ancestor depth, used when a re-read itself fails.
+    let mut children = Vec::new();
     let mut seen = HashSet::new();
     seen.insert(pid);
     let mut child = pid;
-    // The pid whose parent read produced `child`: re-reading its parent
-    // observes a reparenting when `child` itself has since exited.
-    let mut predecessor: Option<Pid> = None;
     loop {
         let mut parent = match read.parent(child) {
             Ok(parent) => parent,
-            Err(_) => {
-                // `child` exited after it was recorded as its
-                // predecessor's parent: drop it and re-read the
-                // predecessor's parent once, continuing only from a
-                // changed parent, which proves the reparenting. With
-                // no predecessor there is nothing to compare, so the
-                // walk stays incomplete naming `child`.
-                let Some(previous) = predecessor else {
-                    return Err(IncompleteWalk { pid: child });
+            Err(error) => {
+                // A parent listed on the preceding read may have exited.
+                // Drop it and re-read its child's parent once, continuing
+                // only from a changed parent, which proves reparenting.
+                let depth = ancestors.len();
+                if depth == 0 {
+                    return Err(IncompleteWalk::from_read_error(error, 0, pid));
+                }
+                let Some(previous) = children.last().copied() else {
+                    return Err(IncompleteWalk::from_read_error(error, depth, pid));
                 };
                 ancestors.pop();
-                let reread = read
-                    .parent(previous)
-                    .map_err(|_| IncompleteWalk { pid: previous })?;
+                children.pop();
+                let reread = match read.parent(previous) {
+                    Ok(parent) => parent,
+                    Err(error) => {
+                        let child = children.last().copied().unwrap_or(pid);
+                        return Err(IncompleteWalk::from_read_error(
+                            error,
+                            ancestors.len(),
+                            child,
+                        ));
+                    }
+                };
                 if reread == child {
-                    return Err(IncompleteWalk { pid: child });
+                    return Err(IncompleteWalk::from_read_error(error, depth, previous));
                 }
                 // The re-read observes `previous`'s current parent, so the
-                // walk continues from there: restore `child` to the
-                // surviving predecessor, or a second exit would re-read
-                // the vanished pid's parent and refuse.
+                // walk continues from there instead of reading an exited pid.
                 child = previous;
                 reread
             }
@@ -206,33 +286,44 @@ fn ancestors_until(
         if parent == Pid(0) {
             return Ok((ancestors, false));
         }
+        let depth = ancestors.len() + 1;
         if !seen.insert(parent) {
-            return Err(IncompleteWalk { pid: parent });
+            return Err(IncompleteWalk::invalid(parent, "parent", depth, child));
         }
         let euid = match read.euid(parent) {
             Ok(euid) => euid,
             Err(_) if parent == Pid(1) => EffectiveUid(0),
-            Err(_) => {
-                // The just-read parent exited mid-walk: re-read the
-                // child's parent once and continue only from a changed
-                // parent, which proves the child was reparented.
-                let reread = read
-                    .parent(child)
-                    .map_err(|_| IncompleteWalk { pid: child })?;
+            Err(error) => {
+                // The just-read parent may have exited. Re-read the child's
+                // parent once and continue only from a changed parent.
+                let reread = match read.parent(child) {
+                    Ok(parent) => parent,
+                    Err(error) => {
+                        let child = children.last().copied().unwrap_or(pid);
+                        return Err(IncompleteWalk::from_read_error(
+                            error,
+                            ancestors.len(),
+                            child,
+                        ));
+                    }
+                };
                 if reread == parent {
-                    return Err(IncompleteWalk { pid: parent });
+                    return Err(IncompleteWalk::from_read_error(error, depth, child));
                 }
                 parent = reread;
                 if parent == Pid(0) {
                     return Ok((ancestors, false));
                 }
+                let depth = ancestors.len() + 1;
                 if !seen.insert(parent) {
-                    return Err(IncompleteWalk { pid: parent });
+                    return Err(IncompleteWalk::invalid(parent, "parent", depth, child));
                 }
                 match read.euid(parent) {
                     Ok(euid) => euid,
                     Err(_) if parent == Pid(1) => EffectiveUid(0),
-                    Err(_) => return Err(IncompleteWalk { pid: parent }),
+                    Err(error) => {
+                        return Err(IncompleteWalk::from_read_error(error, depth, child));
+                    }
                 }
             }
         };
@@ -244,10 +335,10 @@ fn ancestors_until(
             return Ok((ancestors, false));
         }
         if ancestors.len() >= 4096 {
-            return Err(IncompleteWalk { pid: parent });
+            return Err(IncompleteWalk::invalid(parent, "parent", depth, child));
         }
         ancestors.push(ProcessInfo { pid: parent, euid });
-        predecessor = Some(child);
+        children.push(child);
         child = parent;
     }
 }
@@ -313,7 +404,7 @@ where
     }
     let current = read
         .current_euid()
-        .map_err(|_| IncompleteWalk { pid: peer_pid })?;
+        .map_err(|error| IncompleteWalk::from_read_error_at(error, peer_pid, 0, peer_pid))?;
     let (ancestors, reached_boundary) = ancestors_until(peer_pid, read, boundary)?;
     let parent_pid = ancestors
         .first()
@@ -326,19 +417,20 @@ where
     });
     let mut matched_pids = Vec::new();
     let mut parent_is_keeper = false;
+    let mut child = peer_pid;
     for (index, ancestor) in ancestors.into_iter().enumerate() {
-        if ancestor.euid != current {
-            continue;
+        if ancestor.euid == current {
+            let argv = read
+                .argv(ancestor.pid)
+                .map_err(|error| IncompleteWalk::from_read_error(error, index + 1, child))?;
+            if index == 0 {
+                parent_is_keeper = is_keeper(&argv);
+            }
+            if predicate(&argv) {
+                matched_pids.push(ancestor.pid);
+            }
         }
-        let argv = read
-            .argv(ancestor.pid)
-            .map_err(|_| IncompleteWalk { pid: ancestor.pid })?;
-        if index == 0 {
-            parent_is_keeper = is_keeper(&argv);
-        }
-        if predicate(&argv) {
-            matched_pids.push(ancestor.pid);
-        }
+        child = ancestor.pid;
     }
     Ok(BoundedProcessWalk {
         walk: ProcessWalk {
@@ -406,17 +498,15 @@ fn proc_path(pid: Pid, file: &str) -> std::path::PathBuf {
 
 #[cfg(target_os = "linux")]
 fn read_proc(pid: Pid, file: &'static str) -> Result<Vec<u8>, ReadError> {
-    std::fs::read(proc_path(pid, file)).map_err(|_| ReadError::Unreadable { pid, what: file })
+    std::fs::read(proc_path(pid, file)).map_err(|error| ReadError::from_io(pid, file, error))
 }
 
 /// The second value of the `Uid:` line of `/proc/<pid>/status`: the
 /// effective uid, after the real uid.
 #[cfg(target_os = "linux")]
 fn parse_status_euid(bytes: &[u8], pid: Pid) -> Result<EffectiveUid, ReadError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| ReadError::Unreadable {
-        pid,
-        what: "status",
-    })?;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| ReadError::invalid(pid, "status", std::io::ErrorKind::InvalidData))?;
     for line in text.lines() {
         let mut fields = line.split_whitespace();
         if fields.next() == Some("Uid:") {
@@ -424,35 +514,35 @@ fn parse_status_euid(bytes: &[u8], pid: Pid) -> Result<EffectiveUid, ReadError> 
                 .nth(1)
                 .and_then(|field| field.parse::<u32>().ok())
                 .map(EffectiveUid)
-                .ok_or(ReadError::Unreadable {
-                    pid,
-                    what: "status",
+                .ok_or_else(|| {
+                    ReadError::invalid(pid, "status", std::io::ErrorKind::InvalidData)
                 })?;
             return Ok(euid);
         }
     }
-    Err(ReadError::Unreadable {
+    Err(ReadError::invalid(
         pid,
-        what: "status",
-    })
+        "status",
+        std::io::ErrorKind::InvalidData,
+    ))
 }
 
 /// The parent pid after the last `)` of `/proc/<pid>/stat`: the command
 /// name itself may hold spaces and parentheses.
 #[cfg(target_os = "linux")]
 fn parse_stat_parent(bytes: &[u8], pid: Pid) -> Result<Pid, ReadError> {
-    let text =
-        std::str::from_utf8(bytes).map_err(|_| ReadError::Unreadable { pid, what: "stat" })?;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| ReadError::invalid(pid, "stat", std::io::ErrorKind::InvalidData))?;
     let after = text
         .rsplit_once(')')
         .map(|(_, tail)| tail)
-        .ok_or(ReadError::Unreadable { pid, what: "stat" })?;
+        .ok_or_else(|| ReadError::invalid(pid, "stat", std::io::ErrorKind::InvalidData))?;
     after
         .split_whitespace()
         .nth(1)
         .and_then(|field| field.parse::<u32>().ok())
         .map(Pid)
-        .ok_or(ReadError::Unreadable { pid, what: "stat" })
+        .ok_or_else(|| ReadError::invalid(pid, "stat", std::io::ErrorKind::InvalidData))
 }
 
 /// The NUL-separated words of `/proc/<pid>/cmdline`: one trailing NUL ends
@@ -467,10 +557,11 @@ fn parse_cmdline_argv(bytes: &[u8], pid: Pid) -> Result<Vec<Vec<u8>>, ReadError>
         words.pop();
     }
     if words.is_empty() {
-        return Err(ReadError::Unreadable {
+        return Err(ReadError::invalid(
             pid,
-            what: "cmdline",
-        });
+            "cmdline",
+            std::io::ErrorKind::InvalidData,
+        ));
     }
     Ok(words)
 }
@@ -509,15 +600,12 @@ pub fn within_dir(dir: &std::path::Path, candidate: &std::path::Path) -> bool {
     reason = "proc_pidinfo PROC_PIDT_SHORTBSDINFO into a caller-sized proc_bsdshortinfo: the pid converts losslessly, the flavor and zero arg are fixed, and the buffer is exactly one structure the kernel fills or fails"
 )]
 fn bsdinfo_of(pid: Pid) -> Result<libc::proc_bsdshortinfo, ReadError> {
-    let pid_arg =
-        libc::c_int::try_from(pid.0).map_err(|_| ReadError::Unreadable { pid, what: "pid" })?;
+    let pid_arg = libc::c_int::try_from(pid.0)
+        .map_err(|_| ReadError::invalid(pid, "pid", std::io::ErrorKind::InvalidInput))?;
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdshortinfo>::zeroed();
     let size =
         libc::c_int::try_from(std::mem::size_of::<libc::proc_bsdshortinfo>()).map_err(|_| {
-            ReadError::Unreadable {
-                pid,
-                what: "proc_bsdshortinfo",
-            }
+            ReadError::invalid(pid, "proc_bsdshortinfo", std::io::ErrorKind::InvalidInput)
         })?;
     // SAFETY: `pid_arg` is the wanted pid, the flavor and zero arg select
     // the short bsd info of that pid, and `info` with `size` is one whole
@@ -532,10 +620,11 @@ fn bsdinfo_of(pid: Pid) -> Result<libc::proc_bsdshortinfo, ReadError> {
         )
     };
     if read != size {
-        return Err(ReadError::Unreadable {
+        return Err(ReadError::from_io(
             pid,
-            what: "proc_bsdshortinfo",
-        });
+            "proc_bsdshortinfo",
+            std::io::Error::last_os_error(),
+        ));
     }
     // SAFETY: the call above filled every byte or failed, and the size
     // check holds a whole structure.
@@ -558,7 +647,7 @@ fn take_word(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 /// buffer fails instead of shifting words.
 #[cfg(any(target_os = "macos", test))]
 fn parse_procargs2(bytes: &[u8], pid: Pid) -> Result<Vec<Vec<u8>>, ReadError> {
-    let missing = || ReadError::Unreadable { pid, what: "argv" };
+    let missing = || ReadError::invalid(pid, "argv", std::io::ErrorKind::InvalidData);
     let argc_at: [u8; 4] = bytes
         .get(..4)
         .ok_or_else(missing)?
@@ -596,7 +685,8 @@ fn parse_procargs2(bytes: &[u8], pid: Pid) -> Result<Vec<Vec<u8>>, ReadError> {
 
 #[cfg(any(target_os = "macos", test))]
 fn sysctl_mib(pid: Pid, ctl_kern: i32, query: i32) -> Result<[i32; 3], ReadError> {
-    let pid = i32::try_from(pid.0).map_err(|_| ReadError::Unreadable { pid, what: "pid" })?;
+    let pid = i32::try_from(pid.0)
+        .map_err(|_| ReadError::invalid(pid, "pid", std::io::ErrorKind::InvalidInput))?;
     Ok([ctl_kern, query, pid])
 }
 
@@ -604,19 +694,20 @@ fn sysctl_mib(pid: Pid, ctl_kern: i32, query: i32) -> Result<[i32; 3], ReadError
 fn argv_from_sysctl(
     pid: Pid,
     mut mib: [i32; 3],
-    mut query: impl FnMut(&mut [i32; 3], Option<&mut [u8]>, &mut usize) -> i32,
+    mut query: impl FnMut(&mut [i32; 3], Option<&mut [u8]>, &mut usize) -> std::io::Result<()>,
 ) -> Result<Vec<Vec<u8>>, ReadError> {
-    let unreadable = || ReadError::Unreadable { pid, what: "argv" };
     let mut length = 0usize;
-    let sized = query(&mut mib, None, &mut length);
-    if sized != 0 || length == 0 || length > 1 << 20 {
-        return Err(unreadable());
+    query(&mut mib, None, &mut length).map_err(|error| ReadError::from_io(pid, "argv", error))?;
+    if length == 0 || length > 1 << 20 {
+        return Err(ReadError::invalid(
+            pid,
+            "argv",
+            std::io::ErrorKind::InvalidData,
+        ));
     }
     let mut buffer = vec![0u8; length];
-    let read = query(&mut mib, Some(&mut buffer), &mut length);
-    if read != 0 {
-        return Err(unreadable());
-    }
+    query(&mut mib, Some(&mut buffer), &mut length)
+        .map_err(|error| ReadError::from_io(pid, "argv", error))?;
     buffer.truncate(length);
     parse_procargs2(&buffer, pid)
 }
@@ -650,7 +741,13 @@ fn argv_of(pid: Pid) -> Result<Vec<Vec<u8>>, ReadError> {
         });
         // SAFETY: `mib` is three valid ints, the size probe passes a null
         // buffer, and the fill passes the sized mutable output buffer.
-        unsafe { libc::sysctl(mib.as_mut_ptr(), 3, old, length, std::ptr::null_mut(), 0) }
+        let result =
+            unsafe { libc::sysctl(mib.as_mut_ptr(), 3, old, length, std::ptr::null_mut(), 0) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
     })
 }
 
