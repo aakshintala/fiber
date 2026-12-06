@@ -303,3 +303,12 @@ crates/tui/src/view/offer.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010
 crates/tui/src/app/offer.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/main/tests/commands/delete.rs	fiber-3692	grant	2026-12-06T21:55:17Z	fiber:/srv/lanes/fiber-worktrees/fix/3692-delete-parent-exit	
 docs/invocation.md	fiber-3692	grant	2026-12-06T21:55:17Z	fiber:/srv/lanes/fiber-worktrees/fix/3692-delete-parent-exit	
+crates/main/src/cli.rs	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/main/src/main.rs	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/mcp/src/lib.rs	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/mcp/src/serve.rs	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/mcp/src/serve_tests.rs	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/main/tests/mcp_serve.rs	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/main/Cargo.toml	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+docs/mcp.md	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+docs/delegates.md	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
