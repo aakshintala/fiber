@@ -295,6 +295,40 @@ fn load_failure_is_already_visible_in_the_first_frame() {
     quit(run);
 }
 #[test]
+fn abandoned_tui_renderer_notice_is_visible() {
+    let setup = Setup::new();
+    configure(&setup, None);
+    install(
+        &setup,
+        "slow",
+        concat!(
+            "fiber.slot('ledger_row',{timeout=50,render=function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return {{{text='LATE-ROW'}}} end})",
+        ),
+        None,
+    );
+    let mut run = turn(&setup);
+    run.wait_screen("abandoned renderer fallback", |grid| {
+        grid.contents.contains("builtin-marker")
+            && grid.contents.contains("extension_abandoned")
+            && grid.contents.contains("slow")
+            && !grid.contents.contains("LATE-ROW")
+    });
+    std::fs::write(
+        config::extensions_dir(&setup.home()).join("slow/tui/init.lua"),
+        source("REBUILT-AFTER-ABANDON"),
+    )
+    .unwrap();
+    run.write(b"/reload\r");
+    run.wait_screen("reload does not wait for an abandoned worker", |grid| {
+        grid.contents.contains("REBUILT-AFTER-ABANDON")
+    });
+    quit(run);
+}
+
+#[test]
 fn renderer_timeout_switches_off_with_one_extension_notice() {
     let setup = Setup::new();
     configure(&setup, None);
