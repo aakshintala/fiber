@@ -2203,6 +2203,26 @@ fn a_handled_first_ctrl_c_cannot_prevent_the_second_from_quitting() {
     );
 }
 
+#[test]
+fn a_handled_first_direct_ctrl_c_still_arms_the_second_to_quit() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.draft.insert('x');
+    let at = now();
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
+    assert!(
+        !app.draft.is_empty(),
+        "the terminal does not clear the draft"
+    );
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "key".into(), "ctrl+c".into())]
+    );
+}
+
 /// An attached app with `clicked` installed, its stops holding one
 /// extension target, and the click key the app's own cache interned.
 fn clicked_focus(clicked: &std::rc::Rc<FocusClicked>) -> (App, crate::mouse::TargetId) {

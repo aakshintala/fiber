@@ -766,7 +766,11 @@ impl App {
             return Effect::None;
         }
         let effect = self.on_key_builtin_inner(key, now);
-        if is_ctrl_c && self.armed_at.is_none() && !(had_draft && self.draft.is_empty()) {
+        if is_ctrl_c
+            && self.quit_question().is_none()
+            && self.armed_at.is_none()
+            && !(had_draft && self.draft.is_empty())
+        {
             self.armed_at = Some(now);
         }
         effect
