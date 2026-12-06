@@ -236,11 +236,6 @@ crates/tui/src/ext_tests.rs:4-6	fiber-5271	plan	2026-12-06T08:54:10Z	roundhouse-
 crates/tui/src/ext_tests.rs:119-120	fiber-5271	plan	2026-12-06T08:54:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 docs/tui.md:3908-3908	fiber-5271	plan	2026-12-06T08:54:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 docs/tui.md:4024-4024	fiber-5271	plan	2026-12-06T08:54:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
-crates/main/tests/tool_calls/tools.rs:3940-3941	fiber-4829	plan	2026-12-06T09:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4829-peak-rss-flake	
-crates/main/tests/tool_calls/tools.rs:3956-3956	fiber-4829	plan	2026-12-06T09:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4829-peak-rss-flake	
-crates/main/tests/tool_calls/tools.rs:4158-4159	fiber-4829	plan	2026-12-06T09:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4829-peak-rss-flake	
-crates/main/tests/tool_calls/tools.rs:4160-4161	fiber-4829	plan	2026-12-06T09:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4829-peak-rss-flake	
-crates/main/tests/tool_calls/tools.rs:4164-4165	fiber-4829	plan	2026-12-06T09:19:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4829-peak-rss-flake	
 docs/tui.md	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/tui/src/ext/input.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/tui/src/ext/input/chrome.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
