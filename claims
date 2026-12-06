@@ -139,3 +139,7 @@ crates/main/tests/tool_calls/failed_tool_result_text.rs	fiber-5664	plan	2026-12-
 crates/main/tests/tool_calls/mcp_commands.rs	fiber-5664	plan	2026-12-06T14:06:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5664-setup-provider-fixtures	
 crates/main/tests/tool_calls/replay_arguments.rs	fiber-5664	plan	2026-12-06T14:06:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5664-setup-provider-fixtures	
 crates/main/tests/tool_calls/tools.rs	fiber-5664	plan	2026-12-06T14:06:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5664-setup-provider-fixtures	
+crates/main/src/tui_vm_thread.rs	fiber-5271	grant	2026-12-06T14:32:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
+crates/main/src/tui_vm_thread/protocol.rs	fiber-5271	grant	2026-12-06T14:32:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
+crates/main/src/tui_vm_thread/runner.rs	fiber-5271	grant	2026-12-06T14:32:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
+crates/main/src/tui_vm_thread_tests.rs	fiber-5271	grant	2026-12-06T14:32:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
