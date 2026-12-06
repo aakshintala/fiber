@@ -352,7 +352,7 @@ fn running_delegate_and_job_slots_project_their_source_rows() {
     let _ = app.open_session_view(SessionView::Delegates);
     let (slot, input, _) = projected(&app);
     assert_eq!(slot, "view:running_delegates");
-    // Running-delegate rows follow start order (`docs/tui.md`, "Running delegates or jobs").
+    // Running-delegate rows follow start order (`docs/tui.md`, "The slots").
     assert_eq!(
         input.value["rows"],
         json!([
@@ -384,7 +384,7 @@ fn running_delegate_and_job_slots_project_their_source_rows() {
     let (slot, input, _) = projected(&app);
     assert_eq!(slot, "view:jobs");
     // Jobs exclude delegates and follow start order
-    // (`docs/tui.md`, "Running delegates or jobs").
+    // (`docs/tui.md`, "The slots").
     assert_eq!(
         input.value["rows"],
         json!([{"id": "j_job", "description": "run the checks", "started_at": 202}])
@@ -411,7 +411,7 @@ fn all_delegates_slot_projects_running_before_finished_rows() {
     let _ = app.open_session_view(SessionView::AllDelegates);
     let (slot, input, _) = projected(&app);
     assert_eq!(slot, "view:delegates");
-    // Running rows precede finished ones (`docs/tui.md`, "Every delegate").
+    // Running rows precede finished ones (`docs/tui.md`, "The slots").
     assert_eq!(
         input.value["rows"],
         json!([
