@@ -14681,6 +14681,33 @@
         "status": "deprecated",
         "tool_call": true
       },
+      "subq-savant-1.4-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 4194304,
+          "output": 4194304
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "SubQ Savant 1.4 Free",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "status": "beta",
+        "tool_call": true
+      },
       "step-5": {
         "cost": {
           "cache_read": 0.1,
