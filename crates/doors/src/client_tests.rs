@@ -1172,21 +1172,8 @@ mod attribution_tests {
         std::fs::create_dir_all(&run).unwrap();
         let hub_pid = support::peer::Pid(std::process::id());
         let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
-        let read = fakes::process_read::ProcessReadScript::scripted(PeerScript {
-            current: support::peer::EffectiveUid(1000),
-            parents: [(support::peer::Pid(20), support::peer::Pid(30))]
-                .into_iter()
-                .collect(),
-            euids: [
-                (support::peer::Pid(20), support::peer::EffectiveUid(2000)),
-                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
-            ]
-            .into_iter()
-            .collect(),
-            ..Default::default()
-        });
         let (line, peer_pid, hub_pid) =
-            take_forwarded_peer_pid(bytes, home, Some(hub_pid), Some(hub_pid), &read)
+            take_forwarded_peer_pid(bytes, home, Some(hub_pid), Some(hub_pid))
                 .unwrap()
                 .unwrap();
         assert_eq!(peer_pid, support::peer::Pid(10));
@@ -1200,7 +1187,7 @@ mod attribution_tests {
     fn a_non_hub_session_client_gets_malformed_for_a_forwarded_peer_pid() {
         use std::sync::Arc;
 
-        use super::support::{Opened, response, send};
+        use super::support::{Opened, next, send};
 
         let opened = Opened::open(Vec::new());
         let socket_peer = support::peer::Pid(std::process::id());
@@ -1230,7 +1217,7 @@ mod attribution_tests {
                 &client,
                 r#"{"id":"c_1","command":"subscribe","args":{"level":"summary"},"__fiber_caller_pid":10}"#,
             );
-            let rejected = response(&client, "c_1");
+            let rejected = next(&client);
             assert_eq!(rejected["kind"], "command_rejected");
             assert_eq!(rejected["payload"]["code"], "malformed");
             Ok(())
@@ -1247,27 +1234,7 @@ mod attribution_tests {
         let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
         let hub_pid = support::peer::Pid(std::process::id());
         let fake_peer_pid = support::peer::Pid(hub_pid.0.checked_add(1).unwrap());
-        let read = fakes::process_read::ProcessReadScript::scripted(PeerScript {
-            current: support::peer::EffectiveUid(1000),
-            parents: [
-                (fake_peer_pid, hub_pid),
-                (hub_pid, support::peer::Pid(1)),
-                (support::peer::Pid(1), support::peer::Pid(0)),
-            ]
-            .into_iter()
-            .collect(),
-            euids: [
-                (hub_pid, support::peer::EffectiveUid(1000)),
-                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
-            ]
-            .into_iter()
-            .collect(),
-            ..Default::default()
-        });
-        assert!(
-            take_forwarded_peer_pid(bytes, home, Some(hub_pid), Some(fake_peer_pid), &read,)
-                .is_err()
-        );
+        assert!(take_forwarded_peer_pid(bytes, home, Some(hub_pid), Some(fake_peer_pid)).is_err());
     }
 
     #[test]
@@ -1279,14 +1246,12 @@ mod attribution_tests {
         std::fs::create_dir_all(&run).unwrap();
         let peer_pid = support::peer::Pid(std::process::id());
         let recorded_hub_pid = None;
-        let read = fakes::process_read::ProcessReadScript::scripted(PeerScript::default());
 
         assert!(!run.join("hub").exists());
         let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
-        let forwarded =
-            take_forwarded_peer_pid(bytes, home, recorded_hub_pid, Some(peer_pid), &read)
-                .unwrap()
-                .expect("the socket peer matches the hub started after the session");
+        let forwarded = take_forwarded_peer_pid(bytes, home, recorded_hub_pid, Some(peer_pid))
+            .unwrap()
+            .expect("the socket peer matches the hub started after the session");
         assert_eq!(forwarded.1, support::peer::Pid(10));
         assert_eq!(forwarded.2, peer_pid);
         let value: serde_json::Value = serde_json::from_slice(&forwarded.0).unwrap();
@@ -1298,16 +1263,7 @@ mod attribution_tests {
         let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
         let temp = fakes::TempDir::new("d");
         let home = temp.path();
-        assert!(
-            take_forwarded_peer_pid(
-                bytes,
-                home,
-                None,
-                Some(support::peer::Pid(30)),
-                &fakes::process_read::ProcessReadScript::scripted(PeerScript::default()),
-            )
-            .is_err()
-        );
+        assert!(take_forwarded_peer_pid(bytes, home, None, Some(support::peer::Pid(30)),).is_err());
     }
 
     #[test]
@@ -1321,7 +1277,6 @@ mod attribution_tests {
                 home,
                 Some(support::peer::Pid(30)),
                 Some(support::peer::Pid(30)),
-                &fakes::process_read::ProcessReadScript::scripted(PeerScript::default()),
             )
             .is_err()
         );

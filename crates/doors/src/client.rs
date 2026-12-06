@@ -232,10 +232,9 @@ impl Drop for Finish {
 
 fn take_forwarded_peer_pid(
     bytes: &[u8],
-    _home: &std::path::Path,
-    hub_pid: Option<support::peer::Pid>,
+    home: &std::path::Path,
+    recorded_hub_pid: Option<support::peer::Pid>,
     socket_peer_pid: Option<support::peer::Pid>,
-    read: &dyn support::peer::ProcessRead,
 ) -> Result<Option<(Vec<u8>, support::peer::Pid, support::peer::Pid)>, ()> {
     if !bytes
         .windows(FORWARDED_PEER_PID.len())
@@ -256,27 +255,30 @@ fn take_forwarded_peer_pid(
         .filter(|pid| *pid != 0)
         .map(support::peer::Pid)
         .ok_or(())?;
-    let (Some(hub_pid), Some(socket_peer_pid)) = (hub_pid, socket_peer_pid) else {
+    let Some(socket_peer_pid) = socket_peer_pid else {
         return Err(());
     };
-    let hub_walk =
-        support::peer::walk_ancestors_until(socket_peer_pid, hub_pid, read, |_| false, |_| false)
-            .map_err(|_| ())?;
-    if !hub_walk.reached_boundary {
-        return Err(());
-    }
+    let hub_pid = match recorded_hub_pid {
+        Some(hub_pid) if hub_pid == socket_peer_pid => hub_pid,
+        _ => {
+            let hub_pid = session::connected_hub_pid(home).ok_or(())?;
+            if hub_pid != socket_peer_pid {
+                return Err(());
+            }
+            hub_pid
+        }
+    };
     let bytes = serde_json::to_vec(&value).map_err(|_| ())?;
     Ok(Some((bytes, peer_pid, hub_pid)))
 }
 
 fn on_line(bytes: &[u8], conn: &mut Conn) {
-    let read = read_for(&conn.gate);
+    let recorded_hub_pid = *lock(&conn.gate.hub_pid);
     let forwarded = match take_forwarded_peer_pid(
         bytes,
         &conn.gate.home,
-        conn.gate.hub_pid,
+        recorded_hub_pid,
         conn.attribution.as_ref().and_then(Attribution::peer_pid),
-        read.as_ref(),
     ) {
         Ok(forwarded) => forwarded,
         Err(()) => {
@@ -284,6 +286,9 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
             return;
         }
     };
+    if let Some((_, _, hub_pid)) = forwarded.as_ref() {
+        *lock(&conn.gate.hub_pid) = Some(*hub_pid);
+    }
     let command_bytes = forwarded
         .as_ref()
         .map_or(bytes, |(line, _, _)| line.as_slice());
@@ -317,8 +322,9 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
             return;
         }
     };
-    let forwarded_attribution = forwarded.map(|(_, peer_pid, _)| {
-        attribute_peer_until(Ok(peer_pid), conn.gate.hub_pid, read.as_ref())
+    let forwarded_attribution = forwarded.map(|(_, peer_pid, hub_pid)| {
+        let read = read_for(&conn.gate);
+        attribute_peer_until(Ok(peer_pid), Some(hub_pid), read.as_ref())
     });
     let attribution = forwarded_attribution.or_else(|| conn.attribution.clone());
     dispatch_with_attribution(conn, parsed, &name, attribution.as_ref());
@@ -340,6 +346,8 @@ fn dispatch_with_attribution(
     // the inbox. The in-process driver carries no attribution, so its
     // commands are never refused here.
     if let Some(attribution) = attribution {
+        let boundary =
+            (*lock(&conn.gate.hub_pid)).map_or(TargetBoundary::Missing, TargetBoundary::Known);
         let read = read_for(&conn.gate);
         let handover_peers = conn.gate.handover_peers();
         if let Some(refused) = session_command_refusal_at_boundary(
@@ -348,10 +356,7 @@ fn dispatch_with_attribution(
             SessionRefusalContext {
                 target: &conn.gate.session_id,
                 target_pid: support::peer::Pid(std::process::id()),
-                boundary: conn
-                    .gate
-                    .hub_pid
-                    .map_or(TargetBoundary::Missing, TargetBoundary::Known),
+                boundary,
                 read: read.as_ref(),
                 lifeline: conn.gate.lifeline_query.get(),
                 handover_peers: &handover_peers,
