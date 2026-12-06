@@ -54,7 +54,7 @@ fn op_lines(text: &str) -> Vec<Value> {
 /// this turn prefix an order, and the observer's own `session_status`,
 /// `attention` and ephemeral `clients` lines fall where they fall, so none
 /// is pinned (as `hub_start_overrides` filters them).
-const FIRST_TURN_KINDS: [&str; 14] = [
+const FIRST_TURN_START_KINDS: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -62,6 +62,9 @@ const FIRST_TURN_KINDS: [&str; 14] = [
     "opening_message",
     "turn_started",
     "step_started",
+];
+
+const FIRST_TURN_REPLY_KINDS: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
@@ -78,7 +81,7 @@ const FIRST_TURN_KINDS: [&str; 14] = [
 /// `stream_reopened` line is checked separately as a `HubLine`. Deltas are
 /// live-only lines, so the replay carries none: the hub replays what the log
 /// holds.
-const SECOND_TURN_KINDS: [&str; 13] = [
+const SECOND_TURN_REPLAY_KINDS: &[&str] = &[
     "fiber_exited",
     "session_started",
     "fiber_started",
@@ -86,6 +89,9 @@ const SECOND_TURN_KINDS: [&str; 13] = [
     "preamble_built",
     "opening_message",
     "turn_started",
+];
+
+const SECOND_TURN_REPLY_KINDS: &[&str] = &[
     "step_started",
     "assistant_message_started",
     "text_completed",
@@ -241,7 +247,13 @@ fn debug_times_hub_start_resume_listing_replay_and_socket() {
     // Both turns ran to completion over the socket, with nothing
     // missing or duplicated; the turn prefixes hold no promised order, so
     // each is asserted as a set.
-    support::assert_kinds_multiset(&first, &FIRST_TURN_KINDS, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &first,
+        &[FIRST_TURN_START_KINDS, FIRST_TURN_REPLY_KINDS].concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     // The reopen-aware bound returns the replayed lines too, ending on
     // the live event (REPLAY_ORDER_DOC): the prefix through the replayed
     // run-1 completion proves the resumed stream replays the kept
@@ -275,7 +287,13 @@ fn debug_times_hub_start_resume_listing_replay_and_socket() {
         .filter(|line| line.get("session_id").is_some())
         .cloned()
         .collect();
-    support::assert_kinds_multiset(&replayed_events, &SECOND_TURN_KINDS, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &replayed_events,
+        &[SECOND_TURN_REPLAY_KINDS, SECOND_TURN_REPLY_KINDS].concat(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     // The reopening precedes its fold (REPLAY_ORDER_DOC): the resumed
     // stream carries the reopening first, then the replayed lines.
     let reopened_at = replayed

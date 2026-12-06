@@ -26,6 +26,113 @@ use support::{
     KillGroup, Run, Setup, function_call, hello, run_from, spawn_watched, stream, text_reply,
 };
 
+const READ_KINDS_OPENING: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+const READ_KINDS_TOOL: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+const REVIEW_OPENING_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const REVIEW_DECISION_KINDS: &[&str] = &[
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "usage_recorded",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const REVIEW_FINAL_REPLY_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+
+const ORDER_DOC: &str = "`docs/events.md`, \"Process boundary\", \"Preamble\", \"Actions\" and \"text_completed\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+
+fn assert_doc_order<T: AsRef<str>>(actual: &[T], expected: &[&str], doc: &str) {
+    let mut start = 0;
+    for kind in expected {
+        let offset = actual[start..]
+            .iter()
+            .position(|actual| actual.as_ref() == *kind)
+            .unwrap_or_else(|| panic!("missing or out-of-order {kind} ({doc})"));
+        start += offset + 1;
+    }
+}
+
+fn assert_read_kinds(actual: &[&str]) {
+    support::assert_kinds_multiset(
+        actual,
+        &[READ_KINDS_OPENING, READ_KINDS_TOOL].concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    assert_doc_order(
+        actual,
+        &[
+            "session_started",
+            "fiber_started",
+            "preamble_built",
+            "turn_started",
+            "step_started",
+            "assistant_message_started",
+            "tool_call_requested",
+            "assistant_message_completed",
+            "tool_call_started",
+        ],
+        ORDER_DOC,
+    );
+    assert_doc_order(
+        actual,
+        &[
+            "assistant_message_completed",
+            "tool_call_started",
+            "tool_call_completed",
+            "step_started",
+            "assistant_message_started",
+            "text_completed",
+            "assistant_message_completed",
+            "turn_completed",
+            "fiber_exited",
+        ],
+        ORDER_DOC,
+    );
+}
+
 impl Setup {
     /// Installs the extension in `source`.
     fn tool_timing_install(&self, source: PathBuf) {
@@ -275,34 +382,6 @@ fn without_deltas<'a>(kinds: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
-/// The complete event kinds of a run whose model reads the note, then
-/// answers, ignoring text deltas: one streamed reply may arrive as one
-/// line or two, and the journey is the same either way.
-fn read_kinds() -> Vec<&'static str> {
-    vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "fiber_exited",
-    ]
-}
-
 /// A pass-through `before_tool` hook, a pass-through `check` hook and a
 /// pass-through `after_tool` hook: every actual dispatch exists, and none
 /// changes the call.
@@ -341,7 +420,7 @@ fn a_debug_tool_call_times_permission_hooks_and_run() {
         &json!({"diagnostics": {"level": "debug"}}),
     );
     let session_id = run.session_id().to_owned();
-    assert_eq!(without_deltas(&run.kinds()), read_kinds());
+    assert_read_kinds(&without_deltas(&run.kinds()));
     // Deltas ride the live feed, not the durable log: both sides compare
     // without them.
     assert_eq!(
@@ -378,7 +457,7 @@ fn at_default_no_tool_timing_is_written() {
     }
     let (run, _server) = setup.tool_timing_read_note("the note says hi\n", &json!({}));
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(without_deltas(&run.kinds()), read_kinds());
+    assert_read_kinds(&without_deltas(&run.kinds()));
     assert!(op_lines(&setup).is_empty());
     assert!(
         log_lines(&setup)
@@ -489,32 +568,49 @@ fn a_debug_review_times_one_stage_with_permission_and_run() {
     );
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let session_id = run.session_id().to_owned();
-    assert_eq!(
-        without_deltas(&run.kinds()),
-        [
+    let kinds = without_deltas(&run.kinds());
+    support::assert_kinds_multiset(
+        &kinds,
+        &[
+            REVIEW_OPENING_KINDS,
+            REVIEW_DECISION_KINDS,
+            REVIEW_FINAL_REPLY_KINDS,
+        ]
+        .concat(),
+        &[],
+        None,
+        support::COUNT_DOC,
+    );
+    let order_doc = "`docs/events.md`, \"Process boundary\", \"Preamble\", \"Actions\" and \"Approval\"; `docs/permissions.md`, \"The order a call is judged in\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"";
+    assert_doc_order(
+        &kinds,
+        &[
             "session_started",
             "fiber_started",
-            "extensions_loaded",
             "preamble_built",
-            "opening_message",
             "turn_started",
             "step_started",
             "assistant_message_started",
             "tool_call_requested",
-            "usage_recorded",
             "assistant_message_completed",
-            "usage_recorded",
+            "permission_resolved",
+        ],
+        order_doc,
+    );
+    assert_doc_order(
+        &kinds,
+        &[
             "permission_resolved",
             "tool_call_started",
             "tool_call_completed",
             "step_started",
             "assistant_message_started",
             "text_completed",
-            "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
             "fiber_exited",
-        ]
+        ],
+        order_doc,
     );
     let resolved = run
         .lines

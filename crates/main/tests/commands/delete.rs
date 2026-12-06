@@ -27,6 +27,15 @@ use support::*;
 
 const FORK: &str = "s_00000000000000d2";
 const MOVED: &str = "s_00000000000000d3";
+const ONE_TURN_KINDS: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
 
 fn recent_rows(answer: &Value) -> Vec<String> {
     answer["payload"]["result"]["sessions"]
@@ -671,25 +680,10 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
         .unwrap_or_else(|| panic!("a first turn: {kinds:?}"));
     support::assert_kinds_multiset(
         &events[first_event..],
-        &[
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ],
+        &[ONE_TURN_KINDS, ONE_TURN_KINDS].concat(),
         &[],
         None,
-        r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails"#,
+        support::COUNT_DOC,
     );
     // Each turn opens its one step before the assistant message
     // (`docs/loop.md`, "One step": step 1 writes `step_started`, step 4
