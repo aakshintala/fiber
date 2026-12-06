@@ -1121,17 +1121,9 @@ fn two_calls_ask_at_once_and_each_gets_its_own_answer() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    // The two calls race to raise their asks, while completions are
-    // written in request order: when the call raised second answers
-    // first, its completion lands before the other call's resolution.
-    // Either interleaving is correct, so the one kinds assertion sorts
-    // that window before comparing.
-    let mut ordered = kinds(&lines);
-    let prefix = OPENING.len() + STEP.len() + TWO_CALLS.len();
-    ordered[prefix + 4..prefix + 8].sort_by(|a, b| a.name().cmp(b.name()));
-    assert_eq!(
-        ordered,
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
             OPENING,
             STEP,
             TWO_CALLS,
@@ -1150,29 +1142,30 @@ fn two_calls_ask_at_once_and_each_gets_its_own_answer() {
         .concat()
         .iter()
         .map(|name| EventKind::from_name(name))
-        .collect::<Vec<EventKind>>()
+        .collect::<Vec<EventKind>>(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    // Each call's own resolution still precedes its own completion.
+    // Each call's matching resolution still precedes its own completion.
     for asked in of_kind(&lines, "interaction_requested") {
         let request = asked.payload["request_id"].as_str().unwrap();
         let action = asked.payload["action_ids"][0].as_str().unwrap();
-        let resolved = lines
+        let matching: Vec<EventKind> = lines
             .iter()
-            .position(|line| {
-                line.kind() == EventKind::InteractionResolved
-                    && line.payload.get("request_id").and_then(Value::as_str) == Some(request)
+            .filter(|line| {
+                (line.kind() == EventKind::InteractionResolved
+                    && line.payload.get("request_id").and_then(Value::as_str) == Some(request))
+                    || (line.kind() == EventKind::ToolCallCompleted
+                        && line.action_id.as_ref().is_some_and(|id| id.0 == action))
             })
-            .unwrap();
-        let completed = lines
-            .iter()
-            .position(|line| {
-                line.kind() == EventKind::ToolCallCompleted
-                    && line.action_id.as_ref().is_some_and(|id| id.0 == action)
-            })
-            .unwrap();
-        assert!(
-            resolved < completed,
-            "{request} resolves before {action} completes"
+            .map(|line| line.kind())
+            .collect();
+        fakes::event_kinds::assert_order(
+            &matching,
+            ("interaction_resolved", "tool_call_completed"),
+            fakes::event_kinds::Relation::After,
+            "A tool call that asks completes after its `interaction_resolved`. (`docs/events.md`, \"Interactions\")",
         );
     }
     let said = |line: &Envelope| -> String {

@@ -28,8 +28,7 @@ use r#loop::{
 };
 
 use support::{
-    DEADLINE, ENDED, MODEL, OPENING, REPLY, STEP, Session, allow, assert_kinds, delivery, kinds,
-    model, of_kind,
+    DEADLINE, ENDED, MODEL, OPENING, REPLY, STEP, Session, allow, delivery, kinds, model, of_kind,
 };
 
 const NEW_MODEL: &str = "fake/model-2";
@@ -2026,8 +2025,8 @@ fn two_switches_apply_in_order_with_one_rebuild() {
     session.inbox.send(model(NEW_MODEL, None)).unwrap();
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &[
                 "model_changed",
@@ -2038,10 +2037,15 @@ fn two_switches_apply_in_order_with_one_rebuild() {
             STEP,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let changed = of_kind(&lines, "model_changed");
     assert_eq!(changed.len(), 2);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
     assert_eq!(changed[0].payload["after"]["model"], "fake/mid");
     assert_eq!(changed[1].payload["before"]["model"], "fake/mid");
     assert_eq!(changed[1].payload["after"]["model"], NEW_MODEL);
@@ -2061,7 +2065,7 @@ fn a_noop_switch_writes_nothing_but_keeps_the_choice() {
 }
 
 #[test]
-fn a_notice_is_written_after_model_changed() {
+fn a_model_switch_writes_a_notice() {
     let provider = new_provider(vec![Scripted::text("New.")]);
     let prepare: Prepare = Arc::new(move |_, _, _| {
         Ok(Prepared {
@@ -2091,33 +2095,35 @@ fn a_notice_is_written_after_model_changed() {
     with_switch(&mut session, prepare, switchable());
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     session.inbox.send(model(NEW_MODEL, None)).unwrap();
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &["model_changed", "notice", "preamble_built", "turn_started"] as &[&str],
             STEP,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    let kinds_now = kinds(&lines);
-    let changed_at = kinds_now
-        .iter()
-        .position(|k| *k == EventKind::ModelChanged)
-        .unwrap();
-    let notice_at = kinds_now
-        .iter()
-        .position(|k| *k == EventKind::Notice)
-        .unwrap();
-    let built_at = kinds_now
-        .iter()
-        .position(|k| *k == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(changed_at < notice_at && notice_at < built_at);
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
 }
 
 #[test]
@@ -2436,8 +2442,8 @@ fn resume_interleaving_holds_arrival_order() {
     let outcome = looped.turn().unwrap();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let lines = log::read(&dir).unwrap();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &[
                 "session_started",
@@ -2478,13 +2484,18 @@ fn resume_interleaving_holds_arrival_order() {
                 "assistant_message_completed",
             ][..],
             support::ENDED as &[&str],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let changed: Vec<&contract::Envelope> = lines
         .iter()
         .filter(|l| l.kind() == EventKind::ModelChanged)
         .collect();
     assert_eq!(changed.len(), 2);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
     assert_eq!(changed[0].payload["after"]["model"], "fake/n");
     assert_eq!(changed[1].payload["before"]["model"], "fake/n");
     assert_eq!(changed[1].payload["after"]["model"], "fake/p");

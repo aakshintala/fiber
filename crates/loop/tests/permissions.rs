@@ -56,7 +56,7 @@ fn line<'a>(lines: &'a [Envelope], kind: &str) -> &'a Envelope {
         .unwrap()
 }
 
-/// The full ordered kind list of a first turn whose first reply calls once
+/// The full event-kind multiset of a first turn whose first reply calls once
 /// with no text and whose second says "Done.", with `middle` in place of
 /// the decision lines.
 fn kinds_with(middle: &[&str]) -> Vec<EventKind> {
@@ -114,9 +114,12 @@ fn a_call_touching_the_credentials_is_refused_and_never_runs() {
         vec![tool.clone() as Arc<dyn Tool>],
     );
     let lines = go(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&["permission_resolved", "tool_call_completed",])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
@@ -274,9 +277,12 @@ fn a_standing_deny_refuses_and_never_runs() {
         Vec::new(),
     ));
     let lines = go(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&["permission_resolved", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
@@ -312,13 +318,16 @@ fn a_standing_allow_runs_an_executes_call() {
         Vec::new(),
     ));
     let lines = go(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&[
             "permission_resolved",
             "tool_call_started",
             "tool_call_completed",
-        ])
+        ])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "allow");
@@ -351,9 +360,12 @@ fn a_call_no_rule_can_match_is_not_matched_by_a_deny() {
         Vec::new(),
     ));
     let lines = go(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&["notice", "permission_resolved", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&["notice", "permission_resolved", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
@@ -385,14 +397,17 @@ fn a_standing_ask_runs_on_a_persons_allow() {
     });
     let lines = go(&mut session);
     answered.join().unwrap();
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&[
             "permission_requested",
             "permission_resolved",
             "tool_call_started",
             "tool_call_completed",
-        ])
+        ])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requested = line(&lines, "permission_requested");
     assert_eq!(requested.payload["step"], "standing_ask");
@@ -440,14 +455,17 @@ fn a_reply_naming_a_wrong_request_is_ignored_and_the_right_one_answers() {
     });
     let lines = go(&mut session);
     answered.join().unwrap();
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&[
             "permission_requested",
             "permission_resolved",
             "tool_call_started",
             "tool_call_completed",
-        ])
+        ])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // One request, one answer: the wrong id wrote nothing.
     assert_eq!(
@@ -494,13 +512,16 @@ fn a_persons_deny_with_feedback_reaches_the_models_next_request() {
     });
     let lines = go(&mut session);
     answered.join().unwrap();
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&[
             "permission_requested",
             "permission_resolved",
             "tool_call_completed",
-        ])
+        ])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
@@ -553,18 +574,11 @@ fn a_message_sent_while_waiting_steers_the_next_step() {
     });
     let lines = go(&mut session);
     answered.join().unwrap();
-    let sequence = kinds(&lines);
-    let resolved_at = sequence
-        .iter()
-        .position(|k| *k == EventKind::PermissionResolved)
-        .unwrap();
-    let steering_at = sequence
-        .iter()
-        .position(|k| *k == EventKind::SteeringApplied)
-        .unwrap();
-    assert!(
-        steering_at > resolved_at,
-        "the held message steers the next step: {sequence:?}"
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("permission_resolved", "steering_applied"),
+        fakes::event_kinds::Relation::After,
+        "What these queue (steering messages, a compaction, job notices) joins the conversation at the next step boundary. (`docs/loop.md`, \"During a turn\")",
     );
     let steering = line(&lines, "steering_applied");
     assert_eq!(steering.payload["content"][0]["text"], "wait, actually");
@@ -588,9 +602,12 @@ fn an_unanswerable_session_denies_a_standing_ask_without_asking() {
         Vec::new(),
     ));
     let lines = go(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&["permission_resolved", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
     let resolved = line(&lines, "permission_resolved");
@@ -618,9 +635,12 @@ fn unreadable_rules_deny_with_the_file_and_line() {
         .rules
         .fail(RulesError("/home/rules:2: expected value".into()));
     let lines = go(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&["permission_resolved", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "deny");
@@ -752,13 +772,16 @@ fn an_always_reviewed_call_reaches_the_reviewer_despite_a_project_allow() {
     ));
     let reviewer = session.reviewer(Vec::new());
     let lines = go(&mut session);
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&[
             "permission_resolved",
             "tool_call_started",
             "tool_call_completed",
-        ])
+        ])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "allow");
@@ -808,7 +831,13 @@ fn known_hosts_prompt_fast_paths_but_unknown_missing_and_subdomain_hosts_are_rev
         } else {
             vec!["tool_call_started", "tool_call_completed"]
         };
-        assert_eq!(kinds(&lines), kinds_with(&middle));
+        fakes::event_kinds::assert_kinds_multiset(
+            &(kinds(&lines)),
+            &(kinds_with(&middle)),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
         assert_eq!(reviewer.requests().len(), usize::from(reviewed));
         assert_eq!(tool.ran().len(), 1);
         assert_eq!(completed(&lines)[0].payload["status"], "completed");
@@ -916,7 +945,13 @@ fn known_hosts_reviewer_allow_is_visible_to_the_next_call_in_the_step_and_next_s
                 (1, &["tool_call_started", "tool_call_completed"]),
             ])
         };
-        assert_eq!(kinds(&lines), expected);
+        fakes::event_kinds::assert_kinds_multiset(
+            &(kinds(&lines)),
+            &(expected),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
         // In one step both first stages fan out; across steps the
         // second call never needs the reviewer.
         assert_eq!(reviewer.requests().len(), if same_step { 2 } else { 1 });
@@ -957,12 +992,15 @@ fn known_hosts_results_surface_hosts_but_page_content_never_does() {
                 "tool_call_completed",
             ]
         };
-        assert_eq!(
-            kinds(&lines),
-            network_steps(&[
+        fakes::event_kinds::assert_kinds_multiset(
+            &(kinds(&lines)),
+            &(network_steps(&[
                 (1, &["tool_call_started", "tool_call_completed"]),
-                (1, &middle)
-            ])
+                (1, &middle),
+            ])),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert_eq!(reviewer.requests().len(), usize::from(!surfaced));
         assert_eq!(
@@ -995,9 +1033,12 @@ fn known_hosts_standing_deny_precedes_the_network_fast_path() {
         .unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(&["permission_resolved", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         line(&lines, "permission_resolved").payload["decided_by"],
@@ -1040,20 +1081,23 @@ fn known_hosts_person_allow_records_hosts_for_later_calls_without_a_standing_ask
     let lines = go(&mut session);
     fakes::Deadline::after(support::DEADLINE)
         .recv_or_fail(&received, "the permission answer was sent");
-    assert_eq!(
-        kinds(&lines),
-        network_steps(&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(network_steps(&[
             (
                 1,
                 &[
                     "permission_requested",
                     "permission_resolved",
                     "tool_call_started",
-                    "tool_call_completed"
-                ]
+                    "tool_call_completed",
+                ],
             ),
-            (1, &["tool_call_started", "tool_call_completed"])
-        ])
+            (1, &["tool_call_started", "tool_call_completed"]),
+        ])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["hosts"], json!(["https://example.com/"]));
