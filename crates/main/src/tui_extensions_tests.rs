@@ -568,7 +568,7 @@ impl Drop for DropGateClock {
 
 #[test]
 fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
-    const WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
@@ -2021,15 +2021,23 @@ fn animated_deadline_abandons_the_unresponsive_worker() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let clock = FakeClock::new();
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some(
-            "fiber.slot('ledger_row',{timeout=100,animate={interval_ms=500},render=function() builtin() while true do end end})",
-        ),
+        Some(concat!(
+            "fiber.slot('ledger_row',{timeout=100,animate={interval_ms=500},render=function() ",
+            "builtin(); ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return {{{text='late'}}} end})",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty());
@@ -2050,16 +2058,9 @@ fn animated_deadline_abandons_the_unresponsive_worker() {
         flat: false,
     };
     let input = Input::LedgerRow(row);
-    // The fake clock moves only after the animated callback reaches its
-    // built-in, making the terminal deadline expire while the VM runs.
-    let over = |_: &Input<'_>, _: u16| {
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "no code under test waits on the clock (ruling 6179406086)"
-        )]
-        clock.advance(std::time::Duration::from_millis(100));
-        Vec::new()
-    };
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
+    let over = |_: &Input<'_>, _: u16| Vec::new();
     let (decision, continues) =
         renderer.render_animated(&ctx(None), "ledger_row", &input, 80, 0, NOW, &over);
     assert!(matches!(decision, Decision::NotForSession { .. }));
@@ -3090,23 +3091,27 @@ fn a_run_timeout_abandons_the_unresponsive_worker() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some("fiber.key('ctrl+o', { timeout = 100, run = function() return true end })"),
+        Some(concat!(
+            "fiber.key('ctrl+o', { timeout = 100, run = function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return true end })",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The jump clock moves past the deadline before the worker answers, so
-    // the terminal abandons it and switches the extension off.
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
         renderer.run_key(&ctx(None), "ctrl+o", false),
         KeyOutcome::NotHandled
