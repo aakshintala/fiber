@@ -183,8 +183,16 @@ one closed: the second flake fix to the same file triggers this rule.
 A pull request carries one ticket. There is no cap on changed lines.
 
 A ticket too large for one implementer session is split by the orchestrator
-into pull requests that each leave `main` green. The ticket closes with the
-last one.
+into parts. The parts land as commits on one branch and one pull request,
+one part after another; separate pull requests are used only where parts can
+run in parallel, because they touch different files. Each part's commits are
+reviewed on their own diff when the part is done ("Review"), and its own
+tests run before the next part starts; CI runs once, on the branch's head
+after the last part, and the ticket closes with that merge. Between parts the
+branch merges `main` when `main` has changed a file the branch touches; a
+merge that needed conflicts resolved has its resolution
+(`git show --remerge-diff`) reviewed with the next part. A CI
+failure at the head is fixed in a new commit, reviewed on its own diff.
 
 `split` tickets come from audit verdicts (`docs/code-quality.md`,
 "Size"). An orchestrator choosing its next ticket takes an open `split`
@@ -265,7 +273,13 @@ Without both, the failure belongs to the pull request.
 
 ## Review
 
-Every pull request gets one review, after the gate passes. The reviewer is
+Every pull request gets one review, after the gate passes. A pull request
+built in parts ("Size") instead gets one review per part, of that part's
+diff, before the next part starts. A part's diff runs from the branch's
+commit before the part's first commit to its last commit, never from `main`.
+A later fix to an earlier part's code is a new commit, reviewed on its own
+diff; the earlier review stands. The gate then runs once at the head, and a
+fix it needs is reviewed the same way. The reviewer is
 given the diff, the ticket, the docs it cites, `GLOSSARY.md` and
 `docs/code-quality.md`, and checks three things:
 
