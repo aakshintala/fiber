@@ -33,6 +33,73 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+macro_rules! bytes_fixture {
+    ($path:literal) => {
+        ($crate::probes::repo_label($path), include_bytes!($path))
+    };
+    (file $path:literal) => {
+        ($crate::probes::file_label($path), include_bytes!($path))
+    };
+    (stem $path:literal) => {
+        ($crate::probes::stem_label($path), include_bytes!($path))
+    };
+}
+pub(crate) use bytes_fixture;
+
+macro_rules! str_fixture {
+    ($path:literal) => {
+        ($crate::probes::repo_label($path), include_str!($path))
+    };
+    (file $path:literal) => {
+        ($crate::probes::file_label($path), include_str!($path))
+    };
+    (stem $path:literal) => {
+        ($crate::probes::stem_label($path), include_str!($path))
+    };
+}
+pub(crate) use str_fixture;
+
+/// A repository-relative label derived from a source-relative fixture path.
+pub(crate) fn repo_label(mut path: &str) -> &str {
+    while path.len() >= 3
+        && path.as_bytes()[0] == b'.'
+        && path.as_bytes()[1] == b'.'
+        && path.as_bytes()[2] == b'/'
+    {
+        path = &path[3..];
+    }
+    path
+}
+
+/// A file-name label derived from a source-relative fixture path.
+pub(crate) fn file_label(path: &str) -> &str {
+    let bytes = path.as_bytes();
+    let mut start = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'/' {
+            start = index + 1;
+        }
+        index += 1;
+    }
+    &path[start..]
+}
+
+/// A file-stem label derived from a source-relative fixture path.
+pub(crate) fn stem_label(path: &str) -> &str {
+    let file = file_label(path);
+    let bytes = file.as_bytes();
+    let mut end = bytes.len();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'.' {
+            end = index;
+        }
+        index += 1;
+    }
+    &file[..end]
+}
+
 /// What a recorded exchange answered.
 pub(crate) enum Recorded {
     /// A 200 stream's bytes.
@@ -232,4 +299,37 @@ fn chat_completion_stream(completion: &Value) -> Vec<u8> {
     let tail = json!({"id": completion.get("id"), "choices": [], "usage": usage});
     stream.push_str(&format!("data: {tail}\n\ndata: [DONE]\n\n"));
     stream.into_bytes()
+}
+
+#[cfg(test)]
+mod fixture_label_tests {
+    use super::*;
+
+    #[test]
+    fn fixture_label_derives_each_path_form() {
+        assert_eq!(repo_label(""), "");
+        assert_eq!(repo_label(".."), "..");
+        assert_eq!(repo_label("../"), "");
+        assert_eq!(repo_label("research/fixture.json"), "research/fixture.json");
+        assert_eq!(
+            repo_label("../../research/fixture.json"),
+            "research/fixture.json"
+        );
+
+        assert_eq!(file_label(""), "");
+        assert_eq!(file_label("fixture.json"), "fixture.json");
+        assert_eq!(file_label("research/raw/fixture.json"), "fixture.json");
+        assert_eq!(file_label("research/raw/"), "");
+
+        assert_eq!(stem_label(""), "");
+        assert_eq!(stem_label("fixture"), "fixture");
+        assert_eq!(stem_label("fixture.json"), "fixture");
+        assert_eq!(stem_label("research/raw/fixture.data.json"), "fixture.data");
+    }
+
+    #[test]
+    #[should_panic(expected = "unknown recording absent")]
+    fn fixture_label_unknown_name_keeps_the_lookup_panic() {
+        lookup(&[], "absent");
+    }
 }
