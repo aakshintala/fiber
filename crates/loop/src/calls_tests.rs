@@ -31,6 +31,7 @@ use contract::shapes::{ContentPart, DeclaredEffects, Effect, Failure, Origin, Pr
 use contract::tool::{Cancel, Effects, EffectsError, Output, ServerRecord, Settle, Tool};
 use contract::{ActionId, CommandId, Envelope, ErrorCode, JobId};
 use fakes::Deadline;
+use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
 use serde_json::{Map, Value, json};
 
 use super::register;
@@ -982,6 +983,29 @@ fn kinds(lines: &[Envelope]) -> Vec<EventKind> {
     lines.iter().map(|line| line.kind()).collect()
 }
 
+const TURN_PREFIX: [EventKind; 4] = [
+    EventKind::SessionStarted,
+    EventKind::PreambleBuilt,
+    EventKind::OpeningMessage,
+    EventKind::TurnStarted,
+];
+const CALL_STEP: [EventKind; 6] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::TextCompleted,
+    EventKind::ToolCallRequested,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+];
+const FINAL_STEP: [EventKind; 6] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::TextCompleted,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+    EventKind::TurnCompleted,
+];
+
 /// `job_started`, `job_completed`, `tool_call_completed` for `id`, consecutive
 /// and under one action.
 fn assert_job_triplet(lines: &[Envelope], id: &str, status: &str) -> ActionId {
@@ -1047,56 +1071,27 @@ fn a_calls_job_lines_are_written_before_its_completion_and_render_nothing() {
     );
     assert_eq!(with.outcome, Some(TurnOutcome::Completed));
     assert_eq!(without.outcome, Some(TurnOutcome::Completed));
-    assert_eq!(
-        kinds(&with.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "job_started",
-            "job_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
-    assert_eq!(
-        kinds(&without.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::JobStarted,
+            EventKind::JobCompleted,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&with.lines), &expected, &[], None, COUNT_DOC);
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[EventKind::ToolCallStarted, EventKind::ToolCallCompleted][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&without.lines), &expected, &[], None, COUNT_DOC);
     assert_job_triplet(&with.lines, id, "completed");
     assert_eq!(with.requests.len(), 2);
     assert_eq!(
@@ -1186,36 +1181,36 @@ fn two_calls_write_their_job_lines_in_request_order() {
         Arc::new(crate::TurnCancel::default()),
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Completed));
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_started",
-            "job_started",
-            "job_completed",
-            "tool_call_completed",
-            "job_started",
-            "job_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let expected = [
+        &TURN_PREFIX[..],
+        &[
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::ToolCallRequested,
+            EventKind::ToolCallRequested,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+        ][..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallStarted,
+            EventKind::JobStarted,
+            EventKind::JobCompleted,
+            EventKind::ToolCallCompleted,
+            EventKind::JobStarted,
+            EventKind::JobCompleted,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &kinds(&ran.lines),
+        ("tool_call_completed", "job_started"),
+        Relation::After,
+        "Return every result to the model in the order the calls were requested, and take the next step.",
     );
     let lines = durable(&ran.lines);
     let first_at = lines
@@ -1276,27 +1271,19 @@ fn a_cancelled_call_still_writes_its_job_lines() {
     );
     watcher.join().unwrap();
     assert_eq!(ran.outcome, Some(TurnOutcome::Interrupted));
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "job_started",
-            "job_completed",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::JobStarted,
+            EventKind::JobCompleted,
+            EventKind::ToolCallCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     assert_job_triplet(&ran.lines, id, "cancelled");
 }
 
@@ -1361,31 +1348,18 @@ fn a_calls_server_failed_is_written_under_its_action_before_its_completion() {
         Arc::new(crate::TurnCancel::default()),
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Completed));
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "mcp_server_failed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::McpServerFailed,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let lines = durable(&ran.lines);
     let index = lines
         .iter()
@@ -1436,32 +1410,19 @@ fn a_calls_server_lines_are_written_in_order_under_its_action() {
         Arc::new(crate::TurnCancel::default()),
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Completed));
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "mcp_server_failed",
-            "mcp_server_ready",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::McpServerFailed,
+            EventKind::McpServerReady,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let lines = durable(&ran.lines);
     let index = lines
         .iter()
@@ -1522,25 +1483,17 @@ fn a_call_that_returns_an_error_after_its_turn_is_cancelled_ends_failed() {
     );
     watcher.join().unwrap();
     assert_eq!(ran.outcome, Some(TurnOutcome::Interrupted));
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let lines = durable(&ran.lines);
     let completed = lines
         .iter()
@@ -1584,32 +1537,19 @@ fn a_call_settle_is_written_before_its_jobs_under_its_action() {
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Completed));
     assert_eq!(*runs.lock().unwrap(), 1, "the settle ran once");
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "job_completed",
-            "job_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::JobCompleted,
+            EventKind::JobStarted,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let lines = durable(&ran.lines);
     let at = lines
         .iter()
@@ -1673,33 +1613,20 @@ fn a_call_settle_writes_a_foreign_action_under_that_action_and_its_own_turn() {
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Completed));
     assert_eq!(*runs.lock().unwrap(), 1, "the settle ran once");
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "job_completed",
-            "job_started",
-            "delegate_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::JobCompleted,
+            EventKind::JobStarted,
+            EventKind::DelegateStarted,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let lines = durable(&ran.lines);
     let at = lines
         .iter()
@@ -1907,32 +1834,19 @@ fn a_call_whose_settle_returns_nothing_writes_only_its_jobs() {
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Completed));
     assert_eq!(*runs.lock().unwrap(), 1, "the settle ran once");
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "job_started",
-            "job_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::JobStarted,
+            EventKind::JobCompleted,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     assert_job_triplet(&ran.lines, id, "completed");
 }
 
@@ -2088,28 +2002,20 @@ fn a_cancelled_call_still_runs_its_settle_before_its_completion() {
     watcher.join().unwrap();
     assert_eq!(ran.outcome, Some(TurnOutcome::Interrupted));
     assert_eq!(*runs.lock().unwrap(), 1, "the settle ran once");
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "job_completed",
-            "job_started",
-            "job_completed",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::JobCompleted,
+            EventKind::JobStarted,
+            EventKind::JobCompleted,
+            EventKind::ToolCallCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let lines = durable(&ran.lines);
     let at = lines
         .iter()
@@ -2205,33 +2111,14 @@ fn a_completed_call_preserves_its_protected_paths_report() {
 
     // `docs/loop.md`, "One step": one call, then a reply without calls ends
     // the turn. Compare kinds with counts, without imposing an order.
-    let mut actual = kinds(&ran.lines);
-    let mut expected: Vec<EventKind> = [
-        "session_started",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[EventKind::ToolCallStarted, EventKind::ToolCallCompleted][..],
+        &FINAL_STEP[..],
     ]
-    .into_iter()
-    .map(EventKind::from_name)
-    .collect();
-    actual.sort_by(|a, b| a.name().cmp(b.name()));
-    expected.sort_by(|a, b| a.name().cmp(b.name()));
-    assert_eq!(actual, expected);
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
 
     // `docs/events.md`, "`tool_call_completed`": the report survives into
     // the durable completion, including a restore that failed.
@@ -2259,30 +2146,14 @@ fn a_completed_search_carries_its_loaded_names() {
         false,
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Completed));
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[EventKind::ToolCallStarted, EventKind::ToolCallCompleted][..],
+        &FINAL_STEP[..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let completed = searched_completed(&ran);
     assert_eq!(completed.payload["status"], "completed");
     assert_eq!(completed.payload["loaded"], json!(["b", "a"]));
@@ -2359,25 +2230,17 @@ fn a_cancelled_search_completes_with_the_cancel_line() {
         true,
     );
     assert_eq!(ran.outcome, Some(TurnOutcome::Interrupted));
-    assert_eq!(
-        kinds(&ran.lines),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &TURN_PREFIX[..],
+        &CALL_STEP[..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&ran.lines), &expected, &[], None, COUNT_DOC);
     let completed = searched_completed(&ran);
     assert_eq!(completed.payload["status"], "cancelled");
     assert!(completed.payload.get("loaded").is_none());

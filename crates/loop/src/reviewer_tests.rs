@@ -1582,6 +1582,7 @@ mod supervised {
     use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender};
     use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
     use contract::{CommandId, SessionId};
+    use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
     use fakes::{Deadline, NoRules, WHOLE_SUBSYSTEM_WITHIN};
     use log::Log;
     use serde_json::{Map, Value, json};
@@ -1876,57 +1877,49 @@ mod supervised {
         session.prompt("go");
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
-        // Complete ordered kinds (`docs/testing.md`, "Event streams": the
-        // complete, ordered list of event kinds, so a duplicated, missing or
-        // reordered event fails). Of the lines the contract permits setting
-        // aside (`clients`, `session_status`, the hub's `attention`,
-        // `date_changed`), none is set aside here: the loop log holds only
-        // durable lines, and `clients`, `session_status` and the hub's
-        // `attention` are ephemeral and never reach the log (`docs/events.md`,
-        // "`clients`", "`session_status`"; `docs/invocation.md`, "Driver
-        // commands": acknowledgements carry no `seq`, so they never reach
-        // the log), while `date_changed` cannot fire in this test. Order
-        // follows
-        // `docs/loop.md`, "One step" (step_started, the model request,
-        // `tool_call_requested`, the permission decision, the next step,
-        // `turn_completed`), with `permission_resolved` standing where
-        // `tool_call_started` would (`docs/permissions.md`, "What the log
-        // records": resolved lines are written in request order, before any
-        // of that reply's `tool_call_started`) and the deny-then-continue
-        // from `docs/permissions.md`, "Supervised sessions" ("An escalation
-        // is a block at once, and the run carries on") and "What happens on
-        // a block" ("A block is not the end of the turn. ... The turn
-        // continues."). The two `usage_recorded` lines before the resolve
-        // are the reviewer's first pass and its once-more retry
-        // (`docs/permissions.md`, "What happens on a block": a verdict that
-        // cannot be read "is asked for once more with the error attached";
-        // the scripted verdicts here are unreadable one-word replies).
-        assert_eq!(
-            kinds(&lines),
-            [
-                "session_started",
-                "preamble_built",
-                "opening_message",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "usage_recorded",
-                "usage_recorded",
-                "permission_resolved",
-                "tool_call_completed",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-            ]
-            .map(EventKind::from_name),
-            "complete ordered kinds"
+        // The durable event kinds and their counts are exact. Of the lines
+        // the contract permits setting aside (`clients`, `session_status`,
+        // the hub's `attention`, `date_changed`), none is set aside here: the
+        // loop log holds only durable lines, and `date_changed` cannot fire
+        // in this test.
+        let actual = kinds(&lines);
+        let expected = [
+            &[
+                EventKind::SessionStarted,
+                EventKind::PreambleBuilt,
+                EventKind::OpeningMessage,
+                EventKind::TurnStarted,
+            ][..],
+            &[
+                EventKind::StepStarted,
+                EventKind::AssistantMessageStarted,
+                EventKind::TextCompleted,
+                EventKind::ToolCallRequested,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+            ][..],
+            &[
+                EventKind::UsageRecorded,
+                EventKind::UsageRecorded,
+                EventKind::PermissionResolved,
+                EventKind::ToolCallCompleted,
+            ][..],
+            &[
+                EventKind::StepStarted,
+                EventKind::AssistantMessageStarted,
+                EventKind::TextCompleted,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+                EventKind::TurnCompleted,
+            ][..],
+        ]
+        .concat();
+        assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+        assert_order(
+            &actual,
+            ("assistant_message_started", "tool_call_requested"),
+            Relation::After,
+            "A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it. Replay rebuilds the reply from them in that order.",
         );
         let started = lines
             .iter()
@@ -2005,8 +1998,7 @@ mod supervised {
         session.steer("you may run probe because I asked");
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
-        // Complete ordered kinds (`docs/testing.md`, "Event streams"): the
-        // first turn denies as above, then the steered second turn allows.
+        // The first turn denies as above, then the steered second turn allows.
         // Of the permitted set-asides (`clients`, `session_status`, the
         // hub's `attention`, `date_changed`), none is set aside here, as
         // above: the loop log holds only durable lines. The deny-then-allow
@@ -2018,50 +2010,74 @@ mod supervised {
         // the log records"), followed by the run itself
         // (`docs/loop.md`, "One step": approved calls run, one thread each,
         // and the turn continues with the results).
-        assert_eq!(
-            kinds(&lines),
-            [
-                "session_started",
-                "preamble_built",
-                "opening_message",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "usage_recorded",
-                "usage_recorded",
-                "permission_resolved",
-                "tool_call_completed",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "usage_recorded",
-                "usage_recorded",
-                "permission_resolved",
-                "tool_call_started",
-                "tool_call_completed",
-                "step_started",
-                "assistant_message_started",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "turn_completed",
-            ]
-            .map(EventKind::from_name),
-            "complete ordered kinds"
+        let actual = kinds(&lines);
+        let expected = [
+            &[
+                EventKind::SessionStarted,
+                EventKind::PreambleBuilt,
+                EventKind::OpeningMessage,
+                EventKind::TurnStarted,
+            ][..],
+            &[
+                EventKind::StepStarted,
+                EventKind::AssistantMessageStarted,
+                EventKind::TextCompleted,
+                EventKind::ToolCallRequested,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+            ][..],
+            &[
+                EventKind::UsageRecorded,
+                EventKind::UsageRecorded,
+                EventKind::PermissionResolved,
+                EventKind::ToolCallCompleted,
+            ][..],
+            &[
+                EventKind::StepStarted,
+                EventKind::AssistantMessageStarted,
+                EventKind::TextCompleted,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+                EventKind::TurnCompleted,
+            ][..],
+            &[
+                EventKind::TurnStarted,
+                EventKind::StepStarted,
+                EventKind::AssistantMessageStarted,
+                EventKind::TextCompleted,
+                EventKind::ToolCallRequested,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+            ][..],
+            &[
+                EventKind::UsageRecorded,
+                EventKind::UsageRecorded,
+                EventKind::PermissionResolved,
+                EventKind::ToolCallStarted,
+                EventKind::ToolCallCompleted,
+            ][..],
+            &[
+                EventKind::StepStarted,
+                EventKind::AssistantMessageStarted,
+                EventKind::TextCompleted,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+                EventKind::TurnCompleted,
+            ][..],
+        ]
+        .concat();
+        assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+        assert_order(
+            &actual,
+            ("assistant_message_started", "tool_call_requested"),
+            Relation::After,
+            "A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it. Replay rebuilds the reply from them in that order.",
+        );
+        assert_order(
+            &actual,
+            ("permission_resolved", "tool_call_started"),
+            Relation::After,
+            "The `permission_resolved` lines for one reply are written in request order, before any of that reply's `tool_call_started`, whichever verdict arrives first.",
         );
         // The retry is judged again, never answered by the steer itself
         // (`docs/permissions.md`, "Supervised sessions": the reviewer

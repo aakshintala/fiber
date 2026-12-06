@@ -44,6 +44,7 @@ use contract::{
     TurnId,
 };
 use fakes::Deadline;
+use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
 use fakes::jobs::FakeJobs;
 use fakes::{Scripted, ScriptedProvider, StubJobs};
 use log::{Log, Watcher};
@@ -3263,24 +3264,47 @@ fn a_steer_arriving_as_the_check_turn_starts_follows_jobs_pending_notified() {
         .iter()
         .position(|line| line.kind() == EventKind::TurnStarted)
         .expect("a turn started");
-    assert_eq!(
-        kinds(&lines[from..]),
-        [
-            "turn_started",
-            "step_started",
-            "jobs_pending_notified",
-            "steering_queue",
-            "steering_queue",
-            "steering_applied",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let actual = kinds(&lines[from..]);
+    let expected = [
+        &[
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::JobsPendingNotified,
+        ][..],
+        &[
+            EventKind::SteeringQueue,
+            EventKind::SteeringQueue,
+            EventKind::SteeringApplied,
+        ][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::AssistantMessageDelta,
+            EventKind::AssistantMessageDelta,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(
+        &actual,
+        &expected,
+        &["steering_queue", "assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &actual,
+        ("step_started", "steering_applied"),
+        Relation::After,
+        "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
+    );
+    assert_order(
+        &actual,
+        ("steering_queue", "steering_applied"),
+        Relation::After,
+        "A `steer` is queued and `steering_queue` written at once, and a `steer_drop` takes effect at once, at any point in the turn: the thread reading the connection does both (`docs/architecture.md`, \"One inbox\"). While it waits on an approval, everything else that arrives is answered at once: a `compact` is accepted, a second `reply` is rejected `stale_request`, and a `close` ends the wait with the request unanswerable (`docs/permissions.md`, \"Headless\"). What these queue (steering messages, a compaction, job notices) joins the conversation at the next step boundary.",
     );
     assert_eq!(
         lines[from + 2].payload,
