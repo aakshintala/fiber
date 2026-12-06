@@ -162,11 +162,6 @@ pub fn open_models_dev(home: &Path) -> Result<Option<BufReader<File>>, ConfigErr
     }
 }
 
-/// Atomically replace the raw catalog bytes.
-pub fn write_models_dev(home: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
-    write_atomic(&models_dev_cache_file(home)?, bytes, 0o600)
-}
-
 fn cache_file(home: &Path, provider: &str) -> Result<PathBuf, ConfigError> {
     if !one_file_name(provider) {
         return Err(ConfigError::WrongType {

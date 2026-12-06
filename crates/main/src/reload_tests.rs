@@ -1005,7 +1005,7 @@ fn provider_reload_composition_parity() {
         "model": "scripted/s.json",
         "providers": {"fake": {"credential": "work"}}
     }));
-    config::write_models_dev(
+    fakes::write_models_dev(
         &fixture.rig.home,
         &fakes::models_dev_catalog::nested(
             "fake",
@@ -1124,7 +1124,7 @@ fn provider_reload_uses_catalog_metadata_for_a_newly_listed_model() {
         serde_json::from_slice(&std::fs::read(fixture.fake_data()).unwrap()).unwrap();
     data["models_dev"] = json!({"source":"fake", "pins":{}});
     std::fs::write(fixture.fake_data(), data.to_string()).unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &fixture.rig.home,
         &fakes::models_dev_catalog::nested(
             "fake",
