@@ -62,6 +62,10 @@ pub use thinking::ThinkingLevel;
 pub mod rules;
 pub mod search;
 mod secret;
+mod session_refusal;
+pub use session_refusal::{
+    FromSessionAttribution, FromSessionRefusal, from_session_message, unreadable_target_message,
+};
 pub mod session_argv;
 pub mod session_process;
 pub mod session_search;
