@@ -2373,7 +2373,7 @@ fn narrow_card_widget_caps_replacement_at_builtin_count() {
         ));
         app.install_renderer(fake.clone());
 
-        let (screen, _) = draw(&app, 100, 30);
+        let (screen, targets) = draw(&app, 100, 30);
         // `docs/tui.md`, "The slots": the narrow replacement inherits the built-in's row cap.
         assert_eq!(
             screen
@@ -2381,6 +2381,14 @@ fn narrow_card_widget_caps_replacement_at_builtin_count() {
                 .filter(|line| line.contains("narrow-widget-"))
                 .count(),
             expected
+        );
+        // `docs/tui.md`, "The slots": a card keeps its shared target on each replacement line.
+        assert_eq!(
+            targets
+                .iter()
+                .filter(|target| target.id == TargetId::Panel(Spot::Widget))
+                .count(),
+            usize::from(expected > 0)
         );
         assert_eq!(app.narrow_fit(), Some(fit));
         assert_eq!(fake.calls.borrow().len(), 1);
