@@ -162,6 +162,25 @@ fn replacement_keeps_frame_chrome_targets_and_selection_text() {
 }
 
 #[test]
+fn body_text_geometry_respects_area_origin_gutter_and_surface_inset() {
+    let area = Rect::new(10, 3, 20, 6);
+    let mut frame = frame();
+
+    // Terminal-owned selection and gutter precede replacement body text
+    // (`docs/tui.md`, "The slots").
+    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 10);
+    assert_eq!(crate::view::view_slot::body_width(&frame, area), 20);
+
+    frame.list = List::gutter();
+    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 12);
+    assert_eq!(crate::view::view_slot::body_width(&frame, area), 18);
+
+    frame.list = List::default().gutter_surface();
+    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 14);
+    assert_eq!(crate::view::view_slot::body_width(&frame, area), 14);
+}
+
+#[test]
 fn scrolling_away_and_back_reuses_the_cached_replacement() {
     let (bound, renderer) = bound(SlotScript::Replace(replacement()));
     let input = input();

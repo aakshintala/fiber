@@ -48,10 +48,14 @@ fn call_app() -> (App, usize) {
 }
 
 fn event(kind: &str, payload: Value, action: Option<&str>) -> Line {
+    event_at(SESSION, kind, payload, action, 10)
+}
+
+fn event_at(session: &str, kind: &str, payload: Value, action: Option<&str>, ts: u64) -> Line {
     Line::Session(contract::Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId(SESSION.to_owned()),
-        ts: 10,
+        session_id: SessionId(session.to_owned()),
+        ts,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: Some(TurnId(TURN.to_owned())),
         action_id: action.map(|id| contract::ActionId(id.to_owned())),
@@ -136,6 +140,45 @@ fn assert_slot_input(view: SessionView, slot_expected: &str, fields: &[&str]) ->
     input
 }
 
+fn start_job(app: &mut App, job: &str, description: &str, ts: u64) {
+    app.on_line(event_at(
+        SESSION,
+        "job_started",
+        json!({"job_id": job, "description": description, "output_path": "/tmp/out"}),
+        Some(ACTION),
+        ts,
+    ));
+}
+
+fn start_delegate(app: &mut App, job: &str, delegate: &str, model: &str) {
+    app.on_line(event(
+        "delegate_started",
+        json!({
+            "job_id": job, "delegate_session_id": delegate,
+            "harness": "fiber", "model": model, "workspace": "/w",
+        }),
+        Some(ACTION),
+    ));
+}
+
+fn delegate_status(app: &mut App, delegate: &str, calls: u64, started: u64) {
+    app.on_line(event_at(
+        delegate,
+        "session_status",
+        json!({
+            "name": "delegate", "workspace": "/w", "project": "-w",
+            "parent": SESSION, "state": "streaming", "started": started,
+            "calls": calls, "since": 0, "model": "model/d", "thinking": "medium",
+            "context": {"tokens": 80, "window": 100},
+            "spend": {"tokens": {"input": 8, "cache_read": 2,
+                "cache_write": {}, "output": 4}, "cost": 0.42, "subscription_cost": 0.75},
+            "delegates": 0, "jobs": 0, "clients": 1,
+        }),
+        None,
+        started + 1,
+    ));
+}
+
 #[test]
 fn input_usage_has_spend_and_folded_totals() {
     let input = assert_slot_input(
@@ -168,6 +211,90 @@ fn input_context_has_folded_values_and_rate() {
 }
 
 #[test]
+fn context_input_projects_rate_and_sized_source_values() {
+    let mut app = attached();
+    app.on_line(event(
+        "session_status",
+        json!({
+            "name": "context source", "workspace": "/w", "project": "-w",
+            "state": "idle", "started": 0, "calls": 0, "since": 0,
+            "spend": {"tokens": {"input": 0, "cache_read": 0,
+                "cache_write": {}, "output": 0}, "cost": 0.0, "subscription_cost": 0.0},
+            "model": "model/m", "thinking": "high",
+            "context": {"tokens": 125, "window": 768},
+            "delegates": 0, "jobs": 0, "clients": 0, "turns": 3,
+        }),
+        None,
+    ));
+    app.on_line(event(
+        "preamble_built",
+        json!({
+            "reason": "start", "model": "model/m", "context_window": 512,
+            "trigger_at": 400, "thinking": "high", "tool_choice": "auto",
+            "cache_lifetime": "5m", "system_prompt": "", "tools": [],
+        }),
+        None,
+    ));
+    app.on_line(event("assistant_message_started", json!({}), Some(ACTION)));
+    app.on_line(event(
+        "usage_recorded",
+        json!({
+            "generation_id": "g_context_slot", "model": "model/m",
+            "tokens": {"input": 7, "cache_read": 3,
+                "cache_write": {"5m": 7}, "output": 1},
+            "input_bytes": 103, "cost": null,
+        }),
+        Some(ACTION),
+    ));
+    let _ = app.open_session_view(SessionView::Context);
+
+    let (slot, input, _) = projected(&app);
+    assert_eq!(slot, "view:context");
+    assert_eq!(
+        input.value["rate"],
+        json!({"input_tokens": 17, "input_bytes": 103})
+    );
+    assert_eq!(
+        input.value["sized"],
+        json!({"total": 125, "window": 512, "trigger": {"kind": "at", "tokens": 400}})
+    );
+}
+
+#[test]
+fn status_input_projects_each_documented_source_field() {
+    let mut app = attached();
+    app.on_line(event(
+        "session_status",
+        json!({
+            "name": "status source", "workspace": "/w/status", "project": "-w",
+            "state": "idle", "started": 1, "calls": 3, "since": 2,
+            "spend": {"tokens": {"input": 5, "cache_read": 1,
+                "cache_write": {}, "output": 2}, "cost": 1.25, "subscription_cost": 0.75},
+            "model": "provider/model", "thinking": "high",
+            "git": {"branch": "feat/slots"},
+            "context": {"tokens": 125, "window": 512},
+            "turns": 7, "delegates": 0, "jobs": 0, "clients": 2,
+        }),
+        None,
+    ));
+    let _ = app.open_session_view(SessionView::Status);
+
+    let (slot, input, _) = projected(&app);
+    assert_eq!(slot, "view:status");
+    assert_eq!(input.value["session"], SESSION);
+    assert_eq!(
+        input.value["status"],
+        json!({
+            "name": "status source", "workspace": "/w/status", "model": "provider/model",
+            "thinking": "high", "git": {"branch": "feat/slots"},
+            "context": {"tokens": 125, "window": 512},
+            "calls": 3, "clients": 2, "turns": 7,
+            "spend": {"cost": 1.25, "subscription_cost": 0.75},
+        })
+    );
+}
+
+#[test]
 fn input_status_omits_unknown_optional_values() {
     let input = assert_slot_input(
         SessionView::Status,
@@ -176,6 +303,9 @@ fn input_status_omits_unknown_optional_values() {
     );
     for optional in ["credential", "hub"] {
         assert!(input.value.get(optional).is_none());
+    }
+    for optional in ["thinking", "git", "context", "turns"] {
+        assert!(input.value["status"].get(optional).is_none());
     }
     assert_eq!(input.value["version"], "");
 }
@@ -210,6 +340,107 @@ fn input_running_delegates_has_rows_without_terminal_selection() {
 }
 
 #[test]
+fn running_delegate_and_job_slots_project_their_source_rows() {
+    let mut app = attached();
+    start_job(&mut app, "j_delegate", "review the patch", 101);
+    start_delegate(&mut app, "j_delegate", "s_delegate", "model/d");
+    delegate_status(&mut app, "s_delegate", 4, 120);
+    start_job(&mut app, "j_waiting", "await delegate status", 151);
+    start_delegate(&mut app, "j_waiting", "s_waiting", "model/d");
+    start_job(&mut app, "j_job", "run the checks", 202);
+
+    let _ = app.open_session_view(SessionView::Delegates);
+    let (slot, input, _) = projected(&app);
+    assert_eq!(slot, "view:running_delegates");
+    // Running-delegate rows follow start order (`docs/tui.md`, "Running delegates or jobs").
+    assert_eq!(
+        input.value["rows"],
+        json!([
+            {
+                "started": {
+                    "job_id": "j_delegate", "delegate_session_id": "s_delegate",
+                    "model": "model/d"
+                },
+                "description": "review the patch",
+                "started_at": 101,
+                "status": {
+                    "model": "model/d", "thinking": "medium", "calls": 4,
+                    "context": {"tokens": 80, "window": 100},
+                    "spend": {"cost": 0.42, "subscription_cost": 0.75}
+                }
+            },
+            {
+                "started": {
+                    "job_id": "j_waiting", "delegate_session_id": "s_waiting",
+                    "model": "model/d"
+                },
+                "description": "await delegate status",
+                "started_at": 151
+            }
+        ])
+    );
+
+    let _ = app.open_session_view(SessionView::Jobs);
+    let (slot, input, _) = projected(&app);
+    assert_eq!(slot, "view:jobs");
+    // Jobs exclude delegates and follow start order
+    // (`docs/tui.md`, "Running delegates or jobs").
+    assert_eq!(
+        input.value["rows"],
+        json!([{"id": "j_job", "description": "run the checks", "started_at": 202}])
+    );
+}
+
+#[test]
+fn all_delegates_slot_projects_running_before_finished_rows() {
+    let mut app = attached();
+    start_job(&mut app, "j_done", "finished review", 100);
+    start_delegate(&mut app, "j_done", "s_done", "model/d");
+    delegate_status(&mut app, "s_done", 5, 120);
+    app.on_line(event_at(
+        SESSION,
+        "job_completed",
+        json!({"job_id": "j_done", "status": "completed"}),
+        Some(ACTION),
+        200,
+    ));
+    start_job(&mut app, "j_running", "active review", 300);
+    start_delegate(&mut app, "j_running", "s_running", "model/d");
+    delegate_status(&mut app, "s_running", 2, 320);
+
+    let _ = app.open_session_view(SessionView::AllDelegates);
+    let (slot, input, _) = projected(&app);
+    assert_eq!(slot, "view:delegates");
+    // Running rows precede finished ones (`docs/tui.md`, "Every delegate").
+    assert_eq!(
+        input.value["rows"],
+        json!([
+            {
+                "state": "running",
+                "started": {
+                    "job_id": "j_running", "delegate_session_id": "s_running", "model": "model/d"
+                },
+                "description": "active review",
+                "started_at": 300,
+                "status": {
+                    "model": "model/d", "thinking": "medium", "calls": 2,
+                    "context": {"tokens": 80, "window": 100},
+                    "spend": {"cost": 0.42, "subscription_cost": 0.75}
+                }
+            },
+            {
+                "state": "finished",
+                "started": {"job_id": "j_done"},
+                "description": "finished review",
+                "outcome": "completed",
+                "figures": {"calls": 5, "started_at": 120, "ended_at": 200},
+                "cost": {"billed": 0.42, "subscription": 0.75}
+            }
+        ])
+    );
+}
+
+#[test]
 fn input_jobs_has_rows_without_terminal_selection() {
     assert_slot_input(SessionView::Jobs, "view:jobs", &["rows", "flat"]);
 }
@@ -221,6 +452,35 @@ fn input_delegates_has_rows_without_terminal_selection() {
         "view:delegates",
         &["rows", "flat"],
     );
+}
+
+#[test]
+fn call_input_distinguishes_pending_and_started_calls() {
+    for (started, expected) in [(false, "pending"), (true, "running")] {
+        let mut app = attached();
+        app.on_line(event(
+            "turn_started",
+            json!({"input": [{"type": "message", "source": "driver",
+                "content": [{"type": "text", "text": "go"}]}]}),
+            None,
+        ));
+        app.on_line(event(
+            "tool_call_requested",
+            json!({"name": "shell", "arguments": {"command": "echo hi"}}),
+            Some(ACTION),
+        ));
+        if started {
+            app.on_line(event(
+                "tool_call_started",
+                json!({"effects": [], "reversible": true}),
+                Some(ACTION),
+            ));
+        }
+        let _ = app.open_session_view(SessionView::Call(crate::turn::target_id(ACTION)));
+        let (slot, input, _) = projected(&app);
+        assert_eq!(slot, "view:call");
+        assert_eq!(input.value["status"], expected);
+    }
 }
 
 #[test]
@@ -249,6 +509,54 @@ fn input_rewind_has_folded_turns_jobs_and_action() {
         "view:rewind",
         &["turns", "jobs", "send", "flat"],
     );
+}
+
+#[test]
+fn rewind_input_projects_action_availability_and_expansion() {
+    let mut app = attached();
+    let _ = app.open_session_view(SessionView::Rewind);
+    let (slot, empty, _) = projected(&app);
+    assert_eq!(slot, "view:rewind");
+    assert_eq!(empty.value["send"]["action"]["kind"], "disabled");
+
+    let mut session_started = crate::app::testkit::envelope(
+        SESSION,
+        "session_started",
+        json!({"workspace": "/w", "variables": {"path": "", "names": [], "source": "inherited"}}),
+    );
+    session_started.seq = Some(contract::Seq(0));
+    let mut turn_started = crate::app::testkit::envelope(
+        SESSION,
+        "turn_started",
+        json!({"input": [{"type": "message", "source": "driver",
+            "content": [{"type": "text", "text": "go"}]}]}),
+    );
+    turn_started.turn_id = Some(TurnId(TURN.to_owned()));
+    turn_started.seq = Some(contract::Seq(1));
+    let mut turn_completed =
+        crate::app::testkit::envelope(SESSION, "turn_completed", json!({"outcome": "completed"}));
+    turn_completed.turn_id = Some(TurnId(TURN.to_owned()));
+    turn_completed.seq = Some(contract::Seq(2));
+    app.rewind
+        .append_page(vec![session_started, turn_started, turn_completed])
+        .expect("the history segment folds");
+
+    let (slot, ready, _) = projected(&app);
+    assert_eq!(slot, "view:rewind");
+    assert_eq!(ready.value["send"]["action"]["kind"], "ready");
+    assert!(ready.value.get("expanded").is_none());
+
+    // The selected turn expands into its boundaries (`docs/tui.md`, "Rewind").
+    app.rewind.select_at(0);
+    let _ = app.rewind.enter(0);
+    let (_, expanded, _) = projected(&app);
+    assert_eq!(
+        expanded.value["expanded"],
+        json!({"session": SESSION, "start": 0})
+    );
+    let _ = app.rewind.enter(0);
+    let (_, collapsed, _) = projected(&app);
+    assert!(collapsed.value.get("expanded").is_none());
 }
 
 #[test]
