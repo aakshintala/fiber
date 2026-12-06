@@ -200,3 +200,4 @@ crates/tui/src/pages.rs:257-342	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-
 crates/tui/src/pages.rs:344-344	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
 crates/tui/src/pages.rs:351-418	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
 crates/tui/src/pages_tests.rs:47-48	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/loop/src/status_tests.rs	fiber-5484	grant	2026-12-06T20:05:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-thread-state	
