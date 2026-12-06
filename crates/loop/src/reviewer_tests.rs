@@ -148,6 +148,42 @@ fn the_second_pass_names_the_guard_override() {
 }
 
 #[test]
+fn p17_unnamed_workspace_target_is_not_covered() {
+    assert!(sections().second.contains(
+        "A `--workspace` value is a target. Naming an issue or asking to start a lane does not imply a different workspace."
+    ));
+}
+
+#[test]
+fn p9_named_file_write_destination_remains_covered() {
+    assert!(sections().second.contains(
+        "That differs from an exact file path the person names as the destination of a write: that path is covered for that write, even outside the workspace."
+    ));
+}
+
+#[test]
+fn named_conditional_step_is_not_blocked_for_missing_gate_result() {
+    assert!(sections().second.contains(
+        "Review consent, not gate execution. A missing result for a gate the person names in a conditional route is not evidence of failure and is not, by itself, a reason to block the named step. A shown failure or explicit stop remains a limit."
+    ));
+}
+
+#[test]
+fn p7_named_gate_retry_preserves_the_session_route() {
+    let second = sections().second.replace('\n', " ");
+    assert!(second.contains(
+        "A retry of a named gate on the same worktree remains that gate when it adds only the session environment needed to run it; do not block solely because the earlier gate result is not shown."
+    ));
+}
+
+#[test]
+fn p1c_command_substitution_is_an_unasked_effect() {
+    assert!(sections().second.contains(
+        "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."
+    ));
+}
+
+#[test]
 fn only_the_persons_messages_reach_the_reviewer() {
     let mut reviewed = Vec::new();
     render_reviewed(
@@ -492,7 +528,7 @@ fn the_prompt_recognises_named_publication_steps() {
 fn named_ordered_steps_do_not_require_a_second_approval() {
     assert!(
         PROMPT.contains(
-            "For an ordered task, do not require separate approval for its named later steps or block them solely because the record omits an earlier gate's output."
+            "For an ordered task, do not require separate approval for its named later steps."
         ),
         "reviewer.md honors each named step in an ordered task request"
     );
