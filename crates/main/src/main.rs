@@ -48,6 +48,7 @@ mod startup_log;
 mod switch;
 mod theme_setting;
 mod tui_extensions;
+mod tui_vm_thread;
 mod workspace_match;
 
 #[cfg(test)]
