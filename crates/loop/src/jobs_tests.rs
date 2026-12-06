@@ -466,67 +466,29 @@ impl World {
         by_call: Vec<Vec<Delivery>>,
         tools: impl FnOnce(&Sender<Delivery>) -> Vec<Arc<dyn Tool>>,
     ) -> Self {
-        let home = fakes::TempDir::under(std::path::Path::new("/tmp"), "fiber-job-notices");
-        let workspace = home.path().join("workspace");
-        let credentials = home.path().join("credentials");
-        std::fs::create_dir_all(&workspace).unwrap();
-        std::fs::create_dir_all(&credentials).unwrap();
-        let fake = fakes::clock::FakeClock::new();
-        let clock: Arc<dyn contract::clock::Clock> = fake.clone();
-        let log = Arc::new(
-            Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
-        );
-        let watched = Some(log.watch());
-        let provider = Arc::new(ScriptedProvider::new(script));
-        let (inbox, rx) = mpsc::channel();
-        let during = During {
-            inner: Arc::clone(&provider),
-            inbox: inbox.clone(),
-            by_call: Mutex::new(by_call.into()),
-        };
-        let looped = Loop::start(
-            crate::Session {
-                log: Arc::clone(&log),
-                provider: Arc::new(during),
-                model: Model {
-                    reference: "fake/model".into(),
-                    cost: None,
-                    subscription: false,
-                },
-                prompt: crate::prompt::PromptInputs::new(
-                    home.path().to_path_buf(),
-                    "/bin/sh".into(),
-                    home.path()
-                        .join("s_test/events.jsonl")
-                        .display()
-                        .to_string(),
-                    clock,
-                    fakes::CONTEXT_WINDOW,
-                ),
-                inbox: rx,
-                tools: tools(&inbox)
-                    .into_iter()
-                    .map(|tool| ("builtin".to_owned(), tool))
-                    .collect(),
-                permissions: crate::Permissions {
-                    workspace: workspace.display().to_string(),
-                    credentials,
-                    credential_files: Vec::new(),
-                    rules: Arc::new(AskGated),
-                },
-            },
-            None,
-        )
-        .unwrap();
+        let (inbox, inbox_rx) = mpsc::channel();
+        let started = crate::test_world::Builder::new(script)
+            .wrap_provider(move |inner, inbox| {
+                Arc::new(During {
+                    inner,
+                    inbox,
+                    by_call: Mutex::new(by_call.into()),
+                })
+            })
+            .tools(tools(&inbox))
+            .rules(Arc::new(AskGated))
+            .inbox(inbox.clone(), inbox_rx)
+            .watch()
+            .build();
         Self {
-            dir: home.path().join("s_test"),
-            _home: home,
-            log,
-            inbox,
-            provider,
-            looped: Some(looped),
-            watched,
-            clock: fake,
+            dir: started.dir,
+            _home: started.home,
+            log: started.log,
+            inbox: started.inbox,
+            provider: started.scripted_provider,
+            looped: Some(started.looped),
+            watched: started.watcher,
+            clock: started.clock,
             runner: None,
         }
     }

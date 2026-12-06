@@ -1,13 +1,16 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use contract::SessionId;
+use contract::hook::Hooks;
 use contract::inbox::Delivery;
+use contract::provider::Provider;
 use contract::rules::Rules;
+use contract::tool::Tool;
 use fakes::clock::FakeClock;
 use fakes::{NoRules, Scripted, ScriptedProvider, TempDir};
-use log::Log;
+use log::{Log, Watcher};
 
 use crate::{Loop, Model};
 
@@ -16,21 +19,42 @@ enum WorkspacePath {
     Home,
 }
 
+type ProviderWrapper =
+    Box<dyn FnOnce(Arc<ScriptedProvider>, Sender<Delivery>) -> Arc<dyn Provider>>;
+type WorkspacePrepare = Box<dyn FnOnce(&Path)>;
+type LoopWire = Box<dyn FnOnce(Loop) -> Loop>;
+
+enum ProviderChoice {
+    Scripted,
+    Wrapped(ProviderWrapper),
+}
+
 /// Options for constructing the common test loop.
 pub(crate) struct Builder {
     script: Vec<Scripted>,
     session_id: String,
     events_path: Option<PathBuf>,
     workspace_path: WorkspacePath,
+    provider: ProviderChoice,
+    tools: Vec<Arc<dyn Tool>>,
     rules: Arc<dyn Rules>,
-    wire: Option<Box<dyn FnOnce(Loop) -> Loop>>,
+    hooks: Option<Arc<dyn Hooks>>,
+    prepare: Option<WorkspacePrepare>,
+    inbox: Option<(Sender<Delivery>, Receiver<Delivery>)>,
+    answerable: Option<bool>,
+    watch: bool,
+    wire: Option<LoopWire>,
 }
 
 /// The loop and handles commonly retained by a loop test's `World`.
 pub(crate) struct Started {
     pub(crate) home: TempDir,
+    pub(crate) dir: PathBuf,
     pub(crate) clock: Arc<FakeClock>,
+    pub(crate) log: Arc<Log>,
     pub(crate) inbox: Sender<Delivery>,
+    pub(crate) scripted_provider: Arc<ScriptedProvider>,
+    pub(crate) watcher: Option<Watcher>,
     pub(crate) looped: Loop,
 }
 
@@ -42,7 +66,14 @@ impl Builder {
             session_id: "s_test".into(),
             events_path: None,
             workspace_path: WorkspacePath::Default,
+            provider: ProviderChoice::Scripted,
+            tools: Vec::new(),
             rules: Arc::new(NoRules),
+            hooks: None,
+            prepare: None,
+            inbox: None,
+            answerable: None,
+            watch: false,
             wire: None,
         }
     }
@@ -65,9 +96,54 @@ impl Builder {
         self
     }
 
+    /// Wraps the scripted provider with test-specific call behavior.
+    pub(crate) fn wrap_provider(
+        mut self,
+        wrap: impl FnOnce(Arc<ScriptedProvider>, Sender<Delivery>) -> Arc<dyn Provider> + 'static,
+    ) -> Self {
+        self.provider = ProviderChoice::Wrapped(Box::new(wrap));
+        self
+    }
+
+    /// Registers `tools` under the built-in tool source.
+    pub(crate) fn tools(mut self, tools: Vec<Arc<dyn Tool>>) -> Self {
+        self.tools = tools;
+        self
+    }
+
     /// Uses `rules` for permission checks.
     pub(crate) fn rules(mut self, rules: Arc<dyn Rules>) -> Self {
         self.rules = rules;
+        self
+    }
+
+    /// Installs `hooks` on the started loop.
+    pub(crate) fn hooks(mut self, hooks: Option<Arc<dyn Hooks>>) -> Self {
+        self.hooks = hooks;
+        self
+    }
+
+    /// Runs `prepare` on the workspace before the loop starts.
+    pub(crate) fn prepare(mut self, prepare: impl FnOnce(&Path) + 'static) -> Self {
+        self.prepare = Some(Box::new(prepare));
+        self
+    }
+
+    /// Uses the test-held inbox channel.
+    pub(crate) fn inbox(mut self, inbox: Sender<Delivery>, inbox_rx: Receiver<Delivery>) -> Self {
+        self.inbox = Some((inbox, inbox_rx));
+        self
+    }
+
+    /// Sets whether the loop can answer requests without a client.
+    pub(crate) fn answerable(mut self, answerable: bool) -> Self {
+        self.answerable = Some(answerable);
+        self
+    }
+
+    /// Subscribes before the loop starts and returns its watcher.
+    pub(crate) fn watch(mut self) -> Self {
+        self.watch = true;
         self
     }
 
@@ -87,6 +163,9 @@ impl Builder {
         let credentials = home.path().join("credentials");
         std::fs::create_dir_all(&workspace).unwrap();
         std::fs::create_dir_all(&credentials).unwrap();
+        if let Some(prepare) = self.prepare {
+            prepare(&workspace);
+        }
 
         let clock = FakeClock::new();
         let dyn_clock: Arc<dyn contract::clock::Clock> = clock.clone();
@@ -99,16 +178,22 @@ impl Builder {
             )
             .unwrap(),
         );
+        let dir = home.path().join(&session_id);
         let events_path = self
             .events_path
             .map(|path| home.path().join(path))
-            .unwrap_or_else(|| home.path().join(&session_id).join("events.jsonl"));
-        let (inbox, inbox_rx) = mpsc::channel();
-        let provider = Arc::new(ScriptedProvider::new(self.script));
-        let looped = Loop::start(
+            .unwrap_or_else(|| dir.join("events.jsonl"));
+        let watcher = self.watch.then(|| log.watch());
+        let (inbox, inbox_rx) = self.inbox.unwrap_or_else(mpsc::channel);
+        let scripted_provider = Arc::new(ScriptedProvider::new(self.script));
+        let provider = match self.provider {
+            ProviderChoice::Scripted => Arc::clone(&scripted_provider) as Arc<dyn Provider>,
+            ProviderChoice::Wrapped(wrap) => wrap(Arc::clone(&scripted_provider), inbox.clone()),
+        };
+        let mut looped = Loop::start(
             crate::Session {
-                log,
-                provider: provider as Arc<dyn contract::provider::Provider>,
+                log: Arc::clone(&log),
+                provider,
                 model: Model {
                     reference: "fake/model".into(),
                     cost: None,
@@ -118,11 +203,15 @@ impl Builder {
                     home.path().to_path_buf(),
                     "/bin/sh".into(),
                     events_path.display().to_string(),
-                    dyn_clock,
+                    Arc::clone(&dyn_clock),
                     fakes::CONTEXT_WINDOW,
                 ),
                 inbox: inbox_rx,
-                tools: Vec::new(),
+                tools: self
+                    .tools
+                    .into_iter()
+                    .map(|tool| ("builtin".to_owned(), tool))
+                    .collect(),
                 permissions: crate::Permissions {
                     workspace: workspace.display().to_string(),
                     credentials,
@@ -133,15 +222,24 @@ impl Builder {
             None,
         )
         .unwrap();
-        let looped = match self.wire {
-            Some(wire) => wire(looped),
-            None => looped,
-        };
+        if let Some(answerable) = self.answerable {
+            looped = looped.answerable(answerable);
+        }
+        if let Some(wire) = self.wire {
+            looped = wire(looped);
+        }
+        if let Some(hooks) = self.hooks {
+            looped = looped.hooks(hooks);
+        }
 
         Started {
             home,
+            dir,
             clock,
+            log,
             inbox,
+            scripted_provider,
+            watcher,
             looped,
         }
     }
