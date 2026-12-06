@@ -58,13 +58,6 @@ docs/tui.md:3908-3908	fiber-5271	plan	2026-12-06T08:54:10Z	roundhouse-7010-plus-
 docs/tui.md:4024-4024	fiber-5271	plan	2026-12-06T08:54:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/tui/src/view/home.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/examples/review_sweep.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
-crates/provider/tests/support/probes.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
-crates/provider/tests/gemini.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
-crates/provider/tests/responses.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
-crates/provider/tests/completions.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
-crates/provider/tests/vertex.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
-crates/provider/tests/anthropic.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
-crates/provider/src/error_tests.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
 crates/main/src/tui_vm_thread.rs	fiber-5271	grant	2026-12-06T14:32:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/main/src/tui_vm_thread/protocol.rs	fiber-5271	grant	2026-12-06T14:32:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/main/src/tui_vm_thread/runner.rs	fiber-5271	grant	2026-12-06T14:32:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
