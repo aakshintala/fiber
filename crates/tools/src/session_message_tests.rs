@@ -61,7 +61,7 @@ fn tool(sessions: Arc<FakeSessions>) -> SessionMessage {
 fn tool_with_parent(sessions: Arc<FakeSessions>, parent: Option<SessionId>) -> SessionMessage {
     SessionMessage::new(
         sessions,
-        SessionId("s_own".into()),
+        SessionId("s_0000000000000001".into()),
         Arc::new(move || parent.clone()),
     )
 }
@@ -157,7 +157,7 @@ fn run_sends_from_the_calling_session_and_answers_delivered() {
     let calls = sessions.calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].to, SessionId("s_0000000000000001".into()));
-    assert_eq!(calls[0].from, SessionId("s_own".into()));
+    assert_eq!(calls[0].from, SessionId("s_0000000000000001".into()));
     assert_eq!(calls[0].parent, None);
     assert_eq!(calls[0].text, "the parser is fixed");
     assert!(!calls[0].cancelled);
@@ -165,9 +165,10 @@ fn run_sends_from_the_calling_session_and_answers_delivered() {
 
 #[test]
 fn run_passes_its_own_id_through_unchanged() {
+    let id = "s_0000000000000001";
     let sessions = fake(Ok(()));
     let output = tool(Arc::clone(&sessions)).run(
-        &arguments(json!({"id": "s_own", "text": "to myself"})),
+        &arguments(json!({"id": id, "text": "to myself"})),
         &CancelToken::new(),
         &Recorder::default(),
     );
@@ -175,14 +176,36 @@ fn run_passes_its_own_id_through_unchanged() {
     assert_eq!(output.error, None);
     let calls = sessions.calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].to, SessionId("s_own".into()));
-    assert_eq!(calls[0].from, SessionId("s_own".into()));
+    assert_eq!(calls[0].to, SessionId(id.into()));
+    assert_eq!(calls[0].from, SessionId(id.into()));
     assert_eq!(calls[0].text, "to myself");
 }
 
 #[test]
 fn unreachable_names_the_target_id() {
+    let id = "s_0000000000000123";
     let sessions = fake(Err(MessageError::Unreachable));
+    let output = tool(Arc::clone(&sessions)).run(
+        &arguments(json!({"id": id, "text": "hi"})),
+        &CancelToken::new(),
+        &Recorder::default(),
+    );
+    let failure = output.error.as_ref().unwrap();
+    assert_eq!(failure.code, ErrorCode::Unreachable);
+    assert_eq!(
+        failure.message,
+        format!("No running session has the id {id}.")
+    );
+    assert_eq!(
+        text(&output),
+        format!("No running session has the id {id}.\n")
+    );
+    assert_eq!(sessions.calls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn an_invalid_target_id_is_unreachable_without_contacting_sessions() {
+    let sessions = fake(Ok(()));
     let output = tool(Arc::clone(&sessions)).run(
         &arguments(json!({"id": "s_0123", "text": "hi"})),
         &CancelToken::new(),
@@ -192,7 +215,7 @@ fn unreachable_names_the_target_id() {
     assert_eq!(failure.code, ErrorCode::Unreachable);
     assert_eq!(failure.message, "No running session has the id s_0123.");
     assert_eq!(text(&output), "No running session has the id s_0123.\n");
-    assert_eq!(sessions.calls.lock().unwrap().len(), 1);
+    assert!(sessions.calls.lock().unwrap().is_empty());
 }
 
 #[test]

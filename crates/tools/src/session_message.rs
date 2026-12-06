@@ -77,7 +77,14 @@ impl Tool for SessionMessage {
             Ok(args) => args,
             Err(error) => return errored(SessionMessageError::from(error)),
         };
-        let to = SessionId(args.id.clone());
+        let to = match SessionId::parse(&args.id) {
+            Ok(id) => id,
+            Err(_) => {
+                return errored(SessionMessageError::Unreachable {
+                    id: SessionId(args.id),
+                });
+            }
+        };
         let parent = (self.parent_of)();
         let result = self
             .sessions

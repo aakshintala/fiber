@@ -309,7 +309,7 @@ fn checked_dry_run(dry: &DryRun, target: &SessionId) -> Result<(), serde_json::E
     }
     let mut seen = BTreeSet::new();
     for id in &dry.sessions {
-        if !contract::is_minted_session_id(&id.0) {
+        if SessionId::parse(&id.0).is_err() {
             return Err(serde_json::Error::custom(format!(
                 "the dry run names an id the hub never mints: `{}`",
                 id.0
@@ -330,7 +330,7 @@ fn checked_dry_run(dry: &DryRun, target: &SessionId) -> Result<(), serde_json::E
     }
     let mut held = BTreeSet::new();
     for id in &dry.held {
-        if !contract::is_minted_session_id(&id.0) {
+        if SessionId::parse(&id.0).is_err() {
             return Err(serde_json::Error::custom(format!(
                 "the dry run holds an id the hub never mints: `{}`",
                 id.0

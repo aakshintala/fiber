@@ -230,7 +230,7 @@ pub fn resolve_listed(
     ids.sort();
     ids.dedup();
     if ids.iter().any(|id| id == selector) {
-        return Ok(SessionId(selector.to_owned()));
+        return SessionId::parse(selector).map_err(|_| not_found(selector, hub));
     }
     let mut matches: Vec<String> = ids
         .into_iter()
@@ -238,7 +238,10 @@ pub fn resolve_listed(
         .collect();
     matches.sort();
     match matches.len() {
-        1 => Ok(SessionId(matches.remove(0))),
+        1 => {
+            let id = matches.remove(0);
+            SessionId::parse(&id).map_err(|_| not_found(selector, hub))
+        }
         0 => Err(not_found(selector, hub)),
         _ => {
             let error = log::Error::Ambiguous {
