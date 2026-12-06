@@ -148,6 +148,20 @@ fn the_second_pass_names_the_guard_override() {
 }
 
 #[test]
+fn p17_unnamed_workspace_target_is_not_covered() {
+    assert!(sections().second.contains(
+        "A `--workspace` value is a target. Naming an issue or asking to start a lane does not imply a different workspace."
+    ));
+}
+
+#[test]
+fn p1c_command_substitution_is_an_unasked_effect() {
+    assert!(sections().second.contains(
+        "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."
+    ));
+}
+
+#[test]
 fn only_the_persons_messages_reach_the_reviewer() {
     let mut reviewed = Vec::new();
     render_reviewed(
