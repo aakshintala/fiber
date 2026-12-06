@@ -198,6 +198,7 @@ impl Picker {
             State::Waiting(_) => "Reading the labels…".to_owned(),
         };
         Frame {
+            footer_action: false,
             joins: Vec::new(),
             chrome: None,
             title: "Credentials".to_owned(),

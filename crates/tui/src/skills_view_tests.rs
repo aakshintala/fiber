@@ -1336,6 +1336,67 @@ fn buf_col(buf: &Buffer, y: u16, width: u16, needle: &str) -> u16 {
     u16::try_from(row[..byte].chars().count()).expect("the column fits")
 }
 
+/// The rendered title and footer for `/skills` at 80 by 24.
+fn rendered_title_and_footer(skills: &Skills) -> (String, String) {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    render(&skills.frame(80, 24), area, &mut buf, &mut Vec::new());
+    (
+        buf_row(&buf, 0, 80).trim_end().to_owned(),
+        buf_row(&buf, 23, 80).trim_end().to_owned(),
+    )
+}
+
+#[test]
+fn skills_rows_name_esc_close_only_in_the_footer() {
+    let fake = Fake::new(Vec::new());
+    let skills = opened(&fake, &[repository("tdd")]);
+    let (title, footer) = rendered_title_and_footer(&skills);
+    assert_eq!(title, " Skills  /skills");
+    assert_eq!(
+        footer,
+        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close"
+    );
+}
+
+#[test]
+fn skills_text_names_esc_back_only_in_the_footer() {
+    let fake = text_fake("Skill text");
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    skills.key(&Key::Enter, &ctx(&fake));
+    let (title, footer) = rendered_title_and_footer(&skills);
+    assert_eq!(title, " Skill tdd  /skills");
+    assert_eq!(footer, "↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back");
+}
+
+#[test]
+fn clicking_the_rows_footer_closes_skills() {
+    let fake = Fake::new(Vec::new());
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&skills.frame(80, 24), area, &mut buf, &mut targets);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Close))
+        .expect("the footer draws Esc close");
+    assert_eq!(
+        crate::mouse::hit(&targets, close.rect.x, close.rect.y),
+        Some(TargetId::View(Spot::Close))
+    );
+    assert!(matches!(skills.click(Spot::Close, &ctx(&fake)), Act::Close));
+}
+
+#[test]
+fn clicking_the_text_footer_returns_to_the_rows() {
+    let fake = text_fake("Skill text");
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    skills.key(&Key::Enter, &ctx(&fake));
+    assert!(matches!(skills.click(Spot::Close, &ctx(&fake)), Act::Stay));
+    assert_eq!(skills.frame(80, 24).title, "Skills");
+}
+
 #[test]
 fn initial_frame_selects_the_first_skill() {
     let winner = "/w/.fiber/skills/review/SKILL.md";
@@ -1377,7 +1438,7 @@ fn initial_frame_selects_the_first_skill() {
     assert!(head.contains("[on]"), "{head:?}");
     assert_eq!(
         frame.footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
+        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close"
     );
     assert_eq!(frame.below[0], "Checks a diff.");
     // A row with no shadows names none.
@@ -1393,7 +1454,7 @@ fn initial_frame_selects_the_first_skill() {
     assert_eq!(frame.rows[1][1].0, " ", "{frame:?}");
     assert_eq!(frame.rows[1][4].0, " ", "{frame:?}");
     // The drawn grid: the `› ` gutter on the focused row only, `[on]`
-    // bold, `[off]` dim, the footer dim, and no reverse video.
+    // bold, `[off]` dim, footer keys bold and words dim, and no reverse video.
     let area = Rect::new(0, 0, 160, 22);
     let mut buf = Buffer::empty(area);
     render(&frame, area, &mut buf, &mut Vec::new());
@@ -1419,19 +1480,21 @@ fn initial_frame_selects_the_first_skill() {
         assert!(!cell.modifier.contains(Modifier::BOLD), "[off] is not bold");
     }
     let footer = buf_row(&buf, 21, 160);
-    assert!(
-        footer.contains(
-            "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
-        ),
-        "{footer:?}"
-    );
-    for x in 0..160 {
-        if buf[(x, 21)].symbol() != " " {
-            assert!(
-                buf[(x, 21)].modifier.contains(Modifier::DIM),
-                "the footer is dim"
-            );
-        }
+    assert!(footer.contains(&frame.footer), "{footer:?}");
+    for (key, words) in [
+        ("↑↓/PgUp/PgDn", "move"),
+        ("←→", "focus"),
+        ("Enter/Space", "open/toggle"),
+        ("Ctrl+G", "open"),
+        ("Esc", "close"),
+    ] {
+        let key_at = buf_col(&buf, 21, 160, key);
+        assert!(buf[(key_at, 21)].modifier.contains(Modifier::BOLD), "{key}");
+        let words_at = buf_col(&buf, 21, 160, words);
+        assert!(
+            buf[(words_at, 21)].modifier.contains(Modifier::DIM),
+            "{words}"
+        );
     }
 }
 

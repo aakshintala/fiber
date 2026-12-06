@@ -1198,15 +1198,11 @@ fn skills_ready(grid: &Grid) -> bool {
     }
     let Some(footer) = find_row(
         grid,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close",
     ) else {
         return false;
     };
-    is_dim(
-        grid,
-        footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
-    )
+    is_dim(grid, footer, "move")
 }
 
 #[test]
@@ -1251,13 +1247,9 @@ fn the_skills_view_matches_the_doc() {
     assert!(!grid.contents.contains("choose a switch"));
     let footer = row_with(
         &grid,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close",
     );
-    assert!(is_dim(
-        &grid,
-        footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file"
-    ));
+    assert!(is_dim(&grid, footer, "move"));
     run.write(b"\x03\x03\r");
     assert_eq!(run.wait().status.code(), Some(0));
 }
@@ -1361,15 +1353,11 @@ fn narrow_skills_ready(grid: &Grid) -> bool {
     }
     let Some(footer) = find_row(
         grid,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
+        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close",
     ) else {
         return false;
     };
-    is_dim(
-        grid,
-        footer,
-        "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file",
-    )
+    is_dim(grid, footer, "move")
 }
 
 /// Every property read after Enter has drawn: both complete shadow paths in

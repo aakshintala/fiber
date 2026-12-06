@@ -396,6 +396,7 @@ impl Tools {
             self.list
         };
         Frame {
+            footer_action: false,
             joins: Vec::new(),
             chrome: None,
             title: "Tools".to_owned(),
