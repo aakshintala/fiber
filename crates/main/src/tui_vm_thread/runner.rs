@@ -102,6 +102,19 @@ fn run_call(
         } => vm
             .run_click(&slot, &id, session_id.as_deref())
             .map(Output::Boolean),
+        Call::OnKey {
+            slot,
+            input,
+            session_id,
+        } => {
+            let input = match &input {
+                FocusedInput::Key(key) => extensions::OnKeyInput::Key(key),
+                FocusedInput::Text(text) => extensions::OnKeyInput::Text(text),
+                FocusedInput::Paste(text) => extensions::OnKeyInput::Paste(text),
+            };
+            vm.run_on_key(&slot, input, session_id.as_deref())
+                .map(Output::Boolean)
+        }
         Call::Focus { session_id } => vm.run_focus(session_id.as_deref()).map(|()| Output::Unit),
         Call::Command {
             name,

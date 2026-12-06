@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use contract::clock::Clock;
 use extensions::{
-    CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, RenderOut,
-    Span, TuiCommand, TuiVm,
+    CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, OnKeyInput,
+    RenderOut, Span, TuiCommand, TuiVm,
 };
 use serde_json::Value;
 
@@ -271,6 +271,35 @@ impl VmThread {
             Call::Key {
                 raw: raw.to_owned(),
                 session_id: session_id.to_owned(),
+            },
+            timeout,
+            drop_builtin,
+        )?;
+        match output {
+            Output::Boolean(handled) => Ok(handled),
+            Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Unit => {
+                Err(unexpected_reply())
+            }
+        }
+    }
+
+    pub(crate) fn run_on_key(
+        &mut self,
+        timeout: Duration,
+        slot: &str,
+        input: OnKeyInput<'_>,
+        session_id: Option<&str>,
+    ) -> Result<bool, CallError> {
+        let input = match input {
+            OnKeyInput::Key(key) => FocusedInput::Key(key.to_owned()),
+            OnKeyInput::Text(text) => FocusedInput::Text(text.to_owned()),
+            OnKeyInput::Paste(text) => FocusedInput::Paste(text.to_owned()),
+        };
+        let output = self.request(
+            Call::OnKey {
+                slot: slot.to_owned(),
+                input,
+                session_id: session_id.map(str::to_owned),
             },
             timeout,
             drop_builtin,

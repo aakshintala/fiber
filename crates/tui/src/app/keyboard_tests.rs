@@ -2026,6 +2026,74 @@ fn focus_drains_failure_notices_to_the_screen() {
 }
 
 #[test]
+fn a_focused_input_notice_settles_an_unhandled_stroke() {
+    let focused = Rc::new(Focused::default());
+    let mut app = focused_app(&focused);
+    focused
+        .pending
+        .borrow_mut()
+        .push(("hook_failed".into(), "focused input failed".to_owned()));
+
+    let (effect, settle) = app.on_press_inner(Stroke::parse("f10").unwrap(), now());
+
+    assert_eq!(effect, Effect::None);
+    assert!(settle, "the queued notice must be drawn");
+    assert_eq!(app.notice(), Some("focused input failed"));
+}
+
+#[test]
+fn a_key_on_the_keys_screen_does_not_arm_ctrl_c() {
+    let mut app = attached(80, 24);
+    app.open_keys();
+    assert_eq!(press(&mut app, "x"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn a_rebound_quit_still_arms_ctrl_c_on_a_stroke() {
+    let mut app = attached(80, 24);
+    keyed(&mut app, &[("quit", json!("ctrl+q"))]);
+
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn an_unrelated_stroke_does_not_arm_ctrl_c() {
+    let mut app = attached(80, 24);
+    assert_eq!(press(&mut app, "f10"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn clearing_a_draft_with_ctrl_c_does_not_arm_the_next_press() {
+    let mut app = attached(80, 24);
+    type_text(&mut app, "draft");
+
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(app.draft(), "");
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::None);
+    assert_eq!(press(&mut app, "ctrl+c"), Effect::Quit);
+}
+
+#[test]
+fn ctrl_c_twice_quits_through_the_clear_question_on_a_stroke() {
+    let mut app = attached(80, 24);
+    app.open_clear(
+        contract::SessionId(SESSION.to_owned()),
+        "session".to_owned(),
+        "start".to_owned(),
+    );
+    let ctrl_c = Stroke::parse("ctrl+c").unwrap();
+    let at = now();
+
+    assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
+}
+
+#[test]
 fn kitty_dispatch_reaches_both_the_kitty_and_fallback_bindings() {
     let canned = Keyed::canned();
     canned.run_handled.set(true);

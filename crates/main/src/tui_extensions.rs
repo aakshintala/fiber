@@ -890,7 +890,7 @@ impl Renderer for Composite {
                     half: SessionVersion::Unseen,
                 }
             }
-            Err(CallError::Vm(error)) => Decision::Fail(Self::failure(candidate, extension, error)),
+            Err(CallError::Vm(error)) => Decision::Fail(self.failure(candidate, extension, error)),
         }
     }
     fn render_layout(
@@ -959,7 +959,7 @@ impl Renderer for Composite {
                     half: SessionVersion::Unseen,
                 }
             }
-            Err(CallError::Vm(error)) => Decision::Fail(Self::failure(candidate, extension, error)),
+            Err(CallError::Vm(error)) => Decision::Fail(self.failure(candidate, extension, error)),
         }
     }
     #[allow(
@@ -1049,7 +1049,7 @@ impl Renderer for Composite {
                 )
             }
             Err(CallError::Vm(error)) => (
-                Decision::Fail(Self::failure(candidate, extension, error)),
+                Decision::Fail(self.failure(candidate, extension, error)),
                 false,
             ),
         }
@@ -1125,6 +1125,69 @@ impl Renderer for Composite {
                         format!(
                             "extension {}'s key binding for `{slot}` failed: {error}",
                             winner.extension
+                        ),
+                    ));
+                }
+                tui::ext::KeyOutcome::NotHandled
+            }
+        }
+    }
+    fn on_key(
+        &self,
+        ctx: &SessionCtx,
+        slot: &str,
+        input: tui::ext::FocusedInput<'_>,
+    ) -> tui::ext::KeyOutcome {
+        // The focused slot uses the same selected compatible winner as
+        // drawing. A missing, suppressed or incompatible slot keeps the
+        // terminal's input path.
+        let SlotSelection::Draw { extension } = self.fills_for(ctx, slot) else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
+        let Some(candidate) = self.candidates.get(&extension) else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
+        let Some(timeout) = candidate.registration.slots.get(slot).copied() else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
+        let event = match input {
+            tui::ext::FocusedInput::Key(key) => extensions::OnKeyInput::Key(key),
+            tui::ext::FocusedInput::Text(text) => extensions::OnKeyInput::Text(text),
+            tui::ext::FocusedInput::Paste(text) => extensions::OnKeyInput::Paste(text),
+        };
+        match candidate.vm.borrow_mut().run_on_key(
+            timeout,
+            slot,
+            event,
+            ctx.session_id.as_ref().map(|id| id.0.as_str()),
+        ) {
+            Ok(true) => tui::ext::KeyOutcome::Handled,
+            Ok(false) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &extension, "on_key");
+                tui::ext::KeyOutcome::NotHandled
+            }
+            Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
+                candidate.off.set(true);
+                self.pending.borrow_mut().push((
+                    "extension_failed".into(),
+                    format!(
+                        "extension {extension} passed its on_key timeout for `{slot}`; it is switched off until `/reload`"
+                    ),
+                ));
+                tui::ext::KeyOutcome::NotHandled
+            }
+            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(error)) => {
+                let seen = KeyNoticeKey {
+                    slot: slot.to_owned(),
+                    extension: extension.clone(),
+                };
+                if self.key_hooks.borrow_mut().insert(seen) {
+                    self.pending.borrow_mut().push((
+                        "hook_failed".into(),
+                        format!(
+                            "extension {extension}'s on_key handler for `{slot}` failed: {error}"
                         ),
                     ));
                 }
@@ -1333,12 +1396,23 @@ impl Composite {
 
     /// Maps a callback failure exactly as a still call does: a timeout
     /// switches the extension off until `/reload`.
-    fn failure(candidate: &Candidate, extension: String, error: extensions::Error) -> Failure {
-        let kind = if matches!(
-            error,
-            extensions::Error::TuiTimeout | extensions::Error::TuiOff
-        ) {
+    fn failure(
+        &self,
+        candidate: &Candidate,
+        extension: String,
+        error: extensions::Error,
+    ) -> Failure {
+        let timed_out = matches!(error, extensions::Error::TuiTimeout);
+        let kind = if timed_out || matches!(error, extensions::Error::TuiOff) {
             candidate.off.set(true);
+            if timed_out {
+                self.pending.borrow_mut().push((
+                    "extension_failed".into(),
+                    format!(
+                        "extension {extension} passed a TUI callback timeout; it is switched off until `/reload`"
+                    ),
+                ));
+            }
             FailureKind::ExtensionFailed
         } else {
             FailureKind::HookFailed
