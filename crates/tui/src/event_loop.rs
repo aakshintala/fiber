@@ -39,6 +39,7 @@ use crate::mouse::Pointer;
 use crate::retry::Retry;
 use crate::screen::Screen;
 use crate::sources::{Reader, spawn_hub, spawn_resize};
+use crate::stroke::Code;
 use crate::{Connect, Input, OnAttach, clipboard, editor, files, osc, term};
 
 /// What keeps the terminal from running.
@@ -898,6 +899,24 @@ impl<B: Backend> Loop<B> {
         }
     }
 
+    /// Captures the state used to explain what Enter queues.
+    fn enter_snapshot(&self) -> EnterSnapshot {
+        EnterSnapshot {
+            pending: self
+                .app
+                .outbox
+                .pending
+                .iter()
+                .map(|(id, (kind, _))| (id.clone(), *kind))
+                .collect(),
+            empty_draft: self.app.input().is_empty(),
+            has_image: self.app.input().has_image(),
+            slash_prefix: self.app.input().expand().starts_with('/'),
+            link_up: self.app.outbox.is_up(),
+            session: self.app.session().cloned(),
+        }
+    }
+
     /// Records what Enter queued, or why the input box took it without a steer.
     fn log_enter_diagnostics(&self, before: EnterSnapshot) {
         let mut command_ids = self
@@ -979,22 +998,16 @@ impl<B: Backend> Loop<B> {
                 self.send_inner(&[line]);
             }
             let effect = match event {
-                Event::Stroke(stroke) => self.app.on_press_inner(stroke, self.clock.now()).0,
+                Event::Stroke(stroke) => {
+                    let before = (stroke.code == Code::Enter).then(|| self.enter_snapshot());
+                    let effect = self.app.on_press_inner(stroke, self.clock.now()).0;
+                    if let Some(before) = before {
+                        self.log_enter_diagnostics(before);
+                    }
+                    effect
+                }
                 Event::Key(key) => {
-                    let before = matches!(&key, Key::Enter).then(|| EnterSnapshot {
-                        pending: self
-                            .app
-                            .outbox
-                            .pending
-                            .iter()
-                            .map(|(id, (kind, _))| (id.clone(), *kind))
-                            .collect(),
-                        empty_draft: self.app.input().is_empty(),
-                        has_image: self.app.input().has_image(),
-                        slash_prefix: self.app.input().expand().starts_with('/'),
-                        link_up: self.app.outbox.is_up(),
-                        session: self.app.session().cloned(),
-                    });
+                    let before = matches!(&key, Key::Enter).then(|| self.enter_snapshot());
                     let effect = self.app.on_key_inner(key, self.clock.now());
                     if let Some(before) = before {
                         self.log_enter_diagnostics(before);
