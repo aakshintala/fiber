@@ -1144,7 +1144,10 @@ calls exactly as for the model's ("Running a tool").
 Returning nothing leaves things as they were.
 
 **Context** a hook adds is appended to the conversation as its own message and
-logged as `context_added`, naming the extension. An extension that delivers an
+logged as `context_added`, naming the extension. Context added for a steer is written after that steer's
+`steering_applied`, and context added while a batch's tool results are pending is written after
+those results, so a model request never puts context between a call and its result. An extension
+that delivers an
 inbox of messages from other agents does it this way, at `session_start` or
 `turn_start`. `session_start` runs again on every resume, and each time its
 context is appended again. The hook sees why the session started, so an

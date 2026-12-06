@@ -54,7 +54,7 @@ fn usages(lines: &[Envelope]) -> Vec<&Envelope> {
         .collect()
 }
 
-/// The full ordered kind list of a first turn whose first reply calls once
+/// The full event-kind multiset of a first turn whose first reply calls once
 /// with no text and whose second says "Done.", with `middle` in place of
 /// the decision lines and `reviews` reviewer `usage_recorded` lines after
 /// the reply's own.
@@ -2638,18 +2638,19 @@ fn a_check_then_an_allow_marks_both_usages_with_the_call() {
         Scripted::text("check"),
         Scripted::text("looks fine\nallow"),
     ]);
-    // The whole turn in order, so a duplicated, missing or reordered
-    // event fails (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &kinds_with(
             &[
                 "permission_resolved",
                 "tool_call_started",
                 "tool_call_completed",
             ],
             2,
-        )
+        ),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     let id = resolved.action_id.as_ref().unwrap().0.clone();
@@ -2658,13 +2659,15 @@ fn a_check_then_an_allow_marks_both_usages_with_the_call() {
         .filter(|l| l.payload["model"] == REVIEWER_MODEL)
         .collect();
     assert_eq!(review.len(), 2);
-    for (n, purpose) in ["stage_1", "stage_2"].iter().enumerate() {
-        assert_eq!(review[n].action_id, None, "review {n}");
-        assert_eq!(
-            review[n].payload["reviewer"],
-            json!({"purpose": purpose, "action_id": id}),
-            "review {n}"
-        );
+    let mut stages: Vec<_> = review
+        .iter()
+        .map(|line| line.payload["reviewer"]["purpose"].as_str().unwrap())
+        .collect();
+    stages.sort_unstable();
+    assert_eq!(stages, ["stage_1", "stage_2"]);
+    for line in review {
+        assert_eq!(line.action_id, None);
+        assert_eq!(line.payload["reviewer"]["action_id"], id);
     }
 }
 

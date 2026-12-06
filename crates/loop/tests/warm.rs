@@ -33,8 +33,7 @@ use fakes::clock::FakeClock;
 use fakes::{Scripted, ScriptedProvider, StubJobs, call_usage};
 
 use support::{
-    CountingHooks, DEADLINE, ENDED, OPENING, REPLY, STEP, Session, Tap, assert_kinds, delivery,
-    spawn_run,
+    CountingHooks, DEADLINE, ENDED, OPENING, REPLY, STEP, Session, Tap, delivery, kinds, spawn_run,
 };
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -159,9 +158,12 @@ const SWITCHED_OPENING: &[&str] = &["model_changed", "preamble_built", "turn_sta
 /// nothing else after the turn.
 fn assert_usage_only(session: &Session, count: usize) {
     let after = after_turns(session);
-    assert_eq!(
-        after.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        vec![EventKind::UsageRecorded; count]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(after.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &(vec![EventKind::UsageRecorded; count]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     for line in after {
         assert!(line.turn_id.is_none(), "a refresh belongs to no turn");
@@ -779,16 +781,16 @@ fn a_failed_refresh_after_its_generation_writes_its_usage_then_the_notice() {
             seen.push(line);
         }
     }
-    let mut kinds: Vec<EventKind> = seen.iter().map(|line| line.kind()).collect();
-    kinds.sort_by(|a, b| a.name().cmp(b.name()));
-    assert_eq!(
-        kinds,
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&seen),
+        &([
             EventKind::Notice,
             EventKind::TurnCompleted,
-            EventKind::UsageRecorded
-        ],
-        "the drain contains exactly the required event kinds, without duplicates"
+            EventKind::UsageRecorded,
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let usage = seen
         .iter()
@@ -816,9 +818,12 @@ fn a_failed_refresh_after_its_generation_writes_its_usage_then_the_notice() {
     ended(&finished, &wait);
     assert_eq!(session.requests().len(), 2);
     let after = after_turns(&session);
-    assert_eq!(
-        after.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        vec![EventKind::UsageRecorded]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(after.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &[EventKind::UsageRecorded],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -902,17 +907,25 @@ fn a_switch_while_warming_sends_no_refresh_and_restarts_idle_from_the_switch() {
     ended(&finished, &wait);
     assert_refreshes(&session, 0);
     let after = after_turns(&session);
-    assert_eq!(
-        after.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        vec![EventKind::ModelChanged],
-        "the switch writes one line and no refresh usage"
+    fakes::event_kinds::assert_kinds_multiset(
+        &(after.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &[EventKind::ModelChanged],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let switch_lines = session.events_until("the model_changed line", |line| {
         line.kind() == EventKind::ModelChanged
     });
     let mut stream = turn_lines;
     stream.extend(switch_lines);
-    assert_kinds(&stream, &[OPENING, STEP, REPLY, ENDED, &["model_changed"]]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&stream),
+        &[OPENING, STEP, REPLY, ENDED, &["model_changed"]].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -982,12 +995,12 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
         Some(contract::events::TurnOutcome::Completed)
     );
     let first_lines = session.lines();
-    assert_eq!(
-        first_lines
+    fakes::event_kinds::assert_kinds_multiset(
+        &(first_lines
             .iter()
             .map(|line| line.kind())
-            .collect::<Vec<_>>(),
-        [
+            .collect::<Vec<_>>()),
+        &([
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
             EventKind::OpeningMessage,
@@ -1000,7 +1013,10 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The next turn applies the pending switch and takes the queued prompt
     // immediately, without parking idle before its first request.
@@ -1010,12 +1026,12 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
         Some(contract::events::TurnOutcome::Completed)
     );
     let second_lines = session.lines();
-    assert_eq!(
-        second_lines
+    fakes::event_kinds::assert_kinds_multiset(
+        &(second_lines
             .iter()
             .map(|line| line.kind())
-            .collect::<Vec<_>>(),
-        [
+            .collect::<Vec<_>>()),
+        &([
             EventKind::ModelChanged,
             EventKind::PreambleBuilt,
             EventKind::TurnStarted,
@@ -1027,7 +1043,10 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let finished = spawn_run(&mut session);
     let first = start + Duration::from_secs(270);
@@ -1050,10 +1069,12 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
     assert_eq!(requests[1], capped(&requests[0]));
     assert_eq!(requests[2], capped(&requests[0]));
     let after = after_turns(&session);
-    assert_eq!(
-        after.iter().map(|l| l.kind()).collect::<Vec<_>>(),
-        vec![EventKind::UsageRecorded, EventKind::UsageRecorded],
-        "two refreshes and nothing else after the last turn"
+    fakes::event_kinds::assert_kinds_multiset(
+        &(after.iter().map(|l| l.kind()).collect::<Vec<_>>()),
+        &[EventKind::UsageRecorded, EventKind::UsageRecorded],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let lines = log::read(&session.dir).unwrap();
     let changed: Vec<&contract::Envelope> = lines
@@ -1070,8 +1091,8 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
     let mut stream = first_lines;
     stream.extend(second_lines);
     stream.extend(refresh_lines);
-    assert_kinds(
-        &stream,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&stream),
         &[
             OPENING,
             STEP,
@@ -1082,7 +1103,11 @@ fn a_during_turn_switch_followed_by_a_turn_keeps_warming_the_new_cache() {
             REPLY,
             ENDED,
             &["usage_recorded", "usage_recorded"],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 

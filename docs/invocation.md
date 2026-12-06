@@ -383,6 +383,9 @@ The closed set a driver may send. Every command is answered with exactly one
 ephemeral `command_accepted` or `command_rejected` echoing the command's id;
 acknowledgements carry no `seq`, so they never reach the log.
 
+Commands held for the next turn boundary apply there in the order they arrived,
+so the last model switch wins.
+
 ### The command line
 
 One JSON object per line. Its keys follow the rules of `docs/events.md`,
