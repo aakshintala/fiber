@@ -1795,10 +1795,11 @@ fn foreign_hub_session_can_prompt_this_hub() {
 
     let probe = caller.workspace().join("foreign_hub_probe.py");
     fs::write(&probe, FOREIGN_HUB_PROBE).unwrap();
+    let fiber = support::fiber_release_binary();
     let command = format!(
         "python3 {} {} {} {} {}",
         fakes::shell_quote(&probe),
-        fakes::shell_quote(std::path::Path::new(env!("CARGO_BIN_EXE_fiber"))),
+        fakes::shell_quote(&fiber),
         fakes::shell_quote(receiver.root.path()),
         fakes::shell_quote(&receiver.home()),
         fakes::shell_quote(&receiver.workspace()),
