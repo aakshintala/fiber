@@ -85,9 +85,6 @@ crates/tui/src/mcp_view.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-
 crates/tui/src/app/config_views/credential.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/tui/src/app/doctor_view.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/tui/src/rebind.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
-crates/main/src/tui_extensions.rs	fiber-5690	grant	2026-12-06T19:54:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions_tests.rs	fiber-5690	grant	2026-12-06T19:54:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/tests/extension_host/tui_extensions.rs	fiber-5690	grant	2026-12-06T19:54:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
 crates/tui/src/pages.rs:9-9	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
 crates/tui/src/pages.rs:225-226	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
 crates/tui/src/pages.rs:237-238	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
@@ -331,3 +328,12 @@ crates/tui/src/approvals_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse
 crates/tui/src/offer_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/view/request_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/main/src/tui_extensions_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/main/src/tui_extensions.rs:893-893	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/src/tui_extensions.rs:962-962	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/src/tui_extensions.rs:1052-1052	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/src/tui_extensions.rs:1336-1340	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/src/tui_extensions.rs:1341-1342	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/src/tui_extensions_tests.rs:870-871	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/src/tui_extensions_tests.rs:876-876	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/src/tui_extensions_tests.rs:882-883	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/main/tests/extension_host/tui_extensions.rs:244-244	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
