@@ -255,13 +255,16 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
     if !reads_as_tool_row(&text, project, everywhere, on_everywhere) {
         return false;
     }
-    let Some(x) = col_at_or(grid, y, "notes_save") else {
+    let Some(x) = col_at_or(grid, y, "notes_save · full · ") else {
         return false;
     };
     if x < 2 || grid.cell(x - 2, y).symbol != "›" || grid.cell(x - 1, y).symbol != " " {
         return false;
     }
-    let after = |label: &str| col_at_or(grid, y, label).map(|x| x + label.chars().count() as u16);
+    let after = |label: &str| {
+        text.find(label)
+            .map(|at| x + text[..at].chars().count() as u16 + label.chars().count() as u16)
+    };
     let (Some(at_project), Some(at_everywhere)) = (after("this project"), after("everywhere"))
     else {
         return false;
@@ -289,10 +292,10 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
     };
     grid.rows
         .first()
-        .is_some_and(|row| row.trim_end() == " Tools  /tools")
+        .is_some_and(|row| row.trim() == "Tools  /tools")
         && grid
             .rows
-            .last()
+            .get(usize::from(footer))
             .is_some_and(|row| row.trim() == "↑↓ move · ←→ switch · Space toggle · Esc close")
         && is_bold(grid, footer, "↑↓")
         && is_dim(grid, footer, "move")
@@ -396,8 +399,11 @@ fn the_tools_view_matches_the_doc() {
         };
         grid.rows
             .first()
-            .is_some_and(|row| row.trim_end() == " Tools  /tools")
-            && grid.rows.last().is_some_and(|row| row.trim() == "↑↓ move · Esc close")
+            .is_some_and(|row| row.trim() == "Tools  /tools")
+            && grid
+                .rows
+                .get(usize::from(footer))
+                .is_some_and(|row| row.trim() == "↑↓ move · Esc close")
             && is_bold(grid, heading, "Built-in")
             && is_dim(
                 grid,
