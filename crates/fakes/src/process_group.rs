@@ -129,9 +129,11 @@ fn signal_named(name: &str) -> io::Result<Option<Signal>> {
 /// empty, and returns whether it did. One probe right after the group's
 /// leader exits is a race: a transient child, such as a `cat` in a command
 /// substitution, can outlive it for a moment under load. The probes run on
-/// a thread, so the deadline holds even when a probe is slow. Only `ESRCH`
-/// (no such group) counts as empty: `Ok` and every other errno read the
-/// group as still holding a process, since a killed child not yet reaped
+/// a thread, so the deadline holds even when a probe is slow. `ESRCH` (no
+/// such group) counts as empty. A readable leader identity different from
+/// the one recorded at entry also counts as empty: the group number was
+/// reused. When either identity is unreadable, `Ok` and every non-`ESRCH`
+/// errno keep the legacy live verdict, since a killed child not yet reaped
 /// probes `EPERM` on macOS and `Ok` on Linux.
 ///
 /// # Panics
@@ -140,10 +142,16 @@ fn signal_named(name: &str) -> io::Result<Option<Signal>> {
 /// wait then returns `false`.
 #[must_use]
 pub fn group_empties(group: u32, deadline: Deadline) -> bool {
+    let original_identity = support::group::start_time(group);
     let (emptied, empty) = mpsc::channel();
     let (stop, stopped) = mpsc::channel::<()>();
     thread::spawn(move || {
-        while group_lives(group) {
+        loop {
+            let answer = group_answer(group);
+            let observed_identity = support::group::start_time(group);
+            if !group_probe_lives(original_identity, observed_identity, answer) {
+                break;
+            }
             if stop_closed(&stopped) {
                 return;
             }
@@ -161,6 +169,19 @@ pub fn group_empties(group: u32, deadline: Deadline) -> bool {
 /// `ESRCH` reads live, the same predicate as `support::group::alive`.
 fn lives(answer: rustix::io::Result<()>) -> bool {
     !matches!(answer, Err(rustix::io::Errno::SRCH))
+}
+
+/// A different readable leader means the group number was reused. If either
+/// identity is unreadable, keep the conservative verdict from the kernel probe.
+fn group_probe_lives(
+    original_identity: Option<u64>,
+    observed_identity: Option<u64>,
+    answer: rustix::io::Result<()>,
+) -> bool {
+    match (original_identity, observed_identity) {
+        (Some(original), Some(observed)) if original != observed => false,
+        _ => lives(answer),
+    }
 }
 
 /// Sends `signal` (`CONT`, `HUP`, `INT`, `KILL`, `TERM`, `WINCH`, or `0` to probe) to
@@ -422,6 +443,7 @@ fn group_answer(group: u32) -> rustix::io::Result<()> {
 /// Whether process group `group` has a member: the [`group_answer`] probe
 /// read through [`lives`], so only `ESRCH` reads empty. Panics when `group`
 /// is 1 or less.
+#[cfg(test)]
 fn group_lives(group: u32) -> bool {
     lives(group_answer(group))
 }
