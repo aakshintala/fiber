@@ -345,3 +345,6 @@ crates/tui/src/app_mouse.rs	fiber-688	plan	2026-12-06T20:55:00Z	roundhouse-7010-
 .github/workflows/ci.yml	fiber-5695	grant	2026-12-06T20:59:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5695-mutants-base-red-config	
 crates/tui/src/mouse.rs	fiber-688	plan	2026-12-06T21:01:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/app.rs	fiber-688	plan	2026-12-06T21:06:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/tui/src/app_focus.rs	fiber-688	plan	2026-12-06T21:13:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/tui/src/view/item_tests.rs	fiber-688	plan	2026-12-06T21:13:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/tui/src/view_tests.rs	fiber-688	plan	2026-12-06T21:13:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
