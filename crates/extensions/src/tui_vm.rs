@@ -165,10 +165,12 @@ fiber = {
     if spec.key ~= nil then
       refuse("fiber.slot: `" .. shown .. "`: slots take no `key` field")
     end
-    if spec.on_key ~= nil and builtin_view(name) then
+    local on_key = spec.on_key
+    if on_key ~= nil and builtin_view(name) then
       key_rejections[#key_rejections + 1] = {
         reason = "fiber.slot: `" .. shown .. "`: `on_key` is not registered on a built-in view; the view keeps its terminal key handling",
       }
+      on_key = nil
     end
     if spec.animate ~= nil then
       if type(spec.animate) ~= "table" then
@@ -184,17 +186,17 @@ fiber = {
       end
     end
     -- A focused-slot key handler is optional and has its own timeout.
-    if spec.on_key ~= nil then
-      if type(spec.on_key) ~= "table" then
+    if on_key ~= nil then
+      if type(on_key) ~= "table" then
         refuse("fiber.slot: `" .. shown .. "`: `on_key` must be a table with `timeout` and `run`")
       end
-      if spec.on_key.timeout == nil then
+      if on_key.timeout == nil then
         refuse("fiber.slot: `" .. shown .. "`: `on_key` is missing `timeout`")
       end
-      if math.type(spec.on_key.timeout) ~= "integer" or spec.on_key.timeout <= 0 then
+      if math.type(on_key.timeout) ~= "integer" or on_key.timeout <= 0 then
         refuse("fiber.slot: `" .. shown .. "`: `on_key.timeout` must be a whole number of milliseconds above 0")
       end
-      if type(spec.on_key.run) ~= "function" then
+      if type(on_key.run) ~= "function" then
         refuse("fiber.slot: `" .. shown .. "`: `on_key.run` must be a function")
       end
     end
@@ -215,7 +217,7 @@ fiber = {
         refuse("fiber.slot: `" .. shown .. "`: `on_click.run` must be a function")
       end
     end
-    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click, on_key = spec.on_key }
+    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click, on_key = on_key }
   end,
   -- A malformed binding records one rejection and skips that
   -- registration, leaving the extension loaded; the adapter reports

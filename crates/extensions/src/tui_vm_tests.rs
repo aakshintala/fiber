@@ -1451,6 +1451,10 @@ fn view_on_key_on_a_builtin_is_reported_once_and_keeps_click_registration() {
     assert!(rejected[0].reason.contains("on_key"), "{rejected:?}");
     assert!(vm.key_rejections().is_empty(), "the notice is taken once");
     assert!(vm.slots().contains_key("view:settings"));
+    assert!(
+        !vm.run_on_key("view:settings", OnKeyInput::Key("enter"), Some("s1"))
+            .unwrap()
+    );
     assert!(vm.run_click("view:settings", "badge", Some("s1")).unwrap());
 }
 
