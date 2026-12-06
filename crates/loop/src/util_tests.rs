@@ -55,9 +55,8 @@ fn variables_do_not_duplicate_inherited_session_id_name() {
     assert_eq!(variables.names, ["FIBER_SESSION_ID".to_owned()]);
 }
 
-/// How long a driven turn may take before the test fails naming the
-/// missing turn end, instead of hanging.
-const TURN_DEADLINE: Duration = Duration::from_secs(10);
+/// How long a test waits for a driven turn to end.
+const DEADLINE: Duration = Duration::from_secs(10);
 
 /// A tool whose calls only read, and return one line.
 struct ProbeTool;
@@ -125,7 +124,7 @@ impl TurnWorld {
         }
     }
 
-    /// Runs one turn on its own thread, failing at [`TURN_DEADLINE`]
+    /// Runs one turn on its own thread, failing at [`DEADLINE`]
     /// naming the missing turn end.
     #[track_caller]
     fn turn(&mut self) -> Option<TurnOutcome> {
@@ -135,7 +134,7 @@ impl TurnWorld {
             let outcome = started.looped.turn().unwrap();
             done.send((started, outcome)).unwrap();
         });
-        let (started, outcome) = Deadline::after(TURN_DEADLINE)
+        let (started, outcome) = Deadline::after(DEADLINE)
             .recv(&finished)
             .expect("the turn ended in time");
         self.started = Some(started);
