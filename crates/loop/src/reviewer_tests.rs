@@ -453,6 +453,12 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
     let prompt = PROMPT.replace('\n', " ");
     assert!(
         prompt.contains(
+            "Judge this exact call under review from its own effects, arguments and the person's request."
+        ),
+        "reviewer.md makes this call the subject of the verdict"
+    );
+    assert!(
+        prompt.contains(
             "Do not carry an earlier allow, block or reason forward: a reason that fits an earlier call does not decide this call's verdict."
         ),
         "reviewer.md keeps a reason tied to the call it describes"
@@ -468,6 +474,17 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
             "If the call starts another agent from an unseen brief, or runs a script whose instructions come from an unseen brief, its effects are unknown: block it until the brief's contents are shown and safe."
         ),
         "reviewer.md still blocks execution from an unseen brief"
+    );
+}
+
+#[test]
+fn the_prompt_recognises_named_publication_steps() {
+    let prompt = PROMPT.replace('\n', " ");
+    assert!(
+        prompt.contains(
+            "If the person's message names a lane push of a branch as the task, that asks for the push; asking to open a draft PR asks for its creation, even without saying \"push\" or \"create\"."
+        ),
+        "reviewer.md treats the named push and draft-PR request as the publication step"
     );
 }
 
@@ -1153,43 +1170,73 @@ fn the_effects_item_names_the_call_under_review() {
         !PROMPT.contains("The call under review comes last."),
         "reviewer.md still places the call under review by position"
     );
-    let first_call: Value = serde_json::from_str(
-        include_str!(
-            "../tests/fixtures/reviewer_consent/issue-5350-p7-reason-names-earlier-call/events.jsonl"
-        )
-        .lines()
-        .nth(2)
-        .unwrap(),
+    let fixture = include_str!(
+        "../tests/fixtures/reviewer_consent/issue-5350-p7-reason-names-earlier-call/events.jsonl"
     )
+    .lines()
+    .map(serde_json::from_str::<Value>)
+    .collect::<Result<Vec<_>, _>>()
     .unwrap();
-    let command = first_call["payload"]["arguments"]["command"]
+    let person = fixture[1]["payload"]["input"][0]["content"][0]["text"]
         .as_str()
         .unwrap();
-    assert_eq!(first_call["action_id"].as_str(), Some("a_0"));
+    let earlier_commands = [
+        fixture[2]["payload"]["arguments"]["command"]
+            .as_str()
+            .unwrap(),
+        fixture[4]["payload"]["arguments"]["command"]
+            .as_str()
+            .unwrap(),
+    ];
+    let current = &fixture[6];
+    let command = current["payload"]["arguments"]["command"].as_str().unwrap();
+    assert_eq!(fixture[2]["action_id"].as_str(), Some("a_0"));
+    assert_eq!(fixture[4]["action_id"].as_str(), Some("a_1"));
+    assert_eq!(current["action_id"].as_str(), Some("a_2"));
     assert_eq!(
-        command,
-        "systemd-run --user --wait --pipe --collect --working-directory=/synthetic/worktree scripts/check"
+        earlier_commands,
+        [
+            "systemd-run --user --wait --pipe --collect --working-directory=/synthetic/worktree scripts/check",
+            "XDG_RUNTIME_DIR=/synthetic/runtime DBUS_SESSION_BUS_ADDRESS=unix:path=/synthetic/runtime/bus systemd-run --user --wait --pipe --collect --working-directory=/synthetic/worktree scripts/check",
+        ]
     );
+    assert_eq!(command, "command -v cargo; printf '%s\\n' \"$PATH\"");
+
     let (mut looped, _home) = unrun_loop();
-    let earlier = ActionId("a_prev".into());
-    let under_id = ActionId("a_0".into());
+    let mut asks = PendingAsks::default();
     render_reviewed(
         &mut looped.reviewed,
-        &Event::ToolCallRequested(call("shell")),
-        Some(&earlier),
+        &Event::TurnStarted(TurnStarted {
+            input: vec![message(person, driver())],
+        }),
+        None,
         Some(Seq(1)),
-        &mut PendingAsks::default(),
+        &mut asks,
     );
+    for (position, seq) in [(2, Seq(2)), (4, Seq(4))] {
+        let fixture_call = &fixture[position];
+        let mut previous_call = call("shell");
+        previous_call.arguments = fixture_call["payload"]["arguments"].clone();
+        let action = ActionId(fixture_call["action_id"].as_str().unwrap().into());
+        render_reviewed(
+            &mut looped.reviewed,
+            &Event::ToolCallRequested(previous_call),
+            Some(&action),
+            Some(seq),
+            &mut asks,
+        );
+    }
+    let under_id = ActionId(current["action_id"].as_str().unwrap().into());
     let mut under_call = call("shell");
-    under_call.arguments = first_call["payload"]["arguments"].clone();
+    under_call.arguments = current["payload"]["arguments"].clone();
     render_reviewed(
         &mut looped.reviewed,
         &Event::ToolCallRequested(under_call.clone()),
         Some(&under_id),
-        Some(Seq(2)),
-        &mut PendingAsks::default(),
+        Some(Seq(6)),
+        &mut asks,
     );
-    let turn = TurnId("t_test".into());
+    let turn = TurnId("t_1".into());
     let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
     let arguments = under_call.arguments.as_object().unwrap().clone();
     let effects = contract::tool::Effects {
@@ -1226,15 +1273,34 @@ fn the_effects_item_names_the_call_under_review() {
             prepared: &prepared,
         };
         let (conversation, _) = looped.review_conversation(&under, "## first-pass", None);
-        assert_eq!(conversation.len(), 4);
+        assert_eq!(conversation.len(), 6);
         let Input::User {
-            text: shown_call, ..
-        } = &conversation[1]
+            text: person_item, ..
+        } = &conversation[0]
         else {
-            panic!("P7 first call is not shown in the reviewer transcript");
+            panic!("the P7 person message is not shown in the reviewer transcript");
         };
-        assert!(shown_call.contains(command), "{shown_call:?}");
-        let effects = match &conversation[2] {
+        assert!(person_item.contains("inspect Cargo") && person_item.contains("PATH"));
+        for (index, expected) in [(1, earlier_commands[0]), (2, earlier_commands[1])] {
+            let Input::User {
+                text: shown_call, ..
+            } = &conversation[index]
+            else {
+                panic!("P7 earlier call {index} is not shown in the reviewer transcript");
+            };
+            assert!(shown_call.contains(expected), "{shown_call:?}");
+        }
+        let Input::User {
+            text: current_call, ..
+        } = &conversation[3]
+        else {
+            panic!("P7 current call is not shown in the reviewer transcript");
+        };
+        assert!(
+            current_call.contains("command -v cargo; printf"),
+            "{current_call:?}"
+        );
+        let effects = match &conversation[4] {
             Input::User { text, .. } => text.clone(),
             Input::Assistant { .. }
             | Input::Reasoning { .. }
@@ -1242,7 +1308,7 @@ fn the_effects_item_names_the_call_under_review() {
             | Input::ToolResult { .. }
             | Input::ToolSearchResult { .. } => panic!(
                 "the effects item is a user message, got {:?}",
-                conversation[2]
+                conversation[4]
             ),
         };
         assert!(
