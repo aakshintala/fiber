@@ -190,3 +190,4 @@ crates/main/tests/extension_host/review_sweep.rs:1386-1386	fiber-5606	plan	2026-
 crates/main/tests/support/review_sweep.rs:477-478	fiber-5606	plan	2026-12-06T16:07:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 crates/main/tests/support/review_sweep.rs:483-483	fiber-5606	plan	2026-12-06T16:07:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 docs/workflow.md:245-247	fiber-5606	plan	2026-12-06T16:07:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+xtask/src/bench/judge.rs	fiber-3652	grant	2026-12-06T16:13:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
