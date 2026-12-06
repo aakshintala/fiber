@@ -321,3 +321,4 @@ crates/tui/src/context_view.rs	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-
 crates/tui/src/context_view_tests.rs	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
 crates/tui/src/snapshots/tui__context_view__tests__context_80x24.snap	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
 docs/tui.md	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/main/tests/commands/clear.rs	fiber-4503	grant	2026-12-06T07:01:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4503-refused-clear-flake	
